@@ -1,5 +1,9 @@
 # Room Cruise és 5 Hz-es 2D helyzetkép – 2026-11-05
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 A `20:22:25` futás teljesítette a kért időtartamot (**120,060 s** acknowledged
 végrehajtás), de a navigációs mozgásminőség **FAIL**. A robot a futás második
 részében tartósan nulla mozgást kért. A runtime `PASS / SHUTDOWN_SAFE_LOW`
@@ -27,7 +31,7 @@ pózt használ; a legnagyobb bracket 250 ms. Nincs extrapoláció, scan-deskew,
 
 ## Capture és offline evidence
 
-Authority: [v3_20261105_202225_10912_capture.mcap](../../runtime/captures/v3_20261105_202225_10912_capture.mcap).
+Authority: v3_20261105_202225_10912_capture.mcap (`../../runtime/captures/v3_20261105_202225_10912_capture.mcap`; hiányzó helyi artifact).
 SHA256: `31001fbd68a268461ea7f2f4bcfed3fc03b31c7107ec73603c5d6f79937d3869`.
 
 Az explicit MCAP Evidence Compiler **COMPLETE**, a source-hash ellenőrzés

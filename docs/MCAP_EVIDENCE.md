@@ -1,8 +1,14 @@
 # MCAP Evidence Compiler
 
-Az explicit offline developer tool otthona `tools/mcap_evidence/`. A Test Hub
-kivezetésre került. Runtime shutdown → capture finalize → sidecar exit → runtime
-exit; ezután nincs automatikus evidence-feldolgozás vagy RobotInterface capability.
+[Dokumentációs térkép](README.md) · [Flight recorder](FLIGHT_RECORDER_P0.md) ·
+[DIAG](DIAG.md)
+
+Az explicit offline compiler otthona a [tools/mcap_evidence](../tools/mcap_evidence/).
+Runtime shutdown → capture finalize → sidecar exit → runtime exit; ezután nincs
+automatikus evidence-feldolgozás. A közös host/agent software felületen explicit
+`evi.compile/query/summary/source_message`, `diag.run`, `replay.run` és
+`evidence.feedback` is elérhető; [owning adapter](../r2b4_orchestration/agent_evidence_tools.py).
+Ez nem automatikus shutdown-feldolgozás és nem control authority.
 
 ```bash
 ./r evi
@@ -28,6 +34,33 @@ adj másik célkönyvtárat a `--output` opcióval.
 Nincs automatikus batch, diagnosis, triage, tuning, replay vagy pytest. Ezek külön
 fogyasztók/feladatok. A compiler-státusz nem robotikai verdict.
 Canonical replay továbbra is külön: `python3 -m v3.replay replay ...`.
+
+## Natív replay és scope
+
+```bash
+python -m v3.replay inspect CAPTURE.mcap
+python -m v3.replay replay CAPTURE.mcap --project-root . --output tmp/EGYEDI_REPLAY.json
+python -m v3.replay verify-result tmp/EGYEDI_REPLAY.json
+```
+
+A [Replayer](../v3/replay.py) a rögzített lezárt input/state/config alapján
+futtatja újra a V3-at; külső SLAM/Nav2/vision worker nem indul. Az 50 Hz-es teljes
+sensor-debug scope, szükséges checkpoint, source-idő/sorrend és integritás
+előfeltétel, nem automatikus MATCH. Az 5 Hz-es behavior capture hiányzó inputját
+nem pótolja az EVI compiler: az elégtelen scope BLOCKED maradhat.
+MATCH nem független fizikai cél- vagy lokalizációs pontosságbizonyíték.
+A tick/idő/layer szelet opcióit a `python -m v3.replay --help` és a replay alparancs
+súgója adja; a szeletnek is tartalmaznia kell a szükséges kezdőállapotot.
+
+Implementáció: [compiler](../tools/mcap_evidence/compiler.py),
+[normalization](../tools/mcap_evidence/normalize.py),
+[indexed query](../tools/mcap_evidence/query.py),
+[consumer API](../tools/mcap_evidence/reader.py),
+[verification](../tools/mcap_evidence/verify.py), [CLI](../tools/mcap_evidence/cli.py).
+Tesztek: [compiler](../tests/packs/deep/test_mcap_evidence.py),
+[query/index](../tests/packs/deep/test_mcap_evidence_sparse_index.py),
+[CLI](../tests/packs/feature/test_mcap_evidence_cli.py),
+[native replay](../tests/packs/deep/test_v3_normal_native_replay.py).
 
 ## Feldolgozás és státusz
 

@@ -1,5 +1,9 @@
 # Room Cruise: célfolytonosság és blokkoló napló-I/O
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 2026-11-15. A szoftveres javulás szimulátorban mérhető. Az élő elfogadás
 **nyitott**: az első kért 60 s-os próba LiDAR-startup hibával, még a ready
 állapot és a behavior-végrehajtás előtt leállt. Nem történt automatikus újrapróba.

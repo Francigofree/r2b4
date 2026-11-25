@@ -1,5 +1,9 @@
 # Szenzor- és Nav2-helyreállítás, 2026-11-17
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 A vizsgálat a production adapterekből és az aktív `conf/vezerles.json`
 bekötéséből indult. Az architekturális authority változatlan: a V3 contract
 2.2 szakasza és az async runtime contract érvényes. A módosítás nem változtat

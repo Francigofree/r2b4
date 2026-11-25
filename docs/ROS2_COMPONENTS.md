@@ -1,0 +1,91 @@
+# Használt ROS 2 komponensek
+
+[Dokumentációs térkép](README.md) · [Nav2 adatút](NAV2_PLANNER.md) ·
+[SLAM adatút](SLAM_TOOLBOX_INTEGRACIO.md)
+
+Ez a leltár a 2026-11-25-i production launchert és repository-konfigurációt írja
+le. A beállított komponens nem feltétlenül fut; a readiness és az elfogadott
+adatfrissesség az adott session állapota. A plugin- és verzióválasztás jelenlegi
+implementáció, nem architekturális előírás.
+
+## Komponensek és bekötés
+
+| Komponens | Jelenlegi szerep | Közvetlen source/config |
+| --- | --- | --- |
+| SLAM Toolbox `async_slam_toolbox_node` | Online mapping, occupancy map és scanhez kötött globális pose | [launcher](../tools/slam_toolbox.py), [paraméterek](../conf/slam_toolbox.yaml) |
+| Karto + Ceres solver plugin | SLAM scan matching/posegraph optimalizálás; saját overlay a solver szálkorlátjához | [build](../deploy/build_slam_toolbox_solver.sh), [patch](../deploy/slam_toolbox-solver-thread-limit.patch) |
+| `v3.slam_toolbox_bridge` | Native scan/odom ↔ ROS LaserScan/TF/pose, map mentés és lineage | [bridge](../v3/slam_toolbox_bridge.py), [transport](../v3/adapters/slam_toolbox_transport.py) |
+| `nav2_planner/planner_server` | `nav2_smac_planner::SmacPlanner2D` globális útjavaslat | [Nav2 YAML](../conf/nav2_planner.yaml), [indítóparancsok](../tools/nav2_planner.py) |
+| `nav2_controller/controller_server` | `r2b4_nav2::WheelAwareMPPIController`, MPPI rollouts és kerékmegvalósíthatósági projekció | [controller](../deploy/nav2_wheel_adapter/controller.cpp), [plugin export](../deploy/nav2_wheel_adapter/plugin.xml) |
+| MPPI kritikusok | Constraint, Cost, Goal, GoalAngle, PathAlign, PathFollow, PathAngle, PreferForward és saját R2B4WheelCritic | [aktív lista](../conf/nav2_planner.yaml), [saját critic](../deploy/nav2_wheel_adapter/wheel_critic.cpp), [export](../deploy/nav2_wheel_adapter/critics.xml) |
+| Global costmap | StaticLayer a SLAM `/map`-ből, ObstacleLayer a scanből, InflationLayer | [Nav2 YAML](../conf/nav2_planner.yaml) |
+| Local costmap | Gördülő odom-frame costmap, ObstacleLayer + InflationLayer | [Nav2 YAML](../conf/nav2_planner.yaml) |
+| Progress/goal checkerek | PoseProgressChecker és SimpleGoalChecker; feloldott runtime toleranciákkal | [alap YAML](../conf/nav2_planner.yaml), [generált override](../tools/nav2_planner.py) |
+| `nav2_behaviors/behavior_server` | Wait, Spin, BackUp pluginek; recovery actionök a bridge felügyeletével | [YAML](../conf/nav2_planner.yaml), [recovery-választó](../v3/adapters/room_cruise_recovery.py) |
+| `nav2_bt_navigator/bt_navigator` | NavigateToPoseNavigator, ComputePathToPose + FollowPath a saját BT-ben | [BT XML](../conf/nav2_navigate.xml), [YAML](../conf/nav2_planner.yaml) |
+| `nav2_lifecycle_manager/lifecycle_manager` | Nav2 configure/activate és bond; a négy server egyetlen ROS lifecycle ownere | [launcher `_commands`](../tools/nav2_planner.py), [readiness monitor](../v3/adapters/nav2_lifecycle.py) |
+| `explore_lite`, `explore_lite_msgs` | EXPLORE mission alatti frontier céljavaslat, mission-gated action relay | [build](../deploy/build_frontier_exploration.sh), [paraméterek](../conf/frontier_exploration.yaml), [relay](../v3/adapters/ros2_frontier.py) |
+| `v3.nav2_navigation_bridge` | ROS action/cmd_vel → kompakt V3 guidance; frontier/coverage/recovery és passzív diagnosztika | [bridge](../v3/nav2_navigation_bridge.py), [coverage](../v3/adapters/room_cruise.py) |
+| rclpy, tf2, lifecycle/action/message interfészek | ROS kliens, idő/frame korreláció, szolgáltatás/action/status | [SLAM env](../deploy/slam_toolbox-environment.yml), [Nav2 env](../deploy/nav2-planner-environment.yml) |
+| diagnostic_updater / diagnostics, rosout | Manager health, bridge health publikálása és ROS-logok passzív megfigyelése | [launcher](../tools/nav2_planner.py), [diagnosztikai adapter](../v3/nav2_diagnostics.py) |
+| Fast DDS / RMW | Izolált ROS kommunikáció; Nav2 service response writer várakozási profil | [környezet](../tools/slam_toolbox.py), [Nav2 profil](../conf/nav2_fastdds.xml) |
+
+A BT jelenleg nem rögzített recovery-sorozatot futtat. A bridge friss local
+costmap alapján választ manővert, és ugyanazon V3 guidance útra küldi.
+A szokásos Nav2 bringup csomagok teljes készlete nem következik a telepített
+függőségekből: az indított executable-lista a launcher `_commands` függvénye.
+AMCL, külön map_server, velocity_smoother és collision_monitor nem szerepel
+ebben a production launch-listában.
+
+A bridge-ek közvetlen ROS interfészcsomagjai: `sensor_msgs` (LaserScan),
+`nav_msgs` (Odometry/OccupancyGrid/Path), `geometry_msgs` (pose/TF/stamped twist),
+`nav2_msgs` (navigation/recovery actionök, BT log), `std_msgs`, `std_srvs`
+(manager readiness), `lifecycle_msgs` (SLAM lifecycle), `rcl_interfaces`
+(paramétertranzakció/log), `diagnostic_msgs` és `explore_lite_msgs`.
+A pontos importok a linkelt bridge-ekben, a C++ függőségek a
+[package.xml](../deploy/nav2_wheel_adapter/package.xml) és
+[CMakeLists](../deploy/nav2_wheel_adapter/CMakeLists.txt) fájlban vannak.
+Az összes tranzitív csomagot a lockok sorolják fel; attól még nem lesznek külön
+indított production node-ok.
+
+## Frame-ek és adatok
+
+| ROS adat | Forrás / jelentés |
+| --- | --- |
+| `/r2b4/slam/scan`, `r2b4_laser` | Fizikai scan midpoint-idővel, feloldott extrinsicből |
+| `/r2b4/odom`, `R2B4_ODOM_LOCAL` | Completed L3 lokális odometria; nem visszacsatolt globális pose |
+| `/map`, `R2B4_BOOT_ROBOT_MAP` | Az adott SLAM/runtime-session térképe; nem tartós, új boothoz automatikusan illesztett referencia |
+| `base_link` és TF | Robotbázis, odom és map kapcsolata; a név önmagában nem frissességbizonyíték |
+| `/r2b4/nav2/cmd_vel` | Controller/behavior stamped velocity; a bridge fogyasztja, közvetlen motorbekötése nincs |
+| Global/local costmap topicok | ROS-ownerek és frontier/coverage/recovery fogyasztók; teljes grid nem control input |
+
+## Reprodukció és üzemeltetés
+
+A Jazzy/RoboStack prefixek a `runtime/deps/slam-toolbox` és
+`runtime/deps/nav2-planner` alatt vannak. Közvetlen csomagigény:
+[SLAM env](../deploy/slam_toolbox-environment.yml),
+[Nav2 env](../deploy/nav2-planner-environment.yml). A teljes aarch64 artifact-lista
+a [SLAM lock](../deploy/slam_toolbox-linux-aarch64.lock) és
+[Nav2 lock](../deploy/nav2-planner-linux-aarch64.lock). A deklarált SLAM 2.8.5,
+a rögzített fő Nav2-csomagok 1.3.13 verziójúak; ez nem a jelen sessionben
+ellenőrzött telepített binárisállapot.
+
+```bash
+micromamba create --prefix runtime/deps/slam-toolbox --file deploy/slam_toolbox-linux-aarch64.lock
+micromamba create --prefix runtime/deps/nav2-planner --file deploy/nav2-planner-linux-aarch64.lock
+bash deploy/build_slam_toolbox_solver.sh
+bash deploy/build_nav2_wheel_adapter.sh
+bash deploy/build_frontier_exploration.sh
+```
+
+Ezek telepítési/build parancsok, itt nem futtattuk őket. A solver- és frontier-build
+pinnelt upstream source-ot használ; a wheel adapter a repo saját C++ forrása.
+A solver szálkorlátja nem jelenti az összes ROS-szál megszüntetését. OMP/BLAS
+korlátok és nice prioritás a [ROS környezet](../tools/slam_toolbox.py) részei;
+CPU-affinity a [runtime policyt](CONFIGURATION.md) követi.
+
+A live domain alapja 74, a [motormentes szimulátor](LOCAL_NAVIGATION_SIMULATOR.md)
+külön domaint használ. A megépített prefix és a feloldott geometry/config együtt
+határozza meg a konkrét viselkedést. RPP a korábbi futásokban szerepel; a jelenlegi
+saját plugin exportja MPPI. A régi planner-only adapter külön elérhető út,
+aktívan nincs kiválasztva.

@@ -1,5 +1,9 @@
 # ROS2 frontier exploration — 2026-11-10
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 A Room Cruise saját `FrontierGoalSelector` implementációját az upstream
 [`m-explore-ros2` explore_lite](https://github.com/robo-friends/m-explore-ros2/tree/326cf8a0b487c34246bb8f3326afbcd69576dc60)
 váltja fel. A régi Python célválasztó és annak implementációtesztje törölve lett.

@@ -1,5 +1,9 @@
 # Szobacirkálás: sebesség és mozgásminőség — 2026-11-15
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 Az előző stabilitási javítás utáni emberi visszajelzés alapján készült folytatás.
 A szimulátor a production V3, SLAM Toolbox és Nav2 utat futtatja izolált
 ROS-domainen. A fizikai próbát a felhasználó ebben a feladatban engedélyezte.
@@ -16,7 +20,7 @@ parancsideje `12141142962644 ns`, a bridge-ben ekkor legújabb request forrása
 a legutóbbi scan eredeti ideje `12141028538818 ns`, az odometriáé
 `12141135453727 ns`. A `velocity_lifetime` a legújabb heartbeat és a már
 elkészült parancs időbeli sorrendjét kérte számon, változatlan missionnél is.
-[Első tick](../../tmp/cruise_quality_post_live/first_stale.json).
+Első tick (`../../tmp/cruise_quality_post_live/first_stale.json`; hiányzó helyi artifact).
 
 A bridge most legfeljebb 24 eredeti kis request/address párt tart meg.
 A velocity callback a parancs előállításakor már létező legújabb, azonos
@@ -60,7 +64,7 @@ A canonical projekció `(0,1754808426; 0,1432715356)`; a belső kerék 0,15 m/s.
 479 megőrzött eseményből 267 nullázás volt; **210 nullázásnál** létezik ilyen
 nem nulla steady jelölt. Ez a kinematikai lehetőséget bizonyítja; az adott
 210 új ív teljes ütközésmentességét nem.
-[Offline bizonyíték](../../tmp/cruise_quality_projection/evidence.json).
+Offline bizonyíték (`../../tmp/cruise_quality_projection/evidence.json`; hiányzó helyi artifact).
 
 A wrapper most a canonical projekciót is felajánlja a STOP-ágak mellett.
 A kért testsebesség és szögsebesség nem erősíthető, a kerékcsalád és a
@@ -74,7 +78,7 @@ A javítás előtti alap-szimuláció első hibás tickje **932, L9**.
 A kért omega `0x1.a001200000000p-5`, a projekció után
 `0x1.a001200000001p-5`: az eltérés `6,938893903907228e-18 rad/s`.
 A `ConstrainedMotion` helyesen elutasította az erősítést.
-[Hibás futás](../../tmp/cruise_quality_baseline/run/result.json).
+Hibás futás (`../../tmp/cruise_quality_baseline/run/result.json`; hiányzó helyi artifact).
 
 A Python és C++ projekció a végső koordináta-visszaalakítás után is pontosan
 a kért/platform testhatárokon belül marad. A downstream contract nem kapott
@@ -83,7 +87,7 @@ mind a négy előjelkombinációt és a tényleges L9 állapotát vizsgálja.
 
 Csak e számtani javítás után az alapfutás PASS, 30 s, nulla ütközés,
 1834 tick replay MATCH.
-[Alapfutás](../../tmp/cruise_quality_precision_baseline/run/result.json).
+Alapfutás (`../../tmp/cruise_quality_precision_baseline/run/result.json`; hiányzó helyi artifact).
 
 ### Független lineáris és szögsebesség-limit a ROS-edge-en
 
@@ -109,7 +113,7 @@ A DDS transport 0,207 ms, a scan-publikálástól a pose küldéséig 31,10 ms.
 A lejárt válasz helyesen elutasításra kerül. A 1491. tickben a globális fix
 kora átlépi a 2 s-ot; az így létrejövő 156 `NAV2_LOCALIZATION_HOLD` tickben
 a lokális transzláció és a heading GOOD, a globális pozíció DEGRADED.
-[Első boundary](../../tmp/cruise_quality_post_live/first_localization_hold.json).
+Első boundary (`../../tmp/cruise_quality_post_live/first_localization_hold.json`; hiányzó helyi artifact).
 
 A bridge ugyanebben a ROS-loopban szinkron `write_text/chmod/replace`
 státuszírást végzett. A korábbi műszeres régiók maximuma 70 ms alatti, de a
@@ -140,8 +144,8 @@ környezetében a szimulátor `sensor_v3_observation` régiója 2,286 s-ig tarto
 a 500 ms-os pacing-bound helyesen lezárta. Nulla ütközés, végső STOP és
 1617 tick MATCH. Ez nem lett PASS-ként elszámolva; a stall alatti folytonos
 pózfogadást bizonyítja, teljes timing-nemregressziót nem.
-[Szinkron](../../tmp/cruise_quality_slam_io_sync/run/result.json),
-[háttérírós](../../tmp/cruise_quality_slam_io_async/run/result.json).
+Szinkron (`../../tmp/cruise_quality_slam_io_sync/run/result.json`; hiányzó helyi artifact),
+háttérírós (`../../tmp/cruise_quality_slam_io_async/run/result.json`; hiányzó helyi artifact).
 
 Egy külön, 80 ms-os bridge-pause próba szintén későbbi, 29 s körüli
 szimulátor-edge pacing-hibával zárult (1,232 s tick-wall), nulla ütközés,
@@ -154,7 +158,7 @@ Az ezt követő 30 s-os instrumentált futás PASS, 3,425 m út, nulla ütközé
 thread-CPU; a capture record enqueue maximum 2,835 ms. Ez megmutatja a
 szimulátor megfigyelési fájlírásának változó várakozását, de nem bizonyítja,
 hogy a korábbi 1,2/2,3 s-os megszakadást ugyanaz okozta.
-[Instrumentált futás](../../tmp/cruise_quality_instrumented_final/run/result.json).
+Instrumentált futás (`../../tmp/cruise_quality_instrumented_final/run/result.json`; hiányzó helyi artifact).
 
 ## Szimulált összehasonlítás
 
@@ -170,8 +174,8 @@ tartalmazza, a második már a sebességplafon és a hiányzó jelölt javítás
 | Ütközés | 0 | 0 |
 | Natív replay | 1834 MATCH | 1775 MATCH |
 
-[Alap](../../tmp/cruise_quality_precision_baseline/run/result.json),
-[javított](../../tmp/cruise_quality_candidate_open/run/result.json).
+Alap (`../../tmp/cruise_quality_precision_baseline/run/result.json`; hiányzó helyi artifact),
+javított (`../../tmp/cruise_quality_candidate_open/run/result.json`; hiányzó helyi artifact).
 **A mozgás simaságának javulása ebből nem bizonyított:** a jerk nőtt.
 A szimulátor nem ad truth-alapú relatív LiDAR-odometriát a production L3-nak;
 annak DEGRADED állapotában a változatlan L9 limit kb. 0,2896 m/s.
@@ -184,8 +188,8 @@ Parancs: `./r rc 30 c full c 50`.
 Capture: `runtime/captures/v3_20261115_125852_25915_capture.mcap`.
 Runtime PASS, integritás PASS, nyers LiDAR-sorozat teljes, 2150 tick natív
 replay **MATCH**, canonical STOP és runtime shutdown megtörtént.
-[Explicit Evidence Compiler és elemzés](../../tmp/cruise_quality_post_live/analysis.json),
-[natív replay](../../tmp/cruise_quality_post_replay/replay.json).
+Explicit Evidence Compiler és elemzés (`../../tmp/cruise_quality_post_live/analysis.json`; hiányzó helyi artifact),
+natív replay (`../../tmp/cruise_quality_post_replay/replay.json`; hiányzó helyi artifact).
 
 A native adapter kumulatív diagnosztikája 78 projekciót, 7 nullázást és egy
 collision-recheck elutasítást rögzít 86 eseményből. A korábbi 267/479 és az új
@@ -200,7 +204,7 @@ Nem azonos kezdeti póz és útvonal, ezért a korábbi 126 s-os menettel nem
 Az összes aktív tickből mért maximumok: kérés **0,4462 m/s**, L9 által
 engedett 0,3561 m/s, L3 becsült 0,4020 m/s. A tervező 0,30-as plafonjának
 megszűnése élő inputon is igazolt; tartós fizikai 0,45 m/s ebből nem következik.
-[Célzott számlálók](../../tmp/cruise_quality_post_live/targeted.json).
+Célzott számlálók (`../../tmp/cruise_quality_post_live/targeted.json`; hiányzó helyi artifact).
 
 A 656. tickben már a Nav2 nyers javaslata tolatást kér, miközben a robot
 headingje -2,824 rad, célja `(1,995; 2,375)`; az L9 nem hozta létre a
@@ -221,16 +225,16 @@ szerint ez előre néző headinget preferál a pálya irányába; nem fizikai ti
 Mögöttes, 1 m-es NAVIGATE célon mode=1: PASS, 7,34 s, 0,0233 m hiba,
 767 tick MATCH; mode=0: **FAIL**, 25 s után 0,1682 m hiba, 1442 tick MATCH,
 nulla ütközés. A mode=0 sok tolatást megszüntetett, de a feladatot nem teljesítette.
-[Alap](../../tmp/cruise_quality_behind_mode1/run/result.json),
-[kísérlet](../../tmp/cruise_quality_behind_mode0/run/result.json).
+Alap (`../../tmp/cruise_quality_behind_mode1/run/result.json`; hiányzó helyi artifact),
+kísérlet (`../../tmp/cruise_quality_behind_mode0/run/result.json`; hiányzó helyi artifact).
 
 Bútorozott szobában mindkettő PASS: út 3,425 → 3,424 m, minimum clearance
 0,3549 → 0,3562 m, nulla ütközés, 1734/1683 tick MATCH. A ritkított jerk RMS
 1,425 → 1,211 m/s³, de az elindulás utáni állás 9,1% → 22,1% lett;
 mode=0 mellett 23 ritkított lokalizációs HOLD van, ezért a simaságkülönbség
 nem tiszta critic-hatás. **A mode=0 nem került az éles konfigurációba.**
-[Alap](../../tmp/cruise_quality_furnished_mode1/run/result.json),
-[kísérlet](../../tmp/cruise_quality_furnished_mode0/run/result.json).
+Alap (`../../tmp/cruise_quality_furnished_mode1/run/result.json`; hiányzó helyi artifact),
+kísérlet (`../../tmp/cruise_quality_furnished_mode0/run/result.json`; hiányzó helyi artifact).
 
 ## Éles változtatások határa
 
@@ -259,7 +263,7 @@ A ritkított L3-becslés szerint az elindulás utáni állás 12,5%, 12 megáll�
 a lineáris jerk RMS 3,311 m/s³, a szögjerk RMS 17,183 rad/s³; a pozitív
 sebesség p90 0,308 m/s. A korábbi 30 s-os menettel eltérő pálya és recovery
 miatt ezek leíró adatok, nem kontrollált rangsor. A simaság javulása nem igazolt.
-[Mintavételi módszer és eredmény](../../tmp/cruise_quality_second_quality.json).
+Mintavételi módszer és eredmény (`../../tmp/cruise_quality_second_quality.json`; hiányzó helyi artifact).
 
 A sűrű parancsidővonal 130 kerékcél-nullázása közül **113 NAV2_STALE**, 13
 ACTIVE alatti nulla kérés, 4 PENDING. A 320 STALE tickből 214-ben még ACTIVE
@@ -279,9 +283,9 @@ Az azonnali L9-nullázás és a következő érvényes parancsnál újrainduló
 felgyorsítás rögzített következmény. A következő parancs 105,324 ms-os rése
 rögzített; CPU/GIL/I/O/scheduler/ROS-queue eredete még nem bizonyított.
 A scan frissességi határ és a command TTL változatlan marad.
-[Sűrű idővonal](../../tmp/cruise_quality_second_live/dense.csv),
-[első hibás tick](../../tmp/cruise_quality_second_live/first_stale.json),
-[nullázási számlálók](../../tmp/cruise_quality_second_live/stop_causes.json).
+Sűrű idővonal (`../../tmp/cruise_quality_second_live/dense.csv`; hiányzó helyi artifact),
+első hibás tick (`../../tmp/cruise_quality_second_live/first_stale.json`; hiányzó helyi artifact),
+nullázási számlálók (`../../tmp/cruise_quality_second_live/stop_causes.json`; hiányzó helyi artifact).
 
 A native kumulatív számláló 368 eseményt jelez: 300 projekció, 60 nulla,
 8 elutasítás. A latest-snapshot capture ezekből 361 egyedi eseményt őrzött
@@ -289,8 +293,8 @@ meg; **7 esemény részletes payloadja hiányzik**. A 7 megőrzött lethal-cell
 elutasításból 6-nál raw és projected megegyezik: ezeket nem a kerékprojekció
 hozta létre. Négy recovery-epizód, tíz próbálkozás és egy kimerült epizód
 látszik. A STOP/recovery aktivitás nem keverhető össze a friss cruise
-szakaszokkal. [Native események](../../tmp/cruise_quality_second_live/native_events.json),
-[recovery](../../tmp/cruise_quality_second_live/recovery_events.json).
+szakaszokkal. Native események (`../../tmp/cruise_quality_second_live/native_events.json`; hiányzó helyi artifact),
+recovery (`../../tmp/cruise_quality_second_live/recovery_events.json`; hiányzó helyi artifact).
 
 Az L11/encoder út külön nyitott kérdés: a 818. tickben a jobb kerék célja
 0,4856 m/s, a friss encoderbecslés 0,6545 m/s, L11 kimenet 0,4653, a feedback
@@ -327,7 +331,7 @@ meglévő bounded motion-evidence snapshotba; a legnagyobb wallhoz tartozó
 CPU külön mező. A thread-CPU nem tartalmazza más worker szálak munkáját;
 a wall–CPU különbség önmagában nem bizonyít I/O- vagy scheduler-gyökérokot.
 
-A második capture explicit [Evidence Compiler-elemzése](../../tmp/cruise_quality_second_compiled/analysis.json)
+A második capture explicit Evidence Compiler-elemzése (`../../tmp/cruise_quality_second_compiled/analysis.json`; hiányzó helyi artifact)
 PASS, compiler és source integrity COMPLETE, 3632 tick. Az első két menet
 korábbi compiler-kötege tárhelynyeréshez veszteségmentes archívumba került:
 `tmp/cruise_quality_live/evidence.tar.gz` és

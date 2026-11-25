@@ -1,5 +1,9 @@
 # Navigációs stabilitás — 2026-11-15
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 Motormentes, source-first vizsgálat. Az architekturális és async contract nem
 változott. A szimulátor izolált ROS-domainen a production V3/SLAM/Nav2 utat
 futtatta; fizikai robotmozgás nem indult. Az alábbi számok szintetikus plantből
@@ -11,12 +15,12 @@ Forrás: `runtime/captures/v3_20261115_111329_7584_capture.mcap`, SHA-256
 `c0bb370f10293cb0680f7ac21b739f6bf00fa16c792dfb4f21f11a8f42a0bb2f`.
 
 - Natív deep integrity: PASS; explicit, egy workerrel futó MCAP Evidence
-  Compiler: COMPLETE. [Elemzés](../../tmp/nav_fix_live_analysis/analysis.json).
+  Compiler: COMPLETE. Elemzés (`../../tmp/nav_fix_live_analysis/analysis.json`; hiányzó helyi artifact).
 - 397 mintavett tick, 79,083 s megfigyelt tartomány, kb. 5 Hz. A becsült globális
   pózból számolt mintavett út 10,980 m; ez nem fizikai ground truth.
 - Nincs rögzített FAULT. A DIAG a 70,200 s aktív navigációból 22,221 s nulla
   mozgáskérésű HOLD-ot mér, 92 szakaszban. A HOLD nem bizonyít fizikai beszorulást.
-  [Diagnózis](../../tmp/nav_fix_live_analysis/navigation_root_cause.json).
+  Diagnózis (`../../tmp/nav_fix_live_analysis/navigation_root_cause.json`; hiányzó helyi artifact).
 - A megtartott MPPI-evidence-ben 95 `no_nonzero_wheel_feasible_command`,
   122 `wheel_projection` és egy `lethal_cell` esemény van. A kerékadapter
   nullázása tényszerű; az összes nullázás károssága nincs bizonyítva.
@@ -26,15 +30,15 @@ Forrás: `runtime/captures/v3_20261115_111329_7584_capture.mcap`, SHA-256
   navigáció később négyszer `NO_VALID_PATH=208` eredményt ad. Spin, hátrálás és
   detour önmagában nem igazolta az eredeti navigáció helyreállását; az epizód
   `5870304564051 ns` időpontban kimerül.
-  [Események](../../tmp/nav_fix_live_analysis/recovery_events.json).
+  Események (`../../tmp/nav_fix_live_analysis/recovery_events.json`; hiányzó helyi artifact).
 - Az útvonalhiány fizikai/térképi gyökérokát nem bizonyítja ez a capture.
   Nem változtattam emiatt safety-korlátot vagy planner-felelősséget.
 - A natív Replayer **BLOCKED / CAPTURE_INCOMPLETE**: a kért capture mintavett,
   nem tartalmaz teljes 50 Hz-es lezárt inputot/raw LiDAR-t.
-  [Replay](../../tmp/nav_fix_live_replay/replay.json).
+  Replay (`../../tmp/nav_fix_live_replay/replay.json`; hiányzó helyi artifact).
 - A capture-ből generált, 61 foglalt cellás világ csak közelítés; provenance-je
   explicit `causal_reproduction_proven=false`. Nem az incidens pontos replaye.
-  [Szcenárió](../../tmp/nav_fix_live_scenario/scenario.json).
+  Szcenárió (`../../tmp/nav_fix_live_scenario/scenario.json`; hiányzó helyi artifact).
 
 ## Bizonyított és javított hibák
 
@@ -56,8 +60,8 @@ Azonos szobában a javítás előtt: 20 s, 0,116 m út, 0,884 m célhiba, FAIL.
 Utána: **6,38 s, 0,960 m út, 0,0505 m célhiba, PASS**, 498 tick replay MATCH.
 Ezt a szimulátor hibájának javítása bizonyítja; nem állítás az élő robot
 ugyanilyen hibájáról.
-[Előtte](../../tmp/nav_fix_room/run/result.json),
-[utána](../../tmp/nav_fix_room_qualified_odom/run/result.json).
+Előtte (`../../tmp/nav_fix_room/run/result.json`; hiányzó helyi artifact),
+utána (`../../tmp/nav_fix_room_qualified_odom/run/result.json`; hiányzó helyi artifact).
 
 Az első, külön megszakadt futásban a diszkes parancspublikálás 1104 ms-ot
 töltött a szimulátor inputszélén. A rövid életű mailbox ezért futásonként külön
@@ -104,7 +108,7 @@ missionhöz kötött lokalizáció és a kért célfeltételek alapján fogad el
 A fél pozíciós tolerancia **megmaradt**. A teljes mission-toleranciával végzett
 kísérletben Nav2 túl korán jelentett sikert, és L6 helyesen
 `NAV2_SUCCESS_UNCONFIRMED` HOLD-ot adott. Ez a kísérlet FAIL és nem került be a
-megoldásba. [Kísérlet](../../tmp/nav_fix_controller_pause_ack/run/result.json).
+megoldásba. Kísérlet (`../../tmp/nav_fix_controller_pause_ack/run/result.json`; hiányzó helyi artifact).
 
 ## Éles konfiguráció változása
 
@@ -120,8 +124,8 @@ bridge mozgásjavaslatát már nem engedte át.
 kimenet maradt, a controller folytatása után **2,38 s-nál** újra volt mozgás
 (a pause 2,35 s-nál ér véget), és **13,94 s-nál** L6 igazolta a célt.
 Végső célhiba 0,0569 m, nulla ütközés, végső STOP, 914 tick replay MATCH.
-[Előtte](../../tmp/nav_fix_controller_pause/run/result.json),
-[utána](../../tmp/nav_fix_controller_pause_final/run/result.json).
+Előtte (`../../tmp/nav_fix_controller_pause/run/result.json`; hiányzó helyi artifact),
+utána (`../../tmp/nav_fix_controller_pause_final/run/result.json`; hiányzó helyi artifact).
 
 A fizikai kerékminimumok, testgeometria/padding, L9 gyorsuláskorlát, L12 safety,
 a 200 ms-os velocity TTL és a 250 ms-os Nav2 szenzorfrissesség változatlan.
@@ -133,7 +137,7 @@ hat, élő runtime-ot nem indítottam újra.
 
 - 600 ms Nav2 transportkiesés: PASS, ugyanaz a mission, mind a 30 fault-tickben
   nulla kimenet, 2,84 s-nál resume, célba érés, 943 tick replay MATCH.
-  [Futás](../../tmp/nav_fix_nav2_loss/run/result.json).
+  Futás (`../../tmp/nav_fix_nav2_loss/run/result.json`; hiányzó helyi artifact).
 - A végleges simulator/transport/lifecycle/recovery és Nav2 integrációs
   célzott tesztcsoport: **83 PASS**. Parancs:
   `./r test tests/packs/feature/test_nav2_navigation.py tests/packs/feature/test_nav2_lifecycle.py tests/packs/feature/test_room_cruise_recovery.py tests/packs/feature/test_local_navigation_simulator.py tests/packs/feature/test_nav2_control_integration.py`.
@@ -146,7 +150,7 @@ konfiguráció mellett a PathFollowCritic súlya 5,0 → 4,0 vagy 6,0 volt, mind
 futás teljes capture-rel és MATCH replayjel. Mindhárom célteszt PASS, de
 **nincs elfogadható nyertes**, ezért nincs automatikusan vagy kézzel alkalmazott
 critic-súlyváltozás. Győztes hiányában a kereső nem indított holdout-kiválasztást.
-[Teljes keresés](../../tmp/nav_fix_tuning_final/autotune.json).
+Teljes keresés (`../../tmp/nav_fix_tuning_final/autotune.json`; hiányzó helyi artifact).
 
 | PathFollowCritic | Célba érés | Célhiba | Leghosszabb állás | Virtuális max. jerk |
 |---|---:|---:|---:|---:|
@@ -177,7 +181,7 @@ A 0,9 m széles folyosó próba **FAIL**, 0,00073 m út, nulla ütközés, telje
 kivetítésének 15. mintája a `[38,37]`, 254 költségű cellát érinti. Ez a
 testre/paddingre vonatkozó jogos tiltás konkrét bizonyítéka; nem bizonyítja,
 hogy az egész folyosó járhatatlan, sem hogy melyik MPPI-beállítás oldaná meg.
-[Futás](../../tmp/nav_fix_corridor/run/result.json).
+Futás (`../../tmp/nav_fix_corridor/run/result.json`; hiányzó helyi artifact).
 
 Külön kísérletben a Nav2 `failure_tolerance=0,5 s` bounded újraszámítása is
 ugyanezt a tiltást ismételte, majd `Controller patience exceeded` hibával
@@ -186,13 +190,13 @@ az eredeti 0,0-ra. A collision recheck/padding/fizikai korlát nem lazult.
 A Nav2 e policy esetén nulla parancsot ad és csak `NoValidControl` esetén
 próbálkozik újra; ezt az azonos 1.3.13 verzió
 [controller source-a](https://github.com/ros-navigation/navigation2/blob/1.3.13/nav2_controller/src/controller_server.cpp#L597)
-is rögzíti. [Sikertelen kísérlet](../../tmp/nav_fix_corridor_recovery/run/result.json).
+is rögzíti. Sikertelen kísérlet (`../../tmp/nav_fix_corridor_recovery/run/result.json`; hiányzó helyi artifact).
 
 A capture-ből közelített, 61 cellás világ első próbája szintén FAIL:
 0 m út, 30 s állás, nulla ütközés, MATCH replay. A szintetikus geometria
 számítása 29,35 s thread-CPU-t és 32,37 s tick-wall időt használt; a frissességi
 gátak mellett ez nem tekinthető használható navigációs kísérletnek.
-[Futás](../../tmp/nav_fix_capture_approximation/run/result.json).
+Futás (`../../tmp/nav_fix_capture_approximation/run/result.json`; hiányzó helyi artifact).
 
 A célzott profilban a test–téglalap távolságszámítás a távoli cellák minden
 élét feleslegesen vizsgálta. Most a test AABB-jének távolság-lower-boundja
@@ -208,7 +212,7 @@ Ugyanennek a közelített világnak a javítás utáni 30 s-os futása **PASS**:
 2,297 m virtuális út, 12 meglátogatott 0,25 m-es truth-cella, nulla ütközés,
 0,189 m minimum test-clearance, 8,76 s leghosszabb állás; 1665 tick natív
 replay MATCH. A végső canonical STOP után a virtuális test is megállt.
-[Futás](../../tmp/nav_fix_capture_geometry/run/result.json).
+Futás (`../../tmp/nav_fix_capture_geometry/run/result.json`; hiányzó helyi artifact).
 
 A teljes szimulált tickek thread-CPU ideje 29,35 → 22,87 s, wall ideje
 32,37 → 24,67 s, maximum pacing-késése 424 → 82,7 ms. A 329 darab 20 ms feletti

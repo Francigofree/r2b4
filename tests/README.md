@@ -1,50 +1,22 @@
-# R2B4 pytest
+# R2B4 tesztek
 
-A pytest-rendszer szándékosan vékony. A fejlesztést nem a teljes tesztfa állapota,
-hanem néhány robot-szintű contract védi.
+[Dokumentációs térkép](../docs/README.md) ·
+[pytest policy és admission](../docs/PYTEST_POLICY.md)
 
-## Szerkezet
+A canonical kiválasztást a [test_runner](../v3/test_runner.py) végzi:
 
-```text
-tests/
-  gate/manifest.json          kötelező, gyors robot-invariánsok
-  scenarios/manifest.json     kevés release scenario
-  packs/core/                 opcionális fejlesztői tesztek
-  packs/feature/              opcionális fejlesztői tesztek
-  packs/deep/                 opcionális fejlesztői tesztek
-  endurance/manifest.json     explicit hosszú futás
-```
+| Készlet | Authority | Indítás |
+| --- | --- | --- |
+| Kis robot-contract gate | [gate manifest](gate/manifest.json) | `./r test` |
+| Gate + felhasználói scenariók | [scenario manifest](scenarios/manifest.json) | `./r test release` (`full` alias) |
+| Opcionális fejlesztői tesztek | [packs](packs/) | `./r test pack core\|feature\|deep` vagy konkrét node |
+| Explicit hosszú futás | [endurance manifest](endurance/manifest.json) | `./r test endurance` |
 
-A manifest csak meglévő pack-tesztek node ID-ját nevezi meg. Így ugyanaz a teszt
-nem másolódik két helyre, és egy új pytest fájl nem válik automatikusan release
-követelménnyé.
+A manifest meglévő pack node ID-kat választ ki; nincs másolt tesztfa.
+A packhoz adott új teszt nem lesz automatikusan permanent regresszió.
+A nyers pytest [pytest.ini](../pytest.ini) szerint a packokat választja,
+endurance nélkül; nem azonos a release-készlettel.
 
-## Használat
-
-```bash
-./r test                     # kicsi, fail-fast gate
-./r test release             # gate + robot scenariók
-./r test full                # release alias
-./r test pack core
-./r test pack feature
-./r test pack deep
-./r test all                 # összes pack; diagnosztikai
-./r test endurance
-./r test tests/packs/feature/test_FILE.py::test_NAME
-```
-
-Normál fejlesztésnél először `r test`. A módosított subsystem packja csak akkor
-fusson, ha az adott implementációhoz hasznos. Release vagy közös canonical
-boundary változásnál `r test release`.
-
-A `python -m pytest` továbbra is használható, de a teljes pack-fát futtatja; ez
-nem a kötelező regressziós definíció.
-
-## Karbantartási szabály
-
-Permanent teszt értéket/algoritmust ne fagyasszon. Kapcsolatot és roboteredményt
-védjen: authority, STOP/FAULT, freshness, fizikai realizálhatóság, determinisztikus
-execution/replay. Privát helper, tuning, provider, CLI-szöveg és lezárt migráció
-maradjon pack-szintű fejlesztői evidence.
-
-A permanent budget a manifestekben van: gate <= 15, scenarios <= 10.
+Az adott alrendszer célzott tesztbelépői a [dokumentációs térképből](../docs/README.md)
+érhetők el. A gate szintetikus szoftveres ellenőrzés; nem indít fizikai
+robotmozgást, és nem helyettesít replayt, timingmérést vagy hardverelfogadást.

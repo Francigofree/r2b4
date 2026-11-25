@@ -1,5 +1,9 @@
 # Room Cruise: 2026-10-16 19:21 és 19:23
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 A két futásban az `angular_velocity_gain` rögzített értéke **0.0**. Az emberi tapasztalat szerint az egyenesmeneti oszcilláció megszűnt, a sebesség és az RC mozgásminőség javult. A capture ezt a konfigurációt igazolja; a korábbi 0.25-ös beállítással szembeni kontrollált fizikai összehasonlítást ezekből a futásokból nem lehet bizonyítani.
 
 A hosszú megállások két külön problémát fednek fel: az első futás **L11 encoder-feedback FAULT** miatt véget ér; a másodikban először **command-renewal/reader kiesés**, később **egy átmeneti navigation hold téves host-terminalizálása** állítja meg a viselkedést. Nem 120 másodperces mission-completion történt.

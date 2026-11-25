@@ -1,5 +1,9 @@
 # 2026-11-18: encoder-jelcsend, hibás nulla sebesség és recovery
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 A mai MCAP-okból a leállító feltétel bizonyítható. Az encoder-impulzusok
 eredeti megszűnésének fizikai/driver oka még nem állapítható meg biztosan.
 Két külön szoftverhiba javítva: a jelcsend megbízható nulla sebességgé

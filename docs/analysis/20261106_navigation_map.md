@@ -1,5 +1,9 @@
 # Navigáció és térképi bizonytalanság – 2026-11-06
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 A november 5-i `20:22:25` futás SVG-je történeti LiDAR-pontunió, nem a planner
 pillanatnyi akadálytérképe. Az egyes scanek a 83,5 másodperces megállás alatt
 stabilak maradtak (egymást követő pontfelhők medián eltérése 6,82 mm). A mozgó

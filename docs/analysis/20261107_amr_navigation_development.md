@@ -1,5 +1,9 @@
 # Pozícióbecslés, SLAM és Nav2 – 2026-11-07
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 ## Fejlesztési terv és elfogadás
 
 A meglévő V3 réteg- és async contract változatlan authority. A fejlesztés az
@@ -120,7 +124,7 @@ között ez a scope nem dönt: nincs nyers impulzuselőzmény, IMU-gyro és rela
 LiDAR-elmozdulás a kritikus utolsó intervallumhoz. Emiatt a watchdog vagy a
 trust/freshness limitek lazítása nem indokolt.
 
-[A leállás részletes scalar evidence-e](/home/alba/project_r2b4/tmp/amr_20261108_3fKFHm/terminal_stop_summary.json).
+A leállás részletes scalar evidence-e (`/home/alba/project_r2b4/tmp/amr_20261108_3fKFHm/terminal_stop_summary.json`; hiányzó helyi artifact).
 
 ## Helyi akadálytérkép és megmaradó mozgásminőségi probléma
 
@@ -137,7 +141,7 @@ Az első tick 153 / t=3,33877 s: seq 23 / 250,78083 ms; tick 155-nél friss seq 
 mellett helyreáll. Ez megmaradó, konkrét akadozási ok. Az 5 Hz-es scope nem
 választja szét a fizikai I/O, edge compute, transport és admission késését.
 
-[Négy helyi térképábra és lineage-metrikák](/home/alba/project_r2b4/tmp/amr_20261108_3fKFHm/local_map_final/README.md).
+Négy helyi térképábra és lineage-metrikák (`/home/alba/project_r2b4/tmp/amr_20261108_3fKFHm/local_map_final/README.md`; hiányzó helyi artifact).
 Külső referencia nélkül a falgeometria fizikai pontossága és a javulás mértéke
 nem állítható. Teljes fizikai Nav2 NAVIGATE mission sem volt igazolva.
 
@@ -189,6 +193,6 @@ replay **MATCH**: 37 kiválasztott tick, 86 végrehajtott tick kétszer, L1–L1
 eltérés nélkül. Ez a rögzített bemenetek döntési egyezését bizonyítja;
 az adapter javítása utáni fizikai működést nem.
 
-[Leállási scalar evidence](/home/alba/project_r2b4/tmp/amr_20261108_3fKFHm/cruise50_terminal_summary.json),
-[seq774 újraszámolás](/home/alba/project_r2b4/tmp/amr_20261108_3fKFHm/cruise50_scan774_deskew_check.json),
-[hibakörnyezeti replay](/home/alba/project_r2b4/tmp/amr_20261108_3fKFHm/cruise50_incident_replay.json).
+Leállási scalar evidence (`/home/alba/project_r2b4/tmp/amr_20261108_3fKFHm/cruise50_terminal_summary.json`; hiányzó helyi artifact),
+seq774 újraszámolás (`/home/alba/project_r2b4/tmp/amr_20261108_3fKFHm/cruise50_scan774_deskew_check.json`; hiányzó helyi artifact),
+hibakörnyezeti replay (`/home/alba/project_r2b4/tmp/amr_20261108_3fKFHm/cruise50_incident_replay.json`; hiányzó helyi artifact).

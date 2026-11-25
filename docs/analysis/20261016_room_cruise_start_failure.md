@@ -1,5 +1,9 @@
 # Room Cruise indítási hiba — 2026-10-16 20:43
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 A `r rt start c 10 c full`, majd `r rc continuous` próbánál a robot azért nem mozdult, mert az EXPLORE action **a host konfigurációvalidációján elbukott**. Nem jutott el ACTIVE command az L5-höz. A bizonyított hiba a régi host-kód és az új konfiguráció együttélése; ez az incident nem bizonyít mozgásgain-, navigációs vagy motorvezérlési regressziót.
 
 ## Authority és ellenőrzés

@@ -1,0 +1,70 @@
+# Fejlesztés, validáció és bizonyítási határok
+
+[Dokumentációs térkép](README.md) · [rövid agentutasítás](../AGENTS.md)
+
+Ez a lap a meglévő [V3](../STRUKTURALIS_RETEGEK_V3.md),
+[async](../ASZINKRON_RUNTIME_CONTRACT_V3.md) és
+[pytest policy](PYTEST_POLICY.md) gyakorlati olvasási térképe; nem új kapurendszer.
+
+## A változás scope-ja
+
+Source-first: érintett symbol, közvetlen hívó, production composition, aktív config,
+célzott teszt. A source-beli alternatíva nem automatikusan live út.
+Az első hibás tick/boundary/konkrét érték vizsgálandó, downstream tünet helyett.
+Csak a konkrét nyitott kérdés indokol más modult, historyt, logot vagy capture-t.
+
+A legkisebb teljes adapter/runtime-edge változtatás az alap. Normatív contract
+csak tényleges architekturális szabályváltozáskor módosul; algoritmus,
+tuning és pillanatnyi komponensválasztás az owning source/config kérdése.
+
+## Meglévő validációs utak
+
+| Változás / kérdés | Meglévő ellenőrzés |
+| --- | --- |
+| Normál agentváltozás | `./r test` kis robot-contract gate |
+| Konkrét implementáció | Célzott file/node vagy `./r test pack NAME`, ha hasznos fejlesztői evidence |
+| Közös canonical boundary, composition, aktív config, L12/motor-edge vagy release | Indokolt `./r test release` (`full` alias) |
+| Decision input / persisted execution | Releváns teljes capture és canonical replay |
+| Async/process boundary | Szükség szerint direct/process ekvivalencia, bounded transport, stale/crash/error, source-idő/sequence/revision/lineage és raw payload út |
+| Performance/GIL/jitter cél | Azonos feltételű mérés; fizikai I/O, Python CPU/GIL, process transport, scheduler/CPU contention és L0–L12 külön |
+| Fizikai változás | Konkrét, aktuális feladatban engedélyezett canonical live próba |
+
+A manifestek és a [test_runner](../v3/test_runner.py) az elfogadási kiválasztás
+forrásai. Új packteszt nem lesz automatikusan permanent követelmény.
+Sikeres, azóta változatlan validációt nem kell újra futtatni konkrét ok nélkül.
+
+## Mi mit bizonyít?
+
+| Evidence | Amit önmagában nem bizonyít |
+| --- | --- |
+| Source/config ellenőrzés | Telepített dependency, friss readiness vagy fizikai működés |
+| Szintetikus pytest | Szenzorminőség, modellel való élő routing, robotikai pontosság |
+| EVI COMPLETE / verified bundle | A production capture teljes replay scope-ja vagy sikeres robotfeladat |
+| Natív replay MATCH | Helyes fizikai becslés vagy a külső SLAM/Nav2 algoritmus újrafuttatása |
+| L3 pose/velocity | Független chassis-ground-truth |
+| 5 Hz-es behavior capture | Minden 50 Hz tick/input és exact replay |
+| Szimuláció/holdout | Mért fizikai robotjavulás vagy minden valós környezet |
+| Egy sikeres live session | Korlátlan, felügyelet nélküli megbízhatóság |
+
+Aktuálisan source-ból látható korlát a
+[FOLLOW centered-spin envelope](MOTION_TUNING.md#jelenleg-látható-korlát),
+a skillworker [sandbox hiánya](ROBOT_SDK_AND_SKILLS.md#worker-és-megszakítás),
+és az új boothoz nem automatikusan illesztett [mentett térkép](SLAM_TOOLBOX_INTEGRACIO.md).
+Az RP1 watchdog, fizikai hullámforma, encoder-integrity és mechanikai terhelés
+eltérő kérdés: [sebesség/PWM](SPEED_PATH_AND_RP1_PWM.md).
+Ezekből nem következik előre kijelölt fejlesztési irány.
+
+## Live és történeti evidence
+
+Technikai runtime approval nem felhasználói mozgásengedély. Ha a kérdés
+motor-output nélkül megválaszolható, az az első út. Váratlan safety/health/fault/
+process-death/timing után nincs automatikus új próba; motor/GPIO kerülőút nincs.
+
+A [történeti elemzések](analysis/README.md) konkrét környezethez, forráshoz,
+config/capture scope-hoz tartoznak. Az artifact elérhetősége és az eredeti
+eredmény újraigazolása külön kérdés. A korabeli „következő lépés” nem aktuális terv.
+Jövőbeli munka irányát az aktuális feladat és új evidence alapján kell kiválasztani.
+
+A 2026-11-25-i dokumentációs refaktorban a kis gate, a forrásból képzett
+command-katalógus, a hardvermentes configfeloldás és a dokumentációs hivatkozások
+ellenőrzése futott; új replay, ROS-futás, hardver- vagy fizikai mérés nem.

@@ -1,5 +1,8 @@
 # R2B4 pytest policy
 
+[Documentation map](README.md) · [Test tree](../tests/README.md) ·
+[Canonical runner](../v3/test_runner.py) · [Validation scope](DEVELOPMENT.md)
+
 ## Purpose
 
 Pytest is a small robot-contract safety net. It must not preserve yesterday's
@@ -7,9 +10,9 @@ implementation, tuning, private helper layout or provider choice.
 
 The permanent regression authority is:
 
-- `tests/gate/manifest.json` — mandatory robot invariants;
-- `tests/scenarios/manifest.json` — a few user-visible canonical scenarios;
-- `tests/endurance/manifest.json` — explicit long-running checks.
+- [gate manifest](../tests/gate/manifest.json) — mandatory robot invariants;
+- [scenario manifest](../tests/scenarios/manifest.json) — a few user-visible canonical scenarios;
+- [endurance manifest](../tests/endurance/manifest.json) — explicit long-running checks.
 
 Everything below `tests/packs/` is optional developer evidence. Adding a pack
 test does **not** add a release requirement.

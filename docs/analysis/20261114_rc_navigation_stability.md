@@ -1,5 +1,9 @@
 # RC navigáció stabilizálása — 2026-11-14
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 **Az élő elfogadás sikertelen.** Az új célválasztás, kerékadapter és recovery
 szoftveres és motormentes bizonyítékot kapott, de a szobában tartós, önálló
 navigációt nem sikerült igazolni. Az engedélyezett legfeljebb három új fizikai
@@ -9,8 +13,8 @@ A többi próba külön ROS domainben, szintetikus érzékelőkkel, motor-author
 
 A feladat előtti két lezárt MCAP-ban 78/276, illetve 46/258 aktív megfigyelésben
 volt jelentős nyers MPPI-javaslat mellett nulla projektált parancs. Ezek
-[baseline-összesítései](../../tmp/rc_stability_20261114_65kx8jpc/v3_20261114_221325_22218_capture_baseline.json)
-és [a későbbi baseline](../../tmp/rc_stability_20261114_65kx8jpc/v3_20261114_221556_24294_capture_baseline.json)
+baseline-összesítései (`../../tmp/rc_stability_20261114_65kx8jpc/v3_20261114_221325_22218_capture_baseline.json`; hiányzó helyi artifact)
+és a későbbi baseline (`../../tmp/rc_stability_20261114_65kx8jpc/v3_20261114_221556_24294_capture_baseline.json`; hiányzó helyi artifact)
 alátámasztják a jelzett beragadást. Eltérő útvonalak és eltérő élettartamú aktív
 ablakok miatt ezekből kontrollált A/B javulási arány nem állítható.
 
@@ -61,12 +65,12 @@ A konkrét változtatások:
   Nyers térkép és diagnosztikai tömegadat nem került a control interpreterbe.
 
 Az élő parancs `./r rc 60 c full` volt. A capture:
-[20261114_224950](../../runtime/captures/v3_20261114_224950_31375_capture.mcap),
+20261114_224950 (`../../runtime/captures/v3_20261114_224950_31375_capture.mcap`; hiányzó helyi artifact),
 SHA-256 `d45e5935f63531e5838eb6c032141c03fcedb1a630cd5f32706b31d0321c9283`.
 A teljes mérés, események és a futtatott offline elemző:
-[summary.json](../../tmp/rc_stability_20261114_65kx8jpc/live1/summary.json),
-[motion_events.json](../../tmp/rc_stability_20261114_65kx8jpc/live1/motion_events.json),
-[analyze.py](../../tmp/rc_stability_20261114_65kx8jpc/analyze.py).
+summary.json (`../../tmp/rc_stability_20261114_65kx8jpc/live1/summary.json`; hiányzó helyi artifact),
+motion_events.json (`../../tmp/rc_stability_20261114_65kx8jpc/live1/motion_events.json`; hiányzó helyi artifact),
+analyze.py (`../../tmp/rc_stability_20261114_65kx8jpc/analyze.py`; hiányzó helyi artifact).
 
 | Élő mérőszám | Eredmény |
 |---|---:|
@@ -92,7 +96,7 @@ A teljes mérés, események és a futtatott offline elemző:
 | SLAM és összes Nav2 folyamat CPU-maszkja | 0–3 |
 
 A CPU-maszkot a tényleges `/proc/PID/status` állományokból ellenőriztem:
-[élő affinity evidence](../../tmp/rc_stability_20261114_65kx8jpc/live1_affinity.json).
+élő affinity evidence (`../../tmp/rc_stability_20261114_65kx8jpc/live1_affinity.json`; hiányzó helyi artifact).
 Az időzítési számok a teljes runtime-ból származnak; a hosszú álló/kiesett rész
 miatt nem kontrollált teljesítmény-összehasonlítások. Szigorú jittermentesség
 nem teljesült. A rasterterület és a kétféle út becslés, nem külső ground truth.
@@ -122,7 +126,7 @@ javító forrás 21:20-as módosítása előtt. A host az élő kiesés ellenér
 `COMPLETED/REQUESTED_DURATION_REACHED` eredményt adott. Az aktuális szoftveres
 contract ezt a helyzetet elutasítja. Ellenőrzött nyugalmi állapotban a hostot
 szabályosan újratöltöttem (PID 33251), motor-runtime indítása nélkül:
-[reload evidence](../../tmp/rc_stability_20261114_65kx8jpc/host_reload.json).
+reload evidence (`../../tmp/rc_stability_20261114_65kx8jpc/host_reload.json`; hiányzó helyi artifact).
 Ez nem teszi utólag sikeressé az élő navigációt; az új host élő újraigazolása
 nem történt meg.
 
@@ -137,22 +141,22 @@ A validáció:
   régi Python-szemantikájának egyezése, az új ágak 1000 rögzített véletlen
   esete, a változatlan V3 envelope, és valódi natív costmap
   collision/unknown/map-exit ellenőrzése külön futott.
-- [Motormentes ismert szobás próba](../../tmp/rc_motorless_stability1/summary.json):
+- Motormentes ismert szobás próba (`../../tmp/rc_motorless_stability1/summary.json`; hiányzó helyi artifact):
   25 s cruise, három cél, két elért cél, 5,05 m szintetikus út; nem fizikai bizonyíték.
-- [Mesterséges drivetrain-elakadás](../../tmp/rc_motorless_recovery2/summary.json):
+- Mesterséges drivetrain-elakadás (`../../tmp/rc_motorless_recovery2/summary.json`; hiányzó helyi artifact):
   egy epizódban három különböző manőver; egy native failure, két native success,
   egy sikertelen progress-ellenőrzés, végül egy igazolt kiszabadulás.
   A sikeres Spin önmagában nem oldotta fel az epizódot.
-- [Kényszerített kerülőág](../../tmp/rc_motorless_detour1/summary.json):
+- Kényszerített kerülőág (`../../tmp/rc_motorless_detour1/summary.json`; hiányzó helyi artifact):
   két valódi Smac-terv teljes testellenőrzése, két külön kerülő; az első
   határidőre megszakadt, a második native action sikerült. Az eredeti cél felé
   visszatérő progress az ablak végéig nem igazolódott, ezért nem recovery-siker.
-- [Frontier/cancel/heartbeat próba](../../tmp/rc_motorless_frontier1/summary.json):
+- Frontier/cancel/heartbeat próba (`../../tmp/rc_motorless_frontier1/summary.json`; hiányzó helyi artifact):
   pozitív canonical javaslat, a testhez beljebb választott cél,
   cancel utáni nulla mozgás és heartbeat-expiry PASS.
-- Az explicit [MCAP Evidence Compiler](../../tmp/rc_stability_20261114_65kx8jpc/live1_evi.log)
+- Az explicit MCAP Evidence Compiler (`../../tmp/rc_stability_20261114_65kx8jpc/live1_evi.log`; hiányzó helyi artifact)
   COMPLETE eredményt adott, sértetlen forrással és 3724 üzenettel.
-  A [natív Replayer ténylegesen futott](../../tmp/rc_stability_20261114_65kx8jpc/live1_replay.log),
+  A natív Replayer ténylegesen futott (`../../tmp/rc_stability_20261114_65kx8jpc/live1_replay.log`; hiányzó helyi artifact),
   eredménye `CAPTURE_INCOMPLETE: replay core is incomplete`. Az 5 Hz-es
   behavior-capture nem tartalmaz teljes TickInputs/checkpoint sorozatot.
   Ez nem MATCH és nem MISMATCH.

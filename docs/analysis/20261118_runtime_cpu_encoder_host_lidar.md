@@ -1,5 +1,9 @@
 # Élő CPU-refaktor: encoder, host és LiDAR
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 2026-11-18. Az induló source `e835030`; munka közben a felhasználó
 `dc040e2` commitja már tartalmazta az encoder- és hostmódosításokat is.
 Agent commit/push nem történt. A vizsgálat és a további módosítás közvetlenül

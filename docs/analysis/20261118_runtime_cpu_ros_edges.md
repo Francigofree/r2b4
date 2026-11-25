@@ -1,5 +1,9 @@
 # CPU-refaktor: a két production ROS bridge executor-költsége
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 2026-11-18. Összehasonlítási alap: `722b151`. A munkafa induláskor tiszta volt.
 A két eredeti bridge eltett példányának Git blob hash-e egyezik a HEAD-del.
 A refaktor közvetlenül az aktuális munkafában készült.

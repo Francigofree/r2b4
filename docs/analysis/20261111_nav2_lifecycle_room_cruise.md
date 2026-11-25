@@ -1,5 +1,9 @@
 # Nav2 lifecycle, diagnosztika és Room Cruise — 2026-11-11
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 ## Megvalósítás és authority
 
 A meglévő Nav2 process-supervisor indítja és felügyeli a Planner Servert,
@@ -281,7 +285,7 @@ A mintavett sebességprofil CSV-je és önálló ábrája:
 `tmp/nav2_room_20261111.ffISVv/cruise_after_dds_fix/speed_profile.csv`,
 `tmp/nav2_room_20261111.ffISVv/cruise_after_dds_fix/motion_profile.png`.
 
-![Sebesség, távolság és ciklusidő; sárga: lokalizációs HOLD](../../tmp/nav2_room_20261111.ffISVv/cruise_after_dds_fix/motion_profile.png)
+Sebesség, távolság és ciklusidő; sárga: lokalizációs HOLD (`../../tmp/nav2_room_20261111.ffISVv/cruise_after_dds_fix/motion_profile.png`; hiányzó helyi artifact)
 
 ## Elsődleges külső források
 

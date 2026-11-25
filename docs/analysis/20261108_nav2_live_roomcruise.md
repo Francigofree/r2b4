@@ -1,5 +1,9 @@
 # Nav2 és Room Cruise élő ellenőrzés – 2026-11-08
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 Az aktuális fejlesztés a meglévő V3 / async contractot követi. A globális
 NAVIGATE az izolált Nav2 Planner Server javaslatát használja; a helyi
 footprint-ellenőrzés és a végső motor-authority a V3-ban marad. A Room Cruise

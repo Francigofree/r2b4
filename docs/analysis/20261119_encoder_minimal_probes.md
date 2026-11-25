@@ -1,5 +1,9 @@
 # Encoder: minimális production szondázás
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 A live encoder adatút csak a controlhoz szükséges measurement/lineage és
 kisméretű integrity/delivery szondákat továbbítja.
 

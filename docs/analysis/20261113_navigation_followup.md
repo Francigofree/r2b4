@@ -1,5 +1,9 @@
 # Room Cruise stabilizálás és életciklus — 2026-11-13, esti folytatás
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 Az operátor 18:56-os, 60 másodperces futása a megőrzött összehasonlítási alap:
 `runtime/captures/v3_20261113_185619_2767_capture.mcap`.
 Az új recovery fizikai javulása még nincs bizonyítva. Az egyetlen új mozgásos
@@ -24,7 +28,7 @@ nem ground truth. A tényleges costmap és a Nav2 út a saroknál ismételt
 collision-elutasítást mutat; a jó térképegyezés nem bizonyítja a terv
 kinematikai végrehajthatóságát. A mintavett costmap/út ábrája:
 
-![A golden futás costmapje és útjai](../../tmp/nav-stability-followup-2888b851/golden_costmap_paths.png)
+A golden futás costmapje és útjai (`../../tmp/nav-stability-followup-2888b851/golden_costmap_paths.png`; hiányzó helyi artifact)
 
 A controller naplójában a mission körül 18 collision abort és öt
 transform-hiba látszik; a végső action-hibák 106 (`NO_VALID_CONTROL`).

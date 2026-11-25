@@ -1,5 +1,9 @@
 # Room Cruise: rövid localization HOLD után felesleges újraindulás
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 ## Eredeti futás
 
 Capture: `runtime/captures/v3_20261118_211922_43703_capture.mcap`.

@@ -6,6 +6,11 @@
 
 **Authority:** layer/state ownership, safety, engedélyezett production adatél, időszemantika, replay és observation-alapszabályok továbbra is a `STRUKTURALIS_RETEGEK_V3.md` authorityja. Konkrét adapter, algoritmus, queue, CPU-affinity, processzszám és konfiguráció source-first kérdés.
 
+Olvasási térkép: [rétegcontract](STRUKTURALIS_RETEGEK_V3.md),
+[mai runtime/adatút](docs/V3_RUNTIME.md), [konfiguráció](docs/CONFIGURATION.md),
+[dokumentációs index](docs/README.md). A konkrét processz-elhelyezés leírása
+nem új normatív topológia.
+
 ## 1. V3 végrehajtási modell
 
 ```text

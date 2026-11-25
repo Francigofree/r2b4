@@ -8,6 +8,11 @@
 
 Konkrét algoritmus, tuningérték, queue-méret, fájlformátum, CLI/GUI és pillanatnyi hardver-evidence nem ennek a dokumentumnak a feladata.
 
+Olvasási térkép: [dokumentáció](docs/README.md), [mai V3 megvalósítás](docs/V3_RUNTIME.md),
+[aktív konfiguráció](docs/CONFIGURATION.md), [async elhelyezés](ASZINKRON_RUNTIME_CONTRACT_V3.md).
+A konkrét implementációs leltár és a történeti eredmények ezekből érhetők el;
+nem másolják vagy bővítik e contract authorityját.
+
 ## Authority — kérdéstípus szerint
 
 * **Architekturális ownership, réteghatár, control/safety authority és engedélyezett adatél:** ez a dokumentum.
@@ -154,9 +159,10 @@ A production LiDAR-clearance a `fizika.json` szerinti fizikai testkörvonaltól
 mért legkisebb euklideszi távolság, nem a LiDAR optikai középpontjától mért
 sugártávolság. A fizikai scan edge a LiDAR-extrinsic és a tengelyhez rögzített
 téglalap alapján számolja, `BODY_OUTLINE` mértékjelöléssel adja tovább; L12
-eltérő vagy hiányzó mértékalapot nem fogadhat el. A jelenlegi robot hivatalos
-STOP-clearance értéke 0,10 m a testtől; ennek konfigurációs authorityja a
-`layers.lidar_safety.minimum_clearance_m`. A Nav2 ugyanebből a feloldott
+eltérő vagy hiányzó mértékalapot nem fogadhat el. A STOP-clearance konfigurációs
+authorityja a `layers.lidar_safety.minimum_clearance_m`; az aktuális érték a
+[konfigurációs térképen](docs/CONFIGURATION.md) és az aktív configban található.
+A Nav2 ugyanebből a feloldott
 geometriából és legalább ekkora test-paddingből dolgozik. Fordulásnál L12
 mind a négy testoldalt ellenőrzi a kilendülő sarkok miatt. Korábbi capture
 replayje a rögzített korábbi mértékalapot és konfigurációt használja.
@@ -475,6 +481,10 @@ Temporal diagnosztikánál az állításhoz szükséges source revision és meas
 Nem kötelező általánosan: minden payload hash-e, schema registry, provenance graph, build fingerprint a control contractban, layerenkénti receipt/proof, minden belső üzenet round-trip tesztje vagy teljes fizikai szimulátor. Hash/checksum használható artifact-integrityhez, de nem lehet control input.
 
 ## 12. Kötelező, célzott tesztkapuk
+
+A konkrét gate/pack/release kiválasztás a [pytest policy](docs/PYTEST_POLICY.md)
+és a [canonical runner](v3/test_runner.py) feladata; itt a változás által érintett
+invariánsok bizonyítási scope-ja szerepel.
 
 Alapkapuk:
 

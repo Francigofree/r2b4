@@ -1,5 +1,9 @@
 # Room Cruise navigáció: 2026-11-03
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 A kért 120 másodperces élő elfogadás **nem teljesült**. Az első próbát 19,243 s
 acknowledged navigáció után public status-hiba, a később külön engedélyezett,
 végleges geometriájú próbát 14,680 s után heading-LOST zárta le. Mindkettő FULL
@@ -58,20 +62,20 @@ GOOD vagy DEGRADED maradt; a globális lokalizáció később LOST lett.
 ## Capture, replay és timing evidence
 
 Authority capture:
-[v3_20261103_221206_4415_capture.mcap](../../runtime/captures/v3_20261103_221206_4415_capture.mcap).
+v3_20261103_221206_4415_capture.mcap (`../../runtime/captures/v3_20261103_221206_4415_capture.mcap`; hiányzó helyi artifact).
 SHA256: `fee7d14c995a4f1d18a404028c92e697b03340cc5e7ba8abf69534527436f8f0`.
 **946 tick**, ID 0–945; monoton idő **1315492492381–1343140636394 ns**.
 FULL 50 Hz, sample/raw/replay evidence complete; required integrity-hiány nincs.
 
 Explicit MCAP Evidence Compiler:
-[/tmp evidence](/tmp/r2b4-roomcruise-20261103-221206.evidence),
+/tmp evidence (`/tmp/r2b4-roomcruise-20261103-221206.evidence`; hiányzó helyi artifact),
 `compiler_status=COMPLETE`, ugyanahhoz a source SHA256-hoz kötve.
 
 Explicit natív replay az egész capture-re: **MATCH**, L1–L12, 946 tick,
 mindkét futásban 946 offline motor-write, repeated trace match, első eltérés
 nincs. `verify-result`: **PASS**, checksum OK. Eredmények:
-[/tmp replay](/tmp/r2b4-roomcruise120-A8gI7T/replay_full_capture.json),
-[/tmp ellenőrzés](/tmp/r2b4-roomcruise120-A8gI7T/replay_verify.json).
+/tmp replay (`/tmp/r2b4-roomcruise120-A8gI7T/replay_full_capture.json`; hiányzó helyi artifact),
+/tmp ellenőrzés (`/tmp/r2b4-roomcruise120-A8gI7T/replay_verify.json`; hiányzó helyi artifact).
 A capture source-manifest nélküli; historical source-hash azonosságra nincs
 állítás. A replay a rögzített konfigurációra és erre a futásra érvényes.
 
@@ -94,9 +98,9 @@ source-bizonyíték nincs. Az affinity bekapcsolásának javító hatása nem m�
 a status ekkor is osztozna a capture/planner számára kijelölt magokon.
 
 Host preflight, terminal, utolsó státusz, compact megfigyelések és végső natív
-timing riport: [/tmp futási könyvtár](/tmp/r2b4-roomcruise120-A8gI7T).
+timing riport: /tmp futási könyvtár (`/tmp/r2b4-roomcruise120-A8gI7T`; hiányzó helyi artifact).
 Kiegészítő natív tick-összesítés:
-[semantic summary](/tmp/r2b4-roomcruise120-A8gI7T/native_semantic_summary.json).
+semantic summary (`/tmp/r2b4-roomcruise120-A8gI7T/native_semantic_summary.json`; hiányzó helyi artifact).
 
 ## A live után pontosított fizikai geometria
 
@@ -120,8 +124,8 @@ config-célteszt **9 passed**; geometria **35 passed**; LiDAR **19 passed**;
 a historical decoder-kiegészítés ellenőrzése **11 passed**.
 A teljes historical capture új, végleges source melletti replay-je is **MATCH**,
 `verify-result` **PASS**, változatlan 946 tick / L1–L12 scope-pal, eltérés nélkül:
-[final-source replay](/tmp/r2b4-roomcruise120-A8gI7T/final_source_replay.json),
-[ellenőrzés](/tmp/r2b4-roomcruise120-A8gI7T/final_source_replay_verify.json).
+final-source replay (`/tmp/r2b4-roomcruise120-A8gI7T/final_source_replay.json`; hiányzó helyi artifact),
+ellenőrzés (`/tmp/r2b4-roomcruise120-A8gI7T/final_source_replay_verify.json`; hiányzó helyi artifact).
 A decoder a historical konfiguráció hiányzó új geometria/extrinsic mezőit nullás
 régi szemantikával tölti ki; nem cseréli le a capture méreteit a jelenlegi robotéra.
 Ezek nem bizonyítják az új geometria élő helyességét.
@@ -152,14 +156,14 @@ az evidence-ből. A host utolsó státusza tick 559, yaw sigma **0,455355 rad**,
 relative age **3,906 s**, L6 továbbra is zero-output hold.
 
 Authority:
-[v3_20261103_222411_6570_capture.mcap](../../runtime/captures/v3_20261103_222411_6570_capture.mcap),
+v3_20261103_222411_6570_capture.mcap (`../../runtime/captures/v3_20261103_222411_6570_capture.mcap`; hiányzó helyi artifact),
 SHA256 `49e3603daee71e958bb72383a8c5a43b54ea4090162c01a6d2343ef0139ba83e`.
 **593 tick**, ID 0–592, **2041332301695–2059554617648 ns**;
 sample/raw/replay complete. Teljes natív replay **MATCH**, ismételt trace-match,
 első eltérés nincs, `verify-result` **PASS**:
-[replay](/tmp/r2b4-roomcruise120-final-jh9f_up5/replay_full_capture.json),
-[ellenőrzés](/tmp/r2b4-roomcruise120-final-jh9f_up5/replay_full_capture_verify.json),
-[boundary evidence](/tmp/r2b4-roomcruise120-final-jh9f_up5/native_semantic_summary.json).
+replay (`/tmp/r2b4-roomcruise120-final-jh9f_up5/replay_full_capture.json`; hiányzó helyi artifact),
+ellenőrzés (`/tmp/r2b4-roomcruise120-final-jh9f_up5/replay_full_capture_verify.json`; hiányzó helyi artifact),
+boundary evidence (`/tmp/r2b4-roomcruise120-final-jh9f_up5/native_semantic_summary.json`; hiányzó helyi artifact).
 
 Második session timing: periódus átlag/p95/p99/max **30,825 / 58,3 / 75,6 /
 83,358 ms**; control wall p99/max **55,2 / 66,688 ms**; L6 wall p99/max

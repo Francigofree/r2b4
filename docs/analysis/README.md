@@ -1,0 +1,38 @@
+# Dátumozott robotikai elemzések
+
+[Dokumentációs térkép](../README.md) · [Bizonyítási határok](../DEVELOPMENT.md)
+
+Konkrét futások és fejlesztési állapotok; az eredeti eredmények megmaradtak.
+A source/config/tuning, tesztszám, parancs és következő lépés az akkori
+időszakhoz kötött. Nem a mai production állapot vagy elfogadott roadmap.
+A runtime/tmp és külső artifactok elérhetősége nem garantált; hiányuk nem
+minősíti át az eredeti mérési állítást újonnan ellenőrzött bizonyítékká.
+
+| Idő / fájl | Téma |
+| --- | --- |
+| [20261119_encoder_minimal_probes](20261119_encoder_minimal_probes.md) | Encoder: minimális production szondázás |
+| [20261118_runtime_cpu_ros_edges](20261118_runtime_cpu_ros_edges.md) | CPU-refaktor: a két production ROS bridge executor-költsége |
+| [20261118_runtime_cpu_encoder_host_lidar](20261118_runtime_cpu_encoder_host_lidar.md) | Élő CPU-refaktor: encoder, host és LiDAR |
+| [20261118_room_cruise_localization_hold](20261118_room_cruise_localization_hold.md) | Room Cruise: rövid localization HOLD után felesleges újraindulás |
+| [20261118_encoder_stops_and_recovery](20261118_encoder_stops_and_recovery.md) | 2026-11-18: encoder-jelcsend, hibás nulla sebesség és recovery |
+| [20261117_capability_recovery](20261117_capability_recovery.md) | Szenzor- és Nav2-helyreállítás, 2026-11-17 |
+| [20261115_runtime_cpu_reuse](20261115_runtime_cpu_reuse.md) | Production runtime CPU: azonos számítások újrahasznosítása |
+| [20261115_room_cruise_motion_quality](20261115_room_cruise_motion_quality.md) | Szobacirkálás: sebesség és mozgásminőség — 2026-11-15 |
+| [20261115_navigation_simulator_stability](20261115_navigation_simulator_stability.md) | Navigációs stabilitás — 2026-11-15 |
+| [20261115_amr_room_cruise](20261115_amr_room_cruise.md) | Room Cruise: célfolytonosság és blokkoló napló-I/O |
+| [20261114_smac_mppi_room_cruise](20261114_smac_mppi_room_cruise.md) | Smac/MPPI Room Cruise — 2026-11-14 |
+| [20261114_rc_navigation_stability](20261114_rc_navigation_stability.md) | RC navigáció stabilizálása — 2026-11-14 |
+| [20261113_navigation_stability](20261113_navigation_stability.md) | Navigációs stabilitás — 2026-11-13 |
+| [20261113_navigation_followup](20261113_navigation_followup.md) | Room Cruise stabilizálás és életciklus — 2026-11-13, esti folytatás |
+| [20261111_nav2_lifecycle_room_cruise](20261111_nav2_lifecycle_room_cruise.md) | Nav2 lifecycle, diagnosztika és Room Cruise — 2026-11-11 |
+| [20261110_ros2_frontier_exploration](20261110_ros2_frontier_exploration.md) | ROS2 frontier exploration — 2026-11-10 |
+| [20261109_full_nav2_migration](20261109_full_nav2_migration.md) | Teljes Nav2 átállás — 2026-11-09 |
+| [20261108_slam_missing_returns](20261108_slam_missing_returns.md) | SLAM: hiányzó LiDAR-visszaverődések hibás illesztése — 2026-11-08 |
+| [20261108_nav2_live_roomcruise](20261108_nav2_live_roomcruise.md) | Nav2 és Room Cruise élő ellenőrzés – 2026-11-08 |
+| [20261107_amr_navigation_development](20261107_amr_navigation_development.md) | Pozícióbecslés, SLAM és Nav2 – 2026-11-07 |
+| [20261106_navigation_map](20261106_navigation_map.md) | Navigáció és térképi bizonytalanság – 2026-11-06 |
+| [20261105_motion_quality](20261105_motion_quality.md) | Room Cruise és 5 Hz-es 2D helyzetkép – 2026-11-05 |
+| [20261104_room_cruise_navigation_validation](20261104_room_cruise_navigation_validation.md) | Room Cruise navigációs validáció – 2026-11-04 |
+| [20261103_room_cruise_navigation_validation](20261103_room_cruise_navigation_validation.md) | Room Cruise navigáció: 2026-11-03 |
+| [20261016_room_cruise_start_failure](20261016_room_cruise_start_failure.md) | Room Cruise indítási hiba — 2026-10-16 20:43 |
+| [20261016_room_cruise_runs](20261016_room_cruise_runs.md) | Room Cruise: 2026-10-16 19:21 és 19:23 |

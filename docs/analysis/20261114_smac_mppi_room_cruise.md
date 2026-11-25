@@ -1,17 +1,21 @@
 # Smac/MPPI Room Cruise — 2026-11-14
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 A CPU- és Smac/MPPI-integráció elkészült, de a tartós önálló cirkálás célja
 **nem teljesült**. Egy engedélyezett `./r rc 60 c full` élő futás történt.
 A Nav2 lifecycle-readiness elvesztése és a timing-audit hibája után nem indult
 újabb élő futás. A későbbi javítások motormentes és szoftveres validációt kaptak.
 
 Az eredeti evidence a
-[v3_20261114_211600_6819_capture.mcap](../../runtime/captures/v3_20261114_211600_6819_capture.mcap).
+v3_20261114_211600_6819_capture.mcap (`../../runtime/captures/v3_20261114_211600_6819_capture.mcap`; hiányzó helyi artifact).
 SHA-256: `23076579a46db690c319370b7c065fdb3b27cc46ede5e59f4852c83a437262e4`.
-Az [elemzés és logkivágatok](../../tmp/nav2_mppi_20261114_sl3i878z/),
-a [számított mérőszámok](../../tmp/nav2_mppi_20261114_sl3i878z/run1_summary.json),
-az [útvonal és navigációs idővonal](../../tmp/nav2_mppi_20261114_sl3i878z/run1_navigation.png)
-és a [verifikált EVI-bundle](../../tmp/nav2_mppi_20261114_sl3i878z/run1.evidence/manifest.json)
+Az elemzés és logkivágatok (`../../tmp/nav2_mppi_20261114_sl3i878z/`; hiányzó helyi artifact),
+a számított mérőszámok (`../../tmp/nav2_mppi_20261114_sl3i878z/run1_summary.json`; hiányzó helyi artifact),
+az útvonal és navigációs idővonal (`../../tmp/nav2_mppi_20261114_sl3i878z/run1_navigation.png`; hiányzó helyi artifact)
+és a verifikált EVI-bundle (`../../tmp/nav2_mppi_20261114_sl3i878z/run1.evidence/manifest.json`; hiányzó helyi artifact)
 ugyanehhez az egy futáshoz tartoznak.
 
 Változások:

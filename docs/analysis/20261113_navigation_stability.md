@@ -1,5 +1,9 @@
 # Navigációs stabilitás — 2026-11-13
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 A heading történeti drift miatti tiltása javítva; a Nav2 Behavior Server
 integrálva és motorút nélküli ROS-próbával ellenőrizve. A fizikai elfogadás
 **nincs kész**: az első 30 s / 5 Hz room cruise kérés még mozgás előtt
@@ -64,7 +68,7 @@ egyaránt tartalmazhat; tiszta SLAM CPU-időnek nem nevezhető. A producer előt
 hatására kontrollált előtte/utána performance-állítás nincs, és a késési kiugrás
 **nem tekinthető megszüntetettnek**.
 
-![A mintavett pózok késési szakaszai](../../tmp/navigation_stability_20261113/cruise_1/slam_latency.png)
+A mintavett pózok késési szakaszai (`../../tmp/navigation_stability_20261113/cruise_1/slam_latency.png`; hiányzó helyi artifact)
 
 ## Recovery és az 5 Hz-es mérhetőség
 

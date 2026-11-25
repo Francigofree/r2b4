@@ -1,5 +1,9 @@
 # Teljes Nav2 átállás — 2026-11-09
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 ## Cél és végrehajtási határ
 
 A SLAM Toolbox térképet és map→odom transzformációt készít. A Nav2 Planner

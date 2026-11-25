@@ -1,0 +1,78 @@
+# Toolok és fejlesztői belépők
+
+[Dokumentációs térkép](README.md) · [launcher](R_LAUNCHER.md)
+
+Aktuális discovery: `./r tools`, `./r commands --json`,
+`./r help PARANCS`. A fájl jelenléte nem live bekötés vagy érvényes elfogadási
+kapu. Az alábbi térkép az owning entrypointokat mutatja; az argumentumokhoz a
+saját parser/source tartozik. A diagnosztikai név nem garantál motormentességet.
+
+## Elsődleges eszközök
+
+| Feladat | Forrás | Útmutató |
+| --- | --- | --- |
+| CLI/catalog/completion | [launcher_cli](../v3/launcher_cli.py), [host_cli](../v3/host_cli.py) | [r launcher](R_LAUNCHER.md) |
+| MCAP compiler/query/verify | [mcap_evidence](../tools/mcap_evidence/cli.py) | [EVI és replay](MCAP_EVIDENCE.md) |
+| Natív capture/replay | [replay](../v3/replay.py), [mcap_inspect](../v3/mcap_inspect.py) | [EVI és replay](MCAP_EVIDENCE.md) |
+| Evidence DIAG | [diag CLI](../tools/diag/cli.py), [registry](../tools/diag/registry.py) | [DIAG](DIAG.md) |
+| SLAM/Nav2 lifecycle és map save | [slam_toolbox](../tools/slam_toolbox.py), [nav2_planner](../tools/nav2_planner.py) | [ROS-leltár](ROS2_COMPONENTS.md) |
+| Teljes ROS virtual-device szimulátor | [navigation_simulator](../tools/navigation_simulator/__main__.py) | [r sim](LOCAL_NAVIGATION_SIMULATOR.md) |
+| Natív motion/roomcruise/autotuning | [motion](../tools/tuners/r2b4_motion_tuner.py), [roomcruise](../tools/tuners/r2b4_roomcruise_tuner.py), [autotuner](../tools/tuners/r2b4_navigation_autotuner.py) | [kísérletek](ROBOT_MOTION_EXPERIMENTS.md) |
+| Skill tanulás/próba | [learning_cli](../r2b4_orchestration/learning_cli.py) | [skillfejlesztés](SKILL_DEVELOPMENT.md) |
+| Tesztek | [test_runner](../v3/test_runner.py) | [pytest policy](PYTEST_POLICY.md) |
+| Speed Map plan/run/generate | [wheel_speed_calibration](../tools/wheel_speed_calibration.py) | [sebesség/PWM](SPEED_PATH_AND_RP1_PWM.md) |
+
+## Térkép, evidence és vizuális export
+
+| Eszköz | Scope |
+| --- | --- |
+| [atlas2d](../tools/atlas2d.py) | Verified EVI-ből történeti lokális 2D út és bounded LiDAR-return export |
+| [mcap50-to-map](../tools/mcap50-to-map.py) | Teljes 50 Hz-es MCAP offline occupancy/atlasz építés; nem live map-provider |
+| [r2b4_terkep](../tools/r2b4_terkep.py) | SLAM és tényleges Nav2 local costmap csak olvasó kép/export; cache/mentett map provenance külön |
+| [minimap_live](../tools/r2b4_minimap_live.py) | Passzív L4 ASCII nézet; nem parancsküldő |
+| [navigation_live_validation](../tools/navigation_live_validation.py) | A validation skill explicit offline acceptance mérése eredeti artifactokból |
+| [navigation_validation_planner](../tools/navigation_validation_planner.py) | Néhány captured pure planner request újraszámítása; nem teljes live session |
+| [capture_size_audit](../tools/r2b4_capture_size_audit.py) | Tárolt/projectált MCAP payloadméret-összevetés |
+| [capture_ab_gate](../tools/r2b4_capture_ab_gate.py) | Specifikus korábbi capture statikus/A–B ellenőrzés; nem a canonical pytest manifest helyettesítője |
+
+## Timing, I/O és hardverdiagnosztika
+
+A következő programok egy része csak olvas, más része saját véges sensor/runtime
+mérést készít. Indítás előtt az adott parser motor/runtime/ownership viselkedését
+kell ellenőrizni. Ebben a refaktorban egyik sem indult el.
+
+| Eszköz | Feladat |
+| --- | --- |
+| [cpu2](../tools/r2b4_cpu2.py) | Passzív egész-host CPU/scheduler profiler |
+| [phase_timing_report](../tools/v3_phase_timing_report.py) | Meglévő phase timing evidence kiírása |
+| [performance_audit](../tools/v3_performance_audit.py) | Affinity és leállítás utáni timing evidence |
+| [control_rootcause](../tools/r2b4_control_rootcause_diag.py), [live_control_rootcause](../tools/r2b4_live_control_rootcause_diag.py) | Specifikus teljes-runtime/control-loop diagnosztikák |
+| [imu_control_diag](../tools/r2b4_imu_control_diag.py), [periferial_control_diag](../tools/r2b4_periferial_control_diag.py) | IMU/encoder/LiDAR critical-path vizsgálat |
+| [lidar_l4_latency_probe](../tools/r2b4_lidar_l4_latency_probe.py) | Live LiDAR→L4 késleltetés; full Nav2 mellett az L4 mapping módját külön ellenőrizni kell |
+| [async_input_soak](../tools/r2b4_async_input_soak.py), [p0_async_acceptance](../tools/v3_p0_async_acceptance.py) | Konkrét async input/runtime fejlesztői próba |
+| [sensor_measurement](../tools/v3_sensor_measurement.py), [mcap_measurement](../tools/v3_mcap_measurement.py) | Véges zero-output szenzor/state vagy STOP-only capture mérés |
+| [encoder_ab_probe](../tools/v3_encoder_ab_probe.py) | Motor-output nélküli raw A/B encoder vizsgálat |
+| [nav2_navigation_probe](../tools/nav2_navigation_probe.py) | Motormentes valódi Nav2 integration, külön domain |
+| [voice_mic_test](../tools/r2b4_voice_mic_test.py) | Motormentes live mikrofon/HAL mérés |
+| [camera_test](../tools/v3_camera_test.py), [camera_calibrate](../tools/v3_camera_calibrate.py), [person_detection_test](../tools/v3_person_detection_test.py) | Maintenance/exclusive kamera-próbák és kalibráció; [owner gate](PERCEPTION_AND_VOICE.md) |
+
+## Egyéb fejlesztői eszközök
+
+- [skill_learning_probe](../tools/skill_learning_probe.py) és
+  [skill_observer_learning_probe](../tools/skill_observer_learning_probe.py):
+  scripted reasoninggel végzett motormentes mérés/javítás/reuse; nem valódi
+  modell-routing bizonyítás.
+- [validate_er2_p0](../tools/validate_er2_p0.py): célzott offline ER2-vizsgálat,
+  nem fizikai elfogadás.
+- [save.py](../tools/save.py): hosthoz kötött ZIP-backup segéd;
+  [gitre.py](../gitre.py): Git segéd. Nem runtime alrendszer.
+- [Agent software toolok](PUBLIC_ROBOT_SYSTEM.md#agent-és-fejlesztői-toolok):
+  a közös source/config/evidence/learning ownerek, bounded válaszokkal.
+- [Deploy](../deploy/): ROS/C++/solver/frontier build, RP1 telepítés és systemd;
+  [telepítési térkép](CONFIGURATION.md).
+
+A régi egyszeri távolságmérő shell-jegyzet
+[archív példaként](history/legacy_distance_measurement.txt) maradt meg;
+fix emberi referenciája és teljes-file első/utolsó pose összevetése nem általános
+kalibrációs eljárás. Friss capture-alapú méréshez a fenti source-bound eszközök
+hatókörét kell használni.

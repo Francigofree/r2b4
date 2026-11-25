@@ -1,5 +1,9 @@
 # Room Cruise navigációs validáció – 2026-11-04
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 A végleges, 120 másodperces AMR-szerű elfogadás **még nincs bizonyítva**.
 A jelenleg feldolgozott 120 s-célú futás **36,349 s** acknowledged navigáció után
 public status-frissességi hibával megszakadt. A robot canonical STOP és
@@ -45,7 +49,7 @@ ellenőrzése **38 passed**. A végső release gate/live eredmény még hozzáad
 ## A megszakadt 120 s-célú futás első hibás boundaryja
 
 Authority:
-[v3_20261104_163946_3573_capture.mcap](../../runtime/captures/v3_20261104_163946_3573_capture.mcap).
+v3_20261104_163946_3573_capture.mcap (`../../runtime/captures/v3_20261104_163946_3573_capture.mcap`; hiányzó helyi artifact).
 SHA256: `02bd8f403f30e74143246ef789b19811e90ad2dc7e3831fef086312332b1cf50`.
 Skill: `9f22e4435530407b9b8f9341a212c731`;
 command: `operator-roomcruise-1793806794697224049-3643`.
@@ -98,9 +102,9 @@ globális pozíció GOOD; a legutóbbi elfogadott relative interval kora 119,857
 A megállás első bizonyított oka itt nem a lokalizáció elvesztése.
 
 Ideiglenes offline eredmények:
-[összesítés](/tmp/r2b4-roomcruise120-5hz-7pxfaxxg/offline_summary.json),
-[ingress boundary](/tmp/r2b4-roomcruise120-5hz-7pxfaxxg/command_ingress_boundary.json),
-[EVI ellenőrzés](/tmp/r2b4-roomcruise120-5hz-7pxfaxxg/evi_verify.json).
+összesítés (`/tmp/r2b4-roomcruise120-5hz-7pxfaxxg/offline_summary.json`; hiányzó helyi artifact),
+ingress boundary (`/tmp/r2b4-roomcruise120-5hz-7pxfaxxg/command_ingress_boundary.json`; hiányzó helyi artifact),
+EVI ellenőrzés (`/tmp/r2b4-roomcruise120-5hz-7pxfaxxg/evi_verify.json`; hiányzó helyi artifact).
 Az eredeti MCAP a persistent authority; a `/tmp` exportok nem tartósak.
 
 Nem bizonyított még a teljes 120 s önálló navigáció, az ütközésmentesség és emberi

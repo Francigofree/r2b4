@@ -1,5 +1,8 @@
 # Élő navigációs mérés
 
+[Skillforrás](navigation_validation.py) · [SDK](../docs/ROBOT_SDK_AND_SKILLS.md) ·
+[Mai Nav2 út](../docs/NAV2_PLANNER.md)
+
 A `navigation_validation` kizárólag a befecskendezett aszinkron Robot SDK-t
 használja. Importálása és tesztje nem indít hardvert. A futtató előbb az aktuális
 canonical runtime-ot készíti elő `full`, 50 Hz-es capture-rel, majd az idle,

@@ -1,13 +1,17 @@
 # SLAM: hiányzó LiDAR-visszaverődések hibás illesztése — 2026-11-08
 
+> Történeti elemzés az itt megnevezett futásról/source-állapotról. Nem aktuális
+> üzemeltetési utasítás, nem új validáció; a korabeli tervek nem mai követelmények.
+> [Mai dokumentáció](../README.md) · [Elemzési mutató](README.md).
+
 Az új A/B felvételekben a jelentős mozgást a natív LiDAR és a helyi odometria egyaránt kimutatja, de a SLAM már a saját gráfjában erősen összenyomja az elmozdulást. A konkrét hibás határ a hiányzó visszaverődések `0.0` értéke a ROS `LaserScan` bemenetén: az installált Karto matcher ezeket érvényes illesztési pontként kezeli. Az eredeti scanek natív offline újrafeldolgozása az egyetlen `0 → NaN` változtatással jelentős javulást mutatott. Ez még nem élő elfogadási eredmény.
 
 ## Felvételek és térképek
 
 Kizárólag az alábbi új pár tartozik ehhez az elemzéshez:
 
-- A: [v3_20261108_173711_3055_capture.mcap](../../runtime/captures/v3_20261108_173711_3055_capture.mcap), [AB_A_STATIONARY.yaml](../../runtime/slam_toolbox/maps/AB_A_STATIONARY.yaml), azonos nevű `.pgm`, `.json`, `.data`, `.posegraph`.
-- B: [v3_20261108_173901_3055_capture.mcap](../../runtime/captures/v3_20261108_173901_3055_capture.mcap), [AB_B_ROOMCRUISE.yaml](../../runtime/slam_toolbox/maps/AB_B_ROOMCRUISE.yaml), azonos nevű kísérőfájlok.
+- A: v3_20261108_173711_3055_capture.mcap (`../../runtime/captures/v3_20261108_173711_3055_capture.mcap`; hiányzó helyi artifact), [AB_A_STATIONARY.yaml](../../runtime/slam_toolbox/maps/AB_A_STATIONARY.yaml), azonos nevű `.pgm`, `.json`, `.data`, `.posegraph`.
+- B: v3_20261108_173901_3055_capture.mcap (`../../runtime/captures/v3_20261108_173901_3055_capture.mcap`; hiányzó helyi artifact), [AB_B_ROOMCRUISE.yaml](../../runtime/slam_toolbox/maps/AB_B_ROOMCRUISE.yaml), azonos nevű kísérőfájlok.
 
 A PGM-ek veszteségmentes PNG-másolatai és az összehasonlító ábra ténylegesen meg lettek nézve. A térképek felbontása 0,05 m, origójuk eltér. Az origók alkalmazása után egy robusztus SE(2)-illesztés csak −1,06 cm / +2,00 cm / +0,024° maradékeltolást talált. Ez érzékenységi ellenőrzés, nem külső geometriai ground truth.
 
@@ -21,7 +25,7 @@ A PGM-ek veszteségmentes PNG-másolatai és az összehasonlító ábra tényleg
 
 B jobb felső szobakontúrján többszörös, eltolt falvonalak látszanak. Az illesztett összehasonlításban B 800 foglalt cellája A ismert területére esik; közülük 427 több mint 10 cm-re van A legközelebbi falcellájától. Az újonnan megfigyelt geometria és a tényleges térképhiba pusztán ebből nem választható teljesen külön.
 
-Evidence: [ábra](../../tmp/amr_review_20261108_jYfj9K/ab_map_comparison.png), [pixelmérések és illesztés](../../tmp/amr_review_20261108_jYfj9K/ab_map_quantitative.json).
+Evidence: ábra (`../../tmp/amr_review_20261108_jYfj9K/ab_map_comparison.png`; hiányzó helyi artifact), pixelmérések és illesztés (`../../tmp/amr_review_20261108_jYfj9K/ab_map_quantitative.json`; hiányzó helyi artifact).
 
 ## A mozgási és EKF-határ ellenőrzése
 
@@ -38,7 +42,7 @@ A B-felvétel 117 eredeti raw scanjéből 115 mérésidejű helyi pózhoz illesz
 
 Az előremeneti scanpárok medián iránykoszinusza 0,99976, LiDAR/L3 elmozdulásaránya 0,876. A különbség nem indokol automatikus kerékkalibrációt; a ~80%-os globális elmozduláshiányt viszont nem magyarázza. Nincs 180°-os tengelyfordulásra utaló eredmény. Az L3-ban 33/33 SLAM-korrekció elfogadott, NIS-elutasítás nincs; a map→odom eltolásváltozás 1,517 m.
 
-Evidence: [source verify](../../tmp/amr_review_20261108_jYfj9K/B_verify.json), [replay](../../tmp/amr_review_20261108_jYfj9K/B_replay.json), [scanpárok összegzése](../../tmp/amr_review_20261108_jYfj9K/B_motion_pair_summary.json), [páronkénti eredmények](../../tmp/amr_review_20261108_jYfj9K/B_motion_pair_results.json), [EKF-korrekciós határ](../../tmp/amr_review_20261108_jYfj9K/B_global_correction_review.json).
+Evidence: source verify (`../../tmp/amr_review_20261108_jYfj9K/B_verify.json`; hiányzó helyi artifact), replay (`../../tmp/amr_review_20261108_jYfj9K/B_replay.json`; hiányzó helyi artifact), scanpárok összegzése (`../../tmp/amr_review_20261108_jYfj9K/B_motion_pair_summary.json`; hiányzó helyi artifact), páronkénti eredmények (`../../tmp/amr_review_20261108_jYfj9K/B_motion_pair_results.json`; hiányzó helyi artifact), EKF-korrekciós határ (`../../tmp/amr_review_20261108_jYfj9K/B_global_correction_review.json`; hiányzó helyi artifact).
 
 ## Bizonyított SLAM-bemeneti hiba
 
@@ -51,7 +55,7 @@ Mindkét datasetben 720 bin/scan, 0,05 m minimumtávolság és −0,005 m szenzo
 
 Az installált Karto `GridIndexLookup` ellenőrzése szerint **minden ilyen nulla érvényes, azaz nem `INVALID_SCAN` lookupot kap**. A szűrt pontlistában ugyanakkor nincsenek szenzoreredeti pontok: a filtered/unfiltered pontút eltérése miatt a hibát nem zárja ki a szűrt geometria helyesnek látszó tartalma. A ROS-határon a hiányzó visszaverődést ezért nem szabad véges, nulla távolságú mérésként továbbadni.
 
-Evidence: [gráf/dataset összegzés és bemeneti SHA256-ok](../../tmp/amr_review_20261108_jYfj9K/posegraph/summary.json), [B bin/lookup mérések](../../tmp/amr_review_20261108_jYfj9K/posegraph/B_range_stats.csv), [A bin/lookup mérések](../../tmp/amr_review_20261108_jYfj9K/posegraph/A_range_stats.csv), [natív betöltő/mérő source](../../tmp/amr_review_20261108_jYfj9K/posegraph/dump_posegraph.cpp).
+Evidence: gráf/dataset összegzés és bemeneti SHA256-ok (`../../tmp/amr_review_20261108_jYfj9K/posegraph/summary.json`; hiányzó helyi artifact), B bin/lookup mérések (`../../tmp/amr_review_20261108_jYfj9K/posegraph/B_range_stats.csv`; hiányzó helyi artifact), A bin/lookup mérések (`../../tmp/amr_review_20261108_jYfj9K/posegraph/A_range_stats.csv`; hiányzó helyi artifact), natív betöltő/mérő source (`../../tmp/amr_review_20261108_jYfj9K/posegraph/dump_posegraph.cpp`; hiányzó helyi artifact).
 
 ## Offline ellenpróba és nyitott élő elfogadás
 
@@ -59,13 +63,13 @@ Azonos 43 B-scan és a productionból szerializált paraméterek két natív új
 
 Kizárólag a 11 307 hiányzó bin `0 → NaN` átírásával a korrigált nettó elmozdulás **0,393234 → 1,729147 m**, az úthossz **0,551296 → 2,109344 m** lett. A végső korrigált–odom XY-eltérés **1,529625 → 0,197111 m**. Ez a konkrét offline illesztési hiba és az adapterhelyi javítás hatásának bizonyítéka; nem a robot fizikai ground truth-ja vagy a későbbi élő futás eredménye.
 
-Evidence: [natív ellenpróba összegzése](../../tmp/amr_review_20261108_jYfj9K/posegraph/B_counterfactual_summary.json), [változatlan baseline](../../tmp/amr_review_20261108_jYfj9K/posegraph/B_zero_reprocess.csv), [NaN-ág](../../tmp/amr_review_20261108_jYfj9K/posegraph/B_nan_reprocess.csv).
+Evidence: natív ellenpróba összegzése (`../../tmp/amr_review_20261108_jYfj9K/posegraph/B_counterfactual_summary.json`; hiányzó helyi artifact), változatlan baseline (`../../tmp/amr_review_20261108_jYfj9K/posegraph/B_zero_reprocess.csv`; hiányzó helyi artifact), NaN-ág (`../../tmp/amr_review_20261108_jYfj9K/posegraph/B_nan_reprocess.csv`; hiányzó helyi artifact).
 
 A változatlan offline baseline a mentett B-térkép mind a 20 130 pixelét is
 pontosan reprodukálta, azonos origóval és 183 × 110 mérettel. A NaN-ágban
 helyreálltak a vékony falkontúrok; a foglalt cellák száma 1981-ről 638-ra
 változott. A cellaszám önmagában nem minőségmetrika.
-[Azonos bemeneti scanek térképei](../../tmp/amr_review_20261108_jYfj9K/posegraph/B_zero_vs_nan_maps.png).
+Azonos bemeneti scanek térképei (`../../tmp/amr_review_20261108_jYfj9K/posegraph/B_zero_vs_nan_maps.png`; hiányzó helyi artifact).
 
 ## Javítás és validáció
 
@@ -81,7 +85,7 @@ vagy motor-authority.
 
 ## Új élő próba és konkrét akadály
 
-Forrás: [v3_20261108_211302_11444_capture.mcap](../../runtime/captures/v3_20261108_211302_11444_capture.mcap),
+Forrás: v3_20261108_211302_11444_capture.mcap (`../../runtime/captures/v3_20261108_211302_11444_capture.mcap`; hiányzó helyi artifact),
 FULL 50 Hz. A motormentes readiness 40 mintája PASS: lokális translation,
 heading és globális pozíció végig GOOD, motor-output tiltott; a bemelegedés
 utáni legnagyobb L4 méréskor 173,394 ms, a scan sequence 59-et haladt.
@@ -121,9 +125,9 @@ helyi akadálytérkép tartós stabilitása továbbra sem bizonyított.** Elősz
 az encoder callback-bizonyíték hiányát kell tisztázni; további EKF/NIS vagy
 kerékskála-hangolást a mostani adatok nem indokolnak.
 
-Evidence: [readiness](../../tmp/amr_review_20261108_jYfj9K/live/readiness.json),
-[első hibás motor/encoder határ](../../tmp/amr_review_20261108_jYfj9K/live/terminal_encoder_boundary.json),
-[incident replay](../../tmp/amr_review_20261108_jYfj9K/live/incident_replay.json),
-[source verify](../../tmp/amr_review_20261108_jYfj9K/live/verify.json),
-[élő sentinel-bizonyíték](../../tmp/amr_review_20261108_jYfj9K/live/posegraph/sentinel_summary.json),
+Evidence: readiness (`../../tmp/amr_review_20261108_jYfj9K/live/readiness.json`; hiányzó helyi artifact),
+első hibás motor/encoder határ (`../../tmp/amr_review_20261108_jYfj9K/live/terminal_encoder_boundary.json`; hiányzó helyi artifact),
+incident replay (`../../tmp/amr_review_20261108_jYfj9K/live/incident_replay.json`; hiányzó helyi artifact),
+source verify (`../../tmp/amr_review_20261108_jYfj9K/live/verify.json`; hiányzó helyi artifact),
+élő sentinel-bizonyíték (`../../tmp/amr_review_20261108_jYfj9K/live/posegraph/sentinel_summary.json`; hiányzó helyi artifact),
 [mentett térkép](../../runtime/slam_toolbox/maps/SLAM_NAN_ABORT_20261108.yaml).
