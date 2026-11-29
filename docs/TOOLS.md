@@ -15,7 +15,7 @@ saját parser/source tartozik. A diagnosztikai név nem garantál motormentessé
 | MCAP inspect/query/verify | [mcap](../tools/mcap/cli.py) | [MCAP és replay](MCAP_EVIDENCE.md) |
 | Natív capture/replay | [replay](../v3/replay.py), [mcap_inspect](../v3/mcap_inspect.py) | [MCAP és replay](MCAP_EVIDENCE.md) |
 | Evidence DIAG | [diag CLI](../tools/diag/cli.py), [registry](../tools/diag/registry.py) | [DIAG](DIAG.md) |
-| SLAM/Nav2 lifecycle és map save | [slam_toolbox](../tools/slam_toolbox.py), [nav2_planner](../tools/nav2_planner.py) | [ROS-leltár](ROS2_COMPONENTS.md) |
+| SLAM/Nav2 lifecycle, map save/load | [slam_toolbox](../tools/slam_toolbox.py), [nav2_planner](../tools/nav2_planner.py) | [ROS-leltár](ROS2_COMPONENTS.md) |
 | Teljes ROS virtual-device szimulátor | [navigation_simulator](../tools/navigation_simulator/__main__.py) | [r sim](LOCAL_NAVIGATION_SIMULATOR.md) |
 | Natív motion/roomcruise/autotuning | [motion](../tools/tuners/r2b4_motion_tuner.py), [roomcruise](../tools/tuners/r2b4_roomcruise_tuner.py), [autotuner](../tools/tuners/r2b4_navigation_autotuner.py) | [kísérletek](ROBOT_MOTION_EXPERIMENTS.md) |
 | Skill tanulás/próba | [learning_cli](../r2b4_orchestration/learning_cli.py) | [skillfejlesztés](SKILL_DEVELOPMENT.md) |
@@ -26,8 +26,6 @@ saját parser/source tartozik. A diagnosztikai név nem garantál motormentessé
 
 | Eszköz | Scope |
 | --- | --- |
-| [atlas2d](../tools/atlas2d.py) | Verified MCAP-ből történeti lokális 2D út és bounded LiDAR-return export |
-| [mcap50-to-map](../tools/mcap50-to-map.py) | Teljes 50 Hz-es MCAP offline occupancy/atlasz építés; nem live map-provider |
 | [r2b4_terkep](../tools/r2b4_terkep.py) | SLAM és tényleges Nav2 local costmap csak olvasó kép/export; cache/mentett map provenance külön |
 | [minimap_live](../tools/r2b4_minimap_live.py) | Passzív L4 ASCII nézet; nem parancsküldő |
 | [navigation_live_validation](../tools/navigation_live_validation.py) | A validation skill explicit offline acceptance mérése eredeti artifactokból |

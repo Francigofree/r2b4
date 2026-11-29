@@ -23,7 +23,7 @@ completed L3 local odom ────────────────┘     
 | Bounded scan/odom/pose protokoll | [slam_toolbox_transport](../v3/adapters/slam_toolbox_transport.py) |
 | ROS scan/TF, pose-korreláció, lifecycle és mentés | [slam_toolbox_bridge](../v3/slam_toolbox_bridge.py) |
 | Elfogadott globális fix és map–odom viszony | [latest_lidar](../v3/adapters/latest_lidar.py), [L3](../v3/layers/l3_state_estimation.py) |
-| Host életciklus | [tools/slam_toolbox.py](../tools/slam_toolbox.py) |
+| Host életciklus, tartós map-id, mentés és következő indulás kiválasztása | [tools/slam_toolbox.py](../tools/slam_toolbox.py) |
 
 A ROS occupancy mapot Nav2 használja; a teljes map és posegraph nem kerül vissza
 a control interpreterbe. Teljes Nav2 módban a natív L4 mapping ki van kapcsolva.
@@ -65,9 +65,65 @@ stacket mozgáskérés nélkül. Még futó SLAM-sessionből:
 `./r slam save --output szoba_1`; ezután `./r sd`.
 Külön `./r slam start`/stop is elérhető; a runtime csak saját szolgáltatását zárja le.
 
-A mentés PGM/YAML occupancy, posegraph/data és lineage artifactokat készít a
-`runtime/slam_toolbox/maps/` alatt. Új boothoz nem történik automatikus map-load/
-alignment. A ROS lifecycle ACTIVE nem azonos L3 friss, elfogadott lokalizációjával.
+A mentés PGM/YAML occupancy, natív `.posegraph`/`.data` és `.json` lineage
+artifactokat készít a `runtime/slam_toolbox/maps/` alatt. A `map_id` a SLAM-futás
+kezdetén keletkező UUID, amely minden folytatott mentésben megmarad. A
+`map_revision` a mentett natív gráf/data tartalmi hash-e; az occupancy-export
+hash-e is ellenőrzött. Ez egyetlen kiválasztott térkép kezelése, nem térképadatbázis.
+
+## Mentett környezet használata új induláskor
+
+Leállított SLAM mellett, a V3/Nav2 fogyasztók leállítása után:
+
+```bash
+./r slam load --map szoba_1 --initial-pose 0 0 0
+./r slam status
+```
+
+A `load` ellenőrzi az artifactokat és tartósan kiválasztja a térképet a következő
+indulásokhoz (`active_map.json`); nem indít mozgást vagy ROS-t. A szokásos runtime
+indítás, illetve `r slam start` ezután a natív lokalizációs node-ot indítja. A hint
+`x, y, yaw` map-frame koordináta méterben/radiánban, közel az új boot valós helyéhez.
+A robot mozgatása után a hintet újra meg kell adni. Tetszőleges ismeretlen
+kezdőpozícióból történő globális keresés nincs implementálva.
+
+A térkép továbbépítéséhez ugyanígy, `--mode mapping` opcióval kell kiválasztani;
+a launcher ekkor az async node-ot és a natív `START_AT_GIVEN_POSE` visszatöltést
+használja. `r slam new` leállított SLAM mellett törli az indulási kiválasztást;
+a következő indulás új térképazonosságot kap. A régi mentések megmaradnak.
+Lokalizációs módban a natív node nem támogat gráfmentést: a kiválasztott gráf már
+tartós. Mapping módban a `r slam save` új, felül nem írt mentést készít. A mentés
+nem cseréli le automatikusan az indulási kiválasztást.
+
+Korábbi, e repo SLAM-mentőjével készített natív mentés első `load`-ja egyszer
+map-id-t és hash-eket ad a meglévő `.json` lineage-hez. Az ATLAS exportjai nem
+betölthetők. Hiányzó/módosult asset vagy hibás kiválasztás hiba; nincs új üres
+mapre történő csendes visszaesés.
+
+A bridge ACTIVE után `DeserializePoseGraph`-ot kér, és az első scan előtt
+nemüres `/map`-et vár. A telepített Jazzy interfész válasza üres, ezért a service
+sikere önmagában nem betöltési bizonyíték. Friss, scanhez korrelált pose és a V3
+L3 elfogadása szükséges a használható lokalizációhoz. A teljes térkép és a
+posegraph továbbra sem kerül be a control interpreterbe.
+
+## Szemantikus memória és kivezetés
+
+A [SpatialService](../r2b4_orchestration/spatial_service.py) a felügyelt bridge
+státuszát a futás completed odometriájával és az L3 elfogadott fixével kapcsolja
+össze. A tartós fix helyek csak azonos map-id, változatlan mentett gráfverzió,
+lokalizációs mód és friss, jó lokális/globális minőség mellett minősíthetők
+aktuálisnak. Az eredeti tanítás idejét nem írja át. A személyek és objektumok
+mérési lejárata nem változik. Lásd [publikus memória](PUBLIC_ROBOT_SYSTEM.md).
+
+Az ATLAS parser, viewpoint API, saját occupancy/frontier worker, `atlas2d` és
+`mcap50-to-map` kivezetve. A survey skill canonical bejárása megmarad. A ROS
+geometria SLAM/Nav2 tulajdon; a frontier-javaslatot továbbra is explore_lite adja.
+Az offline mérési forrás az eredeti MCAP; a DIAG, Replay, Simulator és a passzív
+ROS-kép/export megmarad. Új SLAM, geometriai framework vagy agent-workflow nincs.
+
+Az upstream Jazzy [lokalizációs node](https://github.com/SteveMacenski/slam_toolbox/blob/jazzy/src/slam_toolbox_localization.cpp)
+és [visszatöltési interfész](https://github.com/SteveMacenski/slam_toolbox/blob/jazzy/srv/DeserializePoseGraph.srv)
+alapján a meglévő natív képességet adaptáljuk; új dependency nem került be.
 
 ## Ellenőrzési határ
 
@@ -76,6 +132,7 @@ Kapcsolódó tesztek: [bridge](../tests/packs/feature/test_v3_slam_toolbox_bridg
 [covariance](../tests/packs/feature/test_v3_slam_pose_covariance.py),
 [CLI](../tests/packs/feature/test_slam_toolbox_cli.py). A konkrét régi
 [missing-return mérés](analysis/20261108_slam_missing_returns.md) történeti evidencia.
-Ebben a dokumentációs refaktorban ROS-t, hardvert, loop closure-t vagy fizikai
-lokalizációs pontosságot nem validáltunk újra. Natív [replay](MCAP_EVIDENCE.md)
+A motormentes mentés–új processz–visszatöltés szimuláció és a célzott
+memória-restart tesztek szoftveres evidence-et adnak. A fizikai lokalizációs
+pontosságot, az ismeretlen kezdőhely felismerését és a hosszú üzemet nem bizonyítják. Natív [replay](MCAP_EVIDENCE.md)
 a rögzített completionökkel fut; a SLAM algoritmust nem indítja újra.

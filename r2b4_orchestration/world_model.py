@@ -171,8 +171,11 @@ class ValidityScope:
     frame_id: str | None = None
     runtime_pid: int | None = None
     map_revision: int | str | None = None
+    map_id: str | None = None
 
     def __post_init__(self) -> None:
+        if self.map_id is not None:
+            object.__setattr__(self, "map_id", _text(self.map_id, "map_id"))
         if self.frame_id is not None:
             object.__setattr__(self, "frame_id", _text(self.frame_id, "frame_id"))
         if self.runtime_pid is not None and _integer(self.runtime_pid, "runtime_pid") == 0:

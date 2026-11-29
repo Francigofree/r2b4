@@ -318,29 +318,20 @@ def _tick_measurements(bundle, phases):
 def _spatial(skill, binding_ok):
     before, after = (_dict(skill.get(name)) for name in ("spatial_before", "spatial_after"))
     coverage = after.get("coverage", [])
-    frontiers = after.get("frontier_indexes", [])
     coverage = coverage if isinstance(coverage, list) else []
-    frontiers = frontiers if isinstance(frontiers, list) else []
-    unsafe = any(_dict(row).get("motion_authority") is not False for row in coverage + frontiers)
+    unsafe = any(_dict(row).get("motion_authority") is not False for row in coverage)
     stats = {"before_coverage_count": len(before.get("coverage", [])), "after_coverage_count": len(coverage),
-             "frontier_index_count": len(frontiers), "coverage_truncated": after.get("coverage_truncated"),
-             "frontiers_truncated": after.get("frontiers_truncated"),
+             "coverage_truncated": after.get("coverage_truncated"),
              "source": "TERMINAL_SKILL_RESULT_HASH" if binding_ok else "UNBOUND_SUPPLIED_SKILL_RESULT"}
-    indexes_valid = all(_dict(row).get("current_alignment") is None and len(_dict(row).get("candidates", [])) <= 64
-                        and isinstance(_dict(row).get("occupancy_sha256"), str) for row in frontiers)
     return {
         "spatial_history_observation": _feature("FAIL" if binding_ok and unsafe else "PASS" if binding_ok and coverage else "NOT_EXERCISED",
             "The source-bound skill observed historical coverage without positive motion authority.", metrics=stats,
             limits=("A before/after read in one host session does not prove persistence across a host restart.",)),
-        "atlas_frontier_observation": _feature("FAIL" if binding_ok and frontiers and (unsafe or not indexes_valid)
-            else "PASS" if binding_ok and frontiers else "NOT_EXERCISED",
-            "Observed bounded atlas frontier indexes retain asset identity and no current alignment/motion authority.", metrics=stats,
-            limits=("Historical frontiers do not establish robot-to-atlas alignment or validate physical frontier locations.",)),
         "spatial_restart_persistence": _feature("NOT_EXERCISED", "Persistence requires a separately recorded host restart and restored source identities."),
         "strategic_explore": _feature("PASS" if binding_ok and any(_dict(p).get("name") == "strategic_explore"
             and _dict(p).get("lifecycle") == "COMPLETED" for p in skill.get("phases", [])) else "NOT_EXERCISED",
             "A source-bound strategic_explore phase completed through the canonical behavior lifecycle.",
-            limits=("No current qualified place coordinates means no strategy motion test; historical atlas coordinates cannot substitute.",)),
+            limits=("No current qualified place coordinates means no strategy motion test; historical coordinates cannot substitute.",)),
     }
 
 

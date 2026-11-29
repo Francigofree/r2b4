@@ -29,6 +29,8 @@ EXPLORE a production frontier/coverage/recovery ágra jut.
 ./r sim doctor
 ./r sim simulate --scenario room
 ./r sim simulate --scenario corridor
+./r sim simulate --scenario room --save-map --output tmp/map_build
+./r sim simulate --scenario room --restore-map tmp/map_build/run/slam_map --initial-pose 0 0 0 --output tmp/map_restore
 ./r sim simulate --scenario docs/examples/local_navigation_fault.json
 ./r sim analyze CAPTURE.mcap
 ./r sim analyze CAPTURE.mcap --summary-only
@@ -39,6 +41,11 @@ EXPLORE a production frontier/coverage/recovery ágra jut.
 ./r sim watch --baseline REGI/result.json --max-runs 20
 ./r sim stress --scenario explore --repeat 10
 ```
+
+A `--save-map` virtuális STOP után, az owned ROS stack leállítása előtt menti
+a natív gráfot és a hash-ellenőrzött map-id-t. A `--restore-map` külön új ROS/V3
+futásban, ugyanazt a production bridge-et használva lokalizál; `--slam-mode mapping`
+a továbbépítés. Nincs ingyenes globális fix vagy fizikai motor-output.
 
 Az `--output` új könyvtár; default egyedi `tmp/nav_sim_*`.
 A `simulate` véges futás, `fault` annak aliasa. A pontos opciók:

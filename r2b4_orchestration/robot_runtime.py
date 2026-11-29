@@ -44,7 +44,7 @@ QUERIES = frozenset({"world.query", "spatial.query"})
 ACTIONS = frozenset({"world.observe", "behavior.room_cruise", "behavior.follow_person",
                      "behavior.search_person", "behavior.search_any_person", "behavior.start", "behavior.cancel",
                      "brain.submit", "brain.adopt", "brain.fail", "brain.cancel", "person.teach",
-                     "person.validate_target", "spatial.load_atlas", "spatial.teach_place"})
+                     "person.validate_target", "spatial.teach_place"})
 SKILL_ACTIONS = frozenset({"skill.create", "skill.update", "skill.test", "skill.run", "skill.stop", "skill.revoke",
                            "skill.status", "skill.source"})
 SKILL_READS = frozenset({"skill.list"})
@@ -730,10 +730,12 @@ class PublicRobotRuntime:
                     break
 
     def ingest_status(self, status: Mapping[str, object], *, runtime_pid: object = None,
-                      vision_status: Mapping[str, object] | None = None) -> None:
+                      vision_status: Mapping[str, object] | None = None,
+                      slam_status: Mapping[str, object] | None = None) -> None:
         """Consume completed status; preserve source times, frame and session."""
-        self.spatial.completed_status(status, runtime_pid=runtime_pid)
-        self.projector.completed_status(status, runtime_pid=runtime_pid, vision_status=vision_status)
+        self.spatial.completed_status(status, runtime_pid=runtime_pid, slam_status=slam_status)
+        self.projector.completed_status(status, runtime_pid=runtime_pid, vision_status=vision_status,
+                                       persistent_map=self.spatial.persistent_map)
         self.spatial.sync_world()
 
     def poll(self) -> None:
@@ -753,9 +755,13 @@ class PublicRobotRuntime:
                 vision_status = self.interface.read("camera.status")
             except (RuntimeError, OSError, ValueError, KeyError):
                 pass
+        slam_status = None
+        if self.root is not None and isinstance(status, Mapping):
+            from tools.slam_toolbox import status as read_slam_status
+            slam_status = read_slam_status(self.root)
         with self._state_lock:
             if isinstance(status, Mapping):
-                self.ingest_status(status, runtime_pid=runtime_pid, vision_status=vision_status)
+                self.ingest_status(status, runtime_pid=runtime_pid, vision_status=vision_status, slam_status=slam_status)
             else:
                 self.person_identity.invalidate("PERSON_RUNTIME_UNAVAILABLE")
         # No host lock around execution/waits: STOP must revoke STARTING too.
@@ -1079,59 +1085,10 @@ class PublicRobotRuntime:
             return result
         if action.startswith("skill."):
             return self._execute_skill(action, params)
-        if action == "spatial.load_atlas":
-            if set(params) != {"path"} or not isinstance(params["path"], str) or not 0 < len(params["path"]) <= 4096:
-                raise ValueError("spatial.load_atlas requires an explicit metadata path")
-            reference = self.spatial.load_atlas_reference(params["path"])
-            saved = self._persist(force=True)
-            result = {"status": "LOADED", **reference.to_jsonable(),
-                      "durability": "SAVED" if saved else "MEMORY_ONLY"}
-            self._queue_evidence("atlas_reference_loaded", result)
-            return result
         if action == "spatial.teach_place":
-            from .world_model import _text
-            if set(params) != {"entity_id", "name", "map_id", "viewpoint_id", "request_id"}:
-                raise ValueError("spatial.teach_place requires entity, name, map, viewpoint and human request")
-            params = {key: _text(value, key, 96 if key == "name" else 256) for key, value in params.items()}
-            viewpoints = self.spatial.query(SpatialQuery(kind="viewpoints", entity_id=params["map_id"], limit=64)).viewpoints
-            point = next((point for point in viewpoints if point.map_id == params["map_id"]
-                          and point.viewpoint_id == params["viewpoint_id"]), None)
-            if point is None:
-                raise ValueError("ATLAS_VIEWPOINT_UNAVAILABLE")
-            now = self.clock_ns()
-            with self._state_lock:
-                previous = self.world.read(params["entity_id"], "atlas_place")
-                value = {key: params[key] for key in ("name", "map_id", "viewpoint_id", "request_id")}
-                value.update(map_revision=point.map_revision, motion_authority=False, taught_by="HUMAN")
-                # Reuse the bounded semantic facts/history, including restored
-                # history. Replaying an older request must not undo a later
-                # teaching or assign the same human request to another place.
-                observations = [fact.observation for fact in self.world.snapshot().facts.values()]
-                observations.extend(event.observation for event in self.world.history() if event.accepted)
-                duplicate = False
-                for observation in observations:
-                    if (observation is None or observation.attribute != "atlas_place"
-                            or observation.source != "place_teaching:HUMAN"
-                            or not isinstance(observation.value, Mapping)
-                            or observation.value.get("request_id") != params["request_id"]):
-                        continue
-                    if observation.entity_id != params["entity_id"] or dict(observation.value) != value:
-                        raise ValueError("PLACE_TEACHING_REQUEST_CONFLICT")
-                    duplicate = True
-                superseded = duplicate and previous.value != value
-                if not duplicate:
-                    event = self.world.observe(params["entity_id"], "atlas_place", value,
-                        domain="room_topology", measurement_time_ns=now, confidence=1,
-                        source="place_teaching:HUMAN", lineage=(f"human:{params['request_id']}",
-                            f"atlas:{point.map_id}:{point.map_revision}", f"viewpoint:{point.viewpoint_id}"))
-                    if not event.accepted:
-                        raise ValueError("PLACE_TEACHING_REJECTED:" + event.reason)
-                self.spatial.sync_world()
-            saved = self._persist(force=True)
-            result = {"status": "TAUGHT", "entity_id": params["entity_id"], **value,
-                      "duplicate": duplicate, "superseded": superseded,
-                      "durability": "SAVED" if saved else "MEMORY_ONLY"}
-            self._queue_evidence("atlas_place_taught", result)
+            result = self.spatial.teach_place(**params)
+            result["durability"] = "SAVED" if self._persist(force=True) else "MEMORY_ONLY"
+            self._queue_evidence("map_place_taught", result)
             return result
         if action in {"person.teach", "person.validate_target"}:
             runtime, status, vision = self._person_context()
@@ -1246,7 +1203,7 @@ class PublicRobotInterfaceAdapter:
                        "available": True, "ready": True, "owner": "host",
                        "reason": "V3_INDEPENDENT_PUBLIC_STATE" if name in READS | QUERIES or name == "world.observe"
                        else "HOST_KNOWLEDGE_UPDATE" if name in {"person.teach", "person.validate_target",
-                                                               "spatial.load_atlas", "spatial.teach_place"}
+                                                               "spatial.teach_place"}
                        else "CANONICAL_V3_EXECUTION",}
                 for name in self.capability_names}
         for name, item in result.items():

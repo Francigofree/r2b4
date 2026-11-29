@@ -12,7 +12,7 @@ implementáció, nem architekturális előírás.
 
 | Komponens | Jelenlegi szerep | Közvetlen source/config |
 | --- | --- | --- |
-| SLAM Toolbox `async_slam_toolbox_node` | Online mapping, occupancy map és scanhez kötött globális pose | [launcher](../tools/slam_toolbox.py), [paraméterek](../conf/slam_toolbox.yaml) |
+| SLAM Toolbox `async_slam_toolbox_node` / `localization_slam_toolbox_node` | Online/folytatott mapping vagy mentett posegraph lokalizáció, occupancy map és scanhez kötött globális pose | [launcher](../tools/slam_toolbox.py), [paraméterek](../conf/slam_toolbox.yaml) |
 | Karto + Ceres solver plugin | SLAM scan matching/posegraph optimalizálás; saját overlay a solver szálkorlátjához | [build](../deploy/build_slam_toolbox_solver.sh), [patch](../deploy/slam_toolbox-solver-thread-limit.patch) |
 | `v3.slam_toolbox_bridge` | Native scan/odom ↔ ROS LaserScan/TF/pose, map mentés és lineage | [bridge](../v3/slam_toolbox_bridge.py), [transport](../v3/adapters/slam_toolbox_transport.py) |
 | `nav2_planner/planner_server` | `nav2_smac_planner::SmacPlanner2D` globális útjavaslat | [Nav2 YAML](../conf/nav2_planner.yaml), [indítóparancsok](../tools/nav2_planner.py) |
@@ -54,7 +54,7 @@ indított production node-ok.
 | --- | --- |
 | `/r2b4/slam/scan`, `r2b4_laser` | Fizikai scan midpoint-idővel, feloldott extrinsicből |
 | `/r2b4/odom`, `R2B4_ODOM_LOCAL` | Completed L3 lokális odometria; nem visszacsatolt globális pose |
-| `/map`, `R2B4_BOOT_ROBOT_MAP` | Az adott SLAM/runtime-session térképe; nem tartós, új boothoz automatikusan illesztett referencia |
+| `/map`, `R2B4_BOOT_ROBOT_MAP` | Futási frame; a tartós geometria külön `map_id`/mentett gráfverzióval kapcsolódik, friss lokalizáció után |
 | `base_link` és TF | Robotbázis, odom és map kapcsolata; a név önmagában nem frissességbizonyíték |
 | `/r2b4/nav2/cmd_vel` | Controller/behavior stamped velocity; a bridge fogyasztja, közvetlen motorbekötése nincs |
 | Global/local costmap topicok | ROS-ownerek és frontier/coverage/recovery fogyasztók; teljes grid nem control input |

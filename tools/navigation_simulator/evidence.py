@@ -47,9 +47,11 @@ def source_snapshot(root):
                      "runtime/deps/nav2-planner/lib/libmppi_controller.so",
                      "runtime/deps/nav2-planner/lib/libmppi_critics.so",
                      "runtime/deps/slam-toolbox/lib/libasync_slam_toolbox.so",
+                     "runtime/deps/slam-toolbox/lib/liblocalization_slam_toolbox.so",
                      "runtime/deps/nav2-planner/lib/nav2_controller/controller_server",
                      "runtime/deps/nav2-planner/lib/nav2_planner/planner_server",
                      "runtime/deps/slam-toolbox/lib/slam_toolbox/async_slam_toolbox_node",
+                     "runtime/deps/slam-toolbox/lib/slam_toolbox/localization_slam_toolbox_node",
                      "runtime/deps/frontier-exploration/lib/explore_lite/explore"):
         if (root/relative).is_file():
             paths.add(relative)

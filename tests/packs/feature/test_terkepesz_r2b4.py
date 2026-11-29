@@ -1,8 +1,6 @@
 import asyncio
 from pathlib import Path
-import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import terkepesz_r2b4 as m
+from robot_skills import terkepesz_r2b4 as m
 
 class FakeRobot:
     root = Path('/not-real')
@@ -65,12 +63,6 @@ def test_stationary_evidence_is_not_automatic_keyframe():
     assert result['stationary_samples'] >= 2
     assert not result['keyframe_candidate']
 
-def test_build_needs_real_finalized_mcap():
-    robot = FakeRobot()
-    result = asyncio.run(m.run(robot, mode='build', capture_path='/missing/f.mcap'))
-    assert result['status'] == 'FAILED'
-    assert result['reason'] in {'CANONICAL_MAP_TOOL_MISSING', 'FINALIZED_MCAP_REQUIRED'}
-
 def test_survey_numeric_bounds():
     robot = FakeRobot()
     try:
@@ -79,30 +71,3 @@ def test_survey_numeric_bounds():
         assert 'duration_s' in str(exc)
     else:
         raise AssertionError('must reject nan')
-
-def test_build_success_and_atlas_import(tmp_path):
-    root = tmp_path / 'r2b4'
-    tool = root / 'tools' / 'mcap50-to-map.py'
-    tool.parent.mkdir(parents=True)
-    tool.write_text('''import json, sys\nfrom pathlib import Path\nout=Path(sys.argv[sys.argv.index("--output")+1]);out.mkdir(parents=True)\n(out/"report.json").write_text(json.dumps({"schema":"R2B4_GLOBAL_MAP_BUILD_V2","evidence_gate":{"strict_zero_loss":True},"stationary":{"usable_keyframes":3},"pose_graph":{"edge_count":2},"map":{"observed_area_m2":4.25}}))\n(out/"atlas_reference.json").write_text(json.dumps({"schema":"R2B4_ATLAS_REFERENCE_V1","map_id":"atlas:test"}))\n''')
-    capture = root / 'runtime' / 'captures' / 'test.mcap'
-    capture.parent.mkdir(parents=True)
-    capture.write_bytes(b'dummy')
-    class ImportRobot(FakeRobot):
-        root = root if False else None
-        async def call(self, name, **parameters):
-            self.calls.append((name, parameters))
-            if name == 'spatial.load_atlas':
-                return {'status': 'LOADED'}
-            if name == 'hri.report':
-                return {'status': 'RECORDED'}
-            raise AssertionError(name)
-    robot = ImportRobot()
-    robot.root = root
-    result = asyncio.run(m.run(robot, mode='build', capture_path=str(capture)))
-    assert result['status'] == 'MAP_BUILT'
-    assert result['atlas_registered']
-    assert result['keyframes'] == 3
-    assert result['observed_area_m2'] == 4.25
-    assert result['live_navigation_map'] is False
-    assert (capture.with_name('test_global_map') / 'report.json').exists()

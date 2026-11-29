@@ -1,8 +1,7 @@
 """Finite place exploration through the existing internal behavior action port.
 
 Persistent coverage orders places; only independently current Spatial locations
-can supply NAVIGATE coordinates. Historical atlas frontiers remain knowledge
-until the localization owner provides a real current alignment.
+can supply NAVIGATE coordinates. Geometry and frontiers belong to SLAM/Nav2.
 """
 from __future__ import annotations
 
@@ -73,10 +72,12 @@ class StrategicExplore:
                 location, observation = fact.location, fact.observation
                 scope = observation.validity_scope if observation is not None else None
                 if (fact.attribute == "location" and fact.freshness == "FRESH"
-                        and observation.clock_epoch == self._proposal_epoch
+                        and (observation.clock_epoch == self._proposal_epoch
+                             or scope is not None and scope.map_id is not None)
                         and location is not None and location.frame_id in {"R2B4_BOOT_ROBOT_MAP", "R2B4_ODOM_LOCAL"}
                         and location.x_m is not None and location.y_m is not None
-                        and scope is not None and scope.runtime_pid == self._context[0]
+                        and scope is not None and (scope.runtime_pid == self._context[0]
+                            or scope.map_id is not None and scope.runtime_pid is None)
                         and scope.frame_id == location.frame_id):
                     locations[entity.entity_id] = fact
         return locations, result
@@ -127,13 +128,16 @@ class StrategicExplore:
         locations, proposal = self._locations(robot)
         names = sorted(locations) if requested is None else list(dict.fromkeys(requested))
         if not names or any(name not in locations for name in names):
-            return BehaviorUpdate(BehaviorLifecycle.FAILED, "CURRENT_PLACE_LOCATIONS_REQUIRED:ATLAS_ALIGNMENT_UNAVAILABLE")
+            return BehaviorUpdate(BehaviorLifecycle.FAILED, "CURRENT_PLACE_LOCATIONS_REQUIRED")
         coverage = robot.spatial_query(SpatialQuery(kind="coverage", limit=64))
         history = {}
         for item in coverage.coverage:
             # A semantic place may retain visit history across robot runs.
             # Its old coordinates and monotonic clock never become current.
-            history[item.entity_id] = item
+            place = locations.get(item.entity_id)
+            scope = place.observation.validity_scope if place is not None else None
+            if scope is None or scope.map_id is None or item.map_id == scope.map_id:
+                history[item.entity_id] = item
         now = self.clock_ns()
         names = [name for name in names if name not in history
                  or history[name].source_clock_epoch != proposal.clock_epoch
@@ -180,6 +184,6 @@ class StrategicExplore:
             return BehaviorUpdate(BehaviorLifecycle.FAILED, "STRATEGIC_TARGET_EXHAUSTED", result=self._result("FAILED"))
         if status.get("safety_decision") != "ALLOW" and status.get("safety_reason") != "NOT_ACTIVE":
             return BehaviorUpdate(BehaviorLifecycle.FAILED, "STRATEGIC_SAFETY_STOP", result=self._result("FAILED"))
-        # Planner HOLD, changed atlas indexes and new place observations do not
+        # Planner HOLD and new place observations do not
         # change this finite command's identity or its existing heartbeat owner.
         return BehaviorUpdate(BehaviorLifecycle.ACTIVE, "STRATEGIC_TARGET_ACTIVE", result=self._result())

@@ -38,7 +38,8 @@ class VirtualMotorSink:
 
 
 class Stack:
-    def __init__(self, root, output, resolved, domain, overlay):
+    def __init__(self, root, output, resolved, domain, overlay, *, restore_map=None,
+                 initial_pose=None, slam_mode="mapping"):
         if type(domain) is not int or not 0 <= domain <= 232 or domain == 74:
             raise ValueError("simulation requires an isolated ROS domain other than live domain 74")
         self.root, self.output, self.resolved, self.domain = root, output, resolved, domain
@@ -80,6 +81,30 @@ class Stack:
             slam_bridge=([str(slam["prefix"]/"bin/python"), "-m", "v3.slam_toolbox_bridge",
                           "--socket", str(output/"slam.sock"), "--status-path", str(output/"slam_status.json"),
                           "--output-dir", str(output), "--maximum-pose-age-ns", str(resolved.lidar.global_pose_max_age_ns)], slam_env))
+        if restore_map is not None:
+            from tools.slam_toolbox import read_map
+            metadata = read_map(Path(restore_map))
+            if (initial_pose is None or len(initial_pose) != 3
+                    or any(type(v) not in (int, float) or not math.isfinite(v) for v in initial_pose)
+                    or slam_mode not in {"localization", "mapping"}):
+                raise ValueError("restoring a simulation map requires mode and three finite pose hints")
+            command = self.commands["slam"][0]
+            if slam_mode == "localization":
+                command[0] = str(slam["prefix"]/"lib/slam_toolbox/localization_slam_toolbox_node")
+            command.extend(["-p", "mode:="+slam_mode])
+            self.commands["slam_bridge"][0].extend(["--restore-map", str(restore_map),
+                "--map-id", metadata["map_id"], "--slam-mode", slam_mode,
+                "--initial-pose", *map(str, initial_pose)])
+
+    def save_map(self):
+        """After virtual STOP, serialize the owned ROS map before shutdown."""
+        from tools.slam_toolbox import finish_map_save
+        status = json.loads((self.output/"slam_status.json").read_text())
+        command, env = self.commands["slam_bridge"]
+        target = self.output/"slam_map"
+        subprocess.run([command[0], "-m", "tools.slam_toolbox", "__save", "--output", str(target)],
+            cwd=self.root, env=env, capture_output=True, text=True, timeout=45, check=True)
+        return finish_map_save(target, status["map_id"])
 
     def start(self):
         from tools.slam_toolbox import _terminate_with_parent
@@ -403,7 +428,8 @@ def slam_odometry(estimate, session_id, source_pid):
         continuous and quality.heading.value != "LOST")
 
 
-def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, startup_s=25., memory_limit_mb=1536):
+def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, startup_s=25., memory_limit_mb=1536,
+        restore_map=None, initial_pose=None, slam_mode=None, save_map=False):
     from tools.tuners.r2b4_motion_tuner import resolve_config
     from v3.adapters.nav2_navigation import Nav2NavigationClient, Nav2NavigationConfig
     from v3.adapters.slam_toolbox_transport import SlamToolboxSender, SlamLocalizationReceiver
@@ -429,7 +455,13 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     write(directory/"scenario.json",scenario)
     write(directory/"overlay.json",overlay)
     write(directory/"resolved_config.json",resolved.as_dict())
-    stack = Stack(root,directory,resolved,domain,overlay)
+    slam_mode = slam_mode or ("localization" if restore_map is not None else "mapping")
+    if (slam_mode not in {"mapping", "localization"} or slam_mode == "localization" and restore_map is None
+            or save_map and slam_mode == "localization" or initial_pose is not None and restore_map is None):
+        raise ValueError("invalid simulation SLAM save/restore mode")
+    stack = Stack(root,directory,resolved,domain,overlay,restore_map=restore_map,
+                  initial_pose=initial_pose,slam_mode=slam_mode)
+    saved_map = None
     session_id = time.monotonic_ns()
     sender = SlamToolboxSender(directory/"slam.sock",reply_session_id=session_id)
     receiver = SlamLocalizationReceiver(session_id,resolved.lidar.global_pose_max_age_ns)
@@ -650,6 +682,11 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
                     plant.step()
             except BaseException as exc:
                 error = error or exc
+        if save_map and error is None and plant is not None and not plant.fault_layer and not plant.collision_count:
+            try:
+                saved_map = stack.save_map()
+            except BaseException as exc:
+                error = error or exc
         try:
             composition.close()
         except BaseException as exc:
@@ -696,6 +733,9 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     if snapshot["sha256"]!=after["sha256"]: failures.append("SOURCE_CHANGED_DURING_RUN")
     result = {"schema":"R2B4_LOCAL_NAVIGATION_RESULT_V1","status":"FAIL" if failures else "PASS",
               "physical_output":False,"backend":"production_v3_slam_nav2","scenario":scenario,
+              "persistent_map":{"restore_path":str(restore_map) if restore_map else None,
+                                "initial_pose_hint":initial_pose,"mode":slam_mode,
+                                "saved":saved_map,"saved_path":str(directory/"slam_map") if saved_map else None},
               "scenario_sha256":digest(scenario),"source_sha256":snapshot["sha256"],"overlay":overlay,"overlay_sha256":digest(overlay),
               "config_snapshot_id":resolved.snapshot_id,"termination":termination,"failures":failures,
               "first_failure":first_failure,"final_stop":final_stop,"virtual_body_stopped":body_stopped,"capture":str(capture) if capture else None,

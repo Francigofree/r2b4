@@ -1,30 +1,15 @@
-"""R2B4 Map Surveyor v1 -- LLM-free survey and offline global atlas builder.
+"""Finite canonical Room Cruise survey with stationary measurement periods.
 
-Two explicit stages, using the existing R2B4 public Robot SDK and canonical map tool:
-
-  survey: FULL@50Hz already active; Room Cruise followed by stationary scan
-          periods. The skill *never* restarts V3, changes the capture mode,
-          writes motor commands directly, or claims a map before reconstruction.
-  build:  after the operator finalizes the FULL MCAP, run the repository's
-          tools/mcap50-to-map.py, validate its report, and optionally load a
-          historical atlas reference through spatial.load_atlas.
-
-Generated maps are historical atlases without alignment to the current V3
-session. They do not autonomously become live navigation maps.
-
-Install as <repo>/robot_skills/terkepesz_r2b4.py.
+Requires existing FULL@50Hz capture. Persistent geometry is owned and saved by
+SLAM Toolbox; the finalized MCAP remains the offline diagnostic source.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
 import math
-import os
-from pathlib import Path
-import sys
 
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 _RUNNING = frozenset({"STARTING", "ACTIVE"})
 _TERMINAL = frozenset({"COMPLETED", "FAILED", "CANCELLED", "INTERRUPTED"})
 
@@ -79,8 +64,7 @@ async def _snapshot(robot, *, pid, require_idle=False):
 async def _stationary_window(robot, pid, seconds, *, interval_s=0.25):
     """Wait and measure stillness without sending any movement commands.
 
-    These samples diagnose the survey; the offline builder independently
-    validates 50 Hz stationary windows and decides whether keyframes exist.
+    These samples diagnose the survey; the recorded MCAP retains the original measurements for offline diagnosis.
     """
     loop = asyncio.get_running_loop()
     end = loop.time() + seconds
@@ -232,104 +216,9 @@ async def _survey(robot, duration_s, move_s, pause_s, max_v_mps, max_omega_rad_s
     return output
 
 
-async def _build(robot, capture_path, output_dir, register_atlas):
-    if not isinstance(capture_path, str) or not capture_path.strip():
-        return {"status": "FAILED", "reason": "CAPTURE_PATH_REQUIRED"}
-    root = Path(robot.root).resolve()
-    builder = root / "tools" / "mcap50-to-map.py"
-    if not builder.is_file():
-        return {"status": "FAILED", "reason": "CANONICAL_MAP_TOOL_MISSING", "tool": str(builder)}
-    capture = Path(capture_path).expanduser().resolve()
-    if not capture.is_file() or capture.suffix.lower() != ".mcap":
-        return {"status": "FAILED", "reason": "FINALIZED_MCAP_REQUIRED", "path": str(capture)}
-    if output_dir is None:
-        output = capture.with_name(capture.stem + "_global_map")
-    elif isinstance(output_dir, str) and output_dir.strip():
-        output = Path(output_dir).expanduser().resolve()
-    else:
-        return {"status": "FAILED", "reason": "INVALID_OUTPUT_DIR"}
-    if output.exists():
-        return {"status": "FAILED", "reason": "OUTPUT_EXISTS_NO_OVERWRITE", "path": str(output)}
-    if type(register_atlas) is not bool:
-        raise ValueError("register_atlas must be boolean")
-
-    command = [sys.executable, str(builder), str(capture), "--output", str(output)]
-    try:
-        process = await asyncio.create_subprocess_exec(
-            *command, cwd=str(root),
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-    except Exception as exc:
-        return {"status": "FAILED", "reason": "MAP_TOOL_START_FAILED", "detail": f"{type(exc).__name__}:{exc}"[:300]}
-    try:
-        stdout, stderr = await process.communicate()
-    except asyncio.CancelledError:
-        if process.returncode is None:
-            process.terminate()
-            try:
-                await asyncio.wait_for(process.wait(), timeout=3)
-            except asyncio.TimeoutError:
-                process.kill()
-                await process.wait()
-        raise
-    if process.returncode != 0:
-        return {"status": "FAILED", "reason": "MAP_BUILD_REJECTED",
-                "returncode": process.returncode,
-                "diagnostic": stderr.decode(errors="replace")[-1800:],
-                "tool_output": stdout.decode(errors="replace")[-800:],
-                "capture_path": str(capture)}
-
-    report_path = output / "report.json"
-    atlas_path = output / "atlas_reference.json"
-    try:
-        report = json.loads(report_path.read_text(encoding="utf-8"))
-        atlas = json.loads(atlas_path.read_text(encoding="utf-8"))
-        if (report.get("schema") != "R2B4_GLOBAL_MAP_BUILD_V2"
-                or atlas.get("schema") != "R2B4_ATLAS_REFERENCE_V1"
-                or report.get("evidence_gate", {}).get("strict_zero_loss") is not True):
-            raise ValueError("Unexpected report/atlas schema or evidence policy")
-    except (OSError, ValueError, KeyError) as exc:
-        return {"status": "FAILED", "reason": "MAP_REPORT_INVALID", "detail": str(exc)[:300],
-                "output_dir": str(output)}
-
-    reference = None
-    load_error = None
-    if register_atlas:
-        try:
-            reference = await robot.call("spatial.load_atlas", path=str(atlas_path))
-        except Exception as exc:
-            load_error = f"{type(exc).__name__}:{exc}"[:300]
-
-    result = {"status": "PARTIAL" if load_error else "MAP_BUILT",
-              "version": VERSION, "output_dir": str(output),
-              "map_pgm": str(output / "map.pgm"),
-              "map_yaml": str(output / "map.yaml"),
-              "map_npz": str(output / "map_data.npz"),
-              "report": str(report_path), "atlas_reference": str(atlas_path),
-              "map_id": atlas.get("map_id"),
-              "keyframes": report.get("stationary", {}).get("usable_keyframes"),
-              "graph_edges": report.get("pose_graph", {}).get("edge_count"),
-              "observed_area_m2": report.get("map", {}).get("observed_area_m2"),
-              "atlas_registered": isinstance(reference, dict) and reference.get("status") == "LOADED",
-              "atlas_load_error": load_error,
-              "current_alignment": None,
-              "live_navigation_map": False}
-    try:
-        await robot.call("hri.report", text=(
-            f"Map {result['status']}; keyframes={result['keyframes']}; "
-            f"area_m2={result['observed_area_m2']}; map={result['map_id']}; "
-            f"load_error={load_error or 'none'}")[:4000])
-    except Exception:
-        pass
-    return result
-
-
 async def run(robot, mode="survey", duration_s=60, move_s=7, pause_s=3.5,
-              max_v_mps=0.18, max_omega_rad_s=0.55,
-              capture_path=None, output_dir=None, register_atlas=True):
-    """R2B4 skill-worker entrypoint; LLM-free in both modes."""
-    if mode == "survey":
-        return await _survey(robot, duration_s, move_s, pause_s,
-                             max_v_mps, max_omega_rad_s)
-    if mode == "build":
-        return await _build(robot, capture_path, output_dir, register_atlas)
-    raise ValueError("mode must be survey or build")
+              max_v_mps=0.18, max_omega_rad_s=0.55):
+    """Survey using canonical Room Cruise; save the live map with r slam save."""
+    if mode != "survey":
+        raise ValueError("mode must be survey")
+    return await _survey(robot, duration_s, move_s, pause_s, max_v_mps, max_omega_rad_s)

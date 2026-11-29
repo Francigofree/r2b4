@@ -43,7 +43,7 @@ behaviorét canonically visszavonja.
 Az opcionális `candidate_places` pontosan egy már létező, aktuálisan qualified
 Spatial place-nevet fogad. Ilyenkor a meglévő `strategic_explore` behavior fut egy
 véges, legfeljebb `strategic_budget_s` (alapból 30 s) célpróbával. A skill nem ír
-Spatial tudást, nem talál ki koordinátát, nem igazít történeti atlaszt a runtime-ra.
+Spatial tudást, nem talál ki koordinátát, történeti koordinátát nem tekint aktuálisnak.
 Név hiányában a stratégiai út `NOT_EXERCISED`. Expozíciókorlát után új fázis nem indul.
 
 A futtató megvárja a skill terminal eseményét, megőrzi annak `run_id`,
@@ -68,7 +68,7 @@ eredményét ellenőrzi, és a natív MCAP, DIAG, skill terminal binding és fá
 a replay `MATCH`, a mért navigation/timing-mutatók és a független fizikai siker
 külön verdict. A skill visszatérésekor ezek `PENDING_OFFLINE`, `NOT_RUN`, illetve
 `NOT_INDEPENDENTLY_MEASURED` maradnak. Nem gyakorolt no-path, progress recovery,
-történeti memória-restart vagy atlasz-index viselkedés nem kaphat élő PASS-t.
+történeti memória-restart nem kaphat élő PASS-t.
 
 A célzott SDK-double teszt a canonical launcherrel futtatható:
 

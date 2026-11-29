@@ -37,6 +37,10 @@ def parser():
         child.add_argument("--output",type=Path)
         if name=="simulate":
             child.add_argument("--no-replay",action="store_true")
+            child.add_argument("--save-map",action="store_true",help="serialize the owned SLAM map after virtual STOP")
+            child.add_argument("--restore-map",type=Path,help="verified saved SLAM map prefix from a previous run")
+            child.add_argument("--initial-pose",nargs=3,type=float,metavar=("X","Y","YAW"))
+            child.add_argument("--slam-mode",choices=("mapping","localization"))
         if name in {"regression","watch"}:
             child.add_argument("--baseline",type=Path,required=True,help="previous result.json, same scenario; code may differ")
         if name=="watch":
@@ -158,7 +162,10 @@ def main(argv=None,*,project_root=None):
                 write(output/"stress.json",result)
             else:
                 result=run(root,output/"run",scenario,domain=args.ros_domain_id,overlay=overlay,
-                           replay=not getattr(args,"no_replay",False))
+                           replay=not getattr(args,"no_replay",False),
+                           save_map=getattr(args,"save_map",False),
+                           restore_map=args.restore_map.resolve() if getattr(args,"restore_map",None) else None,
+                           initial_pose=getattr(args,"initial_pose",None),slam_mode=getattr(args,"slam_mode",None))
                 if args.mode=="regression":
                     comparison=compare(baseline,result)
                     result={"status":"PASS" if comparison["status"] in {"IMPROVED","UNCHANGED"} else "FAIL",**{"comparison":comparison},

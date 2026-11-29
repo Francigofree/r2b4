@@ -22,7 +22,8 @@ class SemanticProjector:
         self._last_geometry_identity = None
 
     def completed_status(self, status: Mapping[str, object], *, runtime_pid: object = None,
-                         vision_status: Mapping[str, object] | None = None) -> None:
+                         vision_status: Mapping[str, object] | None = None,
+                         persistent_map: Mapping[str, object] | None = None) -> None:
         stamp, tick = status.get("monotonic_ns"), status.get("tick_id")
         now = self.clock_ns()
         if self.person_identity is not None:
@@ -65,11 +66,14 @@ class SemanticProjector:
 
         local = status.get("world")
         if isinstance(local, Mapping) and bound_runtime is not None:
-            scope = ValidityScope(frame_id=local.get("frame_id"), runtime_pid=bound_runtime)
+            map_id = (persistent_map["map_id"] if persistent_map and persistent_map["localized"]
+                      and local.get("frame_id") == "R2B4_BOOT_ROBOT_MAP" else None)
+            scope = ValidityScope(frame_id=local.get("frame_id"), runtime_pid=bound_runtime, map_id=map_id)
             if local.get("map_revision") is not None:
                 self.world.observe("robot", "map_reference", {
                     "frame_id": local.get("frame_id"), "runtime_pid": bound_runtime,
                     "map_revision": local["map_revision"],
+                    "map_id": map_id,
                 }, domain="map", validity_scope=scope, **common)
             self._geometric_area(estimate, local, bound_runtime, stamp, tick, now)
             for track in local.get("person_tracks", ()):
@@ -83,6 +87,7 @@ class SemanticProjector:
                     "x_m": track.get("x_m"), "y_m": track.get("y_m"),
                     "frame_id": local.get("frame_id"), "runtime_pid": bound_runtime,
                     "track_id": track_id,
+                    "map_id": map_id,
                 }, domain="person_position", validity_scope=scope,
                     **{**common, "measurement_time_ns": measured, "confidence": track.get("confidence", 0.0)})
 

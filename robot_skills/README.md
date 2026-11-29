@@ -26,7 +26,7 @@ A könyvtár nem automatikusan jóváhagyott vagy bizonyított viselkedések lis
 | [room_cruise](room_cruise.py) | Véges Room Cruise behavior. Az aktív időablak nem teljes szobabejárási bizonyíték. |
 | [follow_person](follow_person.py) | Véges követés, friss detektorral és kamera-demanddel; nem név szerinti felismerés. |
 | [monitor_region](monitor_region.py) | Motormentes person-presence observer/cliprögzítés, normalizált kép-regionnel; gap és cliphiba külön eredmény. |
-| [terkepesz_r2b4](terkepesz_r2b4.py) | Survey/capture és offline történeti atlasz; a survey aktív FULL 50 Hz capture-t igényel. Nem a live SLAM helyettesítője. |
+| [terkepesz_r2b4](terkepesz_r2b4.py) | Véges Room Cruise survey/capture, aktív FULL 50 Hz capture-rel. A tartós geometriát a SLAM Toolbox menti (`r slam save`). |
 | [navigation_validation](navigation_validation.md) | Explicit mozgásos, bounded navigációs mérés és source-binding. |
 | [slow_test](slow_test.md) | Explicit mozgásos encoder/velocity próba; becslés nem független útmérés. |
 | [camera_dark_test](camera_dark_test.py), [camera_motion_30cm](camera_motion_30cm.py) | Kamera/média kísérletek; a második fizikai mozgást is kér. |

@@ -1021,6 +1021,15 @@ class BrainCore:
             scope = ValidityScope(frame_id=frame_id, runtime_pid=pid, map_revision=map_revision)
             facts = self.memory.query(WorldQuery(entity_id=entity_id, attribute="location",
                 require_current=True, scope=scope, limit=4)).facts
+            if qualified is not None:
+                # SpatialService alone can qualify enduring fixed places after
+                # fresh localization in the same saved graph; world TTLs stay
+                # unchanged for remembered objects and people.
+                facts = tuple(facts) + tuple(candidate for candidate in qualified
+                    if candidate.attribute == "location" and candidate.domain == "room_topology"
+                    and candidate.location is not None and candidate.location.frame_id == frame_id
+                    and candidate.observation.validity_scope is not None
+                    and candidate.observation.validity_scope.map_id is not None)
             facts = tuple(fact for fact in facts if fact.domain in {"room_topology", "object_position"}
                           and (qualified is None or any(candidate.entity_id == fact.entity_id
                               and candidate.attribute == fact.attribute and candidate.observation == fact.observation
@@ -1031,7 +1040,9 @@ class BrainCore:
             observation, location = fact.observation, fact.location
             if (observation is None or location is None or location.x_m is None or location.y_m is None
                     or location.frame_id != frame_id or not observation.source or not observation.lineage
-                    or observation.validity_scope is None or observation.validity_scope.runtime_pid != pid):
+                    or observation.validity_scope is None or (observation.validity_scope.runtime_pid != pid
+                        and not (fact.domain == "room_topology" and observation.validity_scope.map_id is not None
+                                 and observation.validity_scope.runtime_pid is None))):
                 continue
             if len(json.dumps(_world_target_evidence(fact), allow_nan=False).encode()) > 4096:
                 raise ValueError("WORLD_TARGET_EVIDENCE_EXCEEDS_BOUND")

@@ -66,7 +66,7 @@ az előbbi nem helyettesíti az utóbbit.
 | --- | --- | --- |
 | PublicWorldModel | Bounded szemantikus fact és epizód; confidence, measurement time, clock epoch, freshness és validity scope | [world_model](../r2b4_orchestration/world_model.py) |
 | SemanticProjector | Completed robot/world/interface evidence szemantikus projekciója | [semantic_projector](../r2b4_orchestration/semantic_projector.py) |
-| SpatialService | Helyek, entitások, explicit kapcsolatok, atlasz/viewpoint és coverage index; aktuális frame/session ellenőrzés | [spatial_service](../r2b4_orchestration/spatial_service.py), [atlas_reference](../r2b4_orchestration/atlas_reference.py) |
+| SpatialService | Helyek, entitások, explicit kapcsolatok és bejárási memória; tartós SLAM map-id és friss lokalizáció ellenőrzése | [spatial_service](../r2b4_orchestration/spatial_service.py) |
 | PersonIdentity | Ember által tanított tartós név és külön lejáró aktuális track-binding | [person_identity](../r2b4_orchestration/person_identity.py) |
 | OutcomeLearner | Forráshoz kötött feladat-/navigation-outcome tapasztalat | [outcome_learning](../r2b4_orchestration/outcome_learning.py) |
 | Személy-/stratégiai behaviorök | Qualified cél, keresés/follow/megközelítés és bounded feladatlépések | [person_skills](../r2b4_orchestration/person_skills.py), [search_person](../r2b4_orchestration/search_person.py), [strategic_explore](../r2b4_orchestration/strategic_explore.py) |
@@ -76,6 +76,15 @@ változtat történeti koordinátát aktuális céllá; aktív Brain visszaáll�
 runtime STOP-ot kér. A `require_current` query és scope-ellenőrzés különbözteti
 meg a jelenlegi tényt a stale/conflicting/unknown tudástól. A tartós név nem
 arcfelismerés; a beszélő nem rendelhető automatikusan egy detekcióhoz.
+A `spatial.teach_place(entity_id, name, request_id)` a robot aktuális helyét nevezi
+el egy visszatöltött, lokalizált SLAM-térképen. Nem kér ATLAS-viewpointot vagy
+kézzel megadott koordinátát. A hely `map_id` és a mentett posegraph `map_revision`
+scope-ot kap. Restore után csak azonos verziójú térkép friss lokalizációja mellett
+lesz aktuális a SpatialService-ben; a forrás ideje és clock epochja megmarad.
+A Brain/strategic_explore innen oldja fel a célhelyet, majd canonical NAVIGATE-ot kér.
+A megváltozott gráfhoz a hely új tanítása szükséges. A személy-/objektumpozíciók
+`ValidityScope.map_id`-vel kapcsolhatók ugyanahhoz a térképhez, de megtartják
+mérési élettartamukat; a személyazonosság és az utolsó pozíció külön tudás.
 Az L4 lokális operational world és ez a hostoldali tudásmodell más szerepet tölt be.
 
 ## Agent és fejlesztői toolok

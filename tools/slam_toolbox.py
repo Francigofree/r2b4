@@ -9,6 +9,7 @@ import datetime as dt
 import fcntl
 from functools import partial
 import json
+import hashlib
 import math
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ import stat
 import subprocess
 import sys
 import time
+import uuid
 
 
 def _paths(root: Path) -> dict[str, Path]:
@@ -26,7 +28,114 @@ def _paths(root: Path) -> dict[str, Path]:
             "bridge": work / "bridge_status.json", "socket": root / "runtime" / "slam_toolbox.sock",
             "prefix": root / "runtime" / "deps" / "slam-toolbox",
             "solver": root / "runtime" / "deps" / "slam-toolbox-solver",
-            "params": root / "conf" / "slam_toolbox.yaml", "maps": work / "maps"}
+            "params": root / "conf" / "slam_toolbox.yaml", "maps": work / "maps",
+            "selection": work / "active_map.json"}
+
+
+MAP_SCHEMA = "R2B4_SLAM_MAP_V1"
+
+
+def _map_name(name: str) -> str:
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", name):
+        raise ValueError("map name must contain letters, digits, underscore or hyphen")
+    return name
+
+
+def _map_assets(output: Path) -> dict:
+    """Hash native assets locally; never decode or duplicate the pose graph."""
+    assets = {}
+    for suffix in (".posegraph", ".data", ".pgm", ".yaml"):
+        path = output.with_suffix(suffix)
+        size = path.stat().st_size
+        if not 0 < size <= 256 * 1024 * 1024:
+            raise ValueError(f"invalid SLAM asset size: {path}")
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        assets[suffix] = {"size": size, "sha256": digest.hexdigest()}
+    return assets
+
+
+def _map_revision(assets: dict) -> str:
+    return hashlib.sha256(json.dumps({key: assets[key] for key in (".posegraph", ".data")},
+                                     sort_keys=True).encode()).hexdigest()
+
+
+def read_map(output: Path) -> dict:
+    """A verified single native SLAM snapshot, with no localization claim."""
+    path = output.with_suffix(".json")
+    if path.stat().st_size > 16 * 1024:
+        raise ValueError("SLAM map metadata exceeds its bound")
+    metadata = _read_json(path)
+    if (metadata.get("schema") != MAP_SCHEMA or metadata.get("frame_id") != "R2B4_BOOT_ROBOT_MAP"
+            or not isinstance(metadata.get("map_id"), str)
+            or not re.fullmatch(r"slam:[0-9a-f]{32}", metadata["map_id"])):
+        raise ValueError("map requires verified SLAM metadata; legacy exports must be saved again with SLAM")
+    assets = _map_assets(output)
+    if metadata.get("assets") != assets or metadata.get("map_revision") != _map_revision(assets):
+        raise ValueError("SLAM map assets changed or are incomplete")
+    return metadata
+
+
+def finish_map_save(output: Path, map_id: str) -> dict:
+    """Complete the existing native export with stable identity and integrity."""
+    metadata = _read_json(output.with_suffix(".json"))
+    assets = _map_assets(output)
+    for suffix in assets:
+        with output.with_suffix(suffix).open("rb") as handle:
+            os.fsync(handle.fileno())
+    metadata.update(schema=MAP_SCHEMA, map_id=map_id, map_revision=_map_revision(assets),
+                    assets=assets, motor_authority=False, saved_utc=dt.datetime.now(dt.timezone.utc).isoformat())
+    _write_json(output.with_suffix(".json"), metadata)
+    return read_map(output)
+
+
+def _selection(paths: dict) -> dict | None:
+    if not paths["selection"].exists():
+        return None
+    selected = _read_json(paths["selection"])
+    name = _map_name(selected.get("name"))
+    pose = selected.get("initial_pose")
+    if (selected.get("mode") not in {"mapping", "localization"}
+            or not isinstance(pose, list) or len(pose) != 3
+            or any(type(v) not in (int, float) or not math.isfinite(v) for v in pose)):
+        raise ValueError("invalid SLAM startup selection")
+    metadata = read_map(paths["maps"] / name)
+    if any(selected.get(key) != metadata[key] for key in ("map_id", "map_revision")):
+        raise ValueError("selected SLAM map identity changed")
+    return selected
+
+
+def select_map(root: Path, name: str, pose, mode: str = "localization") -> dict:
+    if (mode not in {"mapping", "localization"} or not isinstance(pose, (list, tuple)) or len(pose) != 3
+            or any(type(v) not in (int, float) or not math.isfinite(v) for v in pose)):
+        raise ValueError("initial pose must be three finite map-frame numbers")
+    paths = _paths(root)
+    with _command_lock(paths):
+        if status(root)["running"]:
+            raise RuntimeError("stop SLAM and its V3/Nav2 consumers before changing the map")
+        name = _map_name(name)
+        output = paths["maps"] / name
+        old = _read_json(output.with_suffix(".json"))
+        if old.get("schema") is None and old.get("frame_id") == "R2B4_BOOT_ROBOT_MAP":
+            # Earlier native ROS saves already contain usable serialized SLAM
+            # assets. Assign identity once without importing an ATLAS format.
+            finish_map_save(output, "slam:" + uuid.uuid4().hex)
+        metadata = read_map(output)
+        selected = {"name": name, "initial_pose": list(pose), "mode": mode,
+                    "map_id": metadata["map_id"], "map_revision": metadata["map_revision"]}
+        _write_json(paths["selection"], selected)
+        return {"state": "SELECTED_FOR_START", **selected, "localized": False, "motor_authority": False}
+
+
+def new_map(root: Path) -> dict:
+    paths = _paths(root)
+    with _command_lock(paths):
+        if status(root)["running"]:
+            raise RuntimeError("stop SLAM before selecting a new map")
+        paths["selection"].unlink(missing_ok=True)
+        return {"state": "NEW_MAP_ON_START", "localized": False, "motor_authority": False}
 
 
 def _read_json(path: Path) -> dict:
@@ -43,7 +152,14 @@ def _write_json(path: Path, value: dict) -> None:
         os.chmod(temporary, 0o600)
         json.dump(value, handle, sort_keys=True, allow_nan=False)
         handle.write("\n")
+        handle.flush()
+        os.fsync(handle.fileno())
     temporary.replace(path)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def _process_start(pid: int) -> str | None:
@@ -127,6 +243,11 @@ def status(root: Path) -> dict:
     if not running and result["state"] in {"STARTING", "RUNNING"}:
         result["state"] = "PROCESS_LOST"
     result["bridge"] = _read_json(paths["bridge"])
+    bridge = result["bridge"]
+    observed = bridge.get("observed_monotonic_ns")
+    if not running or type(observed) is not int or not 0 <= time.monotonic_ns() - observed < 500_000_000:
+        bridge["localized"] = False
+    result["startup_map"] = _read_json(paths["selection"])
     return result
 
 
@@ -135,8 +256,10 @@ def start(root: Path) -> dict:
     with _command_lock(paths):
         if _owned_supervisor(_read_json(paths["state"]), root):
             return status(root)
+        selected = _selection(paths)
+        executable = "localization_slam_toolbox_node" if selected and selected["mode"] == "localization" else "async_slam_toolbox_node"
         for dependency in (paths["prefix"] / "bin" / "python",
-                           paths["prefix"] / "lib" / "slam_toolbox" / "async_slam_toolbox_node",
+                           paths["prefix"] / "lib" / "slam_toolbox" / executable,
                            paths["solver"] / "lib" / "libr2b4_ceres_solver_plugin.so",
                            paths["params"]):
             if not dependency.is_file():
@@ -225,14 +348,25 @@ def _supervise(root: Path) -> int:
         from v3.config import ConfigResolver
         resolved = ConfigResolver.for_project(root).resolve()
         maximum_pose_age_ns = resolved.runtime.composition.live_control.control.admission.global_pose_max_age_ns
+        selected = _selection(paths)
+        state.update(map_id=selected["map_id"] if selected else "slam:" + uuid.uuid4().hex,
+                     map_revision=selected["map_revision"] if selected else None,
+                     slam_mode=selected["mode"] if selected else "mapping")
+        _write_json(paths["state"], state)
+        executable = "localization_slam_toolbox_node" if state["slam_mode"] == "localization" else "async_slam_toolbox_node"
         commands = {
-            "node": [str(paths["prefix"] / "lib" / "slam_toolbox" / "async_slam_toolbox_node"),
-                     "--ros-args", "--params-file", str(paths["params"]), "-p", "use_sim_time:=false"],
+            "node": [str(paths["prefix"] / "lib" / "slam_toolbox" / executable),
+                     "--ros-args", "--params-file", str(paths["params"]), "-p", "use_sim_time:=false",
+                     "-p", "mode:=" + state["slam_mode"]],
             "bridge": [str(paths["prefix"] / "bin" / "python"), "-m", "v3.slam_toolbox_bridge",
                        "--socket", str(paths["socket"]), "--status-path", str(paths["bridge"]),
                        "--maximum-pose-age-ns", str(maximum_pose_age_ns),
-                       "--output-dir", str(paths["work"])],
+                       "--output-dir", str(paths["work"]), "--map-id", state["map_id"],
+                       "--slam-mode", state["slam_mode"]],
         }
+        if selected:
+            commands["bridge"].extend(["--restore-map", str(paths["maps"] / selected["name"]),
+                "--initial-pose", *map(str, selected["initial_pose"])])
         for name, command in commands.items():
             log = (paths["work"] / f"{name}.log").open("a")
             logs.append(log)
@@ -344,11 +478,13 @@ def _ros_save(output: Path) -> int:
 def save(root: Path, name: str | None) -> dict:
     paths = _paths(root)
     name = name or dt.datetime.now(dt.timezone.utc).strftime("map_%Y%m%dT%H%M%SZ")
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", name):
-        raise ValueError("--output must be a map basename containing letters, digits, underscore or hyphen")
+    _map_name(name)
     with _command_lock(paths):
-        if not status(root)["running"]:
+        current = status(root)
+        if not current["running"]:
             raise RuntimeError("SLAM is not running")
+        if current.get("slam_mode") != "mapping":
+            raise RuntimeError("SLAM localization mode cannot serialize; the selected native map is already durable")
         output = paths["maps"] / name
         if any(paths["maps"].glob(name + ".*")):
             raise ValueError(f"Map output already exists: {output}")
@@ -358,15 +494,21 @@ def save(root: Path, name: str | None) -> dict:
                                 cwd=root, env=env, capture_output=True, text=True, timeout=45)
         if result.returncode:
             raise RuntimeError(f"SLAM save failed: {result.stderr.strip() or result.stdout.strip()}")
+        metadata = finish_map_save(output, current["map_id"])
         return {"state": "SAVED", "output": str(output),
+                "map_id": metadata["map_id"], "map_revision": metadata["map_revision"],
                 "files": sorted(str(path) for path in paths["maps"].glob(name + ".*"))}
 
 
 def parser(*, private: bool = False) -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(prog="r slam", description=__doc__)
-    choices = ("start", "status", "stop", "save")
+    choices = ("start", "status", "stop", "save", "load", "new")
     result.add_argument("operation", choices=choices + (("__supervise", "__save") if private else ()))
     result.add_argument("--output", help="save map basename under runtime/slam_toolbox/maps")
+    result.add_argument("--map", help="saved map basename to select for subsequent starts")
+    result.add_argument("--initial-pose", nargs=3, type=float, metavar=("X", "Y", "YAW"),
+                        help="explicit map-frame localization hint; never a localization result")
+    result.add_argument("--mode", choices=("mapping", "localization"))
     result.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1], help=argparse.SUPPRESS)
     return result
 
@@ -382,8 +524,16 @@ def main(argv=None, *, project_root=None) -> int:
             return _ros_save(Path(args.output))
         if args.output is not None and args.operation != "save":
             raise ValueError("--output is only valid with save")
-        value = {"start": start, "status": status, "stop": stop}.get(args.operation)
-        print(json.dumps(value(root) if value else save(root, args.output), sort_keys=True, indent=2))
+        if args.operation == "load":
+            if args.map is None or args.initial_pose is None:
+                raise ValueError("load requires --map and --initial-pose X Y YAW")
+            value = select_map(root, args.map, args.initial_pose, args.mode or "localization")
+        else:
+            if args.map is not None or args.initial_pose is not None or args.mode is not None:
+                raise ValueError("--map, --initial-pose and --mode are only valid with load")
+            action = {"start": start, "status": status, "stop": stop, "new": new_map}.get(args.operation)
+            value = action(root) if action else save(root, args.output)
+        print(json.dumps(value, sort_keys=True, indent=2))
         return 0
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

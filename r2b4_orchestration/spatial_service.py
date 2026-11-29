@@ -15,9 +15,9 @@ from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
-from .atlas_reference import AtlasReference, AtlasViewpoint, load_atlas_reference
-from .spatial_coverage import AtlasFrontierIndex, SpatialCoverage, build_atlas_frontier_index
-from .world_model import KnowledgeState, PublicWorldModel, WorldFact, WorldLocation, retention_class
+from .spatial_coverage import SpatialCoverage
+from .world_model import (KnowledgeState, PublicWorldModel, WorldFact, WorldLocation,
+                          ValidityScope, retention_class, _text)
 
 
 SPATIAL_SCHEMA = "R2B4_GLOBAL_SPATIAL_MODEL_V1"
@@ -38,7 +38,7 @@ class SpatialQuery:
         if self.entity_id is not None and (not isinstance(self.entity_id, str)
                 or not self.entity_id.strip() or len(self.entity_id) > 256):
             raise ValueError("spatial entity_id must be a bounded nonempty string")
-        if self.kind not in {"entities", "relations", "atlases", "viewpoints", "coverage", "frontiers"}:
+        if self.kind not in {"entities", "relations", "coverage"}:
             raise ValueError("invalid spatial query kind")
         if type(self.limit) is not int or not 1 <= self.limit <= 64:
             raise ValueError("spatial query limit must be in 1..64")
@@ -88,10 +88,7 @@ class SpatialQueryResult:
     relations: tuple[SpatialRelation, ...] = ()
     truncated: bool = False
     facts_evicted: int = 0
-    atlas_references: tuple[AtlasReference, ...] = ()
-    viewpoints: tuple[AtlasViewpoint, ...] = ()
     coverage: tuple[SpatialCoverage, ...] = ()
-    frontier_indexes: tuple[AtlasFrontierIndex, ...] = ()
 
     def to_jsonable(self):
         return {"schema": SPATIAL_SCHEMA, "revision": self.revision,
@@ -99,10 +96,7 @@ class SpatialQueryResult:
                 "query": self.query.to_jsonable(), "entities": [item.to_jsonable() for item in self.entities],
                 "relations": [item.to_jsonable() for item in self.relations],
                 "truncated": self.truncated, "facts_evicted": self.facts_evicted,
-                "atlas_references": [item.to_jsonable() for item in self.atlas_references],
-                "viewpoints": [item.to_jsonable() for item in self.viewpoints],
-                "coverage": [item.to_jsonable() for item in self.coverage],
-                "frontier_indexes": [item.to_jsonable() for item in self.frontier_indexes]}
+                "coverage": [item.to_jsonable() for item in self.coverage]}
 
     @classmethod
     def from_jsonable(cls, value):
@@ -110,20 +104,14 @@ class SpatialQueryResult:
             raise ValueError("invalid spatial query result")
         query = SpatialQuery.from_jsonable(value.get("query"))
         entities, relations = value.get("entities", []), value.get("relations", [])
-        atlases, viewpoints = value.get("atlas_references", []), value.get("viewpoints", [])
-        coverage, frontiers = value.get("coverage", []), value.get("frontier_indexes", [])
+        coverage = value.get("coverage", [])
         if (not isinstance(entities, (list, tuple)) or not isinstance(relations, (list, tuple))
                 or len(entities) > query.limit or len(relations) > query.limit
                 or query.kind == "entities" and relations or query.kind == "relations" and entities
-                or query.kind in {"atlases", "viewpoints", "coverage", "frontiers"} and (entities or relations)):
+                or query.kind == "coverage" and (entities or relations)):
             raise ValueError("spatial result exceeds query capacity")
-        if (not isinstance(atlases, (list, tuple)) or not isinstance(viewpoints, (list, tuple))
-                or len(atlases) > query.limit or len(viewpoints) > query.limit
-                or query.kind != "atlases" and atlases or query.kind != "viewpoints" and viewpoints):
-            raise ValueError("spatial atlas result exceeds query capacity")
-        if (not isinstance(coverage, (list, tuple)) or not isinstance(frontiers, (list, tuple))
-                or len(coverage) > query.limit or len(frontiers) > min(query.limit, 4)
-                or query.kind != "coverage" and coverage or query.kind != "frontiers" and frontiers):
+        if (not isinstance(coverage, (list, tuple)) or len(coverage) > query.limit
+                or query.kind != "coverage" and coverage):
             raise ValueError("spatial history result exceeds query capacity")
         for item in entities:
             if not isinstance(item, Mapping) or not isinstance(item.get("facts"), (list, tuple)) or len(item["facts"]) > 128:
@@ -134,10 +122,7 @@ class SpatialQueryResult:
                    tuple(SpatialRelation(item["entity_id"], item["target_entity_id"], item["relation"],
                                          WorldFact.from_jsonable(item["evidence"])) for item in relations),
                    value.get("truncated", False), value.get("facts_evicted", 0),
-                   tuple(AtlasReference.from_jsonable(item) for item in atlases),
-                   tuple(AtlasViewpoint.from_jsonable(item) for item in viewpoints),
-                   tuple(SpatialCoverage.from_jsonable(item) for item in coverage),
-                   tuple(AtlasFrontierIndex.from_jsonable(item) for item in frontiers))
+                   tuple(SpatialCoverage.from_jsonable(item) for item in coverage))
 
 
 class SpatialService:
@@ -163,71 +148,10 @@ class SpatialService:
         self._context_boundary_ns = None
         self._global_context_boundary_ns = None
         self._retired_runtimes = set()
-        self._atlases = OrderedDict()
         self._coverage = OrderedDict()
-        self._frontier_indexes = {}
-        self._frontier_errors = {}
-        self._atlas_pending = OrderedDict()
-        self._atlas_event = threading.Event()
-        self._atlas_thread = None
-        self._closed = False
-
-    def load_atlas_reference(self, path):
-        """Explicit host import; its source geometry remains historical."""
-        reference = load_atlas_reference(path)
-        with self._lock:
-            if self._closed:
-                raise RuntimeError("spatial service is closed")
-            if reference.map_id not in self._atlases and len(self._atlases) >= 4:
-                raise ValueError("atlas reference capacity reached")
-            self._atlases[reference.map_id] = reference
-            self._frontier_indexes.pop(reference.map_id, None)
-            self._frontier_errors.pop(reference.map_id, None)
-            self._atlas_pending[reference.map_id] = reference
-            if self._atlas_thread is None:
-                self._atlas_thread = threading.Thread(target=self._atlas_worker,
-                    name="spatial-atlas-frontier", daemon=True)
-                self._atlas_thread.start()
-            self._atlas_event.set()
-            self._revision += 1
-        return reference
-
-    def _atlas_worker(self):
-        """One concrete host worker, at most four queued atlas identities.
-
-        No asset decoding occurs in a poll callback or while holding state.
-        Superseded references cannot publish over their replacement.
-        """
-        while True:
-            self._atlas_event.wait()
-            with self._lock:
-                if self._closed:
-                    return
-                if not self._atlas_pending:
-                    self._atlas_event.clear()
-                    continue
-                map_id, reference = self._atlas_pending.popitem(last=False)
-            try:
-                result = build_atlas_frontier_index(reference, self.clock_ns(), computed_clock_epoch=self.world.clock_epoch)
-                error = None
-            except Exception as exc:
-                result, error = None, f"{type(exc).__name__}:{exc}"[:256]
-            with self._lock:
-                if self._closed:
-                    return
-                if self._atlases.get(map_id) != reference or map_id in self._atlas_pending:
-                    continue
-                if result is not None:
-                    self._frontier_indexes[map_id] = result
-                else:
-                    self._frontier_errors[map_id] = error
-                self._revision += 1
 
     def close(self):
-        with self._lock:
-            self._closed = True
-            self._atlas_pending.clear()
-            self._atlas_event.set()
+        pass
 
     def _remember_coverage(self, fact):
         value, observation = fact.value, fact.observation
@@ -243,6 +167,9 @@ class SpatialService:
         if type(generation) is not int or type(visit) is not int or visit < 0:
             return
         map_id = self._coverage_map_id(scope, generation, observation.clock_epoch)
+        persistent = self._context.get("persistent_map") if self._context else None
+        if persistent and persistent["localized"] and scope.frame_id == "R2B4_BOOT_ROBOT_MAP":
+            map_id = persistent["map_id"]
         item = SpatialCoverage(map_id, fact.entity_id, scope.frame_id, observation.clock_epoch,
             scope.runtime_pid, generation, scope.map_revision, observation.sequence, observation.revision,
             visit, observation.measurement_time_ns, observation.confidence, observation.source,
@@ -261,6 +188,8 @@ class SpatialService:
 
     @staticmethod
     def _coverage_map_id(scope, generation, epoch):
+        if scope.map_id is not None and scope.frame_id == "R2B4_BOOT_ROBOT_MAP":
+            return scope.map_id
         # PIDs and localization generations can repeat after a reboot. Their
         # originating clock epoch and frame are part of this gauge identity.
         gauge = hashlib.sha256(json.dumps([epoch, scope.frame_id], separators=(",", ":")).encode()).hexdigest()
@@ -289,6 +218,9 @@ class SpatialService:
             obs, location = fact.observation, fact.location
             scope = obs.validity_scope
             generation = candidates[0][1]
+            if scope is not None and scope.map_id and self._context:
+                generation = self._context["localization_generation"]
+                scope = replace(scope, runtime_pid=self._context["runtime_pid"])
             if (scope is None or scope.runtime_pid is None or location is None or generation is None
                     or fact.freshness != "FRESH"):
                 return
@@ -320,6 +252,12 @@ class SpatialService:
         with self._lock:
             return self._revision
 
+    @property
+    def persistent_map(self):
+        with self._lock:
+            value = self._context.get("persistent_map") if self._context else None
+            return dict(value) if value is not None else None
+
     def _retention_status(self):
         result = {group: {**limits, "fact_count": 0, "bytes_used": 0,
                           "facts_evicted": self._retention_evicted[group],
@@ -333,7 +271,8 @@ class SpatialService:
             pool["saturated"] = pool["fact_count"] >= pool["max_facts"] or pool["bytes_used"] >= pool["max_bytes"]
         return result
 
-    def completed_status(self, status: Mapping[str, object], *, runtime_pid: object = None):
+    def completed_status(self, status: Mapping[str, object], *, runtime_pid: object = None,
+                         slam_status: Mapping[str, object] | None = None):
         """Track completed L3/L4 context; status time is never a new measurement."""
         now, stamp, tick = self.clock_ns(), status.get("monotonic_ns"), status.get("tick_id")
         if (type(stamp) is not int or not 0 <= now - stamp < _CONTEXT_MAX_AGE_NS
@@ -363,6 +302,27 @@ class SpatialService:
             and quality.get("local_pose_continuous") is True and quality.get("pose_discontinuity") is False)
         context["global_position_usable"] = isinstance(quality, Mapping) and quality.get("global_position") == "GOOD"
         context["transform_revision"] = estimate.get("transform_revision")
+        context["global_pose"] = dict(estimate["global_pose"]) if isinstance(estimate.get("global_pose"), Mapping) else None
+        context["persistent_map"] = None
+        bridge = slam_status.get("bridge") if isinstance(slam_status, Mapping) else None
+        if isinstance(bridge, Mapping):
+            observed, started = bridge.get("observed_monotonic_ns"), bridge.get("bridge_generation")
+            accepted = quality.get("global_fix_last_accepted_ns") if isinstance(quality, Mapping) else None
+            map_id, revision = bridge.get("map_id"), bridge.get("map_revision")
+            # Join owned ROS evidence to this runtime's completed odometry and
+            # L3 accepted fix. Lifecycle ACTIVE or a restored file is insufficient.
+            if (slam_status.get("running") is True and bridge.get("state") == "ACTIVE"
+                    and bridge.get("pid") == slam_status.get("children", {}).get("bridge")
+                    and bridge.get("odometry_source_pid") == runtime_pid
+                    and type(observed) is int and 0 <= now - observed < _CONTEXT_MAX_AGE_NS
+                    and type(started) is int and type(accepted) is int and started <= accepted <= stamp
+                    and bridge.get("generation") == generation
+                    and bridge.get("map_messages", 0) > 0
+                    and isinstance(map_id, str) and map_id.startswith("slam:") and len(map_id) == 37
+                    and (revision is None or isinstance(revision, str) and len(revision) == 64)):
+                context["persistent_map"] = {"map_id": map_id, "map_revision": revision,
+                    "mode": bridge.get("slam_mode"), "bridge_generation": started,
+                    "localized": context["local_geometry_usable"] and context["global_position_usable"]}
         with self._lock:
             if runtime_pid in self._retired_runtimes:
                 return
@@ -375,9 +335,9 @@ class SpatialService:
                     # Host memory is bounded independently of process churn.
                     if len(self._retired_runtimes) > 128:
                         self._retired_runtimes.pop()
-            identity = (runtime_pid, frames, generation, map_revision)
+            identity = (runtime_pid, frames, generation, map_revision, context["persistent_map"])
             old_identity = None if previous is None else (previous["runtime_pid"], previous["frame_ids"],
-                                                          previous["localization_generation"], previous["map_revision"])
+                                                          previous["localization_generation"], previous["map_revision"], previous["persistent_map"])
             self._context = context
             lost_local_geometry = (previous is not None and previous["local_geometry_usable"]
                                    and not context["local_geometry_usable"])
@@ -464,6 +424,26 @@ class SpatialService:
         observation = fact.observation
         age = now - observation.measurement_time_ns if observation.clock_epoch == self.world.clock_epoch else None
         policy = self.world.policies.get(observation.domain)
+        scope = observation.validity_scope
+        if scope is not None and scope.map_id is not None:
+            context = self._context
+            persistent = context.get("persistent_map") if context is not None else None
+            if (not persistent or not persistent["localized"]
+                    or not 0 <= now - context["status_time_ns"] < _CONTEXT_MAX_AGE_NS
+                    or persistent["map_id"] != scope.map_id):
+                return replace(fact, state=KnowledgeState.STALE, freshness="MAP_LOCALIZATION_REQUIRED", age_ns=age)
+            # Only a taught fixed place in an unchanged, localized saved graph
+            # can outlive a session. Objects/persons keep their measurement TTL.
+            if fact.domain == "room_topology" and observation.source == "place_teaching:HUMAN":
+                current = self.world.read(fact.entity_id, fact.attribute, now_ns=now)
+                if (scope.frame_id != "R2B4_BOOT_ROBOT_MAP" or scope.runtime_pid is not None
+                        or persistent["mode"] != "localization"
+                        or scope.map_revision != persistent["map_revision"]
+                        or current.observation != observation):
+                    return replace(fact, state=KnowledgeState.STALE, freshness="MAP_REVISION_MISMATCH", age_ns=age)
+                state = (KnowledgeState.CONFLICTING if current.conflicts else KnowledgeState.KNOWN
+                         if observation.confidence >= policy.known_confidence else KnowledgeState.LIKELY)
+                return replace(current, state=state, freshness="FRESH", age_ns=age)
         enduring = policy is not None and policy.max_age_ns is None and observation.validity_scope is None
         if age is None and not enduring:
             return replace(fact, state=KnowledgeState.STALE, freshness="CLOCK_MISMATCH", age_ns=None)
@@ -509,6 +489,48 @@ class SpatialService:
         state = current.state
         return replace(fact, state=state, freshness=current.freshness, age_ns=age)
 
+    def teach_place(self, *, entity_id, name, request_id):
+        """Bind a human-named fixed place to the currently localized saved map."""
+        entity_id, name, request_id = (_text(entity_id, "entity_id"), _text(name, "name", 96),
+                                       _text(request_id, "request_id"))
+        with self._lock:
+            now = self.clock_ns()
+            context = self._context
+            persistent = context.get("persistent_map") if context is not None else None
+            if (not persistent or not persistent["localized"] or persistent["mode"] != "localization"
+                    or persistent["map_revision"] is None
+                    or not 0 <= now - context["status_time_ns"] < _CONTEXT_MAX_AGE_NS):
+                raise ValueError("PLACE_TEACHING_REQUIRES_LOCALIZED_SAVED_MAP")
+            pose = context.get("global_pose")
+            if not isinstance(pose, Mapping) or pose.get("frame_id") != "R2B4_BOOT_ROBOT_MAP":
+                raise ValueError("PLACE_TEACHING_GLOBAL_POSE_UNAVAILABLE")
+            # A retried human request must not move an already taught place.
+            observations = [fact.observation for fact in self.world.snapshot().facts.values()]
+            observations.extend(event.observation for event in self.world.history() if event.accepted)
+            for observation in observations:
+                if (observation is not None and observation.source == "place_teaching:HUMAN"
+                        and isinstance(observation.value, Mapping)
+                        and observation.value.get("request_id") == request_id):
+                    if (observation.entity_id != entity_id or observation.value.get("name") != name
+                            or observation.value.get("map_id") != persistent["map_id"]
+                            or observation.value.get("map_revision") != persistent["map_revision"]):
+                        raise ValueError("PLACE_TEACHING_REQUEST_CONFLICT")
+                    return {"status": "TAUGHT", "entity_id": entity_id, "duplicate": True,
+                            "map_id": persistent["map_id"], "motion_authority": False}
+            value = {"name": name, "request_id": request_id, "map_id": persistent["map_id"],
+                     "map_revision": persistent["map_revision"], "frame_id": pose["frame_id"],
+                     "x_m": pose["x_m"], "y_m": pose["y_m"], "motion_authority": False}
+            event = self.world.observe(entity_id, "location", value, domain="room_topology",
+                measurement_time_ns=context["status_time_ns"], confidence=1, source="place_teaching:HUMAN",
+                lineage=(f"human:{request_id}", f"map:{persistent['map_id']}:{persistent['map_revision']}",
+                         f"runtime:{context['runtime_pid']}:tick:{context['tick_id']}"),
+                validity_scope=ValidityScope(frame_id=pose["frame_id"], map_id=persistent["map_id"],
+                                             map_revision=persistent["map_revision"]))
+            if not event.accepted:
+                raise ValueError("PLACE_TEACHING_REJECTED:" + event.reason)
+            self.sync_world()
+            return {"status": "TAUGHT", "entity_id": entity_id, **value, "duplicate": False}
+
     @staticmethod
     def _relations(fact):
         value = fact.value
@@ -535,37 +557,14 @@ class SpatialService:
         self.sync_world()
         now = self.clock_ns()
         with self._lock:
-            if query.kind in {"coverage", "frontiers"}:
-                if query.kind == "coverage":
-                    selected = tuple(item for item in self._coverage.values()
-                                     if query.entity_id in (None, item.entity_id, item.map_id))
-                else:
-                    selected = tuple(item for item in self._frontier_indexes.values()
-                                     if query.entity_id in (None, item.map_id))
-                # History and historical atlas geometry cannot become current
-                # evidence by receiving a new host query timestamp.
+            if query.kind == "coverage":
+                selected = tuple(item for item in self._coverage.values()
+                                 if query.entity_id in (None, item.entity_id, item.map_id))
                 if query.require_current:
                     selected = ()
                 return SpatialQueryResult(self._revision, now, self.world.clock_epoch, query,
                     truncated=len(selected) > query.limit, facts_evicted=self._facts_evicted,
-                    coverage=selected[:query.limit] if query.kind == "coverage" else (),
-                    frontier_indexes=selected[:query.limit] if query.kind == "frontiers" else ())
-            if query.kind in {"atlases", "viewpoints"}:
-                references = tuple(self._atlases.values())
-                if query.kind == "atlases":
-                    selected = tuple(item for item in references if query.entity_id in (None, item.map_id))
-                else:
-                    facts = tuple(self._qualified(entry, now) for entry in self._facts.values())
-                    selected = tuple(point for item in references for point in item.bound_places(facts)
-                                     if query.entity_id is None or query.entity_id == point.viewpoint_id
-                                     or query.entity_id == point.map_id or query.entity_id in point.place_ids)
-                if query.require_current:
-                    selected = ()
-                return SpatialQueryResult(self._revision, now, self.world.clock_epoch, query,
-                                          truncated=len(selected) > query.limit,
-                                          facts_evicted=self._facts_evicted,
-                                          atlas_references=selected[:query.limit] if query.kind == "atlases" else (),
-                                          viewpoints=selected[:query.limit] if query.kind == "viewpoints" else ())
+                    coverage=selected[:query.limit])
             grouped, relations = {}, []
             for key in sorted(self._facts):
                 if query.entity_id is not None and key[0] != query.entity_id:
@@ -599,11 +598,7 @@ class SpatialService:
             result.update(active_context=context, fact_count=len(self._facts),
                           source_world_revision=self._source_revision,
                           retention=self._retention_status(),
-                          atlas_references=[item.to_jsonable() for item in self._atlases.values()],
                           coverage_count=len(self._coverage),
-                          frontier_index_count=len(self._frontier_indexes),
-                          frontier_pending=list(self._atlas_pending),
-                          frontier_errors=dict(self._frontier_errors),
                           motion_authority=False)
             return result
 
@@ -619,11 +614,7 @@ class SpatialService:
             return {"schema": SPATIAL_STATE_SCHEMA, "revision": self._revision,
                     "facts_evicted": self._facts_evicted,
                     "retention": self._retention_status(),
-                    "atlas_references": [{"reference": item.to_jsonable(),
-                                          "viewpoints": [point.to_jsonable() for point in item.viewpoints]}
-                                         for item in self._atlases.values()],
                     "coverage": [item.to_jsonable() for item in self._coverage.values()],
-                    "frontier_indexes": [item.to_jsonable() for item in self._frontier_indexes.values()],
                     "facts": [self._entry_json(key, entry) for key, entry in self._facts.items()]}
 
     def restore(self, value):
@@ -634,27 +625,10 @@ class SpatialService:
                 or type(value.get("facts_evicted")) is not int or value["facts_evicted"] < 0):
             raise ValueError("invalid spatial state")
         facts, sizes, total = OrderedDict(), {}, 0
-        raw_atlases = value.get("atlas_references", [])
-        if not isinstance(raw_atlases, (list, tuple)) or len(raw_atlases) > 4:
-            raise ValueError("invalid saved atlas references")
-        atlases = OrderedDict()
-        for item in raw_atlases:
-            reference = AtlasReference.from_jsonable(item["reference"])
-            points = item.get("viewpoints", [])
-            if not isinstance(points, (list, tuple)) or len(points) > 64:
-                raise ValueError("invalid saved atlas viewpoints")
-            points = tuple(AtlasViewpoint.from_jsonable(point) for point in points)
-            if (reference.map_id in atlases or any(point.map_id != reference.map_id
-                    or point.map_revision != reference.revision or point.frame_id != reference.frame_id for point in points)
-                    or len({point.viewpoint_id for point in points}) != len(points)
-                    or len(points) != reference.indexed_viewpoint_count):
-                raise ValueError("invalid saved atlas viewpoint identity")
-            atlases[reference.map_id] = replace(reference, viewpoints=points, indexed_viewpoint_count=None)
-        coverage, frontiers = OrderedDict(), {}
-        raw_coverage, raw_frontiers = value.get("coverage", []), value.get("frontier_indexes", [])
+        coverage = OrderedDict()
+        raw_coverage = value.get("coverage", [])
         if (not isinstance(raw_coverage, (list, tuple)) or len(raw_coverage) > 128
-                or len(json.dumps(raw_coverage, separators=(",", ":")).encode()) > 128 * 1024
-                or not isinstance(raw_frontiers, (list, tuple)) or len(raw_frontiers) > 4):
+                or len(json.dumps(raw_coverage, separators=(",", ":")).encode()) > 128 * 1024):
             raise ValueError("saved spatial history exceeded its bound")
         for raw in raw_coverage:
             item = SpatialCoverage.from_jsonable(raw)
@@ -662,16 +636,6 @@ class SpatialService:
             if key in coverage:
                 raise ValueError("duplicate spatial coverage")
             coverage[key] = item
-        for raw in raw_frontiers:
-            item = AtlasFrontierIndex.from_jsonable(raw)
-            reference = atlases.get(item.map_id)
-            if (reference is None or reference.revision != item.map_revision
-                    or reference.metadata_sha256 != item.metadata_sha256
-                    or not any(name == "map.pgm" and digest == item.occupancy_sha256
-                               for name, digest, _ in reference.assets)
-                    or item.map_id in frontiers):
-                raise ValueError("saved frontier source mismatch")
-            frontiers[item.map_id] = item
         raw_retention = value.get("retention", {})
         if not isinstance(raw_retention, Mapping) or set(raw_retention) - set(self._retention_limits):
             raise ValueError("invalid saved spatial retention")
@@ -702,8 +666,7 @@ class SpatialService:
             facts[key], sizes[key] = entry, size
         with self._lock:
             self._facts, self._sizes, self._bytes = facts, sizes, total
-            self._atlases = atlases
-            self._coverage, self._frontier_indexes = coverage, frontiers
+            self._coverage = coverage
             self._revision, self._facts_evicted = value["revision"], value["facts_evicted"]
             self._retention_evicted, self._retention_rejected = evicted, rejected
             self._source_revision, self._context = -1, None

@@ -16,6 +16,7 @@ import signal
 import socket
 import sys
 import time
+import uuid
 
 from v3.adapters.slam_toolbox_transport import (
     MAX_PACKET_BYTES, SlamOdometryPacket, SlamScanPacket, SlamPosePacket,
@@ -198,6 +199,10 @@ def publish_status(writer, state):
     # Reuse the existing bounded observation writer. Its input is immutable
     # JSON; no ROS object, pose callback or localization authority crosses it.
     snapshot = dict(state, status_writer=writer.snapshot())
+    measured = state.get("last_pose_measurement_ns")
+    snapshot["localized"] = (state.get("state") == "ACTIVE" and state.get("map_messages", 0) > 0
+        and type(measured) is int and pose_measurement_is_fresh(
+            measured, time.monotonic_ns(), state["maximum_pose_age_ns"]))
     writer.publish(json.dumps(snapshot, sort_keys=True, allow_nan=False) + "\n")
 
 
@@ -212,8 +217,17 @@ def run(args) -> int:
     from sensor_msgs.msg import LaserScan
     from nav_msgs.msg import OccupancyGrid, Odometry
     from lifecycle_msgs.srv import ChangeState
+    from slam_toolbox.srv import DeserializePoseGraph
     from tf2_ros import TransformBroadcaster, StaticTransformBroadcaster
 
+    restored = None
+    if args.restore_map:
+        from tools.slam_toolbox import read_map
+        restored = read_map(Path(args.restore_map))
+        if args.initial_pose is None or args.map_id != restored["map_id"]:
+            raise ValueError("restored map requires matching identity and an explicit initial pose")
+    elif args.slam_mode == "localization":
+        raise ValueError("localization requires a verified native map")
     path = Path(args.socket)
     status_path = Path(args.status_path)
     status_path.parent.mkdir(parents=True, exist_ok=True)
@@ -236,6 +250,10 @@ def run(args) -> int:
              "map_messages": 0, "map_frame": MAP_FRAME,
              "max_scan_age_ns": 0, "max_pose_age_ns": 0,
              "maximum_pose_age_ns": args.maximum_pose_age_ns,
+             "map_id": args.map_id or "slam:" + uuid.uuid4().hex,
+             "map_revision": restored["map_revision"] if restored else None,
+             "slam_mode": args.slam_mode,
+             "restore_state": "PENDING" if restored else "NEW_MAP",
              "session_id": None, "generation": None, "error": None}
     stopped = False
 
@@ -264,6 +282,9 @@ def run(args) -> int:
     publisher = node.create_publisher(LaserScan, "/r2b4/slam/scan", 1)
     odometry_publisher = node.create_publisher(Odometry, "/r2b4/odom", 1)
     change_state = node.create_client(ChangeState, "/slam_toolbox/change_state")
+    deserialize = node.create_client(DeserializePoseGraph, "/slam_toolbox/deserialize_map") if restored else None
+    restore_future = None
+    map_ready = restored is None
     lifecycle_future = None
     lifecycle_transition = 1  # CONFIGURE then ACTIVATE (3)
     lifecycle_active = False
@@ -349,7 +370,7 @@ def run(args) -> int:
     def map_callback(message):
         started_ns = time.monotonic_ns()
         cells = message.info.width * message.info.height
-        if (message.header.frame_id != MAP_FRAME or cells != len(message.data)
+        if (message.header.frame_id != MAP_FRAME or cells <= 0 or cells != len(message.data)
                 or cells > args.max_map_cells):
             state["error"] = "MAP_RESOURCE_OR_FRAME_LIMIT"
             return
@@ -395,6 +416,27 @@ def run(args) -> int:
                     lifecycle_future = change_state.call_async(request)
                 if now - bridge_generation > 20_000_000_000:
                     raise RuntimeError("SLAM_LIFECYCLE_STARTUP_TIMEOUT")
+            if lifecycle_active and not map_ready:
+                # Jazzy's DeserializePoseGraph has an empty response, including
+                # on some read failures. Require an actual nonempty map before
+                # publishing any scans; a failed resume cannot build a new map
+                # under the saved identity.
+                if restore_future is None and deserialize.service_is_ready():
+                    request = DeserializePoseGraph.Request()
+                    request.filename = args.restore_map
+                    request.match_type = (request.LOCALIZE_AT_POSE if args.slam_mode == "localization"
+                                          else request.START_AT_GIVEN_POSE)
+                    request.initial_pose.x, request.initial_pose.y, request.initial_pose.theta = args.initial_pose
+                    restore_future = deserialize.call_async(request)
+                    state["restore_state"] = "DESERIALIZING"
+                if restore_future is not None and restore_future.done():
+                    if restore_future.exception() is not None:
+                        raise RuntimeError("SLAM_DESERIALIZE_FAILED")
+                    if state["map_messages"] > 0:
+                        map_ready = True
+                        state["restore_state"] = "LOADED"
+                if now - bridge_generation > 20_000_000_000:
+                    raise RuntimeError("SLAM_RESTORE_MAP_TIMEOUT")
             drain_started_ns = time.monotonic_ns()
             drained = 0
             for _ in range(64):
@@ -416,6 +458,7 @@ def run(args) -> int:
                 elif state["session_id"] != packet.session_id:
                     raise RuntimeError("ROBOT_SESSION_CHANGED_RESTART_SLAM")
                 if isinstance(packet, SlamOdometryPacket):
+                    state["odometry_source_pid"] = packet.source_pid
                     if state["generation"] is None:
                         state["generation"] = packet.generation
                     elif state["generation"] != packet.generation:
@@ -452,7 +495,7 @@ def run(args) -> int:
             state["ingress_drain_max_ns"] = max(state.get("ingress_drain_max_ns", 0),
                                                 time.monotonic_ns()-drain_started_ns)
             state["ingress_drain_max_packets"] = max(state.get("ingress_drain_max_packets", 0), drained)
-            if pending is not None and lifecycle_active:
+            if pending is not None and lifecycle_active and map_ready:
                 scan, address, received_ns = pending
                 age = time.monotonic_ns() - scan.measurement_ns
                 aligned = align_scan(scan, history)
@@ -538,9 +581,15 @@ def main(argv=None) -> int:
     parser.add_argument("--max-duration-s", type=int, default=7200)
     parser.add_argument("--max-scans", type=int, default=30000)
     parser.add_argument("--max-map-cells", type=int, default=1_000_000)
+    parser.add_argument("--map-id")
+    parser.add_argument("--slam-mode", choices=("mapping", "localization"), default="mapping")
+    parser.add_argument("--restore-map")
+    parser.add_argument("--initial-pose", nargs=3, type=float)
     args = parser.parse_args(argv)
     if min(args.max_duration_s, args.max_scans, args.max_map_cells, args.maximum_pose_age_ns) <= 0:
         parser.error("resource budgets must be positive")
+    if args.initial_pose is not None and any(not math.isfinite(v) for v in args.initial_pose):
+        parser.error("initial pose must be finite")
     return run(args)
 
 

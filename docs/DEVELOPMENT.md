@@ -49,7 +49,7 @@ Sikeres, azóta változatlan validációt nem kell újra futtatni konkrét ok n�
 Aktuálisan source-ból látható korlát a
 [FOLLOW centered-spin envelope](MOTION_TUNING.md#jelenleg-látható-korlát),
 a skillworker [sandbox hiánya](ROBOT_SDK_AND_SKILLS.md#worker-és-megszakítás),
-és az új boothoz nem automatikusan illesztett [mentett térkép](SLAM_TOOLBOX_INTEGRACIO.md).
+és a mentett térképhez szükséges explicit kezdőpozíció-hint, valamint a még nem bizonyított fizikai [újralokalizáció](SLAM_TOOLBOX_INTEGRACIO.md).
 Az RP1 watchdog, fizikai hullámforma, encoder-integrity és mechanikai terhelés
 eltérő kérdés: [sebesség/PWM](SPEED_PATH_AND_RP1_PWM.md).
 Ezekből nem következik előre kijelölt fejlesztési irány.

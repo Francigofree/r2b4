@@ -96,7 +96,7 @@ async def _snapshot(robot, pid, generation, capture_path, previous=None):
 async def _spatial(robot):
     """Keep bounded source values, never turn historical coordinates into goals."""
     result = {}
-    for kind, limit, field in (("coverage", 16, "coverage"), ("frontiers", 4, "frontier_indexes")):
+    for kind, limit, field in (("coverage", 16, "coverage"),):
         value = await asyncio.wait_for(robot.spatial_query(kind=kind, limit=limit), READ_TIMEOUT_S)
         if not isinstance(value, dict) or not isinstance(value.get(field), list):
             raise RuntimeError("SPATIAL_RESPONSE_INVALID:" + kind)

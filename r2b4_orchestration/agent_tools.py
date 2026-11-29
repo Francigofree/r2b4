@@ -254,7 +254,7 @@ def build_default_agent_tools(
                     "domain": "optional published freshness domain",
                     "limit": "optional integer 1..64, default 32",
                     "require_current": "optional boolean, default false; true excludes stale, conflicting, unknown and scope-mismatched facts",
-                    "scope": "optional object with current frame_id, runtime_pid and map_revision; all declared fact scope fields must match",
+                    "scope": "optional object with current frame_id, runtime_pid, map_id and map_revision; all declared fact scope fields must match",
                     "kind": "optional facts|episodes, default facts; episodes are original evidence, not current execution targets",
                     "after_sequence": "optional non-negative integer episode cursor, default 0; inspect history_gap and truncated before claiming complete history",
                 },

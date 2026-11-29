@@ -61,7 +61,7 @@ egy lapját. A `raw_range.next_offset_bytes` a következő lap; a teljes payload
 | Normalizált ticks/events/runtime/checkpoints/layers/sensors/LiDAR nézet | `Capture.iter_view()`; eredeti JSON és JSON pointer |
 | Eredeti üzenet és lineage | `source_message(message_id)`, byte offset, chunk/nested offset, channel, sequence, log/publish ns, payload size/hash/base64 |
 | Schema/channel/metadata, ismeretlen rekord, sérülési tartomány | `mcap records`; az eredeti bájtok az MCAP-ban maradnak |
-| DIAG, Atlasz, validáció, tanulás és simulator analyze | Közös `Capture` olvasó; nincs előzetes export |
+| DIAG, validáció, tanulás és simulator analyze | Közös `Capture` olvasó; nincs előzetes export |
 | Determinisztikus újrafuttatás | Változatlan canonical Replayer, közvetlen MCAP-forrás |
 
 A [scanner](../tools/mcap/scanner.py) egyszer, fix `fstat` EOF-ig olvas,
