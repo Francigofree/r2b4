@@ -101,6 +101,16 @@ nem másoljuk második kézi listába. Prompt-összeállítás:
 [prompting](../r2b4_voice/prompting.py), [runtime system prompt](../conf/r2b4_agent_system.md).
 Utóbbi viselkedési input; nem általános dokumentációs oldal.
 
+A source-felület Python/shell mellett C/C++/header, ROS YAML/XML és CMake forrást
+is olvas. A `source.search` / `docs.search` opcionális `path` argumentuma
+repón belüli fájlra vagy könyvtárra szűkít. Kizárt/rejtett/ideiglenes és symlink
+könyvtárakat nem jár be; a `.github` workflow-k szűk kivételként olvashatók.
+A `docs.search` történeti elemzést csak `include_history=true` mellett keres;
+az explicit történeti `docs.read` továbbra is elérhető, `HISTORICAL` jelöléssel.
+A sorolvasás legfeljebb 240 sor / 16 000 karakter. A `next_line/next_column`
+folytatás `start_line/start_column` argumentummal kérhető; az oszlop 1-től indul.
+Ez az onboard agent felülete; a fejlesztő shell-hozzáférése külön eszköz.
+
 ## Bizonyítási határ
 
 A kérés, javaslat, admission, Python-return, szoftveres completion és független

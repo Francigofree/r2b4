@@ -72,6 +72,19 @@ ez nem automatikusan olvasási hiba.
 
 A [közös evidence toolok](../r2b4_orchestration/agent_evidence_tools.py)
 `diag.list/run`, MCAP-query, replay és bounded feedback felületet publikálnak.
+Az agent `diag.run` teljes riportját a meglévő atomi persistence a `runtime/diag/`
+alá menti; a válasz legfeljebb 32 000 kompakt JSON-karakter. Az admission és
+root-cause jelzés nem válik sikerré a projekciótól. Nagy részletnél omission,
+eredeti subtree-hash és JSON pointer szerepel; az `artifact` a teljes fájl útját,
+bájthashét és a teljes eredmény kanonikus JSON-hashét adja. Az opcionális
+`select_fields` listával pontos riportmezők kérhetők, a hiányzó részlet nem nulla mérés.
+A CLI teljes JSON-kimenete változatlan.
+
+A registry egy analyzer, illetve `full` esetén a teljes analyzercsoport köré
+ellenőrzött `Capture.read_session()`-t tesz. A lezáró prefix-hash megelőzi a
+verified riport visszaadását/publikálását; a több nézet nem jelent külön teljes
+hash-olvasást minden layerhez. A teljes MCAP nem kerül payloadlistába.
+
 A teljes artifact a hivatkozáson marad; a méretkorlátos összefoglaló omissiont,
 pointert és hash-t őriz. A source `message_id/source_pointer/tick_id` az első
 hibás boundaryhoz való visszakeresést teszi lehetővé.

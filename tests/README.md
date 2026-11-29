@@ -20,3 +20,12 @@ endurance nélkül; nem azonos a release-készlettel.
 Az adott alrendszer célzott tesztbelépői a [dokumentációs térképből](../docs/README.md)
 érhetők el. A gate szintetikus szoftveres ellenőrzés; nem indít fizikai
 robotmozgást, és nem helyettesít replayt, timingmérést vagy hardverelfogadást.
+
+A [független MCAP interop pack](packs/interop/test_mcap_interop.py) opcionális
+tesztfüggősége a [requirements-interop.txt](../requirements-interop.txt).
+Telepítsd külön fejlesztői környezetbe, majd `./r test pack interop`;
+az `r` által indított `python3` ennek az environmentnek a bin könyvtárából jöjjön.
+Hiányzó upstream csomagnál a pack skipel; hibás telepítés nem skip.
+A saját writer→upstream reader és upstream tömörítetlen writer→saját reader
+byte/topic/time/index/CRC kompatibilitását ellenőrzi. A strict reader tesztje
+csak a támogatott subsetet kéri, production `mcap` pip-függőség nincs.

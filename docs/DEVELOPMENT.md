@@ -56,6 +56,31 @@ Ezekből nem következik előre kijelölt fejlesztési irány.
 
 ## Live és történeti evidence
 
+### Automatizált és explicit integrációs ellenőrzés
+
+A [Robot contract workflow](../.github/workflows/robot-contract.yml) hardvermentes
+Linux/Python 3.11 környezetben a meglévő `./r test` gate-et és a külön opcionális
+`./r test pack interop` csomagot futtatja. Nem telepít GPIO-, ML- vagy ROS-runtime-ot.
+A manifestek és budgetjeik változatlanok; a CI nem második release-tesztlista.
+
+A [navigation simulator smoke](../.github/workflows/navigation-simulator.yml)
+csak `workflow_dispatch` és explicit `run_ros_smoke=true` mellett indul,
+dedikált `[self-hosted, linux, ARM64, r2b4-ros-sim]` runneren. A repohoz tartozó
+`runtime/deps` prefixeket előre kell telepíteni; `clean:false` ezeket megőrzi.
+Ez ne a fizikai robot aktív working tree-je legyen. Aktív resident runtime esetén
+a smoke elutasít, nem állítja le a robotot. A jelenlegi v6 Actions lépésekhez
+legalább 2.327.1-es runner szükséges; ennek telepítése nem a workflow feladata.
+Upstream előfeltétel: [setup-python v6 release](https://github.com/actions/setup-python/releases/tag/v6.0.0).
+
+A smoke `doctor` után egyetlen változatlan `room` scenario-t futtat a 75-ös
+domainben, a meglévő saját process-group/finally cleanup-pal, külső INT-timeouttal.
+PASS, final STOP, virtual body settling, MCAP és verified native replay kell;
+a sikertelen küldetés nem minősül sikeres smoke-nak. Hiba után nincs automatikus
+új próbálkozás. Az artifact hiba esetén is megőrződik, hét nap CI-retencióval;
+ez nem a fizikai mérés eredeti MCAP-jának törlési policyja.
+A workflow fájl elkészítése nem bizonyítja, hogy a távoli CI vagy egy megfelelő
+self-hosted runner már be van kötve.
+
 Technikai runtime approval nem felhasználói mozgásengedély. Ha a kérdés
 motor-output nélkül megválaszolható, az az első út. Váratlan safety/health/fault/
 process-death/timing után nincs automatikus új próba; motor/GPIO kerülőút nincs.

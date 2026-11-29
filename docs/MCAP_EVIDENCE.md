@@ -14,6 +14,7 @@ offline elemzés továbbra sincs.
 ./r mcap verify CAPTURE.mcap
 ./r mcap query CAPTURE.mcap --tick-id 1505 --layer L11
 ./r mcap query CAPTURE.mcap --field 'expected.layers.L11.*' --limit 10
+./r mcap query CAPTURE.mcap --field 'expected.layers.L11.*' --select-field 'expected.layers.L11.*' --no-raw --limit 10
 ./r mcap source-message CAPTURE.mcap msg-000000000001
 ./r mcap records CAPTURE.mcap --kind metadata
 ./r diag full CAPTURE.mcap --json
@@ -33,6 +34,23 @@ a korábbi bundle-path helyett az eredeti MCAP útját kell megadni. A navigáci
 validáció és a tanulási live feedback egyetlen `capture`-ből is elvégezhető;
 az opcionális `evidence` másik MCAP esetén is hash-egyezést követel. Korábbi lokális
 artifactot a refaktor nem töröl és nem ír át. A megosztható önálló artifact maga az MCAP.
+
+A canonical query `field` argumentuma üzenetszűrő, **nem kimeneti projekció**.
+A külön `select_fields` API / ismételhető `--select-field` választ kimeneti
+mezőket; az eredmény `selected_fields` mapjének kulcsai eredeti JSON pointerek.
+A library/CLI alapból továbbra is teljes, byte-hű üzenetet ad. `--no-raw` /
+`include_raw=False` elhagyja a Base64 előállítását. `after_message_id` /
+`--after-message-id` kizáró forrássorrendű folytatási kurzor.
+
+Az **agent** `mcap.query` alapból Base64 nélkül, legfeljebb 32 000 kompakt JSON-
+karakterben válaszol, és `field` esetén arra a mezőre projektál. Külön
+`select_fields` felülírhatja ezt a projekciót; a szűrés jelentése változatlan.
+`truncated`, `next_message_id`, omission/pointer/hash jelzi a kihagyást.
+Folytatáshoz az utolsó visszaadott sor `message_id` értékét add meg
+`after_message_id`-ként. Az agent `mcap.source_message` is méretkorlátos;
+`include_raw=true`, `raw_offset`, `raw_limit_bytes=1..4096` kéri az eredeti bájtok
+egy lapját. A `raw_range.next_offset_bytes` a következő lap; a teljes payload hash-e
+és mérete minden lapon megmarad. Hiányjelzés nem adatvesztés vagy új evidence.
 
 ## Megőrzött funkciók és adatjelentés
 
@@ -56,9 +74,19 @@ ismeretlen vagy hiányzó decoder explicit hiba.
 
 Az index memóriában csak üzenetlokátorokat, név- és mezőszámlálókat tart;
 payloadok az MCAP-ban maradnak. A memóriaigény az üzenetszámmal és a különböző
-mezőutak számával nő; olvasáskor legfeljebb egy chunk van cache-elve, nincs teljes
-futásnyi payloadlista. Az első megnyitás teljes scan; a nézetek később a lokátorok
-alapján olvasnak. A scan és az elemzés offline feladat, nem kerül a control islandre.
+mezőutak számával nő. Egy közös chunk és legfeljebb nyolc, összesen legfeljebb
+1 MiB eredeti JSON-bájtméretű dekódolt üzenet maradhat a working setben;
+ez nem RSS-garancia és nem teljes futásnyi payloadlista. A nézetek rendezett
+locatorlistát használnak újra, Base64 nélkül; a visszaadott mutable projekciók
+függetlenek a belső cache-től. Az első megnyitás teljes scan.
+
+A `Capture.read_session()` egy elemzési futáson belül megosztja a prefix-ellenőrzést.
+Nyitáskor és záráskor teljes snapshot-hash készül, közben stat- és payload-hash
+ellenőrzés marad. **Verified eredmény csak sikeres context-zárás után publikálható.**
+Ez az azonos stat-adatokkal járó gyors átírást is elutasítja. Az önálló olvasás
+továbbra is teljes prefix-ellenőrzést kér. A DIAG registry, a feedback és a
+simulator analyze ezen a meglévő offline határon használja a sessiont.
+A scan és az elemzés nem kerül a control islandre.
 
 A query forrássorrendű. A nézetek sorrendje `(log_time_ns, message_id, source_pointer)`;
 a fizikai mérési idő és a publish/log idő külön marad. A forrás file identityje,
@@ -87,6 +115,18 @@ futtatja újra a V3-at; külső SLAM/Nav2/vision worker nem indul. Az 50 Hz-es t
 sensor-debug scope, szükséges checkpoint és integritás előfeltétel. Az 5 Hz-es
 behavior capture hiányzó inputját az offline olvasó nem pótolja. MATCH nem
 független fizikai cél- vagy lokalizációs pontosságbizonyíték.
+
+Hosszú simulator-capture esetén a meglévő bounded replay ablakokra bont.
+A [ReplayBatch](../v3/mcap_replay_bridge.py) egyszer végez strict preflightot,
+ablakonként identity/stat-ellenőrzést, záráskor ismét teljes authority-hasht.
+A 4096 tick / 128 MiB canonical materializációs korlát változatlan.
+A `R2B4_NATIVE_REPLAY_WINDOWS_V1` összesítő checksumot és relatív gyermekhivatkozásokat
+tartalmaz. A `verify-result` és `evidence.feedback` ellenőrzi az összes canonical
+gyermeket, a capture-hash egyezését és a tényleges teljes ticklefedettséget;
+sérült/hiányzó/duplikált gyermek, rés vagy source-eltérés nem verified MATCH.
+**`continuous_state_comparison=false`: független checkpoint-szeletek bizonyítéka,
+nem ablakhatárokon át folyamatos állapotátviteli bizonyítás.** Ez a scope a
+feedbackben is megmarad; nem azonos az egyetlen folyamatos natív replayjel.
 
 A migráció sorrendje: source/caller leltár → közös direct reader és salvage →
 fogyasztók/CLI/agent átvezetése → EVI export/index/compiler törlése → bájt-,

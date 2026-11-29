@@ -76,6 +76,12 @@ A szimulátor teljes 50 Hz-es capture-t készíthet, canonical replayjel.
 Replaykor ROS nem indul újra; a rögzített typed completionökből fut a V3.
 Valódi 5 Hz-es capture nem válik teljes replay inputtá; a hiány BLOCKED marad.
 
+A hosszú felvétel ablakos replaye közös strict batch-preflightot használ.
+Az összesítő és minden canonical gyermek külön hash-ellenőrzést kap;
+a verifier a teljes forrás ticklefedettségét is vizsgálja. A
+`continuous_state_comparison=false` scope a feedbackben is megmarad:
+független checkpoint-szeletek, nem folyamatos állapotátviteli bizonyítás.
+
 Az [experiments](../tools/navigation_simulator/experiments.py) páros baseline/
 változat és holdout összevetést végez. Az override csak a futás eredménykönyvtárába
 kerül; nincs automatikus production config telepítés.
@@ -86,3 +92,9 @@ Tesztek: [simulator](../tests/packs/feature/test_local_navigation_simulator.py).
 Korábbi részletes eredmények: [2026-11-15](history/20261115_simulator_validation.md),
 [analysis](analysis/20261115_navigation_simulator_stability.md).
 Ezek nem új live/jitter/nyolcórás stabilitási bizonyítékok.
+
+Explicit, előkészített ARM/ROS runneren futó integrációs smoke:
+[navigation-simulator workflow](../.github/workflows/navigation-simulator.yml).
+Csak kézi indítás és bekapcsolt `run_ros_smoke` esetén fut, virtuális device-okkal;
+nem indít fizikai motor-/szenzoradaptert. Előfeltételek és korlátok:
+[validáció](DEVELOPMENT.md#automatizált-és-explicit-integrációs-ellenőrzés).

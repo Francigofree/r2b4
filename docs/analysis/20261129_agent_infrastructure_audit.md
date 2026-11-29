@@ -1,5 +1,9 @@
 # Agentikus fejlesztési infrastruktúra — forrásalapú audit
 
+**Követő állapot:** az F1–F6 megvalósítása és friss validációja a
+[refaktorjelentésben](20261129_agent_infrastructure_refactor.md) található.
+Az alábbi audit az implementáció előtti, dátumozott megállapításokat őrzi.
+
 **Dátum:** 2026-11-29. **Vizsgált commit:** `01153835d8060d56b79c771c94c10c323e462dbc`.
 Kezdéskor tiszta working tree. Az audit kizárólag dokumentációt módosít;
 az `AGENTS.md`, a normatív contractok, a forrás, a konfiguráció és a runtime-prompt
