@@ -8,6 +8,7 @@
 - A robotarchitektúra authorityja a [V3 rétegcontract](STRUKTURALIS_RETEGEK_V3.md),
   az async/process elhelyezésé az [async contract](ASZINKRON_RUNTIME_CONTRACT_V3.md).
   Konkrét adaptert, algoritmust és konfigurációt a forrásból ellenőrizz.
+- Jelentősebb új robotikai funkció, driver vagy algoritmus előtt vizsgáld meg a meglévő, karbantartott megoldásokat és az adott hardver aktuális natív képességeit. Elsődleges, hivatalos és megbízható források alapján válassz újrafelhasználás, adaptáció és saját implementáció között. Ne vezess be szükségtelen függőséget.
 - A legkisebb teljes változtatást végezd. Stabil kódot ne refaktorálj mellékesen;
   előbb keress szűk adapter/runtime-edge megoldást. Ne építs feltételezett igényre
   frameworköt vagy agent-admin workflow-t. Contract csak valódi szabályváltozáskor
@@ -15,9 +16,8 @@
 - A control island maradjon kicsi: nincs új blokkoló device I/O, változó/nagy Python
   compute vagy indokolatlan raw payload. Command csak canonical CommandGateway;
   nagy evidence lehetőleg közvetlen producer → observation/sidecar.
-- Hibakeresésnél az első hibás tick/boundary/értékig menj vissza. Timingnál különítsd
-  el a fizikai I/O-t, GIL-terhelést, transportot, CPU/schedulert és L0–L12 időt.
-  Csak konkrét nyitott kérdés miatt szélesíts; változatlan vizsgálatot ne ismételj.
+- Robotikai hibakereséshez és fejlesztéshez használd a meglévő [eszközöket](docs/TOOLS.md): közvetlen MCAP-elemzés, DIAG, Replay, Simulator és tuner. A konkrét kérdéshez válaszd a leghatékonyabb utat; ne építs párhuzamos infrastruktúrát vagy kötelező feldolgozási láncot.
+- Nagy mérési adatokat helyben dolgozz fel; a modellkontextusba csak a konkrét kérdéshez szükséges mezőket, mérőszámokat és forrásreferenciákat emeld be. Az eredeti MCAP marad a mérési forrás. Kerüld a teljes adatmásolatokat, a felesleges Base64/JSON-kiírást és a változatlan vizsgálatok ismétlését.
 - Normál változás után `./r test`; további célzott pack/replay és indokolt release:
   [pytest policy](docs/PYTEST_POLICY.md), [validáció](docs/DEVELOPMENT.md).
   Sikeres, azóta változatlan ellenőrzést ne futtass újra konkrét ok nélkül.
