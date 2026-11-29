@@ -310,3 +310,49 @@ def test_growth_during_scan_is_a_fixed_eof_snapshot(tmp_path, monkeypatch):
     assert recording.integrity['source_changed_since_snapshot']
     assert recording.integrity['source_size_after_scan'] > before
     assert recording.message_count() == len(list(query(recording))) == 5
+
+
+def test_views_reuse_verified_work_without_sharing_mutable_results(tmp_path, monkeypatch):
+    import tools.mcap.reader as reader
+    source = capture(tmp_path / 'input.mcap')
+    hashes, decodes, encodes = [], [], []
+    real_hash, real_decode, real_base64 = reader.snapshot_sha256, reader.decode, reader.base64.b64encode
+    def hashed(path, size):
+        hashes.append(size)
+        return real_hash(path, size)
+    monkeypatch.setattr(reader, 'snapshot_sha256', hashed)
+    recording = Capture.open(source)
+    def decoded(raw):
+        decodes.append(len(raw))
+        return real_decode(raw)
+    def encoded(raw):
+        encodes.append(len(raw))
+        return real_base64(raw)
+    monkeypatch.setattr(reader, 'decode', decoded)
+    monkeypatch.setattr(reader.base64, 'b64encode', encoded)
+    with recording.read_session():
+        layers = list(recording.iter_view('layers/L11'))
+        layers[0].payload['output'] = 999
+        assert next(recording.iter_view('layers/L11')).payload['output'] == 0
+        assert len(list(recording.iter_view('ticks'))) == 5
+    assert len(hashes) == 3 and len(decodes) == 5 and not encodes
+    # A metadata change cannot let the cached chunk/decoded data hide mutation.
+    raw = bytearray(source.read_bytes())
+    raw[40] ^= 1
+    source.write_bytes(raw)
+    with pytest.raises(CaptureError, match='changed'):
+        next(recording.iter_view('layers/L11'))
+
+
+def test_session_closing_hash_rejects_edits_even_with_unchanged_stat(tmp_path, monkeypatch):
+    import tools.mcap.reader as reader
+    source = capture(tmp_path / 'input.mcap')
+    recording = Capture.open(source)
+    frozen = reader._stat(source.stat())
+    monkeypatch.setattr(reader, '_stat', lambda info: frozen)
+    with pytest.raises(CaptureError, match='changed'):
+        with recording.read_session():
+            list(recording.iter_view('ticks'))
+            raw = bytearray(source.read_bytes())
+            raw[40] ^= 1
+            source.write_bytes(raw)

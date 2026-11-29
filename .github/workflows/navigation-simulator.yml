@@ -1,0 +1,66 @@
+name: Explicit navigation simulator smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_ros_smoke:
+        description: Run virtual-device V3 + SLAM/Nav2 on a prepared isolated ARM64 runner
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: r2b4-ros-simulator
+  cancel-in-progress: false
+
+jobs:
+  virtual-device-smoke:
+    if: ${{ inputs.run_ros_smoke }}
+    runs-on: [self-hosted, linux, ARM64, r2b4-ros-sim]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          # Prepared runtime/deps prefixes are ignored deployment assets.
+          clean: false
+      - name: Reject a competing physical runtime and inspect installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          from v3.operator_controller import OperatorController
+          if OperatorController(Path.cwd()).status().get('runtime_running'):
+              raise SystemExit('Physical resident runtime is active; simulator smoke blocked')
+          PY
+          mkdir -p tmp
+          ./r sim doctor --output tmp/simulator-doctor.json > /dev/null
+      - name: One finite production scenario with native replay and owned-process cleanup
+        shell: bash
+        run: |
+          set -euo pipefail
+          sim_output="tmp/simulator-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          timeout --signal=INT --kill-after=15s 180s ./r sim simulate --scenario room --ros-domain-id 75 --output "$sim_output"
+          python3 - "$sim_output/run" <<'PY'
+          import json, sys
+          from pathlib import Path
+          from v3.replay import verify_replay_result
+          run = Path(sys.argv[1])
+          result = json.loads((run / 'result.json').read_text())
+          assert result['status'] == 'PASS' and result['physical_output'] is False
+          assert result['final_stop'] and result['virtual_body_stopped']
+          assert Path(result['capture']).is_file()
+          assert verify_replay_result(run / 'replay.json')['status'] == 'PASS'
+          PY
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: virtual-device-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            tmp/simulator-doctor.json
+            tmp/simulator-ci-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: warn
+          retention-days: 7

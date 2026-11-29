@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from contextlib import nullcontext
 
 from .admission import evaluate_admission
 from .contracts import AnalyzerContract, AnalyzerOutput, DiagnosticResult, FullDiagnosticReport
@@ -68,6 +69,10 @@ class AnalyzerRegistry:
         return evaluate_admission(self.get(analyzer_id).contract, context)
 
     def run(self, analyzer_id: str, context: DiagContext) -> DiagnosticResult:
+        with getattr(getattr(context, "bundle", None), "read_session", nullcontext)():
+            return self._run(analyzer_id, context)
+
+    def _run(self, analyzer_id: str, context: DiagContext) -> DiagnosticResult:
         spec = self.get(analyzer_id)
         admission = evaluate_admission(spec.contract, context)
         base_coverage = dict(admission.coverage)
@@ -110,11 +115,12 @@ class AnalyzerRegistry:
         )
 
     def run_all(self, context: DiagContext) -> FullDiagnosticReport:
-        return FullDiagnosticReport(
-            evidence=context.facts,
-            producer=context.producer,
-            results=tuple(self.run(analyzer_id, context) for analyzer_id in self._order),
-        )
+        with getattr(getattr(context, "bundle", None), "read_session", nullcontext)():
+            return FullDiagnosticReport(
+                evidence=context.facts,
+                producer=context.producer,
+                results=tuple(self.run(analyzer_id, context) for analyzer_id in self._order),
+            )
 
 
 def build_default_registry() -> AnalyzerRegistry:

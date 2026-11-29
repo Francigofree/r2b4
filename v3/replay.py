@@ -405,7 +405,17 @@ def verify_replay_result(result_path: str | Path) -> dict[str, object]:
     """Verify the result checksum and its direct-value MATCH gates."""
 
     path = _regular_file(result_path, "replay result")
+    if path.stat().st_size > 256 * 1024 * 1024:
+        raise V3ReplayError("replay result exceeds bounded verification size")
     result = _json_object(path, "replay result")
+    if result.get("schema") == "R2B4_NATIVE_REPLAY_WINDOWS_V1":
+        from .replay_windows import verify_windows_result
+        return verify_windows_result(path, result)
+    return _verify_native_result(path, result)
+
+
+def _verify_native_result(path, result):
+    """Verify an already loaded single canonical result; no recursive aggregate."""
     expected = result.get("result_sha256")
     unsigned = dict(result)
     unsigned.pop("result_sha256", None)

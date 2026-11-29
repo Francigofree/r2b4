@@ -142,7 +142,6 @@ def test_partitioned_replay_never_hides_a_failed_or_uncompared_tail(tmp_path, mo
             pass
         def iter_messages(self, **kwargs):
             return (SimpleNamespace(sequence=i, data=b"tick") for i in range(1003))
-    monkeypatch.setattr(v3.mcap_reader, "McapReader", Reader)
     def native(path, *, project_root, selection):
         start, end = selection.start_tick_id, selection.end_tick_id
         tail = end == 1002
@@ -151,11 +150,25 @@ def test_partitioned_replay_never_hides_a_failed_or_uncompared_tail(tmp_path, mo
         return dict(status=status, capture=dict(sha256="other" if tail and late_failure=="OTHER_CAPTURE" else file_hash(source)),
             scope=dict(resolved=dict(first_tick_id=start, last_tick_id=end, tick_count=count)),
             determinism=dict(selected_tick_count=count))
-    monkeypatch.setattr(v3.replay, "replay_capture", native)
+    class Batch:
+        def __init__(self, path, **kwargs):
+            self.reader = Reader(path)
+            self.final_event = {"captured_tick_count": 1003}
+            self.authority_sha256 = file_hash(source)
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+        def run(self, window):
+            return native(source, project_root=PROJECT_ROOT, selection=SimpleNamespace(
+                start_tick_id=window.requested_start_tick_id, end_tick_id=window.requested_end_tick_id))
+    monkeypatch.setattr(v3.mcap_replay_bridge, "ReplayBatch", Batch)
     result = _replay_windows(source, PROJECT_ROOT, tmp_path/"replay.json")
     assert (result["status"] == "MATCH") is (late_failure is None)
-    assert result["selected_tick_count"] == 1003
-    assert result["windows"][-1]["end_tick_id"] == 1002
+    invalid_scope = late_failure in {"EMPTY_SCOPE", "OTHER_CAPTURE"}
+    assert result["selected_tick_count"] == (1000 if invalid_scope else 1003)
+    if not invalid_scope:
+        assert result["windows"][-1]["end_tick_id"] == 1002
     assert result["continuous_state_comparison"] is False
 
 

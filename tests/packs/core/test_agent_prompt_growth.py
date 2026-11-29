@@ -117,8 +117,11 @@ def test_full_skill_discovery_survives_prompt_growth_without_losing_tool_data(tm
     assert all(result["status"] == "COMPLETED" for result in tool_results)
     assert _expand_capabilities(tool_results[0]["data"]) == full_catalog
     assert len(_compact(tool_results[0]["data"])) < len(_compact(full_catalog))
-    assert tool_results[1]["data"]["hits"] == [{"path": "sdk.md", "line": 1, "text": docs_line}]
-    assert tool_results[2]["data"]["hits"] == [{"path": "sdk.py", "line": 2, "text": source_line.strip()}]
+    for result, path, line, text in ((tool_results[1], "sdk.md", 1, docs_line),
+                                     (tool_results[2], "sdk.py", 2, source_line)):
+        hits = result["data"]["hits"]
+        assert len(hits) == 1
+        assert (hits[0]["path"], hits[0]["line"], hits[0]["text"].strip()) == (path, line, text.strip())
     assert all(call[-1] == {"role": "user", "content": user_text} for call in calls)
     started = [fields for kind, fields in events if kind == "agent_llm_started"]
     assert started[-1]["provider_request_chars_estimate"] > 64_000

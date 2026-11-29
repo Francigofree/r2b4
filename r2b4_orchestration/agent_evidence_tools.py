@@ -3,11 +3,41 @@ from __future__ import annotations
 
 import json
 import hashlib
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 from collections.abc import Mapping
 
 from .agent_contracts import AgentToolSpec
+
+_RESULT_CHAR_LIMIT = 32_000
+
+
+def _encoded(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _field_selection(value):
+    if value is not None and (not isinstance(value, (list, tuple)) or not 1 <= len(value) <= 16
+            or any(not isinstance(item, str) or len(item) > 256 for item in value)):
+        raise ValueError("select_fields must contain 1..16 bounded field globs")
+    return value
+
+
+def _bounded_message(row, *, budget=8_000):
+    """Keep source identity and structured omissions, never clip encoded JSON."""
+    if len(_encoded(row)) <= budget:
+        return row
+    result = dict(row)
+    for name in ("payload", "selected_fields"):
+        if name in result:
+            result[name] = _diagnostic_projection(result[name], budget=max(256, budget // 2), pointer="/" + name)
+    if len(_encoded(result)) > budget:
+        result = {key: row[key] for key in ("message_id", "source_offset", "chunk_offset", "nested_offset",
+            "channel_id", "sequence", "log_time_ns", "publish_time_ns", "payload_size", "payload_sha256", "decode_status") if key in row}
+        result["details"] = _diagnostic_projection(row, budget=512, pointer="")
+    result["details_omitted"] = True
+    return result
 
 
 def _strict_args(value: Mapping[str, object], allowed: set[str]) -> dict[str, object]:
@@ -33,7 +63,7 @@ def _summary(root: Path, value: Mapping[str, object]) -> object:
     args = _strict_args(value, {"evidence"})
     bundle = _bundle(root, args.get("evidence"))
     start, end = bundle.message_time_bounds()
-    return {
+    result = {
         "path": str(bundle.root),
         "verification": bundle.verification,
         "summary": {
@@ -47,6 +77,11 @@ def _summary(root: Path, value: Mapping[str, object]) -> object:
         "topic_counts": bundle.topic_counts(),
         "view_counts": bundle.view_counts(),
     }
+    for name in ("topic_counts", "view_counts"):
+        result[name] = _diagnostic_projection(result[name], budget=4_000, pointer="/" + name)
+    if len(_encoded(result)) > _RESULT_CHAR_LIMIT:
+        raise ValueError("MCAP summary identity exceeds agent result budget")
+    return result
 
 
 def _query(root: Path, value: Mapping[str, object]) -> object:
@@ -57,6 +92,7 @@ def _query(root: Path, value: Mapping[str, object]) -> object:
     allowed = {
         "evidence", "topic", "message_id", "tick_id", "layer", "sensor", "field",
         "channel", "sequence", "source_offset", "start_ns", "end_ns", "limit",
+        "select_fields", "after_message_id",
     }
     args = _strict_args(value, allowed)
     evidence = args.pop("evidence", "latest")
@@ -66,18 +102,44 @@ def _query(root: Path, value: Mapping[str, object]) -> object:
     limit = args.get("limit", 20)
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
         raise ValueError("limit must be an integer within [1, 100]")
-    args["limit"] = limit
-    rows = list(query(capture, **args))
-    return {"evidence": str(path), "count": len(rows), "rows": rows}
+    selection = _field_selection(args.get("select_fields"))
+    # field remains a filter; only this adapter defaults its output projection.
+    args["select_fields"] = selection if selection is not None else [args["field"]] if args.get("field") is not None else None
+    args["include_raw"] = False
+    args["limit"] = limit + 1
+    result = {"evidence": str(path), "source_sha256": capture.summary["source"]["sha256"],
+              "count": 0, "rows": [], "truncated": False, "next_message_id": None,
+              "character_limit": _RESULT_CHAR_LIMIT}
+    with capture.read_session():
+        for row in query(capture, **args):
+            bounded = _bounded_message(row)
+            candidate = {**result, "rows": [*result["rows"], bounded], "count": result["count"] + 1}
+            if result["count"] >= limit or len(_encoded(candidate)) > _RESULT_CHAR_LIMIT - 128:
+                result.update(truncated=True, next_message_id=row["message_id"])
+                break
+            result = candidate
+    return result
 
 
 def _source_message(root: Path, value: Mapping[str, object]) -> object:
-    args = _strict_args(value, {"evidence", "message_id"})
+    args = _strict_args(value, {"evidence", "message_id", "include_raw", "raw_offset", "raw_limit_bytes"})
     message_id = args.get("message_id")
     if not isinstance(message_id, str) or not message_id:
         raise ValueError("message_id is required")
     bundle = _bundle(root, args.get("evidence"))
-    return bundle.source_message(message_id)
+    include_raw = args.get("include_raw", False)
+    raw_limit = args.get("raw_limit_bytes", 4096)
+    if type(include_raw) is not bool or type(raw_limit) is not int or not 1 <= raw_limit <= 4096:
+        raise ValueError("include_raw must be boolean and raw_limit_bytes within [1, 4096]")
+    row = bundle.source_message(message_id, include_raw=include_raw,
+        raw_offset=args.get("raw_offset", 0), raw_limit_bytes=raw_limit if include_raw else None)
+    result = _bounded_message(row, budget=24_000)
+    if include_raw:
+        result.update(payload_base64=row["payload_base64"], raw_range=row["raw_range"])
+    result["source_sha256"] = bundle.summary["source"]["sha256"]
+    if len(_encoded(result)) > _RESULT_CHAR_LIMIT:
+        raise ValueError("source message identity exceeds agent result budget")
+    return result
 
 
 def _diag_list(_root: Path, value: Mapping[str, object]) -> object:
@@ -87,7 +149,8 @@ def _diag_list(_root: Path, value: Mapping[str, object]) -> object:
 
 
 def _diag_run(root: Path, value: Mapping[str, object]) -> object:
-    args = _strict_args(value, {"analyzer", "evidence"})
+    args = _strict_args(value, {"analyzer", "evidence", "select_fields"})
+    selection = _field_selection(args.get("select_fields"))
     analyzer = args.get("analyzer")
     if not isinstance(analyzer, str) or not analyzer:
         raise ValueError("analyzer is required")
@@ -102,7 +165,43 @@ def _diag_run(root: Path, value: Mapping[str, object]) -> object:
     # not race a resident V3 runtime.
     with hardware_guard(root):
         context = open_context(root, args.get("evidence", "latest"))
-        return registry.run(analyzer, context).as_dict()
+        full = registry.run(analyzer, context).as_dict()
+        from tools.diag.persistence import persist_payload
+        artifact = persist_payload(root, full, mode=analyzer, evidence_path=context.bundle.root)
+        with artifact.open("rb") as stream:
+            artifact_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+        artifact_ref = {"path": str(artifact), "sha256": artifact_hash,
+                        "result_sha256": hashlib.sha256(_encoded(full).encode()).hexdigest()}
+        result = dict(full)
+        if selection is not None:
+            from fnmatch import fnmatchcase
+            from tools.mcap.normalize import leaves
+            patterns = [item if item.startswith("/") or item == "" else "/" + item.replace(".", "/") for item in selection]
+            result = {key: full[key] for key in ("schema", "purpose", "analyzer_id", "admission", "root_cause_inferred", "evidence")}
+            selected, matched, omitted, selected_chars = {}, 0, 0, 2
+            for pointer, item in leaves(full):
+                if any(fnmatchcase(pointer, pattern) for pattern in patterns):
+                    matched += 1
+                    projected = _diagnostic_projection(item, budget=4_000, pointer=pointer)
+                    added_chars = len(_encoded(pointer)) + len(_encoded(projected)) + 1 + bool(selected)
+                    if selected_chars + added_chars <= 20_000:
+                        selected[pointer] = projected
+                        selected_chars += added_chars
+                    else:
+                        omitted += 1
+            result["selected_fields"] = selected
+            result["selection"] = {"matched_fields": matched, "omitted_fields": omitted, "globs": selection}
+        result["artifact"] = artifact_ref
+        for budget in (4_000, 1_000, 256):
+            if len(_encoded(result)) <= _RESULT_CHAR_LIMIT:
+                return result
+            for key in ("metrics", "summary", "observations", "episodes", "producer", "contract", "coverage"):
+                if key in result:
+                    result[key] = _diagnostic_projection(full.get(key, result[key]), budget=budget, pointer="/" + key)
+            result["details_omitted"] = True
+        if len(_encoded(result)) > _RESULT_CHAR_LIMIT:
+            raise ValueError("DIAG proof scope exceeds agent result budget; full artifact: " + str(artifact))
+        return result
 
 
 def _explicit_path(root: Path, value: object, name: str) -> Path:
@@ -121,6 +220,12 @@ def _new_output(root: Path, value: object) -> Path:
 
 def _replay_summary(result: Mapping[str, object]) -> dict[str, object]:
     capture = result.get("capture")
+    if result.get("schema") == "R2B4_NATIVE_REPLAY_WINDOWS_V1":
+        return {"schema": result["schema"], "status": result.get("status"),
+                "capture": {"path": capture, "sha256": result.get("source_sha256")},
+                "scope": result.get("scope"), "source_scope": result.get("source_scope"),
+                "continuous_state_comparison": False, "window_count": len(result.get("windows", ())),
+                "repeated_trace_match": None, "result_sha256": result.get("result_sha256")}
     determinism = result.get("determinism")
     divergence = result.get("first_divergence")
     if isinstance(divergence, Mapping):
@@ -212,6 +317,7 @@ def _feedback_replay(root: Path, value: object, source_sha256: str | None) -> di
         "checksum_ok": verification["checksum_ok"],
         "source_matches_evidence": source_matches,
         "verified_match": verification["status"] == "PASS" and source_matches,
+        "verification_scope": verification.get("scope", "SINGLE_CANONICAL_REPLAY"),
     }
 
 
@@ -399,8 +505,8 @@ def _motion_measurement_scope(bundle, binding: Mapping[str, object]) -> dict[str
 def _diagnostic_projection(value, *, budget: int, pointer: str):
     """Bound prompt detail while retaining source refs and aggregate facts.
 
-    The full analyzer remains available through diag.run on the same verified
-    bundle. Omission metadata binds this projection to that original subtree;
+    The full analyzer is retained in its artifact; diag.run select_fields can
+    retrieve individual fields. Omission metadata binds the original subtree;
     it is neither new evidence nor an altered integrity/causal verdict.
     """
     encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
@@ -505,8 +611,9 @@ def read_evidence_feedback(project_root: Path, value: Mapping[str, object]) -> d
     for analyzer in analyzers:
         if analyzer not in registry.ids():
             raise ValueError(f"unknown DIAG analyzer: {analyzer}")
-    with hardware_guard(root):
+    with hardware_guard(root), ExitStack() as readers:
         context = open_context(root, evidence, verification="full")
+        readers.enter_context(context.bundle.read_session())
         capture_facts = _capture_facts(context.bundle.root, context.facts.source_sha256, context.facts.source_snapshot_size)
         if args.get("capture") is not None:
             capture_facts = _capture_facts(
@@ -585,7 +692,7 @@ def build_evidence_tools(project_root: Path):
         (
             AgentToolSpec(
                 "mcap.query",
-                "Run the canonical MCAP query API against a MCAP capture; use narrow filters and small limits.",
+                "Query MCAP with bounded structured results, no Base64. field filters messages and defaults the output projection; select_fields chooses output fields independently. Follow omissions to source messages.",
                 "READ",
                 {
                     "evidence": "optional MCAP path or latest", "topic": "optional string",
@@ -593,6 +700,8 @@ def build_evidence_tools(project_root: Path):
                     "sensor": "optional sensor id", "field": "optional field glob", "channel": "optional channel",
                     "sequence": "optional sequence", "source_offset": "optional source offset",
                     "start_ns": "optional timestamp", "end_ns": "optional timestamp", "limit": "optional integer 1..100",
+                    "select_fields": "optional list of 1..16 field globs for output projection",
+                    "after_message_id": "optional exclusive source-order cursor; continue after the last returned message_id",
                 },
             ),
             lambda args: _offline_read(root, _query, args),
@@ -600,9 +709,11 @@ def build_evidence_tools(project_root: Path):
         (
             AgentToolSpec(
                 "mcap.source_message",
-                "Read one original message preserved in a MCAP capture by message_id.",
+                "Read one bounded decoded source message with byte/hash lineage. Request include_raw for at most 4096 original bytes per page; follow raw_range.next_offset_bytes.",
                 "READ",
-                {"evidence": "optional MCAP path or latest", "message_id": "required string"},
+                {"evidence": "optional MCAP path or latest", "message_id": "required string",
+                 "include_raw": "optional boolean, default false", "raw_offset": "optional nonnegative byte offset",
+                 "raw_limit_bytes": "optional integer 1..4096, default 4096"},
             ),
             lambda args: _offline_read(root, _source_message, args),
         ),
@@ -613,9 +724,10 @@ def build_evidence_tools(project_root: Path):
         (
             AgentToolSpec(
                 "diag.run",
-                "Run one canonical DIAG analyzer on verified MCAP evidence. Current host policy requires resident V3 to be stopped.",
+                "Run one canonical DIAG analyzer, persist its complete artifact and return at most 32000 structured characters. Use select_fields for omitted detail. Resident V3 must be stopped.",
                 "READ",
-                {"analyzer": "required analyzer id", "evidence": "optional MCAP path or latest"},
+                {"analyzer": "required analyzer id", "evidence": "optional MCAP path or latest",
+                 "select_fields": "optional list of 1..16 result field globs, including exact JSON pointers"},
             ),
             lambda args: _diag_run(root, args),
         ),

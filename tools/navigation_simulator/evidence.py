@@ -72,7 +72,7 @@ def replay(capture, root, output):
             count = 0  # The canonical reader below owns the actual rejection.
         if count > ReplayWindow().max_materialized_ticks:
             result = _replay_windows(capture, root, output)
-            write(output, result)
+            write_replay_result(result, output)
             return result
     try:
         result = replay_capture(capture, project_root=root)
@@ -81,62 +81,75 @@ def replay(capture, root, output):
             result = _replay_windows(capture, root, output)
         else:
             result = {"status": "BLOCKED", "reason": str(exc), "physical_output": False}
-        write(output, result)
+        write_replay_result(result, output)
     else:
         write_replay_result(result, output)
     return result
 
 
-def _replay_windows(capture, root, output):
+def _replay_windows(capture, root, output, *, window_ticks=1000):
     """Use canonical checkpoint slices without raising the native memory bound."""
-    from v3.mcap_reader import McapReader, TICK_TOPIC
-    from v3.mcap_replay_bridge import McapReplayBridgeError
-    from v3.replay import ReplaySelection, replay_capture, V3ReplayError, write_replay_result
+    from v3.mcap_reader import TICK_TOPIC
+    from v3.mcap_replay_bridge import McapReplayBridgeError, ReplayBatch, ReplayWindow
+    from v3.replay import V3ReplayError, write_replay_result, _payload_sha256
     windows = []
-    authority_sha256 = file_hash(capture)
-    start = end = None
-    count = size = total = 0
+    if type(window_ticks) is not int or not 1 <= window_ticks <= 1000:
+        raise ValueError("window_ticks must be within [1, 1000]")
+    authority_sha256 = None
+    total = 0
     ranges = []
-    previous = None
-    for message in McapReader(capture).iter_messages(topics=(TICK_TOPIC,)):
-        if previous is not None and message.sequence != previous+1:
-            return dict(status="BLOCKED", reason="REPLAY_TICK_SEQUENCE_GAP", physical_output=False)
-        previous = message.sequence
-        if count and (count >= 1000 or size+len(message.data) > 32*1024*1024):
-            ranges.append((start, end, count))
-            start, count, size = None, 0, 0
-        start = message.sequence if start is None else start
-        end = message.sequence
-        count, size = count+1, size+len(message.data)
-    if count:
-        ranges.append((start, end, count))
-    for start, end, count in ranges:
-        path = Path(output).with_name(f"{Path(output).stem}_ticks_{start}_{end}.json")
-        try:
-            result = replay_capture(capture, project_root=root,
-                selection=ReplaySelection(start_tick_id=start, end_tick_id=end))
-        except (V3ReplayError, McapReplayBridgeError) as exc:
-            result = dict(status="BLOCKED", reason=str(exc), physical_output=False)
-        if result["status"] == "MATCH":
-            scope = result.get("scope", {}).get("resolved", {})
-            if (result.get("capture", {}).get("sha256") != authority_sha256
-                    or scope.get("first_tick_id") != start or scope.get("last_tick_id") != end
-                    or scope.get("tick_count") != count
-                    or result.get("determinism", {}).get("selected_tick_count") != count):
-                result = dict(status="BLOCKED", reason="REPLAY_WINDOW_COVERAGE_OR_SOURCE_MISMATCH", physical_output=False)
-        write_replay_result(result, path)
-        windows.append(dict(start_tick_id=start, end_tick_id=end, tick_count=count,
-            status=result["status"], result=str(path), reason=result.get("reason")))
-        total += count
-        if result["status"] != "MATCH":
-            break
-    return dict(schema="R2B4_NATIVE_REPLAY_WINDOWS_V1", physical_output=False,
-        status="MATCH" if windows and len(windows)==len(ranges)
+    reason = None
+    try:
+        with ReplayBatch(capture, project_root=root) as batch:
+            authority_sha256 = batch.authority_sha256
+            start = end = previous = None
+            count = size = 0
+            for message in batch.reader.iter_messages(topics=(TICK_TOPIC,)):
+                if previous is not None and message.sequence != previous + 1:
+                    raise McapReplayBridgeError("REPLAY_TICK_SEQUENCE_GAP")
+                previous = message.sequence
+                if count and (count >= window_ticks or size + len(message.data) > 32*1024*1024):
+                    ranges.append((start, end, count))
+                    start, count, size = None, 0, 0
+                start = message.sequence if start is None else start
+                end = message.sequence
+                count, size = count + 1, size + len(message.data)
+            if count:
+                ranges.append((start, end, count))
+            if sum(row[2] for row in ranges) != batch.final_event["captured_tick_count"]:
+                raise McapReplayBridgeError("REPLAY_SOURCE_TICK_COUNT_MISMATCH")
+            for start, end, count in ranges:
+                path = Path(output).with_name(f"{Path(output).stem}_ticks_{start}_{end}.json")
+                result = batch.run(ReplayWindow(requested_start_tick_id=start, requested_end_tick_id=end))
+                if result["status"] == "MATCH":
+                    scope = result.get("scope", {}).get("resolved", {})
+                    if (result.get("capture", {}).get("sha256") != authority_sha256
+                            or scope.get("first_tick_id") != start or scope.get("last_tick_id") != end
+                            or scope.get("tick_count") != count
+                            or result.get("determinism", {}).get("selected_tick_count") != count):
+                        raise McapReplayBridgeError("REPLAY_WINDOW_COVERAGE_OR_SOURCE_MISMATCH")
+                write_replay_result(result, path)
+                windows.append(dict(start_tick_id=start, end_tick_id=end, tick_count=count,
+                    status=result["status"], result=path.name, result_sha256=result.get("result_sha256"),
+                    reason=result.get("reason")))
+                total += count
+                if result["status"] != "MATCH":
+                    break
+    except (V3ReplayError, McapReplayBridgeError) as exc:
+        reason = str(exc)
+    aggregate = dict(schema="R2B4_NATIVE_REPLAY_WINDOWS_V1", physical_output=False,
+        status="BLOCKED" if reason else "MATCH" if windows and len(windows)==len(ranges)
             and all(w["status"]=="MATCH" for w in windows) else windows[-1]["status"] if windows else "BLOCKED",
+        reason=reason,
         scope="all decision ticks, independent canonical checkpoint slices",
         continuous_state_comparison=False,
         capture=str(Path(capture).resolve()), source_sha256=authority_sha256,
+        source_scope=dict(first_tick_id=ranges[0][0] if ranges else None,
+                          last_tick_id=ranges[-1][1] if ranges else None,
+                          tick_count=sum(row[2] for row in ranges)),
         selected_tick_count=total, windows=windows)
+    aggregate["result_sha256"] = _payload_sha256(aggregate)
+    return aggregate
 
 
 def analyze(capture, root, output, *, compile_reports=True):
@@ -210,8 +223,11 @@ def analyze(capture, root, output, *, compile_reports=True):
         context = open_context(Path(root), capture)
         result["mcap"] = context.bundle.inspect()
         registry = build_default_registry()
-        for name in ("navigation", "navigation_root_cause", "motion_performance"):
-            report = registry.run(name, context).as_dict()
+        with context.bundle.read_session():
+            reports = {name: registry.run(name, context).as_dict()
+                for name in ("navigation", "navigation_root_cause", "motion_performance")}
+        # Publish only after the shared snapshot's closing hash succeeded.
+        for name, report in reports.items():
             write(output / (name + ".json"), report)
             result["reports"][name] = str(output / (name + ".json"))
         if context.facts.scan_status != "COMPLETE":

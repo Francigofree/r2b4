@@ -43,6 +43,60 @@ class ReplayWindow:
             raise ValueError("replay materialization bounds must be positive")
 
 
+class ReplayBatch:
+    """One strict preflight for bounded windows of one immutable MCAP."""
+
+    def __init__(self, capture_path, *, project_root=None):
+        self.path = Path(capture_path).expanduser().absolute()
+        self.project_root = project_root
+        self._active = False
+
+    def _stat(self):
+        if self.path.is_symlink() or not self.path.is_file():
+            raise McapReplayBridgeError("replay batch requires a regular, non-symlink MCAP")
+        info = self.path.stat()
+        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+    def _unchanged(self):
+        if self._stat() != self._identity:
+            raise McapReplayBridgeError("authority MCAP changed during replay batch")
+
+    def __enter__(self):
+        self._identity = self._stat()
+        try:
+            self.reader = McapReader(self.path)
+            if not self.reader.inspect(verify_chunks=True).valid:
+                raise McapReplayBridgeError("MCAP structural/deep CRC preflight failed")
+            self.final_event = self.reader.capture_integrity(require_raw_evidence=False)
+            integrity = self.final_event["integrity"]
+            if integrity.get("replay_complete", integrity.get("complete")) is not True:
+                raise McapReplayBridgeError("CAPTURE_INCOMPLETE: replay core is incomplete")
+            self.authority_sha256 = self.reader.sha256()
+            self._unchanged()
+        except McapReadError as exc:
+            raise McapReplayBridgeError("MCAP preflight failed: " + str(exc)) from exc
+        self._active = True
+        return self
+
+    def run(self, window):
+        if not self._active:
+            raise McapReplayBridgeError("replay batch is not active")
+        self._unchanged()
+        result = replay_mcap(self.path, window=window, project_root=self.project_root,
+            authority_sha256=self.authority_sha256, verify_authority_unchanged=False,
+            verify_structure=False, verified_final_event=self.final_event, _reader=self.reader)
+        self._unchanged()
+        return result
+
+    def __exit__(self, exc_type, exc, traceback):
+        self._active = False
+        if exc_type is None:
+            self._unchanged()
+            if self.reader.sha256() != self.authority_sha256:
+                raise McapReplayBridgeError("authority MCAP changed during replay batch")
+            self._unchanged()
+
+
 def replay_mcap(
     capture_path: str | Path,
     *,
@@ -53,6 +107,7 @@ def replay_mcap(
     verify_authority_unchanged: bool = True,
     verify_structure: bool = True,
     verified_final_event: Mapping[str, object] | None = None,
+    _reader: McapReader | None = None,
 ) -> dict[str, object]:
     """Replay a bounded MCAP slice through the current canonical Replayer V3.
 
@@ -65,7 +120,7 @@ def replay_mcap(
     from .replay import ReplaySelection, replay_capture, _payload_sha256
 
     try:
-        reader = McapReader(capture_path)
+        reader = _reader if _reader is not None else McapReader(capture_path)
         if verify_structure:
             structure = reader.inspect(verify_chunks=True)
             if not structure.valid:
@@ -263,4 +318,4 @@ def _final_event(reader: McapReader) -> dict[str, object]:
     return result
 
 
-__all__ = ["McapReplayBridgeError", "ReplayWindow", "replay_mcap"]
+__all__ = ["McapReplayBridgeError", "ReplayWindow", "ReplayBatch", "replay_mcap"]

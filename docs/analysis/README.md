@@ -10,6 +10,7 @@ minősíti át az eredeti mérési állítást újonnan ellenőrzött bizonyít�
 
 | Idő / fájl | Téma |
 | --- | --- |
+| [20261129_agent_infrastructure_audit](20261129_agent_infrastructure_audit.md) | Agentikus infrastruktúra: AGENTS, toolok, MCAP–DIAG–Replay–Simulator, forrásalapú audit és rangsorolt javaslatok |
 | [20261119_encoder_minimal_probes](20261119_encoder_minimal_probes.md) | Encoder: minimális production szondázás |
 | [20261118_runtime_cpu_ros_edges](20261118_runtime_cpu_ros_edges.md) | CPU-refaktor: a két production ROS bridge executor-költsége |
 | [20261118_runtime_cpu_encoder_host_lidar](20261118_runtime_cpu_encoder_host_lidar.md) | Élő CPU-refaktor: encoder, host és LiDAR |

@@ -41,6 +41,9 @@ def parser(operation=None):
         for name in ("tick-id", "channel", "sequence", "source-offset", "start-ns", "end-ns"):
             result.add_argument("--" + name, type=int)
         result.add_argument("--limit", type=int, default=100)
+        result.add_argument("--select-field", dest="select_fields", action="append")
+        result.add_argument("--no-raw", dest="include_raw", action="store_false")
+        result.add_argument("--after-message-id")
     elif operation == "source-message":
         result.add_argument("message_id")
     elif operation == "records":
