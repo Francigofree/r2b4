@@ -52,7 +52,9 @@ a skillworker [sandbox hiánya](ROBOT_SDK_AND_SKILLS.md#worker-és-megszakítás
 és a mentett térképhez szükséges explicit kezdőpozíció-hint, valamint a még nem bizonyított fizikai [újralokalizáció](SLAM_TOOLBOX_INTEGRACIO.md).
 Az RP1 watchdog, fizikai hullámforma, encoder-integrity és mechanikai terhelés
 eltérő kérdés: [sebesség/PWM](SPEED_PATH_AND_RP1_PWM.md).
-Ezekből nem következik előre kijelölt fejlesztési irány.
+A külön, 2026-11-29-i [fizikai refaktorterv](PICO2W_HAJTAS_INTEGRACIOS_TERV.md)
+ezekre építve jelöli ki a Pico → LiDAR → AMR sorrendet és az offline/fizikai
+elfogadás határát; a történeti evidence önmagában nem teljesíti az új kapukat.
 
 ## Live és történeti evidence
 

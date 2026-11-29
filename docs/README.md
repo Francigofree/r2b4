@@ -21,6 +21,7 @@ le, nem friss live elfogadást. A konkrét plugin, algoritmus, tuning, processzs
 | Hogyan térképez/lokalizál? | [SLAM Toolbox](SLAM_TOOLBOX_INTEGRACIO.md) | [SLAM bridge](../v3/slam_toolbox_bridge.py) |
 | Hogyan navigál/cirkál/recoverel? | [Nav2 / Room Cruise](NAV2_PLANNER.md) | [bridge](../v3/nav2_navigation_bridge.py), [L6 acceptance](../v3/layers/_l6_nav2.py) |
 | Mi történik a kért sebességgel? | [Sebesség/PWM](SPEED_PATH_AND_RP1_PWM.md), [hangolás](MOTION_TUNING.md) | [wheel limits](../v3/wheel_motion.py), [L9](../v3/layers/l9_operational_constraints.py) |
+| Mi a fizikai vezérlés következő fejlesztési sorrendje? | [Egységes Pico → LiDAR → AMR refaktorterv](PICO2W_HAJTAS_INTEGRACIOS_TERV.md) | [P0–P6 sorrend](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#12-egységes-prioritás-függőségek-és-kilépési-feltételek), [mérhető kapuk](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#20-közös-mérhető-elfogadás-és-offline-végrehajtás) |
 | Ki kezeli a célokat és a memóriát? | [Publikus rendszer / LCE / agent](PUBLIC_ROBOT_SYSTEM.md) | [public runtime](../r2b4_orchestration/robot_runtime.py), [Brain](../r2b4_orchestration/brain_core.py) |
 | Hogyan írok/futtatok skillt? | [SDK és worker](ROBOT_SDK_AND_SKILLS.md), [skillkönyvtár](../robot_skills/README.md) | [SDK](../r2b4_orchestration/robot_sdk.py), [library](../r2b4_orchestration/skill_library.py) |
 | Hogyan mérhető/javítható egy skill? | [Skillfejlesztés](SKILL_DEVELOPMENT.md) | [learning tools](../r2b4_orchestration/learning_tools.py) |
@@ -49,6 +50,9 @@ Markdownot is megtalálhatja: a lap eleji státuszt mindig együtt kell olvasni 
 - **Történeti eredmény/korabeli terv:** `analysis/` és `history/`, saját dátummal.
   Az ottani command, config, tesztszám és „következő lépés” nem aktuális utasítás.
 
-A régi PLAN/korszerűsítés/javítás fájlnevek rövid átvezetők maradtak, hogy a
+A régi PLAN/korszerűsítés/javítás fájlnevek többnyire rövid átvezetők, hogy a
 korábbi hivatkozások célhoz érjenek. Az aktuális rendszerleírás nincs bennük
-megismételve. Jelenleg nincs e refaktorral elfogadott új robotikai roadmap.
+megismételve. A 2026-11-29-i [fizikai refaktorterv](PICO2W_HAJTAS_INTEGRACIOS_TERV.md)
+egyetlen Pico 2 W → LiDAR-adatút → közös AMR-elfogadás sorrendet tervez;
+RP1-fejlesztési ág nincs. Ez jövőbeli implementációs terv, nem megvalósult
+production működés vagy módosított normatív contract.

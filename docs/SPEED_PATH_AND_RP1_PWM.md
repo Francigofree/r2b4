@@ -6,6 +6,12 @@ Ez a lap a 2026-11-25-i source/config működését írja le; a korábbi fizikai
 mérések [külön történeti lapon](history/20261116_19_pwm_encoder_validation.md) vannak.
 A konkrét backend és gain nem architekturális előírás.
 
+Fejlesztési irány: [Pico → LiDAR → AMR terv](PICO2W_HAJTAS_INTEGRACIOS_TERV.md),
+2026-11-29. Az alább leírt RP1-út az átállás előtti baseline; további
+RP1-fejlesztés nincs. A teljes kétkerék-szervó egy Pico 2 W-re kerül,
+hostoldali második PI és automatikus RP1-fallback nélkül. Ez még terv;
+az aktív config és a következő rendszerleírás nem változott.
+
 ## Sebességút
 
 | Határ | Jelenlegi szerep / source |

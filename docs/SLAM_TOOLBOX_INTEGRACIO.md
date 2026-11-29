@@ -6,6 +6,13 @@ Az [aktív konfiguráció](../conf/vezerles.json) globális LiDAR-backendje
 `slam_toolbox`. A kiválasztás és a numerikus budgetek implementációs adatok;
 a layer/state authority a [V3 contractban](../STRUKTURALIS_RETEGEK_V3.md) marad.
 
+A következő fejlesztés [egységes fizikai refaktorterve](PICO2W_HAJTAS_INTEGRACIOS_TERV.md)
+a Pico-hajtás integrációja után a C1 gyártói SDK-adapterét, időbélyegzését,
+safety/raw/ROS adatútját és egyszeri deskew-ját korszerűsíti. A részletes döntés
+és kapu a terv 18–20. fejezetében van; a mostani midpoint-export alább a
+jelenlegi implementáció leírása. A friss natív térképmentés/visszatöltés,
+map-id/gráfverzió és indulási prior megőrzendő regressziós alap.
+
 ## Adatút és ownership
 
 ```text

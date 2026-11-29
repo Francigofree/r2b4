@@ -1,20 +1,25 @@
-# Pi 5 és egy Pico 2 W hajtásvezérlő integrációs refaktorterve
+# R2B4 fizikai vezérlés — Pico 2 W, LiDAR és AMR refaktorterv
 
-**Státusz:** megvalósítási terv, 2026-11-25. A jelenlegi production viselkedést és a hatályos V3 contractokat nem módosítja.
+**Státusz:** egységes, priorizált megvalósítási terv, frissítve 2026-11-29-én,
+az `1f038e8` source/config állapotából. Csak tervezés; firmware, source, aktív
+config és normatív contract nem változott. A korábbi Pico-terv műszaki részletei
+ebben a lapban maradnak; a teljes függőségi sorrend a 12., a LiDAR a 18., a
+közös elfogadás a 20. fejezetben található. Nincs külön új roadmap.
 
-A meglévő Pi 5 mellé **egyetlen Raspberry Pi Pico 2 W** kerül, amely mindkét kerék encoderét, sebességbecslését, feed-forward/PI szabályozását és PWM-kimenetét kezeli. A mérés–szabályozás–PWM belső hurok saját MCU-időalapon, Linux-szolgáltatás nélkül működik. A Pi 5 megtartja a navigációt, a mozgáskorlátokat, a lifecycle-t és a végső mozgásengedélyezést.
+A meglévő Pi 5 mellé **egyetlen Raspberry Pi Pico 2 W** kerül, amely mindkét kerék encoderét, sebességbecslését, feed-forward/PI szabályozását és PWM-kimenetét kezeli. A mérés–szabályozás–PWM belső hurok saját MCU-időalapon, Linux-szolgáltatás nélkül működik. A Pi 5 megtartja a navigációt, a mozgáskorlátokat, a lifecycle-t és a felső szintű mozgásengedélyezést. Fizikai hajtás csak a hostengedély és a Pico helyi engedélyének együttes fennállásával lehet.
 
 Az önállóság érvényes felső szintű engedélyen belüli szabályozást jelent. Hosthiba vagy kommunikációvesztés után a Pico helyben lejáratja a célt és letiltja a hajtást.
 
 ## 1 Cél és tervezési döntések
 
 - Egy Pico kezeli együtt a két kereket; közös órából és összetartozó célpárból dolgozik.
+- **RP1-fejlesztési ág nincs.** A jelenlegi output csak az átállás előtti baseline; Pico után nincs automatikus vagy üzemi RP1-fallback. A hajtás integrációs kapuját a LiDAR-driver és teljes adatút korszerűsítése követi, majd közös AMR-elfogadás.
 - A firmware a hivatalos Pico C/C++ SDK-ra épül. PIO és szükség szerint DMA végzi az időzített jelmegfigyelést; RP2350 C-kód a dekódolást, becslést és szabályozást; a dedikált PWM periféria a jelgenerálást.
 - Az első működő változat megtartja az X1 encoder-szemantikát és a jelenlegi szabályozó viselkedését. A gyorsabb helyi ciklus, rövidebb mérési ablak és X4 külön mérési lépcső.
 - A Pi 5 és Pico közti kapcsolat vezetékes USB CDC, kis bináris keretekkel. A rádió az első változatban kikapcsolt.
 - A motorhidak megmaradnak. Pico módban kizárólag a Pico hajthatja a négy motorvezérlő bemenetet; nincs párhuzamos RP1-író vagy automatikus visszaállás.
 - A repository feloldott konfigurációja a paraméterek authorityja. A Pico csak disarmed állapotban kap és ellenőriz hajtásparamétereket.
-- A változás nem hoz létre általános IPC-rendszert, új rétegrendet vagy több MCU-s felügyeletet.
+- A V3 rétegszámozás megtartható; a motorhurkot hostprocesszhez kötő szabály változik. Új IPC-framework, agent-admin workflow vagy több MCU-s felügyelet nem szükséges.
 
 ## 2 Jelenlegi csatlakozási pontok
 
@@ -76,6 +81,7 @@ A jelenlegi [rétegcontract](../STRUKTURALIS_RETEGEK_V3.md) L11-hez rendeli a wh
 5. **A motion-validity határát** a meglévő L8→L9→L10→L11→L12 úton kell megőrizni. A jelenlegi `WheelVelocitySetpoint` önmagában nem tartalmaz teljes source-validityt. A driver nem találhat ki új lejáratot egy korábban lejárt objective vagy uncertainty-átmenet helyett.
 6. **L12 LiDAR mozgásvizsgálata** az új sebességcélból dolgozzon. Jelenleg `_lidar_stop()` a normalized request nullaságán is ágazik: nullával kitöltött régi mezővel nem szabad megkerülni a safety ellenőrzést.
 7. **L3 és a hostoldali readiness** az eredeti MCU-mérésből, a lezárt clock-mappingből és healthből dolgozzon. A `GPIO_EDGE_HISTORY`-ra épülő jelenlegi validációhoz konkrét MCU-időalap-változat és teszt kell; egy `count + last_edge_age` pár nem teljes élhistória.
+8. **LiDAR safety idő/coverage:** P5-ben a releváns sugarak konzervatív korát és irányonkénti lefedettségét kell átadni L12-nek. A mostani scan-midpoint alapú freshness helyett ez valódi időszemantikai változás; a contract, sample-típus és régi capture-verzió kezelése együtt változzon.
 
 A CommandGateway, az egyetlen V3 TickEngine, a Pi 5-ön maradó layer-state és az input closure megmarad. A firmware a helyi aktuátor szabályozási ownere lesz; ez önmagában nem kíván új számozott architektúragenerációt.
 
@@ -109,7 +115,7 @@ A PIO időzített jelmegfigyelést és időinformációt ad, a helyi C-dekóder 
 
 Az acquisition PoC-ban rögzítendő a tényleges mintaperiódus/időfelbontás, a legrövidebb megfigyelendő jelállapot és a bounded DMA-tartalék. A jel megfigyelt időpontja és debounce utáni elfogadása külön idő; `lgpio` callback-késleltetést a Pico-időből nem szabad ismét levonni. A ±50 µs guard közelében a kvantálási bizonytalanságot konzervatívan kell kezelni. A history, pending reversal és a kétkerék-snapshot közös, már feldolgozott mérési határhoz tartozzon.
 
-Megőrzendő a négy kalibrációs görbe, geometria, polarity, integrátor/anti-windup, uncertainty és per-wheel accepted-edge liveness viselkedése. A port először a 20 ms-os helyi szabályozási periódussal hasonlítható a jelenlegi Python implementációhoz. A számlálási, irány- és állapotdöntésekre exact összevetés kell; a numerikus PI/fit eltéréshez előre megadott tolerancia. A meglévő speed map kezdőérték, fizikai érvényességét az új PWM-megvalósítással újra kell ellenőrizni.
+Az összehasonlító portban megőrzendő a négy kalibrációs görbe, geometria, polarity, integrátor/anti-windup, uncertainty és per-wheel accepted-edge liveness viselkedése. A port először a 20 ms-os helyi szabályozási periódussal hasonlítható a jelenlegi Python implementációhoz. Ez regressziós referencia, nem a végleges firmware minden régi heurisztikájának kötelező befagyasztása. A számlálási, irány- és állapotdöntésekre exact összevetés kell; a numerikus PI/fit eltéréshez előre megadott tolerancia. A meglévő speed map kezdőérték, fizikai érvényességét az új PWM-megvalósítással újra kell ellenőrizni.
 
 ### 6.2 Helyi szabályozás és védelem
 
@@ -122,6 +128,10 @@ STOP/FAULT, lejárt cél vagy explicit motion-revocation azonnali tiltó ágra m
 Nincs új él álló keréknél: ez önmagában nem encoderhiba. Nem nulla cél és kimenet melletti tartós accepted-edge hiány, hibás időrend, acquisition-stall vagy bizonyított integritáshiba külön helyi hiba. Új snapshot vagy a másik kerék mozgása nem frissítheti a saját kerék liveness idejét. Hiányzó visszacsatolás nem értelmezhető mért nulla sebességként.
 
 A hardveres watchdogot csak befejezett, megfelelő healthű szabályozási ciklus után szabad etetni; a kommunikációs task nem tarthatja életben az elakadt szabályozót. Production buildben debug halt sem állíthatja meg a watchdogot (`pause_on_debug=false`). A watchdog-reset utáni LOW állapot és teljes hibareakció külön HIL-mérés. [R4: watchdog API](https://github.com/raspberrypi/pico-sdk/blob/079c6f39023649b154152db30f1d781e884879bc/src/rp2_common/hardware_watchdog/include/hardware/watchdog.h).
+
+Reteszelt hibában a bizonyítottan futó, LOW kimenetet fenntartó safety-ciklus
+etethet WDT-t; a latchelt domainhiba nem indokol végtelen rebootot. Az etetés
+a végrehajtás előrehaladását és biztonságos kimenetét igazolja, nem törli a faultot.
 
 ### 6.3 Gyorsítás és későbbi X4
 
@@ -165,6 +175,15 @@ A host/MCU időillesztés több, oda-vissza mért időpontból ad offset-/drift-
 A `FEEDBACK` együtt tartalmazza a snapshot sequence-t, boot/count generationt, MCU capture-időt, mindkét signed countot és távolságot, sebességet/trustot/bizonytalanságot, valódi accepted-edge időt és irányt, acquisition/timing healtht, állapotot/faultot, alkalmazott command sequence-t és tényleges outputot. A host ehhez adja a saját receipt- és mapping-metaadatát; a firmware nem állíthat hostoldali időpontot.
 
 A Pico bounded élhistóriája és a részletes helyi trace nem kerül teljes egészében a control interpreterbe. Oda csak a L3/health számára szükséges kész skalárértékek és bizonyíték kerülnek. Raw debug kizárólag explicit demandre, bounded producer→owner→capture/sidecar útvonalon megy. Snapshot és fitted-edge idő külön fogalom; új acquisition önmagában nem qualified wheel–gyro intervallum. Reset után új count-generation és odometriai baseline kell, nem kitalált elmozdulás. A numerikus timestamp visszafelé lépését nem szabad csendes clampeléssel javítani.
+
+A hostoldali contractot a szükséges állításból kell levezetni: kumulatív count,
+boot/count-generation, kétkerék-snapshot, külön becslési ablakazonosság és
+időhatárok, uncertainty, continuity/loss és health. **Teljes élhistória szállítása
+nem kötelező** a minősített sebesség fogyasztásához. A `GPIO_EDGE_HISTORY`
+literal helyett a valóban igazolt MCU-mérési módot fogadja el L3; a host nem
+futtat második sebességbecslőt. Teljes estimator-reprodukció csak a külön
+debug scope-ból állítható. A 256 byte-os normál keretbe nem illeszkedő opcionális
+diagnosztika a debug ágra kerül, a kötelező mezők pontos wire-méretezése P1 kapu.
 
 ## 9 Állapotgép és hibareakció
 
@@ -216,7 +235,7 @@ A firmware drive-configja a feloldott geometriát, polaritást, négy speed-map 
 | Capture/replay codec és checkpoint érintett típusai | Új payload és feedback támogatása, régi capture-ek explicit kompatibilitása |
 | `docs/CONFIGURATION.md`, `SPEED_PATH_AND_RP1_PWM.md`, `MCAP_EVIDENCE.md` | Megvalósított provider, fizikai átállás és új replay-scope leírása |
 
-A meglévő RP1 és GPIO implementáció maradhat külön providerként és régi replayhez. Pico-hiba alatt nem aktiválódhat. Fizikai rollback kizárólag disarmed, motormentes állapotban, ellenőrzött visszakötéssel és explicit provider-váltással történhet.
+A régi capture-ek normalizált outputja offline sinkkel replayelhető; ehhez nem kell RP1 fizikai provider. A régi RP1/GPIO source az átállásig befagyasztott baseline. A Pico fizikai elfogadása után a live RP1/encoder-process wiring, telepítés és kizárólag ezeket szolgáló kód kivezetendő, a releváns robotinvariánsok megtartásával. Átmeneti fizikai rollback csak disarmed, motormentes állapotban, ellenőrzött visszakötéssel és explicit provider-váltással lehetséges; ez nem párhuzamosan fejlesztett termékág.
 
 ## 11 Időzítési és leállítási elfogadási keret
 
@@ -235,20 +254,31 @@ Ezek fejlesztési célok. A release paraméterekhez külön bizonyítani kell a 
 
 A teljesítménymérés külön bontsa a PIO/acquisition időt, MCU algoritmus/IRQ időt, USB transportot, host collector/closure időt, Pi 5 CPU/GIL/scheduler hatást és L0–L12 futásidőt. A fő cél bizonyítéka: Pi 5 terhelése vagy USB-késés nem változtatja meg a helyi ciklus időzítését; lejárt céllal mégsem marad pozitív kimenet.
 
-## 12 Megvalósítási sorrend és kilépési feltételek
+## 12 Egységes prioritás, függőségek és kilépési feltételek
 
-| Lépés | Konkrét eredmény | Kilépési feltétel |
-| --- | --- | --- |
-| 1 Határ és kapcsolási terv | Typed cél/feedback séma, L11/L12 contractdelta, pinout, táp/reset, jelszint és STOP út | Minden pozitív writer és PI-state owner egyértelmű; a leállítási budget számszerűsíthető |
-| 2 Natív C algoritmusmag | X1 dekóder, fit, négy curve és PI motormentes portja | Azonos zárt eseményeken count/irány/state egyezés; numerikus eltérés előre rögzített tolerancián belül |
-| 3 Pico acquisition és PWM HIL | Ismert A/B jel, valódi Pico óra/PIO, motorokról leválasztott kimenet | Debounce/guard/reversal, wrap, zaj, stall, kétkerék-idő és LOW boot/STOP bizonyítva |
-| 4 USB és helyi védelem | Framing, config, időillesztés, state machine, deadline/watchdog | Duplikáció, késés, reconnect, host kill/hang, clock-hiba, MCU reset és loop-hang motormentesen fail-closed |
-| 5 V3 integráció | Pico provider, új final payload, L3/health feedback és bounded edge út | Nincs blokkoló USB/raw payload a controlban; LiDAR STOP megmarad; egy célpár/tick és egy fizikai owner |
-| 6 Regresszió és replay | Célzott tesztek, release gate, V3 replay, külön firmware replay | Az új boundary determinisztikus, régi capture támogatása explicit, evidence integrity ellenőrzött |
-| 7 Fizikai baseline | Canonical runtime-on végzett kétkerék-szabályozás, meglévő periódussal | Csak aktuális, kifejezett felhasználói mozgásengedéllyel; követési hiba, coast-fékút, fault és megállítás megfelel |
-| 8 Gyorsítás | Rövidebb helyi periódus, külön becslő-/PI-hangolás | Mért javulás a követési hibában/késleltetésben, jitter- és leállítási regresszió nélkül |
+Sorrend: **P0 → P1 → P2 → P3 → P4 → P5 → P6**. Az offline LiDAR-kutatás
+és fixture-előkészítés előre elvégezhető; production drivercsere P3 után indul.
+A motormentes fejlesztéshez P3 fizikai része nem előfeltétel: P4–P5 virtuálisan
+folytatható, a fizikai release azonban mindkét hardveres kaput megköveteli.
 
-A firmware build és feltöltés motor-output nélküli állapotban történjen. Nincs aktív menet közbeni flash vagy OTA. Váratlan safety-, health-, fault- vagy timing-eredmény után nincs automatikus ismétlés. X4 és további MCU-k nem ennek a migrációnak az elfogadási feltételei.
+| Prioritás / csomag | Konkrét eredmény és owning hely | Hol végezhető? | Kilépési feltétel |
+| --- | --- | --- | --- |
+| P0 — baseline és határok | Aktív négy config, source-ref, teljes/hiányos MCAP-készlet, mértékegység- és állapottulajdonos-leltár; 4./17. fejezet contractdeltái; kapcsolási terv és megállási budget | PC, meglévő artifactok; bekötés ellenőrzése motor nélkül | Minden követelmény source/config/evidence vagy explicit nyitott kérdés; nincs RP1-fejlesztési tétel; protokoll és tiltóút reviewelhető |
+| P1 — offline hajtásmag | `firmware/pico_drive/`: natívan fordítható algoritmusmag, X1 összevetés, hivatalos substep alternatíva, parser/állapotgép/időillesztés | PC; kezdeti dependency-letöltés után hálózat nélkül | Count/irány/state exact; fit/PI referencia max. abszolút eltérés `1e-6` azonos egységben, eltérő floating-point buildnél dokumentált tolerancia; faultmátrixban nulla jogosulatlan célalkalmazás |
+| P2 — Pico motormentes HIL | PIO/PWM/USB adapter, valódi pinjelek, reset/watchdog/host-kill/flood; meglévő encoder-probe és capture illesztése | Egy Pico + jelgenerátor/logikai analizátor; motorhíd kimenete leválasztva | A 13./20. fejezet terhelési és időzítési feltételei teljesülnek; biztonságos LOW boot/brownout/BOOTSEL; két kerék együtt vizsgálva |
+| P3 — V3 Pico-integráció | Új typed cél/feedback, host L11 egyszerűsítés, L12 permit/STOP, L3 idő/generation, strict config; C magot használó opcionális simulator-sink | PC/ROS és motormentes Pico; külön fizikai kalibráció | `r test release`, célzott packok, teljes V3 replay, régi capture-kompatibilitás, virtuális faultok; fizikai részhez 20. fejezet motor-/fékútgate |
+| P4 — LiDAR-driver és idő | Pinnelt SLAMTEC SDK kis C ABI adapterrel a meglévő LiDAR-owner processzben; C1 azonosítás/mód/health/időforrás; `rplidar_c1.py` live parser kiváltása | PC fixture + motormentes C1 | A 18. fejezet szemantikai/time/coverage A–B kapui; nincs két serial owner vagy újrajátszáskor device-open |
+| P5 — teljes LiDAR-adatút és fúzió | Közvetlen safety/raw/ROS ág, egyszeri geometria/deskew; meglévő L3, SLAM map–odom és Nav2 integráció | MCAP + production ROS simulator; szenzoros hardverellenőrzés motor nélkül | Timestamp/frame/extrinsic/coverage konzisztens; drop/delay/process-loss fail-closed; map-save/load/eltérő kezdőhely regresszió átmegy |
+| P6 — közös AMR-elfogadás és takarítás | Kalibrált teljes envelope, room/corridor/akadály/recovery/restart; utána régi fizikai provider és felesleges másolatok törlése | Offline holdout, majd külön engedélyezett fizikai mérés | 20. fejezet pontosság/stabilitás/megállás; nincs rejtett resume, hamis MATCH vagy aktiválatlan fallback; docs a megvalósult source-szal együtt frissül |
+
+P3 eredménye külön legyen **szoftveresen integrált** és **fizikailag elfogadott**.
+P4 kezdéséhez az előbbi elegendő; a Pico fizikai hibái a LiDAR-cserével nem
+minősülhetnek megoldottnak. Az 1 kHz, X4, EKF-csere és új collision node csak
+akkor kerül a kötelező scope-ba, ha a mérés az AMR-célhoz szükségesnek mutatja.
+
+A firmware build/feltöltés motor-output nélkül történjen; aktív menet közben
+nincs flash vagy OTA. Ez a terv nem ad fizikai mozgásengedélyt. Váratlan safety-,
+health-, fault- vagy timing-eredmény után nincs automatikus live ismétlés.
 
 ## 13 Tesztek és replay
 
@@ -336,3 +366,342 @@ A Raspberry Pi és TI forrásai a hardver/SDK lehetőségeit támasztják alá; 
 - **[R8] University of Twente, G. Mol, 2023:** [Developing a platform for the KUKA iDo social robot](https://essay.utwente.nl/fileshare/file/97166/Mol_BA_EEMCS.pdf), különösen 6.2.1. Történeti encoder-ISR-starvation és helyi vezérlés.
 - **[R9] University of Twente, J. M. Vargas Cruz, 2025. augusztus:** [Towards a modular and easily reconfigurable robotic platform](https://essay.utwente.nl/fileshare/file/108544/vargas2025msc.pdf), 4.3, 5.2.4–5.2.6 és C függelék. Pico 2 W-s low-level board, firmware-felépítés és a közölt mérések határai.
 - **[R10] ROBOTIS:** [OpenCR ellenőrzött master commit](https://github.com/ROBOTIS-GIT/OpenCR/tree/68ec75d8a400949580ecf263e0105ea9743b878e), 2023-08-01; [XL430 gyártói kézikönyv](https://emanual.robotis.com/docs/en/dxl/x/xl430-w250/), 2026-11-25-én ellenőrizve. Referencia a cél–szervo–feedback határhoz, nem R2B4 motor-driver implementáció.
+
+## 17 Source-first rendszerkép és a V3 egyszerűsítése
+
+### 17.1 Mihez csatlakozik a refaktor?
+
+Az alábbi láncokat a jelenlegi source-ban ellenőriztük. A hozzájuk tartozó
+teszt fejlesztői bizonyíték, nem önmagában production-wiring igazolás.
+
+| Symbol → hívó/wiring → aktív config | Következmény / célzott meglévő ellenőrzés |
+| --- | --- |
+| `WheelActuatorController` → [native control composition](../v3/composition/native_control.py) → [L11](../v3/layers/l11_actuator_control.py); `wheel_pi`, speed map és sensor-policy | A host ma ténylegesen FF/PI-t futtat. A Pico céladapterének bevezetésekor ezt kell megszüntetni, nem mellé tenni még egy hurkot. [PWM contract teszt](../tests/packs/core/test_v3_motor_pwm_contract.py) |
+| `FinalSafetyGate.finalize/_lidar_stop` → ugyanaz a composition → `NativeMotorOutputComposition` → `NativeMotorWriter` → `Rp1MotorFrameSink`; `motor.pwm_backend=rp1` | L12 ma normalized duty-t ír, a mozgásvizsgálat nullatesztje is ehhez kötött. A typed sebességcél és az enqueue/apply különválasztása kötelező. [L12 testkörvonal](../tests/packs/feature/test_v3_lidar_body_clearance.py), [writer timing](../tests/packs/feature/test_v3_motor_writer_timing.py) |
+| `ProcessEncoderSource` → [hardver input owner](../v3_hardware_runtime.py) → `lgpio` callback/fit → L3/L11; X1, 20 ms publikálás | A callback-processz a Pico saját acquisitionjával megszűnik. A callback-latency mezők nem nevezhetők át MCU-mérésnek. [Encoder adapter](../v3/adapters/live_encoder.py), [counter](../v3/adapters/counter_encoder.py) |
+| `NativeRplidarC1` → `open_native_lidar_port` → [process_lidar_factory](../v3_process_runtime.py) / [ProcessLidarPort](../v3/adapters/process_lidar_port.py) → compact input + raw evidence + SLAM datagram | Saját Python standard 5-byte parser, host receipt alapú pontidő, midpoint scan, processzhatáron már külön raw ág. A driver cserélendő, a meglévő szétválasztás újrahasznosítandó. [Driver](../tests/packs/feature/test_v3_rplidar_c1.py), [process edge](../tests/packs/feature/test_v3_latest_lidar_backend.py) |
+| L3 `_PoseFilter` → [StateEstimator](../v3/layers/l3_state_estimation.py) → completed local odom → [SLAM bridge](../v3/slam_toolbox_bridge.py) → Nav2; `global_backend=slam_toolbox` | Már van egy lokális, ötdimenziós wheel/IMU EKF és külön map–odom alignment; nem hiányzó fúziós rendszert kell nulláról építeni. [EKF/alignment](../tests/packs/feature/test_v3_single_ekf_map_alignment.py) |
+
+A [hardverconfig](../conf/hardver.json) BNO055-öt, 460800 baud C1-et, a
+[vezérlésconfig](../conf/vezerles.json) 20 ms V3/encoder/IMU inputütemet,
+NDOF módot, 0,10 m LiDAR body-clearance küszöböt és 0,45 m/s Room Cruise capet
+választ. A LiDAR 20 ms-os **pollja nem 50 Hz-es fizikai scan**. Az affinity
+listák megvannak, de `runtime_affinity.enabled=false`; CPU-izoláció nem
+állítható pusztán a listákból. Egyik configérték sem fizikai teljesítménygarancia.
+
+Újrahasznosítandó friss eredmények:
+
+- **November 18–19:** encoder integrity/liveness és a raw debug visszaszorítása;
+  a [történeti minimális probe](analysis/20261119_encoder_minimal_probes.md)
+  konkrét hibakeresési tudás. A notification-stall és a tracking kerék terhelése
+  külön nyitott ok; a Pico nem bizonyítja automatikusan a mechanika javulását.
+- **November 29, `96fb52a`/`6505acf`:** közvetlen MCAP-reader, bounded projekció,
+  közös read-session, strict replay-batch/verifier, interop és virtuális ROS smoke.
+  [Eredmény és korlát](analysis/20261129_agent_infrastructure_refactor.md).
+  Nincs új EVI, adatbázis, scheduler vagy export-előfeltétel.
+- **November 29, `20c7475`/`1f038e8`:** SLAM natív map save/load/continuation,
+  tartós map-id, külön graph revision, indulási hint és eltérő kezdőhelyes
+  szimuláció. Ezeket kell megtartani; az ATLAS/saját térképrendszer nem tér vissza.
+  [Meglévő négy virtuális futás](SLAM_TOOLBOX_INTEGRACIO.md#ellenőrzési-határ).
+
+Ezek a hivatkozott korábbi futások, itt nem újrafuttatott live bizonyítékok.
+Az 5 Hz-es régi capture alkalmas lehet hibakeresésre, teljes replayre továbbra sem.
+
+### 17.2 A rétegek végleges felelőssége
+
+```mermaid
+flowchart LR
+  C[CommandGateway] --> H[Pi: mission / Nav2 acceptance / L8–L10]
+  H --> A[Host L11: typed kerékcél]
+  A --> S[L12: safety + rövid engedély]
+  S --> U[USB owner: egy célpár]
+  U --> M[Pico: helyi gate + FF/PI + PWM]
+  E[Két encoder / PIO] --> M
+  M --> F[Időzített count / velocity / health]
+  F --> I[Input closure / L2–L3]
+  I --> H
+  L[C1 owner: nyers mérés] --> I
+  I --> S
+  L --> R[SLAM Toolbox / Nav2]
+  R --> H
+```
+
+| Határ | Döntés a megvalósításhoz |
+| --- | --- |
+| L0–L2 | Megmarad a mérés/admission/closure; device-idő és receipt külön. A Pico és LiDAR külön ütemű, ismételt snapshot nem új mérés. |
+| L3 | Egy lokális fúziós owner és egy map–odom alignment; MCU countot és minősített sebességet fogyaszt. Nem tartozik a motor szervóhurkába. |
+| L4–L8 | SLAM/Nav2 a meglévő edge; V3 a mission- és guidance-elfogadás ownere. Full Nav2 mellett nincs második natív map/path tracker. |
+| L9–L10 | Egy fizikai sebesség/gyorsulás/envelope és chassis→wheel átalakítás. A Pico biztonsági clamp csak szűkíthet; nincs új, egymással versengő normál rámpagenerátor. |
+| L11 | Logikai aktuátor-alrendszer: a stateful FF/PI/encoder estimator a Picón; a hostoldali rész kicsi typed target-adapter. Nincs host integrátor, host missing-edge servo-watchdog vagy második calibration map végrehajtás. |
+| L12 | Hostoldali felügyeleti safety, lifecycle és célhoz kötött permit. Egy tickben egy final célpár/STOP. A tényleges fizikai alkalmazás és helyi hibavédelem a Picón történik. |
+| Runtime/observation | USB és LiDAR technikai ownerek; kész kompakt input a controlnak, raw közvetlenül a meglévő capture sidecarnak. Nem lesz új pozitív command authority. |
+
+A változó szabály: a „minden motorállapot és safety ugyanabban a TickEngine-ben”
+helyett **egy host döntési lánc és egy autonóm, korlátozott aktuátor** működik.
+Az L11 servo-state elhelyezése valódi új ownership-szabály, nem authority-free
+compute-worker kivétel. Az async contractban az MCU külön időzítési/hibatartomány;
+a „legfeljebb egy write/tick” a host célkiadására vonatkozik. Fizikai STOP-ra
+véges, mért határidő kell, nem azonnali USB-hatást feltételező állítás.
+
+A rétegszámozás nem indokol külön objektumot, processzt vagy codecet minden
+lépéshez. A tiszta host L10/L11 adapter közös modulba szervezhető; a L7–L10
+általános újraírása nem feltétele a Pico-integrációnak. A két gyökércontract
+4. és 17. fejezet szerinti módosítása P3-ban, az érintett source-szal együtt
+történjen. A terv nem tartja fenn a Linux-motorhurok kényszerét, és nem írja
+előre át megvalósultként a hatályos rendszerleírást.
+
+### 17.3 Watchdogok és a ténylegesen alkalmazott állapot
+
+| Detektor / owner | Mit figyel? | Reakció és korlát |
+| --- | --- | --- |
+| L12 / host | Lifecycle, friss szenzor, guidance/mission validity, LiDAR body-clearance | STOP/revocation; az eredeti source-határidő nem újul receiptből. Linux-hang esetén önmagában nem véd. |
+| Pico command lease | Új, még jogos final cél hiánya; élő státuszforgalom mellett is | Mindkét kimenet LOW, latch. Nem egyszerű USB-activity watchdog. |
+| Pico helyi health | Saját kerék accepted-edge életképessége terhelés alatt, acquisition progress, idő/overflow, konfiguráció | Közös kétkerék-tiltás. Disabled vagy nulla célú állás nem missing-edge fault. |
+| Pico deadline monitor | Cikluselőrehaladás/WCET, safety ütem | Tiltás; elakadt vagy IRQ-t is blokkoló kód esetén a hardveres WDT marad. |
+| Pico hardveres WDT | A kritikus helyi munka befejezése; nem egy önjáró timer/USB heartbeat | Reset + igazolt LOW boot. Nem független MCU-hiba ellen védő safety controller. |
+| Host supervisor | USB/LiDAR/ROS processzhalál és bounded technikai recovery | Health/HOLD/STOP; pozitív motorengedélyt nem gyárthat. Pico módban az RP1 zero-watchdog kivezethető. |
+
+L12 tiltása után az integrátor és liveness a **tényleges végrehajtási állapothoz**
+igazodik a Picón; nem a host egy korábbi nem nulla kívánságához. Ez megszünteti
+a „LiDAR STOP → tovább váró L11 → missing-edge FAULT” téves okozati láncot.
+Normál nulla cél, recoverable sensor HOLD, explicit cancel és MCU-fault külön
+typed ok. Minden letiltás nulláz; csak az engedélyezett, újraellenőrzött host
+policy kérhet később rearmot. Lease/WDT/reset után nincs automatikus resume.
+Recoverable LiDAR-HOLD folytatása is új, friss cél és sikeres revalidáció;
+reteszelt MCU-faultot nem old fel.
+
+## 18 Pico után: a C1-driver és a teljes LiDAR-adatút
+
+### 18.1 Kutatási döntés: gyártói SDK, szűk helyi adapter
+
+Első választás a [SLAMTEC C++ SDK](https://github.com/Slamtec/rplidar_sdk/tree/99478e5fb90de3b4a6db0080acacd373f8b36869)
+egy kis C ABI adapterrel a **meglévő LiDAR-owner processzben**, a Python
+packet parser helyén. Fix kapacitású natív scan-buffer, explicit élettartam,
+bounded lekérdezés és idő/health metadata elegendő; a control nem kap C pointert.
+Ez nem igényel új processzt vagy C++↔Python IPC-protokollt. Külön natív
+owner-bináris csak mért, másként nem megszüntethető előny esetén indokolt,
+ugyanennek a portnak a helyén, nem második driverként.
+A C ABI nem enged át C++ exceptiont vagy már újratöltött bufferre mutató
+referenciát; a downstream snapshot immutable. Kapacitás, visszaadott elemszám,
+truncation és overflow validálandó, a close/reconnect ideje bounded. ABI-verzió,
+SDK-ref, scan-mode és az időforrás a meglévő capture metadata része legyen.
+A gyártó C1/Linux támogatást közöl. A serial kezelés, standard/express csomagok,
+health és scan-mode lekérdezés újrahasznosítandó; új C1 packet parser nem készül.
+Az SDK BSD-2-Clause és a demoalkalmazások GPLv3 licence külön kezelendő a
+[gyártó leírása](https://github.com/Slamtec/rplidar_sdk/blob/99478e5fb90de3b4a6db0080acacd373f8b36869/README.md) szerint.
+
+Az alternatíva a gyártói [`sllidar_ros2`](https://github.com/Slamtec/sllidar_ros2/tree/34300099fadfc772965962dec837bf436706188f).
+Pinnelt [C1 launchja](https://github.com/Slamtec/sllidar_ros2/blob/34300099fadfc772965962dec837bf436706188f/launch/sllidar_c1_launch.py)
+460800 baud/Standard módot ad; ez egyezik a jelenlegi baudrate-tel. A
+[node](https://github.com/Slamtec/sllidar_ros2/blob/34300099fadfc772965962dec837bf436706188f/src/sllidar_node.cpp)
+a `grabScanDataHq` hívás körüli hostidőből és rendezett pontokból épít scan-t.
+Ez önmagában nem igazolja a fizikai első sugár idejét. Egy további ROS→native
+visszaút és a safety DDS-függése nélkül a közvetlen SDK-adapter kisebb változás.
+Ha a motormentes A–B mérés szerint a gyári node kis adaptációval ugyanazokat a
+követelményeket teljesíti kevesebb fenntartott kóddal, P4-ben az választható;
+két production driver vagy két serial olvasó akkor sem marad.
+
+A jelenlegi SDK [időbélyeges API-ja](https://github.com/Slamtec/rplidar_sdk/blob/99478e5fb90de3b4a6db0080acacd373f8b36869/sdk/include/sl_lidar_driver.h#L439),
+`grabScanDataHqWithTimeStamp`, a scan első node-jához tartozó host-domain µs
+értéket ad. Hardware timestamp nélküli modellen ezt az SDK becsli. **A C1
+hardveres timestamp-képessége és a konkrét firmware időpontossága itt nem
+bizonyított.** Az SDK óraepochját/folytonosságát, delay-kompenzációját és az
+adat eredetét is ellenőrizni kell; az µs mező nem automatikusan a Python
+`monotonic_ns` ezredrésze. Típust/serialt/firmware-t/healtht/támogatott módokat
+csatlakozáskor kell rögzíteni, stabil by-id identitással; az első `/dev/ttyUSB*`
+vagy by-id eszköz kiválasztása a Pico megjelenése után különösen hibás lehet.
+
+### 18.2 Egy acquisition, három fogyasztási ág
+
+```text
+C1 → meglévő LiDAR-owner + SLAMTEC SDK → eredeti scan + idő/quality/generation
+                         ├→ közvetlen BODY_OUTLINE safety → compact input → L12
+                         ├→ bounded geometria/deskew → LaserScan → SLAM / Nav2
+                         └→ eredeti raw + feldolgozási lineage → meglévő MCAP sidecar
+```
+
+A safety nem vár SLAM-re, posegraphra, Nav2-re vagy a recorderre. A közös
+reader továbbra is közös hibaforrás: stall/loss esetén a freshness gate tilt.
+Kemény serial/SDK-hiba vagy elégtelen irányfedettség az érintett capabilityt
+azonnal UNKNOWN/DEGRADED állapotba teszi; a régi szabad szektor nem frissül.
+Normál, nem blokkoló „még nincs kész scan” poll nem önmagában fault: a mérési
+kor és az elvárt fizikai scanütem szerinti határ dönt.
+A natív relative matcher csak akkor marad aktív számítás, ha van konkrét
+production fogyasztója; a SLAM kimenete mellé nem építünk új térképezést.
+A mostani compact/raw IPC, capability/generation, pose-history és sidecar
+szerződését kell illeszteni; új üzenetbusz vagy shared-memory framework nem cél.
+Egy processzbe vonás csak mért serialization/CPU megtakarításért indokolt.
+
+Kötelező adatútváltozások:
+
+1. **Idő:** megmarad a scan kezdet/vég, eredeti sorrend, sugárindex/relatív idő,
+   source-time jellege és bizonytalansága; a receipt/processing/publication külön.
+   Safetyhez a szükséges sugarak legrégebbi lehetséges mérési ideje számít;
+   az egész scan midpointja nem teheti fiatalabbá az első akadálymérést.
+   SDK/monotonic/ROS mapping, óraugrás és reconnect új generationnel járó
+   revalidációja kötelező; becsült scan-end esetén a késésmetrika is uncertaintyt kap.
+2. **Geometria:** egy feloldott extrinsic/testkörvonal, egység és előjel; a
+   sensor polar CW → ROS CCW átalakítás egyszer történik. Rebin után ne
+   származtassunk hamis időrendet a szög szerinti indexből. Hiányzó/érvénytelen
+   return nem szabad tér; safety irányonkénti coverage és érvényesség is kell.
+   A coverage minimum valid mintaszámot, maximum szögrést és quality-küszöböt
+   jelent a feloldott extrinsic szerint, nem pusztán nem üres pontlistát.
+3. **ROS-idő:** a nyers [`LaserScan`](https://github.com/ros2/common_interfaces/blob/jazzy/sensor_msgs/msg/LaserScan.msg)
+   stampje az első sugár, nem a publish vagy a midpoint; `time_increment` csak
+   igazolt sorrendhez rendelhető. A jelenlegi midpoint/`time_increment=0`
+   export szándékos pillanatfelvétel-közelítés. Kompenzált virtuális scan kapjon
+   explicit referenciaidőt és lineage-t; nem állítható róla nyers forgó scan-idő.
+4. **Deskew:** a meglévő [rotation deskew](../v3/adapters/process_lidar_port.py)
+   és [geometria](../v3/lidar_geometry.py) az első összehasonlítási alap.
+   Közös időre interpolált **lokális** odommal egyszeri SE(2) kompenzáció
+   vizsgálandó, fordulási és transzlációs taggal. A map-korrekció nem mozgatja
+   vissza a scan pontjait. Hiányos pose-history nem extrapolált jó minőség;
+   explicit uncompensated/degraded eredmény és konzervatív speed/HOLD policy kell.
+5. **Sorok:** controlhoz latest snapshot, SLAM-hez korlátos friss backlog;
+   evidence teljessége külön számláló/integrity. Scan kiesés, supersede, hibás
+   packet és consumer-drop elkülönül. Több másodpercnyi FIFO nem elfogadható.
+6. **Visszaút:** a globális pose továbbra is a ténylegesen exportált scanhez és
+   session/generationhöz korrelált. Ugyanarra a nyers mérésre új geometry revision
+   nem új fizikai scan; az eredeti MCAP megmarad, régi capture nem íródik át.
+
+P4–P5 A–B bemenete ugyanaz a rögzített standard/hibás bytefolyam, azonos scan
+határokkal; SDK-hoz kis in-memory channel fixture elegendő. Az SDK új scan
+módja külön datasetet igényel. Régi MCAP raw pontokból nem rekonstruálható
+utólag egy sosem rögzített soros bytefolyam vagy valódi sugáridő: ilyen kapu
+**BLOCKED**, nem szintetikusan teljesített fizikai összevetés.
+
+## 19 Szenzorfúzió és bevált robotikai komponensek
+
+A Pico két kerék helyi szervóját végzi; a BNO055 kezdetben a jelenlegi Pi/I²C
+edge-en marad. Nem kell IMU-, SLAM- vagy map-state a motorfirmware-be.
+A [Bosch BNO055](https://www.bosch-sensortec.com/en/products/smart-sensor-systems/bno055)
+már saját fúzióval rendelkező szenzor; a saját lokális EKF szerepe a robot
+wheel/IMU odometriája. Az NDOF yaw és gyro nem két független IMU; mágneses
+zavar és belső késés mérendő, rate-only működés a meglévő policyval vizsgálandó.
+A [device read-time](../v3/adapters/bno055_device.py) nem bizonyított hardveres
+sample-time; host read-intervallum és belső szenzorkésés alapján uncertainty kell.
+
+Első lépés a jelenlegi L3 adaptereinek pontosítása: count-generation/rebase,
+becslési ablakok egyszeri felhasználása, kerék/gyro időillesztés, slip és
+kovariancia. A kumulatív elmozdulás nem tűnhet el gyenge velocity-fit miatt;
+az ismételt ablak nem független új megfigyelés. Ugyanabból a countból képzett
+pose/twist, illetve az odomot felhasználó LiDAR-fix korrelációját kezelni kell.
+A globális SLAM-fix csak a map–odom illesztést korrigálja, a lokális odom
+folytonosságát nem. A [`REP-105`](https://github.com/ros-infrastructure/rep/blob/master/rep-0105.rst)
+frame-szemantikája követendő, a meglévő R2B4 frame-azonosítók megtarthatók.
+
+| Megoldás | Újrahasznosítási döntés és indok |
+| --- | --- |
+| Pico SDK + PIO substep + TinyUSB | Elsődleges periféria-/encoder referencia. P1-ben compare a jelenlegi X1 maggal; a hivatalos count+élkor módszer előnyösebb lehet egy saját teljes DMA-eseményframeworknél. Csak a hiányzó X1/health/policy adapter saját kód. |
+| Linorobot2, OpenCR | Meglévő részletes 15. fejezet; friss Linorobot ref lent. Hasznos MCU cél–feedback és motorhatár; teljes firmware/micro-ROS átvételhez nincs igazolt előny a jelenlegi rendszerben. |
+| [`diff_drive_controller`](https://control.ros.org/jazzy/doc/ros2_controllers/diff_drive_controller/doc/userdoc.html) | Bevált wheel-velocity, hardware-feedback, timeout és geometria referencia. Most a teljes controller_manager bevezetése L9/L10/odom duplikációt okozna; ezért nincs ROS2→motor kerülőút. Későbbi teljes stackcsere csak kimutatható fenntartási előnnyel. |
+| [`control_toolbox::Pid`](https://github.com/ros-controls/control_toolbox/blob/master/doc/control_toolbox.md) | dt, saturation és anti-windup referencia. A jelenlegi header ROS/real-time függőségei miatt nem közvetlen Pico dependency; kis PI-mag/adaptáció, ellenőrzött numerikával. A Jazzy és új API-kat nem szabad keverni. |
+| [`robot_localization`](https://github.com/cra-ros-pkg/robot_localization/blob/b1e373177cc8190f2a424243a73a1023c882140f/doc/configuring_robot_localization.rst) | Bevált 2D fusion és korrelált wheel pose/twist kezelés referencia; offline összehasonlító jelölt. Most nincs második production EKF. Csere csak pontosság/CPU/karbantartás javulásával és a checkpoint/replay határ előzetes rendezésével. |
+| SLAM Toolbox + Nav2 MPPI + explore_lite | Megmarad a friss map-persistence, wheel-aware controller és frontier infrastruktúra. A jobb drive-response után azonos holdouton vizsgálandó, mely saját wheel-minimum/projection kompenzáció válik feleslegessé; előzetes törlés nincs. |
+| [Nav2 Collision Monitor](https://docs.nav2.org/rolling/configuration_and_development/configuration_guide/core_servers/collision_monitor/configuring_collision_monitor_node/) | Sebességfüggő polygon/time-to-collision minták újrahasznosítandók. Új node csak akkor, ha kivált meglévő saját környezeti ellenőrzést; nem kerül automatikusan L12 mellé. Host CPU-n fut, nem minősített hardveres safety vagy MCU-watchdog helyettesítője. |
+
+A Pico kiépítése után a Linux encoder-delivery watchdog megszűnik; a megmaradó
+host feedback-age, helyi acquisition-liveness és MCU lease más hibát figyel.
+A régi 150 µs debounce, 40–160 ms fit, 0,13/0,15 m/s trust és 500 ms uncertainty
+nem örök szabály. P1/P3 mérje a kvantálást és a jelalakot; a kisebb sebességű
+AMR-manőver célját a ténylegesen szabályozható tartományhoz kell kötni.
+Nem használható nagyobb PI vagy automatikus boost a mechanikai elakadás elfedésére.
+A precíz manőverezés külön fejlesztési célja a stabil **0,05 m/s** mindkét
+irányban, ha a motor/áttétel/encoder ezt lehetővé teszi. Ennek hiányában a
+valós minimumot kell visszaadni a Nav2 envelope-ba, és a kis sebességű AMR-cél
+nyitott marad; a 0,15 m/s baseline teljesítése önmagában nem zárja le.
+
+## 20 Közös mérhető elfogadás és offline végrehajtás
+
+Az alábbi számok **tervezett kezdeti kapuk**, nem mért eredmények vagy ipari
+szabványértékek. A kisebb megengedett hibatávolság szigoríthatja őket. Ha egy
+kapu nem tartható, okfeltárás és kisebb üzemi envelope kell; freshness/lease
+észrevétlen lazítása nem megoldás. Minden mérés source/config/build-, inputhash-,
+időtartam-, terhelés- és scenario-azonosítóval, p50/p95/p99/max értékkel készüljön.
+
+| Terület / scope | Elfogadási cél |
+| --- | --- |
+| Offline C-mag | Azonos zárt eseménysor és induló state → azonos count/irány/fault/target identity; numerika P1 tolerancián belül. Véges zaj/reversal/zero/saturation/dt/overflow sorok, parser fuzz és natív sanitizer-futtatás; nulla nem engedélyezett output. |
+| MCU időzítés, P2 | 30 perc motormentes kétkerék + max. tervezett élfrekvencia kétszeres tartalékkal + USB flood/backpressure. 1 ms safety ciklusnál megfigyelt max. indítási jitter ≤100 µs, WCET ≤500 µs, nulla kihagyott deadline egészséges terhelésen. Későbbi 1 kHz servo ugyanezt külön teljesíti; a 20 ms baseline nem nevezhető 1 kHz elfogadásnak. |
+| Elektromos STOP, P2 | Dekódolt STOP/észlelt helyi fault → mind a négy IN LOW ≤1,2 ms alatt, független pinméréssel. Lejáratkor a Dmin előtt ennyi reakciótartalékot le kell vonni, hogy Dmin után már ne legyen drive. Prototípus WDT 50 ms; loop/IRQ-hang → LOW cél ≤60 ms. Sikertelen mérésnél nincs motoros release. |
+| Transport/idő, P2–P3 | Prototípus célmaximum 100 ms, az eredeti validity ennél lehet rövidebb. Óraillesztés uncertainty cél ≤2 ms a teljes lease-horizonton; felette tilt. Egészséges és terhelt hoston final submit→MCU apply p99 ≤20 ms, max ≤40 ms; feedback mérés→closure p99 ≤40 ms, max ≤60 ms. Kimaradás nem friss nullamérés, hanem explicit loss/stale. |
+| Host időzítés, P3 | Ugyanazon terhelt scenario és mérési ablak: 20 ms tick, p99 pipeline ≤10 ms, megfigyelt max ≤20 ms; USB/LiDAR lassítás nem blokkolja. Túllépés/fagyás esetén a helyi lease igazoltan tilt. A mért maximum nem Linux hard real-time garancia. |
+| Állapotgép, P1–P3 | Minden 13. fejezetbeli fault, régi boot/arm/config, késői/dupla/újrarendezett frame, STOP utáni backlog: nulla jogosulatlan újraindulás. A target és permit együtt érvényes. Enqueue nem application-ACK; arming és tényleges tiltás feedbackje külön mérés. |
+| LiDAR szemantika, P4–P5 | Fixture-en scan/pont/quality/invalid/coverage egyezés a közös módban: távolság ≤0,25 mm, szög ≤1/64° eltérés a standard wire kvantumán belül, scan identity és node-megfeleltetés exact. Ez parser-egyezés, nem C1 fizikai pontosság. Álló geometria deskew után ugyanilyen toleranciával változatlan. Nincs hamis max-range free space; CW/CCW/extrinsic transzformáció analitikus fixture-rel egyezik. |
+| LiDAR késés/loss, P4–P5 | 30 perc álló szenzoros mérésen, nyugalmi és CPU/I/O-terhelt hosttal nulla nem jelzett loss; safety/raw/ROS scan lineage 100%-ban elszámolva. Scan-end→safety publication p99 ≤10 ms, max ≤20 ms, **scan-idő + időbizonytalanság ezen felül számít**. Friss consumer backlog legfeljebb egy scan; stalled consumer nem állítja meg a safety ágat. CPU/RSS és p99 nem romlik >10%-ot a páros baseline-hoz képest, vagy dokumentált pontosságnyereség indokolja. |
+| Fúzió/deskew, P5 | Szintetikus független truth: egyenes/ív/forgás/slip/drop/reset; nincs countvesztés vagy reset-ugrás, kovariancia véges és pozitív szemidefinit. Frissítés pontosan egyszer ablakonként. Ferde síkfalas mozgási holdouton a kompenzáció medián geometriai hibája legalább 20%-kal javul a kimutathatóan torzult baseline-hoz képest, más esetben p95 legfeljebb 10% regresszió; időadat hiányában nincs igazolt deskew. |
+| Szoftveres AMR, P3/P5/P6 | `room`, `corridor`, `moving_obstacle`, `lidar_dropout`, `explore`, map-save/load/continuation és eltérő kezdőhely; legalább 3 rögzített seed, tuningból kizárt holdout. Normál esetek feladatsikere 100%, collision 0, végső STOP és nyugalom; faultnál helyes HOLD/STOP/FAULT és nulla jogosulatlan resume. Teljes capture-en verified replay MATCH; latency/goal-time/jerk p95 regresszió ≤10%. |
+| Fizikai drive/AMR, P3/P6, külön engedéllyel | Mindkét irányban legalább 3 ismétlés a validált minimum, közép és maximum sebességen; állandósult 1 s szakaszban kerékenként abszolút bias ≤max(0,01 m/s; cél 5%-a), RMSE ≤max(0,02 m/s; cél 10%-a), overshoot ≤10%. Referencia 1 m egyenes végponteltérés ≤0,05 m, ±90° fordulás ≤3°, mentett térképes végcél ≤0,10 m/5°. Külön külső kerék-/chassis-mérés kell, nem az EKF vagy ugyanazon encoder saját becslése. |
+| Hosszú üzem, P6 | Offline 2 h vegyes virtuális scenario és később 30 perc felügyelt fizikai AMR: nulla nem tervezett fault/deadline/loss, nincs tartós RSS/backlog növekedés; warmup utáni utolsó/első 10 perc RSS különbsége ≤5%, a node-ok deklarált memóriabudgeten belül. Ez véges acceptance, nem többnapos garancia. |
+
+A megállási envelope minden üzemileg engedett sebességre és fordulásra:
+
+```text
+v_corner = |v| + r_corner * |omega|
+T_react = legrégebbi releváns sugár kora + időbizonytalanság
+          + safety/host ütemezés + transport + MCU/kimeneti reakció
+d_required >= v_corner * T_react + d_coast(v, omega, terhelés)
+              + geometriai/mérési bizonytalanság + rögzített tartalék
+```
+
+A lease- és WDT-hibautat külön kell számolni; az üzemi envelope a legrosszabb
+releváns esetből származik. A mért coast-fékút, táp/terhelés és kilendülő sarkok
+nem helyettesíthetők névleges gyorsulással. A mostani 0,10 m fix küszöb önmagában
+nem igazolja a 0,45 m/s capet. P3/P5-ben speedfüggő féktávolság/engedélyezett
+sebesség és konzervatív coverage kell; közelben irányváltás és forgás is vizsgálandó.
+LOW00 coast és HIGH11 brake külön fizikai állapot; áram-/fékhatásmérés nélkül
+nem váltunk safety STOP-ot brake-re. A DRV8871 saját túláram/hővédelme nem
+host által olvasható motoráram-telemetria. Ha a watchdog-reset + coast nem elég,
+közvetlen hardveres hajtásletiltás/E-stop és szükség esetén más motorhíd kell;
+egy új Linux-watchdog nem csökkenti ezt a fizikai hiányt.
+
+**Offline előkészítés:** a meglévő [ROS lockok](ROS2_COMPONENTS.md), SDK/TinyUSB
+submodule-refek, fordító/CMake és SLAMTEC source/build artifactok egyszeri
+letöltése/pinnelése után P1, P3 szoftveres része, P4 fixture-ei és P5 virtuális
+része hálózat és robot nélkül futtatható. Az ARM/ROS prefix nem x86 bináris;
+natív C-teszt a fejlesztőgépen, ROS-próba az előkészített támogatott hoston fut.
+Nem szükséges új konténerplatform, Gazebo, micro-ROS agent vagy kötelező rosbag2.
+
+A [meglévő simulator](LOCAL_NAVIGATION_SIMULATOR.md) virtuális plantje független
+marad a firmware C-magtól. Csak a sink kap opcionális Pico servo modellt, ugyanazt
+a C-magot natív kötésben; serial/device-open nélkül. Ha P3 indulásakor még csak
+fake cél-ACK sink van, az kizárólag host boundary acceptance, nem zárt motorhurok.
+Nincs új szimulátor, új replay szolgáltatás vagy új capture-adatbázis.
+A firmware-debug a meglévő MCAP producer/sidecar út új, konkrét payloadja;
+teljes 1 kHz trace csak véges diagnosztikai ablakban, lossjelzéssel szükséges.
+
+A meglévő [CLI-k](MCAP_EVIDENCE.md) sorrendje: célzott `mcap inspect/query`
+vagy DIAG → csak releváns teljes inputon `v3.replay replay` + `verify-result`;
+új closed-loop kérdésre `r sim doctor` és kijelölt scenario. Nincs minden
+vizsgálat előtt kötelező teljes adatfeldolgozási lánc. Hosszú replaynél a már
+megvalósított strict batch/verifier használatos; a
+`continuous_state_comparison=false` korlát megmarad. A V3 replay a rögzített
+MCU/ROS inputot, a firmware replay a belső C-magot ellenőrzi, a simulator az
+újrafuttatott ROS és virtuális plant viselkedését: egyik eredmény sem bizonyítja
+a másik teljes hatókörét. Kimenet egyedi `tmp/` célba; eredeti MCAP változatlan.
+
+## 21 Kutatási frissítés és nyitott fizikai kapuk
+
+A 16. fejezet alapjai megmaradnak. 2026-11-29-én a gyártói SDK- és példarefek
+ismét ellenőrizve: Pico SDK `079c6f3`, pico-examples `0d62f75`; a 16. fejezet
+teljes commitlinkjei érvényesek. A hivatalos
+[substep leírás](https://github.com/raspberrypi/pico-examples/blob/0d62f75bafc2c8120d3276c3343d1a9195e909e9/pio/quadrature_encoder_substep/README.md)
+count+átmenetkor hibridet, fáziskalibrációt és encoder/SM erőforrást ismertet;
+ez kutatott újrahasznosítási alap, nem X1/drop/health elfogadás. A friss
+[Linorobot2 jazzy ref](https://github.com/linorobot/linorobot2_hardware/tree/c8435d51a7154e9e8535d554b1e99a5df86251e3)
+Pico 2 W targetet, 20 ms timeres helyi szabályozást és 200 ms command-timeoutot
+továbbra is tartalmaz. A 15. fejezet régebbi, pinnelt kódelemzése történetileg
+reprodukálható; az új refből sincs R2B4-re igazolt WCET vagy teljes safety garancia.
+
+A kutatásból választott irány: **gyártói periféria/driver és meglévő ROS
+algoritmus újrahasznosítása; saját kód csak a robothoz kötött kis adapter,
+engedélyezési/időzítési határ és tesztelhető algoritmusmag**. SDK API létezése
+nem hardverteszt. Jelen tervezésben nem történt firmware-build, flash,
+drivertelepítés, friss replay/szimuláció vagy fizikai mérés.
+
+A konkrét fennmaradó bizonyítás: encoder jelszint/jelalak és panelkapcsolás;
+tracking kerék mechanika, buszfeszültség/terhelés és négygörbés kalibráció;
+Pico resetkori LOW/WDT-idő; C1 időforrás/óraillesztés/coverage; külső ground
+truth melletti pontosság és coast-fékút. Ezekhez a 14./20. fejezet mérési kapui
+tartoznak; hiányuk nem akadályozza az offline implementáció előkészítését,
+de fizikai AMR-release nem jelenthető ki nélkülük.

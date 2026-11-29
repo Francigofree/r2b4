@@ -8,6 +8,13 @@ SLAM Toolbox/Nav2 folyamatokat használ, Gazebo nélkül. Nem komponál fizikai
 motor/GPIO/szenzoradaptert. A source/config és a telepített ROS-prefix együtt
 szükséges; `doctor` ellenőrzi az előfeltételeket processzindítás nélkül.
 
+A [Pico → LiDAR → AMR refaktorterv](PICO2W_HAJTAS_INTEGRACIOS_TERV.md)
+P3/P5/P6 csomagjai ezt az infrastruktúrát használják. Tervezett szűk bővítés
+az opcionális Pico servo-sink a firmware közös C-magjával; a plant és truth
+ettől független marad. Ez még nincs implementálva: a jelenlegi PWM-sink nem
+Pico/USB/watchdog hardvermodell. A közös kapuk a terv 20. fejezetében vannak;
+a meglévő map-save/load és eltérő kezdőhelyes próbák megmaradnak.
+
 ## Adatút
 
 ```text
