@@ -294,3 +294,33 @@ def test_native_nav2_motion_survives_map_corrections_and_replays(tmp_path):
     replay = replay_capture(capture, project_root=ROOT)
     assert replay["status"] == "MATCH", replay["diagnostics"]
     assert replay["determinism"]["repeated_trace_match"]
+
+
+def test_explicit_map_startup_hint_seeds_prior_without_localization_or_motion_authority():
+    from tools.slam_toolbox import with_initial_map_pose
+    from v3.contracts import QualityState
+    from v3.config import ResolvedRobotConfig
+    resolved = with_initial_map_pose(resolved_config(), (20., -5., 1.5))
+    # The exact startup prior is closed into capture/replay, not read in L3.
+    assert _decode_production_value(resolved.as_dict(), ResolvedRobotConfig, 'resolved').snapshot_id == resolved.snapshot_id
+    config = resolved.runtime.composition.live_control.control.estimation
+    estimator = NativeStateEstimator(config)
+    baseline = NativeStateEstimator(replace(config, initial_map_pose=None))
+    before = estimator(frame(0))
+    assert before.global_pose.x_m == pytest.approx(20.)
+    assert before.global_pose.y_m == pytest.approx(-5.)
+    assert before.localization_quality.global_position is QualityState.LOST
+    assert before.localization_quality.global_fix_last_accepted_ns is None
+    baseline(frame(0))
+    assert estimator.checkpoint().local_filter == baseline.checkpoint().local_filter
+    checkpoint = estimator.checkpoint()
+    restored = NativeStateEstimator(config)
+    restored.restore(_decode_production_value(encode_value(checkpoint), NativeEstimatorStateCheckpoint, 'checkpoint'))
+    fix = with_fix(frame(1), x=20.02, y=-5.01, yaw=1.51)
+    accepted = estimator(fix)
+    assert accepted == restored(fix)
+    assert accepted.localization_quality.global_fix_status == 'ACCEPTED'
+    # A later discontinuity/outlier cannot reapply the startup hint.
+    rejected = estimator(with_fix(frame(2), x=-20., y=5., yaw=-1.5))
+    assert rejected.localization_quality.global_fix_status == 'NIS_REJECTED'
+    assert rejected.map_to_odom == accepted.map_to_odom

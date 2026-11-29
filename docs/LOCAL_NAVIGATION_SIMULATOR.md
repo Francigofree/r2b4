@@ -45,7 +45,12 @@ EXPLORE a production frontier/coverage/recovery ágra jut.
 A `--save-map` virtuális STOP után, az owned ROS stack leállítása előtt menti
 a natív gráfot és a hash-ellenőrzött map-id-t. A `--restore-map` külön új ROS/V3
 futásban, ugyanazt a production bridge-et használva lokalizál; `--slam-mode mapping`
-a továbbépítés. Nincs ingyenes globális fix vagy fizikai motor-output.
+a továbbépítés. Nincs ingyenes globális fix vagy fizikai motor-output. Eltérő kezdőhelyű
+visszatöltésnél a scenario `map_origin: [x, y, yaw]` a virtuális lokális világ
+origójának **ground truth** helyét adja a mentett térképen, kizárólag a hibametrikához.
+A szoba/falak továbbra is a virtuális lokális világban megadottak; ennek megfelelő
+eltolásuk/forgatásuk a scenario készítőjének feladata. A `--initial-pose` külön,
+indulási hint, amely eltérhet a valós helyzettől; nem ground truth vagy szenzorfix.
 
 Az `--output` új könyvtár; default egyedi `tmp/nav_sim_*`.
 A `simulate` véges futás, `fault` annak aliasa. A pontos opciók:

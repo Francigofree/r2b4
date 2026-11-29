@@ -442,6 +442,9 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     if not isinstance(overlay,dict) or set(overlay)-{"vezerles","nav2","slam"}:
         raise ValueError("unsupported simulation overlay fields")
     resolved = resolve_config(root, overlay.get("vezerles"))
+    if restore_map is not None and initial_pose is not None:
+        from tools.slam_toolbox import with_initial_map_pose
+        resolved = with_initial_map_pose(resolved, initial_pose)
     config = resolved.runtime.composition.live_control.control
     if not config.navigation.full_nav2_enabled:
         raise ValueError("full production Nav2 must be enabled; no simulated planner fallback")
@@ -560,7 +563,11 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
             row["estimated_pose"] = [pose.x_m,pose.y_m,pose.yaw_rad]
             row["localization_quality"] = encode_value(estimate.localization_quality)
             if active:
-                max_pose_error = max(max_pose_error,math.hypot(pose.x_m-plant.x,pose.y_m-plant.y))
+                origin_x, origin_y, origin_yaw = scenario["map_origin"]
+                c, s = math.cos(origin_yaw), math.sin(origin_yaw)
+                truth_x = origin_x+c*plant.x-s*plant.y
+                truth_y = origin_y+s*plant.x+c*plant.y
+                max_pose_error = max(max_pose_error,math.hypot(pose.x_m-truth_x,pose.y_m-truth_y))
         if len(timeline_rows) >= timeline_capacity:
             raise RuntimeError("SIMULATION_TIMELINE_CAPACITY_EXCEEDED")
         timeline_rows.append(row)

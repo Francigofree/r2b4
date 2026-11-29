@@ -6,6 +6,7 @@ import argparse
 from contextlib import contextmanager
 import ctypes
 import datetime as dt
+from dataclasses import replace
 import fcntl
 from functools import partial
 import json
@@ -33,6 +34,16 @@ def _paths(root: Path) -> dict[str, Path]:
 
 
 MAP_SCHEMA = "R2B4_SLAM_MAP_V1"
+
+
+def with_initial_map_pose(resolved, pose):
+    """Close an explicit host startup hint into immutable, replayable config."""
+    composition = resolved.runtime.composition
+    live = composition.live_control
+    control = live.control
+    estimation = replace(control.estimation, initial_map_pose=tuple(pose))
+    return replace(resolved, runtime=replace(resolved.runtime, composition=replace(composition,
+        live_control=replace(live, control=replace(control, estimation=estimation)))))
 
 
 def _map_name(name: str) -> str:

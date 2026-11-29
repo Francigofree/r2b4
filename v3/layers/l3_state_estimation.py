@@ -277,8 +277,14 @@ class NativeStateEstimatorConfig:
     stationary_prediction_hold_ns: int = 50_000_000
     wheel_velocity_unreliable_below_mps: float = 0.13
     global_pose_max_age_ns: int | None = None
+    initial_map_pose: tuple[float, float, float] | None = None
 
     def __post_init__(self) -> None:
+        if self.initial_map_pose is not None:
+            if (not isinstance(self.initial_map_pose, tuple) or len(self.initial_map_pose) != 3
+                    or any(type(value) not in (int, float) or not math.isfinite(value)
+                           for value in self.initial_map_pose)):
+                raise ValueError("initial_map_pose must be three finite map-frame coordinates")
         if self.global_pose_max_age_ns is not None and (
                 type(self.global_pose_max_age_ns) is not int or self.global_pose_max_age_ns <= 0):
             raise ValueError("global_pose_max_age_ns must be a positive integer or None")
@@ -1527,6 +1533,14 @@ class NativeStateEstimator:
             self._history.clear()
             self._last_relative_ns = self._last_relative_start_ns = None
         pose = Pose2D(LOCAL_FRAME_ID, local.x_m, local.y_m, local.yaw_rad)
+        if previous is None and self._config.initial_map_pose is not None:
+            # An explicit startup hint is a prior mean, never an accepted fix.
+            # Anchor it to the first local reference so the IMU's initial yaw
+            # is not counted twice. Normal measurement/NIS/quality gates apply.
+            hinted = Pose2D(self._config.frame_id, *self._config.initial_map_pose)
+            inverse = pose.inverse()
+            self._map_to_odom = Pose2D(self._config.frame_id,
+                *hinted.apply(inverse.x_m, inverse.y_m, inverse.yaw_rad))
         self._history.append(LocalPoseSample(now, pose))
         self._history = self._history[-256:]
         wheel = _optional_observation(frame, "wheel_velocity")

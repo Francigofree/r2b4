@@ -84,7 +84,12 @@ A `load` ellenőrzi az artifactokat és tartósan kiválasztja a térképet a k�
 indulásokhoz (`active_map.json`); nem indít mozgást vagy ROS-t. A szokásos runtime
 indítás, illetve `r slam start` ezután a natív lokalizációs node-ot indítja. A hint
 `x, y, yaw` map-frame koordináta méterben/radiánban, közel az új boot valós helyéhez.
-A robot mozgatása után a hintet újra meg kell adni. Tetszőleges ismeretlen
+A robot mozgatása után a hintet újra meg kell adni. Ugyanez a hint a V3
+indulásakor immutable estimator-konfigurációba záródik: a kezdeti map–odom prior
+átlagát adja az első lokális referenciához képest. Nem állít frissességet,
+lokalizációs minőséget vagy elfogadott fixet. A normál mérési idő-, kovariancia-
+és NIS-szűrés változatlan; a hint a capture részeként replayelhető.
+Tetszőleges ismeretlen
 kezdőpozícióból történő globális keresés nincs implementálva.
 
 A térkép továbbépítéséhez ugyanígy, `--mode mapping` opcióval kell kiválasztani;
@@ -130,9 +135,30 @@ alapján a meglévő natív képességet adaptáljuk; új dependency nem került
 Kapcsolódó tesztek: [bridge](../tests/packs/feature/test_v3_slam_toolbox_bridge.py),
 [transport](../tests/packs/feature/test_v3_slam_toolbox_transport.py),
 [covariance](../tests/packs/feature/test_v3_slam_pose_covariance.py),
-[CLI](../tests/packs/feature/test_slam_toolbox_cli.py). A konkrét régi
+[CLI](../tests/packs/feature/test_slam_toolbox_cli.py),
+[tartós szemantikus memória](../tests/packs/feature/test_persistent_map_memory.py),
+[indulási prior és alignment](../tests/packs/feature/test_v3_single_ekf_map_alignment.py). A konkrét régi
 [missing-return mérés](analysis/20261108_slam_missing_returns.md) történeti evidencia.
 A motormentes mentés–új processz–visszatöltés szimuláció és a célzott
 memória-restart tesztek szoftveres evidence-et adnak. A fizikai lokalizációs
 pontosságot, az ismeretlen kezdőhely felismerését és a hosszú üzemet nem bizonyítják. Natív [replay](MCAP_EVIDENCE.md)
 a rögzített completionökkel fut; a SLAM algoritmust nem indítja újra.
+
+2026-11-29-i szoftveres elfogadás: `r test` 18 és `r test release` 28 tesztje
+sikeres; a célzott SLAM/memória/Brain/SDK/lokalizációs packok is sikeresek.
+A valódi, izolált ROS-stackkel végzett négy motormentes futás mind PASS,
+canonical replayjük összesen 2100 tickre MATCH:
+
+| Próba | Replay tick | Eredmény |
+| --- | ---: | --- |
+| Új térkép építése és natív mentése | 458 | PASS / MATCH |
+| Új V3/ROS-futás, ugyanazon gráf lokalizációja | 711 | PASS / MATCH |
+| Visszatöltés, továbbépítés és újramentés | 419 | PASS / MATCH; map-id megmarad, gráfverzió változik |
+| Eltérő kezdőhely: map truth x=1,0 m, hint x=1,15 m | 512 | PASS / MATCH; legnagyobb pozícióhiba kb. 0,020 m |
+
+Mindegyik futás végső STOP-pal és megállt virtuális testtel zárult. Az új prior
+előtti konfigurációval rögzített első MCAP az új forrással is MATCH. A
+[helyi összesítő](../tmp/slam_memory_refactor/summary.json) az eredeti MCAP-okra,
+forráshash-ekre és natív térképverziókra mutat; ezek ideiglenes helyi artifactok.
+A szemantikus host restartot célzott teszt bizonyítja, a ROS-szimulátor a
+geometriai és V3-integrációs útvonalat futtatja. Fizikai robotmozgás nem indult.

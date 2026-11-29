@@ -408,7 +408,7 @@ class ConfigResolver:
         local = _keys(c["local_perception"], {"min_range_m", "max_range_m", "max_points"}, "local_perception")
         layers = dict(c["layers"])
         for section, derived_names in {
-            "estimation": {"frame_id", "track_width_m", "minimum_reliable_wheel_speed_mps", "wheel_velocity_unreliable_below_mps", "global_pose_max_age_ns"},
+            "estimation": {"frame_id", "track_width_m", "minimum_reliable_wheel_speed_mps", "wheel_velocity_unreliable_below_mps", "global_pose_max_age_ns", "initial_map_pose"},
             "wheel_pi": {"minimum_reliable_speed_mps", "velocity_unreliable_below_mps"},
             "navigation": {"footprint_length_m", "footprint_width_m", "footprint_center_x_m", "wheel_limits", "localization_recovery_omega_rad_s", "global_planner_enabled", "full_nav2_enabled",
                            "operational_max_v_mps", "operational_max_omega_rad_s",
@@ -447,6 +447,7 @@ class ConfigResolver:
                             target_minimum_mps=layers["operational_constraints"]["minimum_target_wheel_speed_mps"])
         recovery_omega = _typed(WheelMotionLimits, wheel_limits, "wheel_limits").target_center_spin_rad_s
         layers["estimation"] = {**layers["estimation"], "track_width_m":p["nyomtav_szelesseg_m"], "frame_id":POSE_FRAME_ID,
+                                "initial_map_pose": None,
                                 "global_pose_max_age_ns": layers["admission"]["global_pose_max_age_ns"],
                                 "minimum_reliable_wheel_speed_mps":policy.encoder_minimum_reliable_speed_mps,
                                 "wheel_velocity_unreliable_below_mps":policy.encoder_velocity_unreliable_below_mps}

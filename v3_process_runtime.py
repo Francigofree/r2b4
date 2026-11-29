@@ -748,6 +748,11 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("command, status and capture paths must differ")
         from v3.config import ConfigResolver
         resolved = ConfigResolver.for_project(PROJECT_ROOT).resolve()
+        if resolved.lidar.global_backend == "slam_toolbox":
+            from tools.slam_toolbox import _paths as slam_paths, _selection, with_initial_map_pose
+            selected_map = _selection(slam_paths(PROJECT_ROOT))
+            if selected_map is not None:
+                resolved = with_initial_map_pose(resolved, selected_map["initial_pose"])
         runtime_config = resolved.runtime
         affinity_config = resolved.affinity
         from multiprocessing import resource_tracker
