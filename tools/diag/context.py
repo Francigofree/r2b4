@@ -4,7 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from tools.mcap_evidence.reader import EvidenceBundle, EvidenceBundleError
+from tools.mcap.reader import Capture, CaptureError
+from tools.mcap.cli import latest_capture
 
 from .contracts import DiagProducerFacts, EvidenceFacts
 from .provenance import collect_producer_facts
@@ -14,42 +15,31 @@ class DiagEvidenceError(RuntimeError):
     pass
 
 
-def _is_bundle(path: Path) -> bool:
-    return (
-        path.is_dir()
-        and not path.is_symlink()
-        and (path / "manifest.json").is_file()
-        and not (path / "manifest.json").is_symlink()
-    )
+def _is_capture(path: Path) -> bool:
+    return path.is_file() and not path.is_symlink()
 
 
 def resolve_evidence(root: Path, value: str | Path | None) -> Path:
-    """Resolve an explicit bundle or the newest local ``*.evidence`` bundle."""
+    """Resolve an explicit MCAP or the newest finalized local capture."""
     root = Path(root).resolve()
     if value is None or str(value) == "latest":
-        capture_dir = root / "runtime" / "captures"
-        candidates = [path for path in capture_dir.glob("*.evidence") if _is_bundle(path)]
-        if not candidates:
-            raise DiagEvidenceError(f"no EVI evidence bundle found under {capture_dir}")
-        return max(
-            candidates,
-            key=lambda path: ((path / "manifest.json").stat().st_mtime_ns, path.name),
-        ).resolve()
+        try:
+            return latest_capture(root)
+        except ValueError as exc:
+            raise DiagEvidenceError(str(exc)) from exc
 
     candidate = Path(value).expanduser()
     if not candidate.is_absolute():
         candidate = root / candidate
-    if candidate.name == "manifest.json":
-        candidate = candidate.parent
-    if not _is_bundle(candidate):
-        raise DiagEvidenceError(f"not a sealed EVI evidence bundle: {candidate}")
+    if not _is_capture(candidate):
+        raise DiagEvidenceError(f"not an MCAP file: {candidate}")
     return candidate.resolve()
 
 
 @dataclass(frozen=True, slots=True)
 class DiagContext:
     project_root: Path
-    bundle: EvidenceBundle
+    bundle: Capture
     facts: EvidenceFacts
     producer: DiagProducerFacts
     measurement_time_interval_ns: tuple[int, int] | None = None
@@ -69,11 +59,10 @@ def _int(mapping: dict[str, object], key: str, default: int = 0) -> int:
     return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else default
 
 
-def _facts(bundle: EvidenceBundle) -> EvidenceFacts:
-    manifest = bundle.manifest
+def _facts(bundle: Capture) -> EvidenceFacts:
+    manifest = bundle.summary
     coverage = bundle.coverage
     messages = coverage.get("messages") if isinstance(coverage.get("messages"), dict) else {}
-    compiler = manifest.get("compiler") if isinstance(manifest.get("compiler"), dict) else {}
     source = manifest.get("source") if isinstance(manifest.get("source"), dict) else {}
     first_ns, last_ns = bundle.message_time_bounds()
     fields = bundle.field_census()
@@ -83,10 +72,8 @@ def _facts(bundle: EvidenceBundle) -> EvidenceFacts:
         source_path=str(source.get("path")) if source.get("path") is not None else None,
         source_snapshot_size=int(source.get("snapshot_size")) if isinstance(source.get("snapshot_size"), int) else None,
         source_sha256=str(source.get("sha256")) if source.get("sha256") is not None else None,
-        compiler_status=str(manifest.get("compiler_status")) if manifest.get("compiler_status") is not None else None,
+        scan_status=str(manifest.get("scan_status")) if manifest.get("scan_status") is not None else None,
         source_integrity=str(manifest.get("source_integrity")) if manifest.get("source_integrity") is not None else None,
-        compiler_git_commit=str(compiler.get("git_commit")) if compiler.get("git_commit") is not None else None,
-        compiler_git_dirty=bool(compiler.get("git_dirty")) if compiler.get("git_dirty") is not None else None,
         message_count=bundle.message_count(),
         json_decoded_messages=_int(messages, "json_decoded"),
         quarantined_messages=_int(messages, "quarantined"),
@@ -106,8 +93,8 @@ def open_context(root: Path, evidence_value: str | Path | None, *, verification:
     root = Path(root).resolve()
     path = resolve_evidence(root, evidence_value)
     try:
-        bundle = EvidenceBundle.open(path, verification=verification)
-    except EvidenceBundleError as exc:
+        bundle = Capture.open(path, verification=verification)
+    except CaptureError as exc:
         raise DiagEvidenceError(str(exc)) from exc
     return DiagContext(
         project_root=root,

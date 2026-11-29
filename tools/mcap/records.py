@@ -1,17 +1,9 @@
 """MCAP framing primitives, independent of the strict production reader."""
-from dataclasses import dataclass
 import struct
 
 MAGIC = b"\x89MCAP0\r\n"
 HEADER, FOOTER, SCHEMA, CHANNEL, MESSAGE, CHUNK = range(1, 7)
 METADATA, DATA_END = 12, 15
-
-
-@dataclass(frozen=True)
-class WorkUnit:
-    number: int
-    path: str
-    message_count: int
 
 
 class Cursor:

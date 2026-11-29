@@ -3,7 +3,7 @@
 Canonical SDK owns all robot control, FULL@10Hz capture, and lifecycle.
 Only calibrated JPEG frames are processed in the skill worker.  The shared
 local-first TTS backend is a host-side audio consumer, NOT a motor authority.
-EVI starts only after V3 exit and the exact run MCAP has been finalized.
+MCAP verification starts only after V3 exit and the exact run MCAP has been finalized.
 
 Install: /home/alba/project_r2b4/robot_skills/camera_motion_30cm.py
 Run:     r skill camera_motion_30cm --json
@@ -54,8 +54,8 @@ class FrameMotion:
     """
 
     def __init__(self):
-        self.previous = None
-        self.previous_meta = None
+        self.prmcap_checkous = None
+        self.prmcap_checkous_meta = None
         self.observations = 0
         self.streak = 0
         self.max_changed_pixels = 0
@@ -68,17 +68,17 @@ class FrameMotion:
 
         current_meta = (metadata.owner_generation, metadata.calibration_id,
                         metadata.source_sequence, metadata.measurement_monotonic_ns)
-        if self.previous_meta is not None:
-            old_generation, old_calibration, old_seq, old_ns = self.previous_meta
+        if self.prmcap_checkous_meta is not None:
+            old_generation, old_calibration, old_seq, old_ns = self.prmcap_checkous_meta
             if (current_meta[0] != old_generation or current_meta[1] != old_calibration):
-                self.previous = None
+                self.prmcap_checkous = None
                 self.streak = 0
                 self.observations = 0
             elif current_meta[2] <= old_seq or current_meta[3] <= old_ns:
                 raise RuntimeError("DUPLICATE_OR_REORDERED_CAMERA_FRAME")
-        prev = self.previous
-        self.previous = frame
-        self.previous_meta = current_meta
+        prev = self.prmcap_checkous
+        self.prmcap_checkous = frame
+        self.prmcap_checkous_meta = current_meta
         self.observations += 1
         if prev is None:
             return False
@@ -130,11 +130,11 @@ def _valid_runtime(status, *, require_idle=True):
         raise RuntimeError("V3_NOT_READY")
     if require_idle and status.get("enabled") is True:
         raise RuntimeError("V3_MOTORS_NOT_IDLE")
-    health = {r.get("device_id"): r.get("state")
+    health = {r.get("dmcap_checkce_id"): r.get("state")
               for r in status.get("source_health", []) if isinstance(r, dict)}
-    for device in ("WHEEL_ENCODERS", "BNO055_IMU", "RPLIDAR_C1"):
-        if health.get(device) != "OK":
-            raise RuntimeError("V3_SENSOR_NOT_OK:" + device)
+    for dmcap_checkce in ("WHEEL_ENCODERS", "BNO055_IMU", "RPLIDAR_C1"):
+        if health.get(dmcap_checkce) != "OK":
+            raise RuntimeError("V3_SENSOR_NOT_OK:" + dmcap_checkce)
     safety = status.get("safety_decision")
     if safety == "FAULT":
         raise RuntimeError("V3_SAFETY_FAULT")
@@ -173,22 +173,16 @@ def _speak_synchronously(root):
             "tts_model": getattr(speech, "model", None)}
 
 
-def _evi_after_shutdown(capture_path, root):
-    from tools.mcap_evidence.compiler import compile_evidence
-    from tools.mcap_evidence.verify import verify
+def _mcap_after_shutdown(capture_path, root):
+    from tools.mcap.reader import Capture
 
-    source = Path(capture_path).resolve()
+    source = Path(capture_path).absolute()
     allowed = (Path(root).resolve() / "runtime" / "captures").resolve()
     if not source.is_relative_to(allowed) or source.suffix != ".mcap" or not source.is_file():
-        raise RuntimeError("EVI_CAPTURE_PATH_NOT_VALID")
-    output = source.with_suffix(".evidence")
-    # Never overwrite the evidence of a different/previous run.
-    if output.exists() or output.is_symlink():
-        raise FileExistsError("EVI_OUTPUT_EXISTS:" + str(output))
-    compiled = compile_evidence(source, output, workers=1)
-    checked = verify(output, source=source)
-    return {"path": str(output), "compiler_status": compiled.get("compiler_status"),
-            "verification_status": checked.get("status"), "capture_path": str(source)}
+        raise RuntimeError("MCAP_CAPTURE_PATH_NOT_VALID")
+    capture = Capture.open(source)
+    return {"path": str(source), "scan_status": capture.summary["scan_status"],
+            "verification_status": capture.verification["status"], "capture_path": str(source)}
 
 
 async def run(robot):
@@ -210,7 +204,7 @@ async def run(robot):
     trigger_ns = None
     trigger_source_sequence = None
     active_end = None
-    evi = {"status": "NOT_STARTED"}
+    mcap_check = {"status": "NOT_STARTED"}
 
     try:
         initial = await _read(robot, "operator.status")
@@ -284,7 +278,7 @@ async def run(robot):
                     asyncio.to_thread(_speak_synchronously, robot.root),
                     timeout=min(SPEECH_BUDGET_S, remaining),
                 )
-                # A report is evidence, not a substitute for audio.
+                # A report is mcap_checkdence, not a substitute for audio.
                 try:
                     await asyncio.wait_for(robot.call("hri.report", text=SPEECH), timeout=1.0)
                 except Exception:
@@ -331,18 +325,18 @@ async def run(robot):
     # Offline step is outside the physical one-minute active-run budget.
     if runtime_stopped and capture.get("path") and capture.get("state") in ("FINALIZED", "FINALIZED_INCOMPLETE"):
         try:
-            evi = await asyncio.to_thread(_evi_after_shutdown, capture["path"], robot.root)
-            evi["status"] = "COMPLETE" if (evi["compiler_status"] == "COMPLETE"
-                                            and evi["verification_status"] == "PASS") else "PARTIAL"
+            mcap_check = await asyncio.to_thread(_mcap_after_shutdown, capture["path"], robot.root)
+            mcap_check["status"] = "COMPLETE" if (mcap_check["scan_status"] == "COMPLETE"
+                                            and mcap_check["verification_status"] == "PASS") else "PARTIAL"
         except Exception as exc:
-            evi = {"status": "FAILED", "reason": f"{type(exc).__name__}:{exc}"[:500],
+            mcap_check = {"status": "FAILED", "reason": f"{type(exc).__name__}:{exc}"[:500],
                    "capture_path": capture.get("path")}
     elif latest_capture:
-        evi = {"status": "NOT_STARTED", "reason": "MCAP_NOT_FINALIZED_OR_RUNTIME_NOT_STOPPED",
+        mcap_check = {"status": "NOT_STARTED", "reason": "MCAP_NOT_FINALIZED_OR_RUNTIME_NOT_STOPPED",
                "capture_path": latest_capture}
 
     if not failure and outcome == "COMPLETED" and (
-        evi.get("status") != "COMPLETE" or capture.get("complete") is not True
+        mcap_check.get("status") != "COMPLETE" or capture.get("complete") is not True
     ):
         outcome = "PARTIAL"
 
@@ -356,6 +350,6 @@ async def run(robot):
                      "last_changed_fraction": detection.last_changed_fraction,
                      "rejected_global": detection.rejected_global},
         "motion": motion, "speech": speech, "runtime_pid": pid,
-        "runtime_stopped": runtime_stopped, "capture": capture, "evi": evi,
+        "runtime_stopped": runtime_stopped, "capture": capture, "mcap_check": mcap_check,
         "note": "Camera motion indicates image change, not a known object or measured object range.",
     }

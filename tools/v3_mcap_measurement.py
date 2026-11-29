@@ -16,8 +16,8 @@ import time
 from v3.adapters.resident_command import AtomicResidentCommandGateway, ResidentCommandMailboxConfig
 from v3.mcap_capture import McapCaptureConfig
 from v3.mcap_reader import EVENT_TOPIC, McapReader, RAW_LIDAR_TOPIC, TICK_TOPIC
-from tools.mcap_evidence.compiler import compile_evidence
-from tools.mcap_evidence.verify import verify
+from tools.mcap.reader import Capture
+from tools.mcap.verify import verify
 from v3_process_runtime import (
     PROJECT_ROOT, AsyncResidentStatusPublisher, McapCaptureSession, ResidentStatusConfig,
     _capture_configuration, load_resident_runtime_config, native_lidar_factory,
@@ -69,10 +69,10 @@ def measure(duration_s: float = 10.0) -> dict[str, object]:
         truncated += int(row['points_truncated'])
     metrics = final['metrics']
     size = capture.path.stat().st_size
-    evidence = compile_evidence(capture.path)
-    evidence_verification = verify(evidence['output'], source=capture.path)
+    evidence = Capture.open(capture.path).inspect()
+    evidence_verification = verify(capture.path)
     payload = {
-        'status': 'PASS' if report.status == 0 and all_zero and evidence['compiler_status'] == 'COMPLETE' and evidence_verification['status'] == 'PASS' else 'FAIL',
+        'status': 'PASS' if report.status == 0 and all_zero and evidence['scan_status'] == 'COMPLETE' and evidence_verification['status'] == 'PASS' else 'FAIL',
         'output_dir': str(destination), 'capture_path': str(capture.path),
         'runtime_report': report.as_dict(), 'all_final_motor_outputs_zero': all_zero,
         'captured_tick_count': ticks, 'capture_size_bytes': size,

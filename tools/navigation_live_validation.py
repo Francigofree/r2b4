@@ -1,6 +1,6 @@
 """Explicit offline acceptance measurements for the navigation validation skill.
 
-The sealed EVI reader, strict capture reader and canonical replay verifier own
+The direct MCAP reader, strict capture reader and canonical replay verifier own
 their formats. This consumer never decodes MCAP messages itself and never starts
 the robot. PASS applies only to the named, observed relationship; missing branch
 coverage remains NOT_EXERCISED and physical ground truth remains unmeasured.
@@ -16,8 +16,8 @@ from pathlib import Path
 
 from tools.diag.profiling import evidence_ref
 from tools.diag.tick_evidence import command_ingress_summary
-from tools.mcap_evidence.reader import EvidenceBundle
-from tools.mcap_evidence.verify import verify
+from tools.mcap.reader import Capture
+from tools.mcap.verify import verify
 from v3.mcap_reader import McapReader, McapReadError
 from v3.replay import verify_replay_result
 
@@ -414,8 +414,8 @@ def evaluate_navigation_live(*, evidence, capture, replay_result=None, diag_resu
     root = Path(project_root or Path(__file__).resolve().parents[1]).resolve()
     with hardware_guard(root):
         verification = verify(evidence, source=capture)
-        bundle = EvidenceBundle.open(evidence, verification="manifest")
-        source_hash = bundle.manifest["source"]["sha256"]
+        bundle = Capture.open(evidence, verification="full")
+        source_hash = bundle.summary["source"]["sha256"]
         _, skill, _ = _skill(skill_result)
         phases = _phases(skill)
         try:
@@ -431,7 +431,7 @@ def evaluate_navigation_live(*, evidence, capture, replay_result=None, diag_resu
         except (OSError, ValueError, McapReadError) as exc:
             capture_ok, capture_metrics = False, {"error": str(exc)}
         features = {"capture_integrity": _feature("PASS" if capture_ok else "FAIL",
-            "Strict native capture integrity and full EVI verification bind complete requested raw/replay evidence to the source MCAP.",
+            "Strict native capture integrity and full MCAP verification bind complete requested raw/replay evidence to the source MCAP.",
             metrics={"verification": verification, **capture_metrics})}
         if replay_result is None:
             features["native_replay"] = _feature("NOT_EXERCISED", "Canonical replay was not supplied.")
@@ -478,7 +478,7 @@ def evaluate_navigation_live(*, evidence, capture, replay_result=None, diag_resu
         statuses = Counter(item["status"] for item in features.values())
         return {"schema": SCHEMA, "status": "FAIL" if statuses["FAIL"] else "PARTIAL" if statuses["NOT_EXERCISED"] else "PASS",
                 "source": {"capture": str(Path(capture).resolve()), "sha256": source_hash,
-                           "evidence": str(bundle.root), "bundle_manifest_sha256": bundle.manifest["self_sha256"]},
+                           "evidence": str(bundle.root), "reader_summary_sha256": bundle.summary["self_sha256"]},
                 "feature_counts": dict(statuses), "features": features,
                 "unproven": ["Independent physical path/obstacle accuracy", "Timing improvement without a comparable baseline",
                              "Unexercised stale/crash/no-path/no-progress/strategy branches"],

@@ -9,9 +9,9 @@ from xml.etree import ElementTree
 import pytest
 
 from tools import atlas2d
-from tools.mcap_evidence.compiler import compile_evidence
-from tools.mcap_evidence.reader import EvidenceBundle, EvidenceViewRow
-from tools.mcap_evidence.verify import verify
+from tools.mcap.reader import Capture
+from tools.mcap.reader import Capture, ViewRow
+from tools.mcap.verify import verify
 from v3.mcap_writer import StdlibMcapWriter
 from v3.contracts import LocalizationQuality, QualityState, TickContext
 from v3.local_costmap_capture import PackedLocalCostmap, unpack_local_costmap
@@ -49,11 +49,11 @@ class Bundle:
     def __init__(self, tmp_path, ticks, events=()):
         self.root = tmp_path / "sealed.evidence"
         self.verification = {"status": "PASS", "source_checked": True}
-        self.manifest = {"source": {"path": "/evidence/input.mcap", "sha256": "a" * 64},
-                         "compiler_status": "COMPLETE", "source_integrity": "COMPLETE"}
-        self.rows = {"ticks": [EvidenceViewRow("ticks", "tick" + str(i), "", "/r2b4/tick",
+        self.summary = {"source": {"path": "/evidence/input.mcap", "sha256": "a" * 64},
+                         "scan_status": "COMPLETE", "source_integrity": "COMPLETE"}
+        self.rows = {"ticks": [ViewRow("ticks", "tick" + str(i), "", "/r2b4/tick",
                 tick["monotonic_ns"], tick["tick_id"], tick) for i, tick in enumerate(ticks)],
-            "events": [EvidenceViewRow("events", "event" + str(i), "", "/r2b4/event",
+            "events": [ViewRow("events", "event" + str(i), "", "/r2b4/event",
                 event["payload"].get("measurement_monotonic_ns", event["payload"].get("monotonic_ns")),
                 None, event) for i, event in enumerate(events)]}
 
@@ -178,11 +178,11 @@ def test_real_mcap_compiler_verified_bundle_and_portable_artifacts(tmp_path):
         writer.add_message(event_channel, log_time_ns=1_300_000_000, sequence=2,
                            data=json.dumps(finalized).encode())
         writer.finish()
-    compiled = compile_evidence(capture, tmp_path / "capture.evidence", workers=1)
-    assert verify(compiled["output"], source=capture)["status"] == "PASS"
-    capture.unlink()  # Renderer has no reason to reopen MCAP or load devices.
+    compiled = Capture.open(capture).inspect()
+    assert verify(compiled["source"]["path"], source=capture)["status"] == "PASS"
     output = tmp_path / "view"
-    result = atlas2d.render(EvidenceBundle.open(compiled["output"]), output)
+    result = atlas2d.render(Capture.open(compiled["source"]["path"]), output)
+    capture.unlink()  # Generated artifacts remain standalone.
     assert result["status"] == "PASS"
     report = json.loads((output / "report.json").read_text())
     assert report["quality"]["projected_map_samples"] == 1
@@ -217,7 +217,7 @@ def test_old_behavior_capture_has_path_and_explicit_obstacle_absence(tmp_path):
 
 
 def test_cli_verification_failure_creates_no_output(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(atlas2d.EvidenceBundle, "open", lambda *a: (_ for _ in ()).throw(ValueError("bad hash")))
+    monkeypatch.setattr(atlas2d.Capture, "open", lambda *a: (_ for _ in ()).throw(ValueError("bad hash")))
     assert atlas2d.main(["input.evidence", "--output-dir", str(tmp_path / "view")]) == 1
     assert not (tmp_path / "view").exists()
     assert "bad hash" in capsys.readouterr().err
@@ -306,7 +306,7 @@ def test_grid_without_exact_state_does_not_borrow_nearby_pose_or_reason(tmp_path
 
 def test_old_capture_html_explicitly_lacks_grid_and_embedded_labels_cannot_execute(tmp_path):
     bundle = Bundle(tmp_path, [_tick(0, 1_000_000_000), _tick(10, 1_200_000_000)])
-    bundle.manifest["source"]["path"] = '</script><script>alert("bad")</script>'
+    bundle.summary["source"]["path"] = '</script><script>alert("bad")</script>'
     output = tmp_path / "view"
     atlas2d.render(bundle, output)
     data = _html_data(output)
@@ -315,7 +315,7 @@ def test_old_capture_html_explicitly_lacks_grid_and_embedded_labels_cannot_execu
     html = (output / "atlas2d.html").read_text()
     assert 'Actual L4 grid was not recorded' in html
     assert '</script><script>alert' not in html
-    assert data["source"]["path"] == bundle.manifest["source"]["path"]
+    assert data["source"]["path"] == bundle.summary["source"]["path"]
 
 
 def test_native_mcap_evi_actual_grid_is_portable_in_standalone_html(tmp_path):
@@ -331,11 +331,11 @@ def test_native_mcap_evi_actual_grid_is_portable_in_standalone_html(tmp_path):
             writer.add_message(event_channel, log_time_ns=stamp, sequence=tick,
                                data=json.dumps(_grid(tick, stamp)).encode())
         writer.finish()
-    compiled = compile_evidence(capture, tmp_path / "actual-grid.evidence", workers=1)
-    assert verify(compiled["output"], source=capture)["status"] == "PASS"
-    capture.unlink()
+    compiled = Capture.open(capture).inspect()
+    assert verify(compiled["source"]["path"], source=capture)["status"] == "PASS"
     output = tmp_path / "view"
-    atlas2d.render(EvidenceBundle.open(compiled["output"]), output)
+    atlas2d.render(Capture.open(compiled["source"]["path"]), output)
+    capture.unlink()  # Generated HTML remains standalone.
     data = _html_data(output)
     assert [s["tick_id"] for s in data["snapshots"]] == [0, 10]
     assert data["cell_sets"] == [[[-3, 4, 2], [1, -2, 5]]]

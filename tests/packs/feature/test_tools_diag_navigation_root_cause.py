@@ -10,8 +10,8 @@ import pytest
 from tools.diag.analyzers import navigation_root_cause as diagnosis
 from tools.diag.context import open_context
 from tools.diag.registry import build_default_registry
-from tools.mcap_evidence.compiler import compile_evidence
-from tools.mcap_evidence.reader import EvidenceViewRow
+from tools.mcap.reader import Capture
+from tools.mcap.reader import ViewRow
 from v3.mcap_writer import StdlibMcapWriter
 
 
@@ -67,13 +67,13 @@ class Bundle:
     def iter_view(self, view):
         if view == "events":
             for index, payload in enumerate(self.events):
-                yield EvidenceViewRow(view, f"event-{index}", "", "/r2b4/event", index, None, payload)
+                yield ViewRow(view, f"event-{index}", "", "/r2b4/event", index, None, payload)
             return
         for index, value in enumerate(self.values):
             layers = value["expected"]["layers"]
             payload = value if view == "ticks" else layers.get(view.split("/")[1])
             if payload is not None:
-                yield EvidenceViewRow(view, f"m{index:06d}", "" if view == "ticks" else "/expected/" + view,
+                yield ViewRow(view, f"m{index:06d}", "" if view == "ticks" else "/expected/" + view,
                                       "/r2b4/tick", value["monotonic_ns"], value["tick_id"], payload)
 
 
@@ -197,8 +197,8 @@ def test_mcap_evi_diag_links_between_sample_onset_goal_map_lineage_and_integrity
             writer.add_message(event_channel, log_time_ns=timestamp, sequence=index, data=json.dumps(envelope).encode())
         writer.finish()
     original = capture.read_bytes()
-    compiled = compile_evidence(capture, tmp_path / "run.evidence", workers=1)
-    selected = open_context(Path(__file__).resolve().parents[3], compiled["output"])
+    compiled = Capture.open(capture).inspect()
+    selected = open_context(Path(__file__).resolve().parents[3], compiled["source"]["path"])
     result = build_default_registry().run("navigation_root_cause", selected)
     episode = result.metrics["longest_episode"]
     assert result.as_dict()["root_cause_inferred"] is True

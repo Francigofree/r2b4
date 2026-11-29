@@ -427,13 +427,13 @@ def test_bound_follow_full_native_mcap_replayer_matches_and_preserves_target(tmp
     replay = replay_capture(captured.path, project_root=ROOT)
     assert replay["status"] == "MATCH", replay["diagnostics"]
     assert replay["determinism"]["repeated_trace_match"]
-    from tools.mcap_evidence.compiler import compile_evidence
-    from tools.mcap_evidence.query import query
-    from tools.mcap_evidence.verify import verify
-    compiled = compile_evidence(captured.path, tmp_path / "bound-follow-evidence", workers=1)
-    assert compiled["compiler_status"] == "COMPLETE"
-    assert verify(compiled["output"], source=captured.path)["status"] == "PASS"
-    indexed = list(query(compiled["output"], topic=TICK_TOPIC, field="expected.layers.L5.target_track_id"))
+    from tools.mcap.reader import Capture
+    from tools.mcap.query import query
+    from tools.mcap.verify import verify
+    compiled = Capture.open(captured.path).inspect()
+    assert compiled["scan_status"] == "COMPLETE"
+    assert verify(compiled["source"]["path"], source=captured.path)["status"] == "PASS"
+    indexed = list(query(compiled["source"]["path"], topic=TICK_TOPIC, field="expected.layers.L5.target_track_id"))
     assert len(indexed) == 55
     assert all(row["payload"]["expected"]["layers"]["L5"]["target_track_id"] == "person-7" for row in indexed)
 

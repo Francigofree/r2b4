@@ -636,7 +636,7 @@ class VoiceConversationService:
 
             if plan.mode in {
                 ExecutionMode.OBSERVATION,
-                ExecutionMode.ER2_PREVIEW,
+                ExecutionMode.ER2_PRMCAPEW,
                 ExecutionMode.ER2_STREAM,
             }:
                 if (
@@ -663,7 +663,7 @@ class VoiceConversationService:
                         project_root=Path(__file__).resolve().parents[1],
                         mode=(
                             "preview"
-                            if plan.mode in {ExecutionMode.OBSERVATION, ExecutionMode.ER2_PREVIEW}
+                            if plan.mode in {ExecutionMode.OBSERVATION, ExecutionMode.ER2_PRMCAPEW}
                             else "stream"
                         ),
                         camera=plan.camera,

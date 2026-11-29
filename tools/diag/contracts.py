@@ -36,7 +36,7 @@ class CoverageState(str, Enum):
 class EvidenceBasisKind(str, Enum):
     VIEW_SCAN = "VIEW_SCAN"
     INDEX_QUERY = "INDEX_QUERY"
-    MANIFEST_FIELDS = "MANIFEST_FIELDS"
+    SOURCE_SUMMARY_FIELDS = "SOURCE_SUMMARY_FIELDS"
     COVERAGE_FIELDS = "COVERAGE_FIELDS"
     VERIFICATION_GATE = "VERIFICATION_GATE"
     SOURCE_LINEAGE = "SOURCE_LINEAGE"
@@ -85,10 +85,8 @@ class EvidenceFacts:
     source_path: str | None
     source_snapshot_size: int | None
     source_sha256: str | None
-    compiler_status: str | None
+    scan_status: str | None
     source_integrity: str | None
-    compiler_git_commit: str | None
-    compiler_git_dirty: bool | None
     message_count: int
     json_decoded_messages: int
     quarantined_messages: int
@@ -108,10 +106,8 @@ class EvidenceFacts:
             "source_path": self.source_path,
             "source_snapshot_size": self.source_snapshot_size,
             "source_sha256": self.source_sha256,
-            "compiler_status": self.compiler_status,
+            "scan_status": self.scan_status,
             "source_integrity": self.source_integrity,
-            "compiler_git_commit": self.compiler_git_commit,
-            "compiler_git_dirty": self.compiler_git_dirty,
             "message_count": self.message_count,
             "json_decoded_messages": self.json_decoded_messages,
             "quarantined_messages": self.quarantined_messages,
@@ -295,7 +291,7 @@ class DiagnosticResult:
         payload: dict[str, object] = {
             "schema": "R2B4_DIAG_RESULT_V3",
             "purpose": "DIAGNOSTIC_DATA_ONLY",
-            "source": "EVI_EVIDENCE_ONLY",
+            "source": "MCAP_EVIDENCE_ONLY",
             "analyzer_id": self.analyzer_id,
             "contract": self.contract.as_dict(),
             "admission": self.admission.as_dict(),
@@ -349,7 +345,7 @@ class FullDiagnosticReport:
         return {
             "schema": "R2B4_DIAG_FULL_REPORT_V2",
             "purpose": "DIAGNOSTIC_DATA_ONLY",
-            "source": "EVI_EVIDENCE_ONLY",
+            "source": "MCAP_EVIDENCE_ONLY",
             "producer": self.producer.as_dict(),
             "evidence": self.evidence.as_dict(),
             "summary": self._summary(),

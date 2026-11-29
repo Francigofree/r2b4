@@ -11,7 +11,7 @@ from rig import ROOT
 from r2b4_orchestration.learning_tools import measure_skill_trial
 from r2b4_orchestration.skill_library import SkillLibrary
 from r2b4_orchestration.skill_simulation import MotorlessSkillSimulator
-from tools.mcap_evidence.query import query
+from tools.mcap.query import query
 from v3.mcap_capture import EVENT_TOPIC
 from v3.public_runtime_evidence import PUBLIC_RUNTIME_EVENT_TOPIC
 
@@ -56,7 +56,7 @@ def test_production_sdk_observer_preserves_recorded_identity_and_capture_lineage
         assert trial["physical_output"] is False
         assert not (simulator.root / "runtime" / "v3_command.json").exists()
         assert not simulator.recorded_observation._sessions
-        rows = list(query(Path(trial["capture"]).with_suffix(".evidence"), topic=EVENT_TOPIC, limit=100))
+        rows = list(query(Path(trial["capture"]), topic=EVENT_TOPIC, limit=100))
         host = [row["payload"]["payload"] for row in rows
                 if row["payload"].get("source_topic") == PUBLIC_RUNTIME_EVENT_TOPIC]
         observations = [row["value"] for row in host if row["kind"] == "simulation_observation"]

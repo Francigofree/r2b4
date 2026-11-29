@@ -7,7 +7,7 @@ import pytest
 
 from tools.diag.analyzers import motion_performance
 from tools.diag.registry import build_default_registry
-from tools.mcap_evidence.reader import EvidenceViewRow
+from tools.mcap.reader import ViewRow
 
 
 class Bundle:
@@ -51,7 +51,7 @@ def _context(*, times=(1., 1.1, 1.2), x=(0., .05, .1), generations=(0, 0, 0),
             "layers/L6": {"mission_id": "nav-1", "progress": tick * .05},
         }
         for view, payload in payloads.items():
-            rows[view].append(EvidenceViewRow(view, f"m{tick}", f"/expected/{view}", "/r2b4/tick",
+            rows[view].append(ViewRow(view, f"m{tick}", f"/expected/{view}", "/r2b4/tick",
                 90_000_000_000 + tick * 1_000_000, tick, {"context": context, **payload}))
     return SimpleNamespace(bundle=Bundle(rows))
 
@@ -214,7 +214,7 @@ def test_compact_context_reference_requires_matching_original_tick_evidence(sour
     context.bundle.rows["ticks"] = []
     for anchor in context.bundle.rows["layers/L3"]:
         tick_context = dict(anchor.payload["context"])
-        context.bundle.rows["ticks"].append(EvidenceViewRow(
+        context.bundle.rows["ticks"].append(ViewRow(
             "ticks", anchor.message_id, "", anchor.topic, anchor.log_time_ns, anchor.tick_id,
             {"tick_id": anchor.tick_id, "monotonic_ns": tick_context["monotonic_ns"],
              "inputs": {"context": tick_context}}))
@@ -241,13 +241,12 @@ def test_native_sampled_mcap_evi_and_agent_feedback_resolve_original_tick_contex
     from test_agent_evidence_feedback import _native_capture
     from rig import ROOT
     from r2b4_orchestration.agent_evidence_tools import build_evidence_tools, collect_evidence_feedback
-    from tools.mcap_evidence.reader import EvidenceBundle
+    from tools.mcap.reader import Capture
 
     captured = _native_capture(tmp_path / "trial.mcap", sample_hz=sample_hz)
-    bundle_path = tmp_path / "trial.evidence"
+    bundle_path = captured.path
     handlers = {spec.name: handler for spec, handler in build_evidence_tools(ROOT)}
-    handlers["evi.compile"]({"capture": str(captured.path), "output": str(bundle_path)})
-    bundle = EvidenceBundle.open(bundle_path)
+    bundle = Capture.open(bundle_path)
     l3 = next(bundle.iter_view("layers/L3"))
     tick = next(bundle.iter_view("ticks"))
     assert l3.payload["context"] == {"$ref": "input_context"}

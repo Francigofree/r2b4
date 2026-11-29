@@ -1,20 +1,15 @@
 from __future__ import annotations
-
 import base64
 import json
 from pathlib import Path
 import struct
-
 import pytest
-
-from tools.mcap_evidence.compiler import compile_evidence
-from tools.mcap_evidence.query import query
-from tools.mcap_evidence.verify import verify
+from tools.mcap.reader import Capture, CaptureError
+from tools.mcap.query import query
+from tools.mcap.scanner import Scanner
+from tools.mcap.verify import verify
 from v3.mcap_reader import McapReader, McapReadError
 from v3.mcap_writer import StdlibMcapWriter
-
-pytestmark = [pytest.mark.evidence, pytest.mark.replay]
-
 
 def capture(path, rows=None, *, chunk_bytes=200):
     if rows is None:
@@ -39,159 +34,99 @@ def records(raw):
         pos += 9 + length
 
 
-def test_process_determinism_full_lidar_and_indexed_query(tmp_path):
+
+def test_direct_query_preserves_payload_bytes_fields_and_lineage(tmp_path):
     points = [[i, i * .01, i % 255] for i in range(1024)]
     rows = [('/r2b4/tick', b'{"tick_id":1505,"expected":{"layers":{"L11":{"new_field":2}}},"inputs":{"raw_devices":{"samples":[{"kind":"lidar_health","revision":99}]}}}'),
-            ('/r2b4/raw_lidar', json.dumps({'points': points, 'revision': 12, 'timestamp': 32}).encode()),
+            ('/r2b4/raw_lidar', json.dumps({'points': points, 'revision': 12}).encode()),
             ('/unexpected/a.b', b'{"x/y":{"~key":[null,{},[]]},"tick_id":0}'),
-            ('/binary', b'\xff\x00'), ('/broken', b'{not-json'),
-            ('/duplicate', b'{"a":1,"a":2}')]
+            ('/binary', b'\xff\x00'), ('/broken', b'{not-json'), ('/duplicate', b'{"a":1,"a":2}')]
     source = capture(tmp_path / 'input.mcap', rows)
-    one = compile_evidence(source, tmp_path / 'one', workers=1, shard_bytes=300)
-    many = compile_evidence(source, tmp_path / 'many', workers=2, shard_bytes=300)
-    assert one['compiler_status'] == many['compiler_status'] == 'COMPLETE'
-    assert verify(one['output'], source=source)['messages'] == len(rows)
-    assert verify(many['output'], source=source)['messages'] == len(rows)
-    artifacts = lambda output: {
-        p.relative_to(output).as_posix() for p in Path(output).rglob('*') if p.is_file()
-    }
-    assert artifacts(one['output']) == artifacts(many['output'])
-    for p in Path(one['output']).rglob('*'):
-        # Measurements/provenance vary with worker count; exported evidence must not.
-        if p.is_file() and p.name not in {'manifest.json', 'compiler_performance.json'}:
-            assert p.read_bytes() == (Path(many['output']) / p.relative_to(one['output'])).read_bytes()
-    source.unlink()  # Query must remain portable without MCAP access.
-    result = list(query(one['output'], tick_id=1505, field='expected.layers.L11.*', layer='L11'))
-    assert len(result) == 1
-    assert len(list(query(one['output'], sensor='lidar_health'))) == 1
-    assert base64.b64decode(result[0]['payload_base64']) == rows[0][1]
-    lidar = list(query(one['output'], topic='/r2b4/raw_lidar'))[0]
-    assert lidar['payload']['points'] == points
-    normalized = next((Path(one['output']) / 'normalized/lidar').glob('*.ndjson'))
-    assert json.loads(normalized.read_bytes())['payload']['points'] == points
-    assert len(list(query(one['output'], field='/x~1y/~0key/*'))) == 1
-    assert len(list(query(one['output'], start_ns=2**63, end_ns=2**63 + 1))) == 2
-    assert verify(one['output'])['quarantined'] == 3
+    before = source.read_bytes()
+    recording = Capture.open(source)
+    assert verify(recording)['messages'] == len(rows)
+    assert verify(recording)['quarantined'] == 3
+    row = list(query(recording, tick_id=1505, field='expected.layers.L11.*', layer='L11'))[0]
+    assert base64.b64decode(row['payload_base64']) == rows[0][1]
+    assert recording.source_message(row['message_id']) == row
+    assert len(list(query(recording, sensor='lidar_health'))) == 1
+    assert next(recording.iter_view('layers/L11')).payload == {'new_field': 2}
+    assert next(recording.iter_view('lidar/raw_scans')).payload['points'] == points
+    assert len(list(query(recording, field='/x~1y/~0key/*'))) == 1
+    assert len(list(query(recording, start_ns=2**63, end_ns=2**63+1))) == 2
+    assert list(query(recording, field='/points/999/2'))
+    assert not list(query(recording, field='/points/9999/2'))
+    assert source.read_bytes() == before
+    assert set(tmp_path.iterdir()) == {source}
 
 
-def test_salvage_crc_and_truncated_chunk_preserves_every_complete_message(tmp_path):
+def test_crc_and_truncated_chunk_preserve_every_complete_message(tmp_path):
     source = capture(tmp_path / 'input.mcap', chunk_bytes=100000)
     original = source.read_bytes()
     chunk, _, length = next(r for r in records(original) if r[1] == 6)
     raw = bytearray(original)
-    raw[chunk + 9 + 24] ^= 1  # CRC field, not message bytes.
+    raw[chunk + 9 + 24] ^= 1
     source.write_bytes(raw)
-    crc = compile_evidence(source, tmp_path / 'crc', workers=1)
-    assert crc['compiler_status'] == 'PARTIAL'
-    assert crc['messages'] == 5
-    assert verify(crc['output'], source=source)['status'] == 'PASS'
-    # Current writer: 40-byte uncompressed chunk prefix, then nested messages.
+    crc = Capture.open(source)
+    assert crc.summary['scan_status'] == 'PARTIAL' and crc.message_count() == 5
+    assert verify(crc)['status'] == 'PASS'
     nested = chunk + 9 + 40
-    first_length = struct.unpack_from('<Q', original, nested + 1)[0]
-    source.write_bytes(original[:nested + 9 + first_length + 15])
-    partial = compile_evidence(source, tmp_path / 'partial', workers=1)
-    assert partial['compiler_status'] == 'PARTIAL'
-    assert partial['source_integrity'] == 'TRUNCATED'
-    assert partial['messages'] == 1
-    assert verify(partial['output'], source=source)['status'] == 'PASS'
-    with pytest.raises(McapReadError):
-        McapReader(source)
-    coverage = json.loads((Path(partial['output']) / 'coverage.json').read_bytes())
-    assert sum(coverage['byte_ranges'].values()) == source.stat().st_size
-    assert coverage['byte_ranges']['unrecoverable'] > 0
+    first_length = struct.unpack_from('<Q', original, nested+1)[0]
+    source.write_bytes(original[:nested+9+first_length+15])
+    partial = Capture.open(source)
+    assert partial.summary['source_integrity'] == 'TRUNCATED' and partial.message_count() == 1
+    assert len(list(query(partial))) == 1
+    assert sum(partial.integrity['byte_ranges'].values()) == source.stat().st_size
+    assert partial.integrity['byte_ranges']['unrecoverable'] > 0
+    with pytest.raises(McapReadError): McapReader(source)
 
 
-def test_missing_magic_footer_unknown_records_and_malformed_nested_record(tmp_path):
+def test_missing_framing_unknown_records_and_malformed_message(tmp_path):
     source = capture(tmp_path / 'input.mcap')
     raw = source.read_bytes()
     footer = next(offset for offset, op, _ in records(raw) if op == 2)
     source.write_bytes(raw[8:footer])
-    result = compile_evidence(source, tmp_path / 'missing', workers=1)
-    assert result['compiler_status'] == 'PARTIAL' and result['messages'] == 5
-    verify(result['output'], source=source)
-    first_offset, _, first_length = next(records(raw))
-    source.write_bytes(raw[first_offset + 9 + first_length:])
-    no_header = compile_evidence(source, tmp_path / 'no-header', workers=1)
-    assert no_header['messages'] == 5 and no_header['compiler_status'] == 'PARTIAL'
-    verify(no_header['output'], source=source)
-    # Malformed message body has a proven next boundary; the following valid message survives.
-    header = b'\x01' + struct.pack('<QII', 8, 0, 0)
-    malformed = b'\x05' + struct.pack('<Q', 2) + b'ab'
-    unknown = b'\x80' + struct.pack('<Q', 3) + b'xyz'
-    source.write_bytes(raw[:8] + header + malformed + unknown + raw[8:])
-    result = compile_evidence(source, tmp_path / 'malformed', workers=1)
-    assert result['compiler_status'] == 'PARTIAL' and result['messages'] == 5
-    verify(result['output'], source=source)
-    rows = [json.loads(line) for line in (Path(result['output']) / 'source/records.ndjson').read_text().splitlines()]
-    assert any(r.get('content_base64') == base64.b64encode(b'xyz').decode() for r in rows)
+    result = Capture.open(source)
+    assert result.summary['scan_status'] == 'PARTIAL' and result.message_count() == 5
+    header = b'\x01' + struct.pack('<QII',8,0,0)
+    malformed = b'\x05' + struct.pack('<Q',2) + b'ab'
+    unknown = b'\x80' + struct.pack('<Q',3) + b'xyz'
+    source.write_bytes(raw[:8]+header+malformed+unknown+raw[8:])
+    emitted = []
+    integrity = Scanner(source, on_record=lambda kind,row: emitted.append((kind,row))).scan()
+    assert integrity['recovered_messages'] == 5
+    assert any(row.get('content_base64') == base64.b64encode(b'xyz').decode() for _,row in emitted)
+    assert any(row['reason']=='MALFORMED_RECORD' for row in integrity['issues'])
 
 
-def test_growing_snapshot_is_reported_without_reading_appended_bytes(tmp_path, monkeypatch):
-    from tools.mcap_evidence import ingest
+@pytest.mark.parametrize('mutation', ['append', 'replace', 'payload'])
+def test_source_changes_invalidate_existing_locators(tmp_path, mutation):
     source = capture(tmp_path / 'input.mcap')
-    before = source.stat().st_size
-    original = ingest.process_unit
-    def grow(args):
-        with source.open('ab') as stream:
-            stream.write(b'later bytes')
-        return original(args)
-    monkeypatch.setattr(ingest, 'process_unit', grow)
-    result = compile_evidence(source, tmp_path / 'bundle', workers=1)
-    integrity = json.loads((Path(result['output']) / 'integrity.json').read_bytes())
-    assert integrity['source_changed_during_compile'] is True
-    assert integrity['source_snapshot_size'] == before
-    assert integrity['source_size_after_compile'] > before
-    assert result['compiler_status'] == 'COMPLETE'
-    verify(result['output'], source=source)
+    recording = Capture.open(source)
+    if mutation == 'append':
+        with source.open('ab') as stream: stream.write(b'later')
+    elif mutation == 'replace':
+        replacement = capture(tmp_path / 'replacement.mcap')
+        replacement.replace(source)
+    else:
+        raw = bytearray(source.read_bytes()); raw[40] ^= 1; source.write_bytes(raw)
+    with pytest.raises(CaptureError, match='changed'):
+        list(recording.iter_view('ticks'))
+    with pytest.raises(CaptureError, match='changed'):
+        verify(recording)
 
 
-def test_atomic_publication_interruption_and_legacy_protection(tmp_path, monkeypatch):
-    from tools.mcap_evidence import compiler
-    source = capture(tmp_path / 'input.mcap')
-    legacy = tmp_path / 'legacy.evidence'
-    legacy.mkdir()
-    (legacy / 'manifest.json').write_text('{"schema":"R2B4_TEST_HUB_V2"}')
-    with pytest.raises(ValueError, match='protected'):
-        compile_evidence(source, legacy, overwrite=True)
-    assert (legacy / 'manifest.json').read_text() == '{"schema":"R2B4_TEST_HUB_V2"}'
-    output = tmp_path / 'new.evidence'
-    compile_evidence(source, output, workers=1)
-    original = (output / 'manifest.json').read_bytes()
-    with pytest.raises(FileExistsError):
-        compile_evidence(source, output)
-    real_verify = compiler.verify_artifacts
-    def fail(_root, _manifest):
-        raise KeyboardInterrupt
-    monkeypatch.setattr(compiler, 'verify_artifacts', fail)
-    with pytest.raises(KeyboardInterrupt):
-        compile_evidence(source, output, workers=1, overwrite=True)
-    assert (output / 'manifest.json').read_bytes() == original
-    assert not list(tmp_path.glob('*.tmp-*'))
-    with pytest.raises(KeyboardInterrupt):
-        compile_evidence(source, tmp_path / 'interrupted', workers=1)
-    assert not (tmp_path / 'interrupted').exists()
-    monkeypatch.setattr(compiler, 'verify_artifacts', real_verify)
-    assert compile_evidence(source, output, workers=1, overwrite=True)['compiler_status'] == 'COMPLETE'
-    # Hash verification detects output mutation even if queries still parse it.
-    with (output / 'source/records.ndjson').open('ab') as stream:
-        stream.write(b'{}\n')
-    with pytest.raises(ValueError, match='hash mismatch'):
-        verify(output)
-    assert (legacy / 'manifest.json').is_file()
-    # Regenerating a file hash cannot hide an unindexed exported message.
-    from tools.mcap_evidence.export import sha256
-    shard = next((output / 'source/messages').glob('*.ndjson'))
-    with shard.open('ab') as stream:
-        stream.write(shard.read_bytes().splitlines(keepends=True)[0])
-    manifest = json.loads((output / 'manifest.json').read_bytes())
-    for path in (shard, output / 'source/records.ndjson'):
-        manifest['files'][str(path.relative_to(output))] = {'size': path.stat().st_size, 'sha256': sha256(path)}
-    # Reseal provenance/accounting too, so the failure reaches the payload
-    # census instead of stopping at the intentionally modified manifest hash.
-    compiler._seal(output, manifest, json.loads((output / 'compiler_performance.json').read_bytes()))
-    with pytest.raises(ValueError, match='unindexed'):
-        verify(output)
-
+def test_view_order_is_source_time_then_identity_query_is_source_order(tmp_path):
+    source = tmp_path / 'unordered.mcap'
+    with source.open('wb') as stream:
+        writer=StdlibMcapWriter(stream); writer.start(); channel=writer.register_channel('/r2b4/tick')
+        for i,timestamp in enumerate((30,10,10,20)):
+            writer.add_message(channel, log_time_ns=timestamp, data=json.dumps({'tick_id':i}).encode(), sequence=i)
+        writer.finish()
+    recording=Capture.open(source)
+    assert [row.tick_id for row in recording.iter_view('ticks')] == [1,2,3,0]
+    assert [row['sequence'] for row in query(recording)] == [0,1,2,3]
+    assert [row.tick_id for row in recording.iter_view('ticks',start_ns=10,end_ns=20,limit=2)] == [1,2]
 
 def test_capture_process_shutdown_has_no_evidence_dependency(tmp_path, monkeypatch):
     from v3.interface_cli import _execute, _parser
@@ -211,7 +146,7 @@ def test_capture_process_shutdown_has_no_evidence_dependency(tmp_path, monkeypat
     assert not list((root / 'v3').glob('test_hub*.py'))
     for name in ('v3/process_sidecars.py', 'v3_process_runtime.py', 'v3/operator_controller.py', 'v3/replay.py'):
         text = (root / name).read_text()
-        assert 'test_hub' not in text and 'mcap_evidence' not in text
+        assert 'test_hub' not in text and 'tools.mcap' not in text
 
     # Exercise both real capture finalizers without hardware or a mock worker.
     from types import SimpleNamespace
@@ -295,10 +230,11 @@ def test_capture_process_shutdown_has_no_evidence_dependency(tmp_path, monkeypat
     assert not producer.is_alive()
 
 
+
 def test_compressed_chunk_lineage_and_decoder_failure(tmp_path):
     import importlib.util
     # Build a legal summary-free MCAP without weakening the production reader.
-    from tools.mcap_evidence.records import MAGIC
+    from tools.mcap.records import MAGIC
     def rec(op, body):
         return struct.pack('<BQ', op, len(body)) + body
     def string(value):
@@ -316,23 +252,22 @@ def test_compressed_chunk_lineage_and_decoder_failure(tmp_path):
                           + rec(15, struct.pack('<I', 0)) + rec(2, struct.pack('<QQI', 0, 0, 0)) + MAGIC)
         return source
     with pytest.raises(RuntimeError, match='unsupported'):
-        compile_evidence(write_chunk('unknown', nested), tmp_path / 'unsupported', workers=1)
+        Capture.open(write_chunk('unknown', nested))
     assert not (tmp_path / 'unsupported').exists()
     if importlib.util.find_spec('lz4') is not None:
         import lz4.frame
         source = write_chunk('lz4', lz4.frame.compress(nested))
-        result = compile_evidence(source, tmp_path / 'compressed', workers=1)
-        assert result['compiler_status'] == 'COMPLETE'
-        verify(result['output'], source=source)
-        row = list(query(result['output'], tick_id=7))[0]
+        result = Capture.open(source).inspect()
+        assert result['scan_status'] == 'COMPLETE'
+        verify(source, source=source)
+        row = list(query(source, tick_id=7))[0]
         assert row['source_offset'] == row['chunk_offset']
         assert row['nested_offset'] == 0
         assert row['payload'] == {'tick_id': 7}
 
         nested = rec(5, b'ab') + nested
         source = write_chunk('lz4', lz4.frame.compress(nested))
-        partial = compile_evidence(source, tmp_path / 'compressed-partial', workers=1)
-        assert partial['compiler_status'] == 'PARTIAL' and partial['messages'] == 1
-        verify(partial['output'], source=source)
-        ranges = (Path(partial['output']) / 'source/corrupt_ranges.ndjson').read_text()
-        assert 'nested_start' in ranges
+        partial = Capture.open(source).inspect()
+        assert partial['scan_status'] == 'PARTIAL' and partial['messages'] == 1
+        verify(source, source=source)
+        assert any(row['reason']=='MALFORMED_RECORD' for row in Capture.open(source).integrity['issues'])

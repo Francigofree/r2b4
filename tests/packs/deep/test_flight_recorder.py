@@ -8,9 +8,9 @@ import time
 
 import pytest
 
-from tools.mcap_evidence.compiler import compile_evidence
-from tools.mcap_evidence.query import query
-from tools.mcap_evidence.verify import verify
+from tools.mcap.reader import Capture
+from tools.mcap.query import query
+from tools.mcap.verify import verify
 from v3.mcap_capture import EVENT_TOPIC, McapCaptureConfig, McapCaptureConsumer
 from v3.mcap_reader import McapReader, McapReadError
 from v3.observation import ObservationHub, ObservationIntegrityError
@@ -111,14 +111,12 @@ def test_arbitrary_source_observations_drain_to_mcap_and_compiler_unchanged(tmp_
         assert message.log_time_ns == message.publish_time_ns == frame.published_monotonic_ns
         assert row["payload"]["measurement_monotonic_ns"] != row["published_monotonic_ns"]
 
-    bundle = compile_evidence(result.path, tmp_path / "flight.evidence", workers=1)
-    assert bundle["compiler_status"] == "COMPLETE"
-    verify(bundle["output"], source=result.path)
-    exported = list(query(bundle["output"], topic=EVENT_TOPIC, field="hub_sequence"))
+    bundle = Capture.open(result.path).inspect()
+    assert bundle["scan_status"] == "COMPLETE"
+    verify(bundle["source"]["path"], source=result.path)
+    exported = list(query(bundle["source"]["path"], topic=EVENT_TOPIC, field="hub_sequence"))
     assert [row["payload"] for row in exported] == [row for _, row in recorded]
-    normalized = [json.loads(line)["payload"]
-                  for shard in sorted((tmp_path / "flight.evidence" / "normalized").glob("events_*.ndjson"))
-                  for line in shard.read_text().splitlines()]
+    normalized = [row.payload for row in Capture.open(result.path).iter_view("events")]
     assert [row for row in normalized if row.get("source_topic") in topics] == [row for _, row in recorded]
 
 

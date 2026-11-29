@@ -1,4 +1,4 @@
-"""MCAP entry points reuse native integrity, compiler, DIAG and Replayer."""
+"""MCAP entry points reuse native integrity, direct MCAP, DIAG and Replayer."""
 from __future__ import annotations
 
 from collections import Counter, deque
@@ -158,7 +158,7 @@ def analyze(capture, root, output, *, compile_reports=True):
     path_length = 0.
     sample_count = 0
     findings = result["findings"]
-    # Stream compact scalar timeline; full payloads remain in MCAP/EVI.
+    # Stream compact scalar timeline; full payloads remain in MCAP.
     with (output / "timeline.ndjson").open("w") as timeline:
         for message, row in reader.iter_json_messages(topics=(TICK_TOPIC, EVENT_TOPIC)):
             if message.topic == EVENT_TOPIC:
@@ -205,19 +205,17 @@ def analyze(capture, root, output, *, compile_reports=True):
                   limitations=["Sampled estimates are not physical ground truth or a counterfactual sensor stream.",
                                "Findings identify recorded boundaries; upstream cause requires causal evidence."])
     if compile_reports:
-        from tools.mcap_evidence.compiler import compile_evidence
         from tools.diag.context import open_context
         from tools.diag.registry import build_default_registry
-        compiled = compile_evidence(capture, output / "evidence", workers=1)
-        result["compiler"] = compiled
-        context = open_context(Path(root), compiled["output"])
+        context = open_context(Path(root), capture)
+        result["mcap"] = context.bundle.inspect()
         registry = build_default_registry()
         for name in ("navigation", "navigation_root_cause", "motion_performance"):
             report = registry.run(name, context).as_dict()
             write(output / (name + ".json"), report)
             result["reports"][name] = str(output / (name + ".json"))
-        if compiled["compiler_status"] != "COMPLETE":
-            result.update(status="BLOCKED", reason="EVIDENCE_EXPORT_INCOMPLETE")
+        if context.facts.scan_status != "COMPLETE":
+            result.update(status="BLOCKED", reason="MCAP_SCAN_INCOMPLETE")
     write(output / "analysis.json", result)
     return result
 

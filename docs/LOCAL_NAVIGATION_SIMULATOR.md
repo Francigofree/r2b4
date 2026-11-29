@@ -68,7 +68,7 @@ Production FAULT esetén a próba FAIL marad; a zero output külön evidence.
 ## Eredmény, replay és hangolás
 
 Az [evidence](../tools/navigation_simulator/evidence.py) tartja a source/config/
-scenario bindingot. `analyze`: natív integrity/idővonal → explicit EVI → meglévő
+scenario bindingot. `analyze`: natív integrity/idővonal → közvetlen MCAP-olvasás → meglévő
 navigation/root-cause/motion DIAG; `--summary-only` a könnyebb idővonalat készíti.
 Feldolgozási PASS nem robotikai feladatsiker.
 

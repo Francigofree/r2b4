@@ -17,11 +17,11 @@ from tools.diag.contracts import (
 from tools.diag.episodes import contiguous_field_episodes
 from tools.diag.profiling import profile_view
 from tools.diag.registry import build_default_registry
-from tools.mcap_evidence.reader import EvidenceViewRow
+from tools.mcap.reader import ViewRow
 
 
 class FakeBundle:
-    def __init__(self, rows: dict[str, list[EvidenceViewRow]]):
+    def __init__(self, rows: dict[str, list[ViewRow]]):
         self.rows = rows
 
     def iter_view(self, view: str, **kwargs):
@@ -47,8 +47,8 @@ class FakeBundle:
         }
 
 
-def row(view: str, message_id: str, tick: int, payload: dict[str, object]) -> EvidenceViewRow:
-    return EvidenceViewRow(
+def row(view: str, message_id: str, tick: int, payload: dict[str, object]) -> ViewRow:
+    return ViewRow(
         view=view,
         message_id=message_id,
         source_pointer=f"/expected/{view}",
@@ -170,8 +170,8 @@ def _full_context() -> SimpleNamespace:
     bundle = FakeBundle(rows)
     facts = EvidenceFacts(
         path=Path("/tmp/run.evidence"), source_path="/tmp/run.mcap", source_snapshot_size=1,
-        source_sha256="abc", compiler_status="COMPLETE", source_integrity="COMPLETE",
-        compiler_git_commit="deadbeef", compiler_git_dirty=False, message_count=1,
+        source_sha256="abc", scan_status="COMPLETE", source_integrity="COMPLETE",
+        message_count=1,
         json_decoded_messages=1, quarantined_messages=0, normalized_views=12,
         topics={"/r2b4/tick": 1}, view_counts={view: 1 for view in rows}, field_path_count=20,
         message_start_time_ns=1100, message_end_time_ns=1100, tick_rate_hz_estimate=None,

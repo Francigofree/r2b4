@@ -137,7 +137,7 @@ class SkillLearningLoop:
                             "Preserve measurement time, sequence/revision and lineage in observations. "
                             "Omitted previews explicitly describe partial data. Read measured.json details "
                             "with learning.read using feedback_path/SHA256 and a JSON pointer; use "
-                            "diag.run or evi.query for full diagnostic profiles/source messages.\n"
+                            "diag.run or mcap.query for full diagnostic profiles/source messages.\n"
                             "Use measured performance and first_boundary to distinguish skill decisions, "
                             "V3 tracking/constraints and physical plant effects. Treat likely_owner as an "
                             "inference, never proven cause. Compare baseline/variant on identical scenarios "

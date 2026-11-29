@@ -1,4 +1,4 @@
-"""Cross-layer execution-chain measurements from normalized EVI layer views."""
+"""Cross-layer execution-chain measurements from normalized MCAP layer views."""
 from __future__ import annotations
 
 from collections import Counter
@@ -43,7 +43,7 @@ def _motion_nonzero(payload: dict[str, object], linear: str, angular: str, eps: 
 
 def _cross_layer_flow(context) -> dict[str, object]:
     eps = 1e-9
-    # EVI iterators have the same (source log time, message identity) order.
+    # MCAP iterators have the same (source log time, message identity) order.
     # Keep one cursor per layer instead of the complete multi-hour run.
     iterators = {view: iter(context.bundle.iter_view(view)) for view in LAYERS[1:]}
     cursors = {view: next(iterator, None) for view, iterator in iterators.items()}

@@ -1,6 +1,6 @@
 """CLI for evidence-native R2B4 DIAG.
 
-``r diag`` defaults to a full diagnostic-data pass over the newest local EVI
+``r diag`` defaults to a full diagnostic-data pass over the newest local MCAP
 bundle.  The CLI reports measurements and evidence references; it has no
 recommendation/suggestion mode.
 """
@@ -24,14 +24,14 @@ class DiagCliError(RuntimeError):
 def _project_root(project_root: Path | str | None) -> Path:
     root = Path(project_root) if project_root is not None else Path(__file__).resolve().parents[2]
     root = root.resolve()
-    if not (root / "v3").is_dir() or not (root / "tools" / "mcap_evidence").is_dir():
+    if not (root / "v3").is_dir() or not (root / "tools" / "mcap").is_dir():
         raise DiagCliError(f"invalid R2B4 root: {root}")
     return root
 
 
 def _print_help(registry: AnalyzerRegistry) -> None:
     print(
-        "R2B4 DIAG — verified EVI evidence -> diagnostic data\n"
+        "R2B4 DIAG — verified MCAP evidence -> diagnostic data\n"
         "Usage:\n"
         "  r diag                              Full DIAG on latest evidence (default)\n"
         "  r diag full [EVIDENCE|latest] [--json] [--no-save]\n"
@@ -39,8 +39,8 @@ def _print_help(registry: AnalyzerRegistry) -> None:
         "  r diag admission ANALYZER [EVIDENCE|latest] [--json] [--no-save]\n"
         "  r diag list [--json]\n\n"
         "Data contract:\n"
-        "  - input: sealed tools/mcap_evidence EVI bundle only\n"
-        "  - source MCAP is never opened by DIAG\n"
+        "  - input: original MCAP file (including salvageable partial captures)\n"
+        "  - source MCAP is verified and read directly by DIAG\n"
         "  - output: facts, measurements, relationships and evidence references\n"
         "  - motion_performance links prior L9 commands to sampled L3 estimates\n"
         "  - diagnostic payloads are atomically saved under runtime/diag by default\n"
@@ -81,7 +81,7 @@ def _list(registry: AnalyzerRegistry, *, json_output: bool) -> int:
         _emit_json({
             "schema": "R2B4_DIAG_REGISTRY_V2",
             "purpose": "DIAGNOSTIC_DATA_ONLY",
-            "source": "EVI_EVIDENCE_ONLY",
+            "source": "MCAP_EVIDENCE_ONLY",
             "default": "full latest",
             "analyzers": rows,
         })
@@ -94,11 +94,11 @@ def _list(registry: AnalyzerRegistry, *, json_output: bool) -> int:
 
 
 def _human_header(facts) -> None:
-    print("R2B4 DIAG | purpose=DIAGNOSTIC_DATA_ONLY | source=EVI_EVIDENCE_ONLY")
+    print("R2B4 DIAG | purpose=DIAGNOSTIC_DATA_ONLY | source=MCAP_EVIDENCE_ONLY")
     print(f"evidence: {facts.path}")
     print(
         "verification=" + facts.verification_status
-        + f" compiler={facts.compiler_status} source_integrity={facts.source_integrity}"
+        + f" scan={facts.scan_status} source_integrity={facts.source_integrity}"
     )
     print(
         f"messages={facts.message_count} json={facts.json_decoded_messages} "
@@ -138,7 +138,7 @@ def _human_full(report: FullDiagnosticReport) -> None:
 
 
 def _looks_like_evidence(value: str) -> bool:
-    return value == "latest" or value.endswith(".evidence") or value.endswith("/manifest.json")
+    return value == "latest" or value.endswith(".mcap") or value.endswith(".partial")
 
 
 def main(argv: Sequence[str] | None = None, *, project_root: Path | str | None = None) -> int:
@@ -175,7 +175,7 @@ def main(argv: Sequence[str] | None = None, *, project_root: Path | str | None =
             payload = {
                 "schema": "R2B4_DIAG_ADMISSION_V3",
                 "purpose": "DIAGNOSTIC_DATA_ONLY",
-                "source": "EVI_EVIDENCE_ONLY",
+                "source": "MCAP_EVIDENCE_ONLY",
                 "producer": context.producer.as_dict(),
                 "evidence": context.facts.as_dict(),
                 "contract": registry.get(analyzer_id).contract.as_dict(),

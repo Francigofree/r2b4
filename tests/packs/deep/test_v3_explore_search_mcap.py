@@ -11,9 +11,9 @@ from types import SimpleNamespace
 import pytest
 
 from rig import ROOT, resolved_config
-from tools.mcap_evidence.compiler import compile_evidence
-from tools.mcap_evidence.reader import EvidenceBundle
-from tools.mcap_evidence.verify import verify
+from tools.mcap.reader import Capture
+from tools.mcap.reader import Capture
+from tools.mcap.verify import verify
 from v3.adapters.live_lidar import LidarPointReading
 from v3.composition.full_fake import OfflineMotorSink
 from v3.composition.native_control import NativeControlComposition
@@ -42,7 +42,7 @@ class _DelayedInline(InlineTrajectoryRolloutBackend):
 @pytest.mark.parametrize("stale_first_result", (False, True), ids=("accepted", "stale-rejected"))
 def test_explore_search_full_mcap_checkpoint_replay_and_explicit_evidence(tmp_path, stale_first_result):
     production = resolved_config().runtime.composition.live_control.control
-    config = replace(production,
+    config = replace(production, navigation=replace(production.navigation, full_nav2_enabled=False),
         async_l6=replace(production.async_l6, enabled=True, completion_inputs=True))
     preferences = ExplorePreferences.from_mapping({name: .37 if name == "local_goal_novelty_weight"
         else getattr(config.navigation, name) for name in ExplorePreferences.field_names()})
@@ -152,11 +152,11 @@ def test_explore_search_full_mcap_checkpoint_replay_and_explicit_evidence(tmp_pa
         assert replay["determinism"]["repeated_trace_match"]
         assert replay["determinism"]["executed_tick_count"] == len(rows) - (name == "pending_checkpoint")
         replay_results[name] = replay["status"]
-    compiled = compile_evidence(captured.path, tmp_path / "explore.evidence", workers=1)
-    assert compiled["compiler_status"] == "COMPLETE"
-    verified = verify(compiled["output"], source=captured.path)
+    compiled = Capture.open(captured.path).inspect()
+    assert compiled["scan_status"] == "COMPLETE"
+    verified = verify(compiled["source"]["path"], source=captured.path)
     assert verified["status"] == "PASS" and verified["quarantined"] == 0
-    bundle = EvidenceBundle.open(compiled["output"], verification="manifest")
+    bundle = Capture.open(compiled["source"]["path"], verification="full")
     persisted = list(bundle.iter_view("ticks"))
     assert persisted[accepted_tick].payload["inputs"]["planner_input"]["result"]["goal_options"] == completion["goal_options"]
     from tools.navigation_validation_planner import evaluate_captured_planner_requests

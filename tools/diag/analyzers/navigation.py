@@ -112,7 +112,7 @@ def _decision_events(bundle):
         if value is None:
             return
         # Real producer reasons are finite tokens. Bound malformed/unrecognized
-        # source cardinality as well; the original payload remains in EVI.
+        # source cardinality as well; the original payload remains in MCAP.
         key = layer + "." + field + ":" + str(value)[:160]
         if key in reasons or len(reasons) < 128:
             reasons[key] += 1

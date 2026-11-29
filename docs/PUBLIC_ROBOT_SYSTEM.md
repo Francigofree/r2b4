@@ -90,7 +90,7 @@ ownernek delegálja. Ez különbözik az SDK általános `call` metódusától.
 | robot.capabilities, robot.read, robot.call, world.query, vision.observe | [agent_tools](../r2b4_orchestration/agent_tools.py): felfedezés, bounded állapot, javaslat és friss kép |
 | source.*, docs.*, config.read | [agent_source_tools](../r2b4_orchestration/agent_source_tools.py): korlátozott keresés/olvasás; titkos és runtime fájlok kizárása |
 | config.policy, config.patch | [agent_config_tools](../r2b4_orchestration/agent_config_tools.py): kijelölt meglévő paraméterek, validált patch és revision |
-| evi.*, diag.*, replay.run, evidence.feedback | [agent_evidence_tools](../r2b4_orchestration/agent_evidence_tools.py): meglévő offline tulajdonosok és boundolt feedback |
+| mcap.*, diag.*, replay.run, evidence.feedback | [agent_evidence_tools](../r2b4_orchestration/agent_evidence_tools.py): meglévő offline tulajdonosok és boundolt feedback |
 | skill.create/update/test | [skill_library](../r2b4_orchestration/skill_library.py), [software_interface](../r2b4_orchestration/software_interface.py) |
 | learning.* | [learning_tools](../r2b4_orchestration/learning_tools.py): mért motormentes próba/összevetés és külön live terv/feedback |
 | er2.delegate | Explicit ER2-kéréshez kötött reasoning specialista, fizikai toolok nélkül; [ER2](ER2_NAVIGATION.md) |

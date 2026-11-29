@@ -8,9 +8,9 @@ from types import SimpleNamespace
 import pytest
 
 from rig import ROOT, resolved_config
-from tools.mcap_evidence.compiler import compile_evidence
-from tools.mcap_evidence.query import query
-from tools.mcap_evidence.verify import verify
+from tools.mcap.reader import Capture
+from tools.mcap.query import query
+from tools.mcap.verify import verify
 from v3.adapters.resident_command import CommandIngressTiming
 from v3.capture_navigation import (
     NAVIGATION_EVENT_SCHEMA,
@@ -315,10 +315,10 @@ def test_direct_and_process_preserve_transient_decision_and_evi_lineage(tmp_path
     assert captures[0][1] == captures[1][1]
 
     path, payloads = captures[1]
-    bundle = compile_evidence(path, tmp_path / "navigation.evidence", workers=1)
-    assert bundle["compiler_status"] == "COMPLETE"
-    verify(bundle["output"], source=path)
-    exported = list(query(bundle["output"], topic=EVENT_TOPIC, tick_id=3,
+    bundle = Capture.open(path).inspect()
+    assert bundle["scan_status"] == "COMPLETE"
+    verify(bundle["source"]["path"], source=path)
+    exported = list(query(bundle["source"]["path"], topic=EVENT_TOPIC, tick_id=3,
         field="payload.expected.layers.L12.safety_decision"))
     assert len(exported) == 1
     assert exported[0]["payload"]["payload"] == payloads[1]

@@ -123,15 +123,15 @@ def test_real_observer_socket_worker_and_goal_outcome_are_equal_in_direct_proces
             vision.stop()
 
     outputs, outcome = asyncio.run(exercise())
-    from tools.mcap_evidence.compiler import compile_evidence
-    from tools.mcap_evidence.query import query
-    from tools.mcap_evidence.verify import verify
+    from tools.mcap.reader import Capture
+    from tools.mcap.query import query
+    from tools.mcap.verify import verify
 
     for output in outputs:
         assert McapReader(output).capture_integrity()["integrity"]["complete"]
-        compiled = compile_evidence(output, output.with_suffix(".evidence"), workers=1)
-        assert verify(compiled["output"], source=output)["messages"] > 0
-        matches = list(query(compiled["output"], topic=EVENT_TOPIC,
+        compiled = Capture.open(output).inspect()
+        assert verify(compiled["source"]["path"], source=output)["messages"] > 0
+        matches = list(query(compiled["source"]["path"], topic=EVENT_TOPIC,
                              field="payload.value.reported_status", limit=20))
         assert [row["payload"]["payload"]["value"] for row in matches] == [outcome]
 

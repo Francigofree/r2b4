@@ -47,7 +47,7 @@ COMMAND_HELP = {
     "tune": ("auto|roomcruise|simulate [ARGS...]", "Offline automatikus hangolás vagy natív V3/PWM konfigurációs kísérlet; nincs fizikai motor-output."),
     "tools": ("", "Elérhető Python segédprogramok listája."),
     "tool": ("NAME [ARGS...]", "Segédprogram futtatása név alapján; lista: r tools."),
-    "diag": ("[full|ANALYZER] [EVIDENCE|latest] [--json] [--no-save]", "Verified EVI evidence-ből diagnosztikai adatokat szolgáltat; alap: full/latest, artifact: runtime/diag/."),
+    "diag": ("[full|ANALYZER] [EVIDENCE|latest] [--json] [--no-save]", "Közvetlen, ellenőrzött MCAP-ból diagnosztikai adatokat szolgáltat; alap: full/latest, artifact: runtime/diag/."),
     "cpu": ("[SECONDS] [INTERVAL]", "CPU-mérés és naplózás; alapérték: 30 s, 1 s mintavétel."),
     "cpu2": ("[ARGS...]", "Részletes CPU-diagnosztika; opciók: r cpu2 --help."),
     "disc": ("", "Szabad lemezterület és R2B4-adatméretek."),

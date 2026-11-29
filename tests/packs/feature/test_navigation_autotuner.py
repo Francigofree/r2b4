@@ -88,7 +88,7 @@ def test_canonical_completion_comparison_allows_faster_completed_trial(tmp_path)
 
 
 def test_sampled_recorded_mcap_evi_is_context_not_counterfactual_inputs(tmp_path):
-    from tools.mcap_evidence.compiler import compile_evidence
+    from tools.mcap.reader import Capture
     from v3.mcap_capture import McapCaptureConfig, McapCaptureConsumer
     from v3.observation import ObservationHub
 
@@ -105,8 +105,8 @@ def test_sampled_recorded_mcap_evi_is_context_not_counterfactual_inputs(tmp_path
         consumer._consume_observation(consumer._subscription.get_nowait())
     hub.close()
     capture = consumer.finish().path
-    compiled = compile_evidence(capture, tmp_path / "recorded.evidence", workers=1)
-    observed = tuner.read_recording(capture, tuner.PROJECT_ROOT, compiled["output"])
+    compiled = Capture.open(capture).inspect()
+    observed = tuner.read_recording(capture, tuner.PROJECT_ROOT, compiled["source"]["path"])
     assert observed["replay"]["status"] == "NOT_ELIGIBLE_BEHAVIOR_LOG"
     assert observed["observed_diagnostics"]["verification"]["source_checked"]
     assert observed["capture_integrity"]["complete"] == "true"
@@ -118,7 +118,7 @@ def test_sampled_recorded_mcap_evi_is_context_not_counterfactual_inputs(tmp_path
     assert len(suite["train"]) == len(suite["holdout"]) == 1
     assert "no physical counterfactual" in lineage["scope"]
     original = capture.read_bytes()
-    assert tuner.main(["--capture", str(capture), "--evidence", str(compiled["output"]),
+    assert tuner.main(["--capture", str(capture), "--evidence", str(compiled["source"]["path"]),
         "--scenarios", str(path), "--variants", "1", "--budget-s", "120", "--output", str(tmp_path / "auto")]) == 0
     result = json.loads((tmp_path / "auto" / "autotune.json").read_text())
     assert result["source_recording"]["capture_sha256"] == observed["capture_sha256"]

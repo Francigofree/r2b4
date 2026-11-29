@@ -141,14 +141,14 @@ def test_gaps_drops_and_malformed_events_fail_capture_integrity(tmp_path):
     assert len(public_rows(output)) == 2
     # Lossless compilation preserves failed capture integrity; a complete EVI
     # extraction is not evidence that the original capture was complete.
-    from tools.mcap_evidence.compiler import compile_evidence
-    from tools.mcap_evidence.query import query
-    from tools.mcap_evidence.verify import verify
+    from tools.mcap.reader import Capture
+    from tools.mcap.query import query
+    from tools.mcap.verify import verify
 
-    compiled = compile_evidence(output, tmp_path / "loss-evi", workers=1)
-    assert compiled["compiler_status"] == "COMPLETE"
-    assert verify(compiled["output"], source=output)["messages"] > 0
-    finalized = [row["payload"] for row in query(compiled["output"], topic=EVENT_TOPIC,
+    compiled = Capture.open(output).inspect()
+    assert compiled["scan_status"] == "COMPLETE"
+    assert verify(compiled["source"]["path"], source=output)["messages"] > 0
+    finalized = [row["payload"] for row in query(compiled["source"]["path"], topic=EVENT_TOPIC,
                                                 field="integrity.complete")
                  if row["payload"].get("event_type") == "capture_finalized"]
     assert len(finalized) == 1
@@ -176,9 +176,9 @@ def test_taught_person_brain_results_and_learning_survive_hub_journal_both_captu
     from r2b4_orchestration.outcome_learning import ATTRIBUTE, ENTITY, SOURCE
     from r2b4_orchestration.robot_runtime import PublicRobotRuntime
     from r2b4_orchestration.world_model import PublicWorldModel
-    from tools.mcap_evidence.compiler import compile_evidence
-    from tools.mcap_evidence.query import query
-    from tools.mcap_evidence.verify import verify
+    from tools.mcap.reader import Capture
+    from tools.mcap.query import query
+    from tools.mcap.verify import verify
     from v3.observation import ObservationHub
 
     class Clock:
@@ -285,24 +285,24 @@ def test_taught_person_brain_results_and_learning_survive_hub_journal_both_captu
                for event in terminal)
     for output in outputs:
         assert McapReader(output).capture_integrity()["integrity"]["complete"] is True
-        compiled = compile_evidence(output, output.with_suffix(".evi"), workers=1)
-        assert compiled["compiler_status"] == "COMPLETE"
-        assert verify(compiled["output"], source=output)["messages"] > 0
+        compiled = Capture.open(output).inspect()
+        assert compiled["scan_status"] == "COMPLETE"
+        assert verify(compiled["source"]["path"], source=output)["messages"] > 0
         # Generic fields remain queryable without a new topic/schema adapter.
-        indexed = list(query(compiled["output"], topic=EVENT_TOPIC,
+        indexed = list(query(compiled["source"]["path"], topic=EVENT_TOPIC,
                              field="payload.value.task_graph.learning_snapshot_id", limit=128))
         recovered = [row["payload"]["payload"]["value"] for row in indexed
                      if row["payload"]["payload"].get("kind") == "brain"
                      and row["payload"]["payload"]["value"].get("kind") in {"SUBTASK_COMPLETED", "SUBTASK_FAILED"}]
         assert recovered == terminal
-        learning = list(query(compiled["output"], topic=EVENT_TOPIC,
+        learning = list(query(compiled["source"]["path"], topic=EVENT_TOPIC,
                               field="payload.value.observation.value.methods.*", limit=128))
         assert len(learning) == 4
         latest = learning[-1]["payload"]["payload"]["value"]["observation"]
         assert latest == learned.observation.to_jsonable()
         assert latest["lineage"]["event_clock_epoch"] == "executive-test"
         assert latest["lineage"]["learning_snapshot_id"] == "baseline-v1"
-        teaching_rows = list(query(compiled["output"], topic=EVENT_TOPIC,
+        teaching_rows = list(query(compiled["source"]["path"], topic=EVENT_TOPIC,
                                   field="payload.value.durability", limit=128))
         assert [row["payload"]["payload"]["value"] for row in teaching_rows] == [teaching]
     assert backend.stops > 0

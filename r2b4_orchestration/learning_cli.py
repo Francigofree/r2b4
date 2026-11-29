@@ -16,7 +16,7 @@ def parser():
     result.add_argument("--scenario", type=Path, help="független szemantikus/fizikai szimuláció vagy 1..8 környezetből álló scenario_suite JSON-fájlja")
     result.add_argument("--max-iterations", type=int, default=3)
     result.add_argument("--timeout-s", type=float, default=120.0)
-    result.add_argument("--evidence", type=Path, help="explicit meglévő EVI háttérevidence, a friss próba külön adat")
+    result.add_argument("--evidence", type=Path, help="explicit meglévő MCAP háttérevidence, a friss próba külön adat")
     result.add_argument("--capture", type=Path, help="a háttérevidence eredeti MCAP authorityja")
     result.add_argument("--provider", help="a meglévő provider-választó beállítása")
     result.add_argument("--model", help="a meglévő provider modellbeállítása")

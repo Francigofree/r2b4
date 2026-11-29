@@ -56,7 +56,7 @@ def _time(row):
 def _canonical_context_rows(rows):
     """Resolve persisted context references through their original tick view.
 
-    EVI deliberately preserves the compact source JSON. Resolve only the exact
+    MCAP deliberately preserves the compact source JSON. Resolve only the exact
     input_context reference, leaving all other persisted values untouched. A
     missing or inconsistent source context remains a data gap.
     """
@@ -132,7 +132,7 @@ class _Weighted:
 
 
 def _aligned(bundle):
-    """Merge the existing ordered EVI views without retaining a run in memory."""
+    """Merge the existing ordered MCAP views without retaining a run in memory."""
     names = (*VIEWS[1:], *(view for view in OPTIONAL if bundle.has_view(view)))
     iterators = {view: iter(bundle.iter_view(view)) for view in names}
     cursors = {view: next(iterator, None) for view, iterator in iterators.items()}

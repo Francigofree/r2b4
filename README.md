@@ -20,7 +20,7 @@ This documentation was checked against the working tree on **25 November 2026**.
 | Local cognition | PublicRobotRuntime, BrainCore goals/task graphs, behaviors, semantic/spatial memory and supervised Python workers | [LCE and agent](docs/PUBLIC_ROBOT_SYSTEM.md) |
 | Skills/SDK | Saved Python modules, common async SDK, observer/media sessions and motor-free learning trials | [SDK](docs/ROBOT_SDK_AND_SKILLS.md), [skill library](robot_skills/README.md) |
 | Perception/interaction | Independent demand-driven camera/detector owner, media, voice and optional model providers/ER2 | [Perception and voice](docs/PERCEPTION_AND_VOICE.md) |
-| Development evidence | MCAP flight recorder, explicit EVI compiler, DIAG, native replay, virtual-device ROS simulator and focused test gates | [Tools](docs/TOOLS.md), [tests](docs/PYTEST_POLICY.md) |
+| Development evidence | MCAP flight recorder, direct MCAP reader, DIAG, native replay, virtual-device ROS simulator and focused test gates | [Tools](docs/TOOLS.md), [tests](docs/PYTEST_POLICY.md) |
 
 Human/agent/skill requests reach V3 through the common RobotInterface and canonical
 CommandGateway. ROS navigation returns timestamped guidance; L12 retains the final

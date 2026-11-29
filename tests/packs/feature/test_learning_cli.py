@@ -57,6 +57,6 @@ def test_same_experiment_evidence_tools_are_published_to_agent_and_software(tmp_
         pass
     agent = {spec.name for spec, _ in build_default_agent_tools(tmp_path, interface=Interface())}
     software = SoftwareInterfaceAdapter(tmp_path).capabilities()
-    names = {"learning.trial", "evi.compile", "replay.run", "evidence.feedback"}
+    names = {"learning.trial", "mcap.summary", "replay.run", "evidence.feedback"}
     assert names <= agent
     assert names <= software.keys()

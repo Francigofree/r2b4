@@ -1,6 +1,6 @@
 # MCAP flight recorder és observation
 
-[Dokumentációs térkép](README.md) · [EVI/replay](MCAP_EVIDENCE.md) · [DIAG](DIAG.md)
+[Dokumentációs térkép](README.md) · [MCAP/replay](MCAP_EVIDENCE.md) · [DIAG](DIAG.md)
 
 A fájlnév egy korábbi fejlesztési fázisból maradt; ez a mai felvételi út leírása.
 A capture passzív fogyasztó, nem control/safety/mission authority.
@@ -61,7 +61,7 @@ A buffer/session record/byte kvóták a [McapCaptureConfig](../v3/mcap_capture.p
 és a [process CLI](../v3_process_runtime.py) részei. Required transport loss,
 writer/disk hiba és kvótakimerülés explicit integrity eredmény; nincs automatikus
 capture-törlő rotáció. A `.partial` nem final capture. Sikeres lezárásnál jelenik
-meg a végleges `.mcap`; a runtime kilépése nem indít automatikus EVI/DIAG/replayt.
+meg a végleges `.mcap`; a runtime kilépése nem indít automatikus MCAP/DIAG/replayt.
 
 A sample rate, queue-loss, capture-integrity és a control 50 Hz időzítése külön
 mérés. A wall–thread-CPU különbség önmagában nem azonosít GIL-várást, I/O-t
@@ -76,7 +76,7 @@ nem rekonstruálható egyszerűen az 5 Hz-es mintákból.
 ```
 
 Fizikai feladathoz külön canonical mozgás és aktuális engedély kell.
-A lezárt, explicit capture további útja: [EVI/replay](MCAP_EVIDENCE.md).
+A lezárt, explicit capture további útja: [MCAP/replay](MCAP_EVIDENCE.md).
 Tesztek: [flight recorder](../tests/packs/deep/test_flight_recorder.py),
 [navigation recorder](../tests/packs/deep/test_navigation_flight_recorder.py),
 [capture bounds](../tests/packs/deep/test_navigation_capture_bounds.py).

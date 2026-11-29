@@ -339,9 +339,9 @@ def _analyze_capture(capture, phases, project_root):
     from pathlib import Path
     import tempfile
 
-    from tools.mcap_evidence.compiler import compile_evidence
-    from tools.mcap_evidence.query import query
-    from tools.mcap_evidence.verify import verify
+    from tools.mcap.reader import Capture
+    from tools.mcap.query import query
+    from tools.mcap.verify import verify
     from v3.capture_compaction import expand_tick_row
     from v3.mcap_replay_bridge import ReplayWindow, replay_mcap
     from v3.replay import write_replay_result
@@ -349,12 +349,13 @@ def _analyze_capture(capture, phases, project_root):
     required = ("raw_evidence_requested", "raw_evidence_complete", "sample_complete", "replay_core_complete")
     if any(capture.get(key) is not True for key in required) or not phases:
         return {"status": "INCONCLUSIVE", "reason": "Full raw/replay evidence or motion phases missing"}
-    output = Path(tempfile.mkdtemp(prefix="r2b4-slow-test-", dir="/tmp"))
-    bundle = output / "capture.evidence"
-    compiled = compile_evidence(capture["path"], bundle, workers=1)
-    verified = verify(bundle, source=capture["path"])
-    if compiled["compiler_status"] != "COMPLETE" or verified["status"] != "PASS":
-        return {"status": "INCONCLUSIVE", "reason": "Evidence compilation/verification incomplete",
+    diagnostic_root = Path(project_root) / "tmp"
+    diagnostic_root.mkdir(exist_ok=True)
+    output = Path(tempfile.mkdtemp(prefix="r2b4-slow-test-", dir=diagnostic_root))
+    bundle = Capture.open(capture["path"])
+    verified = verify(bundle)
+    if bundle.summary["scan_status"] != "COMPLETE" or verified["status"] != "PASS":
+        return {"status": "INCONCLUSIVE", "reason": "MCAP scan/verification incomplete",
                 "artifact_dir": str(output)}
     runtime = next(query(bundle, topic="/r2b4/runtime", limit=1))["payload"]
     start_ns, end_ns = phases[0]["start_ns"], phases[-1]["end_ns"]

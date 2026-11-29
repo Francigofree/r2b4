@@ -302,8 +302,8 @@ def _host_completion(command: str, before: Sequence[str], current: str, root: Pa
             if capture_dir.is_dir():
                 evidence.extend(
                     str(path.relative_to(root))
-                    for path in sorted(capture_dir.glob("*.evidence"))
-                    if path.is_dir() and not path.is_symlink() and (path / "manifest.json").is_file()
+                    for path in sorted(capture_dir.glob("*.mcap"))
+                    if path.is_file() and not path.is_symlink()
                 )
             return hint, _filter(evidence, current)
     return hint, []
@@ -368,11 +368,11 @@ def completion(cword: int, words: Sequence[str], root: Path) -> tuple[str, list[
     if command in {"cam", "camera"}:
         return _camera_completion(tail, current)
 
-    if command == "evi":
-        from tools.mcap_evidence.cli import OPERATIONS, VERIFY_OPERATIONS, parser
-        operation = tail[0] if tail and tail[0] in {*OPERATIONS, *VERIFY_OPERATIONS} else None
+    if command == "mcap":
+        from tools.mcap.cli import OPERATIONS, parser
+        operation = tail[0] if tail and tail[0] in OPERATIONS else None
         selected = parser(operation)
-        hint = selected.format_usage().strip() if operation else "r evi [MCAP|latest] | compile | verify BUNDLE | query BUNDLE"
+        hint = selected.format_usage().strip() if operation else "r mcap [MCAP|latest] | inspect | verify MCAP | query MCAP"
         return hint, _parser_candidates(selected, tail[1:] if operation else tail, current,
                                         extra=() if operation else (*OPERATIONS, "latest"))
     if host_cli.ALIASES.get(command, command) in host_cli.COMMAND_HELP:

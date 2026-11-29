@@ -1,7 +1,7 @@
 """Forward-only salvage at proven record boundaries; never guess a resync point.
 
-The input is scanned once to a fixed fstat EOF. Work files contain original
-message bytes, not references into a source that may still be changing.
+The input is scanned once to a fixed fstat EOF. Callbacks receive original
+message bytes and structural records. No derived bundle or work files exist.
 """
 import base64
 import hashlib
@@ -12,30 +12,30 @@ from pathlib import Path
 import struct
 import zlib
 
-from .export import encoded
 from .records import (MAGIC, HEADER, FOOTER, SCHEMA, CHANNEL, MESSAGE, CHUNK,
-                      METADATA, DATA_END, Cursor, WorkUnit)
-from .schemas import SOURCE
+                      METADATA, DATA_END, Cursor)
+SOURCE = "R2B4_MCAP_SOURCE"
+
+def encoded(value):
+    return (json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode()
 
 
 def b64(data):
     return base64.b64encode(data).decode('ascii')
 
 
-class Salvage:
-    def __init__(self, source: Path, output: Path):
-        self.source, self.output = source, output
-        self.work = output / '.work'
-        self.work.mkdir()
+class Scanner:
+    def __init__(self, source: Path, *, on_message=None, on_record=None):
+        self.source = source
+        self.on_message = on_message or (lambda row, raw: None)
+        self.on_record = on_record or (lambda kind, row: None)
         self.channels = {}
-        self.units = []
         self.messages = 0
         self.topic_counts = {}
         self.unknown_topic_messages = 0
         self.message_digest = hashlib.sha256()
         self.ranges = []
         self.issues = []
-        self.files = {}
         self.seen = set()
         self.sha = hashlib.sha256()
         self.data_crc = 0
@@ -45,11 +45,7 @@ class Salvage:
         self.saw_framing = False
 
     def emit(self, name, row):
-        if name not in self.files:
-            path = self.output / 'source' / (name + '.ndjson')
-            path.parent.mkdir(parents=True, exist_ok=True)
-            self.files[name] = path.open('wb')
-        self.files[name].write(encoded(row))
+        self.on_record(name, row)
 
     def issue(self, reason, offset, **details):
         self.issues.append({'reason': reason, 'source_offset': offset, **details})
@@ -117,7 +113,7 @@ class Salvage:
                 }
                 # This digest binds source message identity/bytes to the exported stream.
                 self.message_digest.update(encoded(message))
-                self.unit_stream.write(encoded(message))
+                self.on_message(message, payload)
                 return
             else:
                 return  # Unknown records remain intact in records.ndjson.
@@ -155,9 +151,6 @@ class Salvage:
             self.corrupt(offset + 9 + cur.pos + records_size, offset + 9 + len(body), 'CHUNK_TRAILING_BYTES')
             raw = raw[:records_size]
         if compression:
-            path = self.output / 'source' / 'chunks' / f'{offset}.bin'
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(raw)
             try:
                 if compression == 'zstd':
                     import zstandard
@@ -169,7 +162,7 @@ class Salvage:
                 else:
                     raise RuntimeError(f'unsupported MCAP compression: {compression}')
             except ImportError as exc:
-                raise RuntimeError(f'install the {compression} decoder to compile this MCAP') from exc
+                raise RuntimeError(f'install the {compression} decoder to read this MCAP') from exc
             except Exception as exc:
                 if isinstance(exc, RuntimeError):
                     raise
@@ -210,130 +203,112 @@ class Salvage:
             pos += 9 + length
 
     def scan(self):
-        try:
-            with self.source.open('rb') as self.stream:
-                before = os.fstat(self.stream.fileno())
-                self.size = before.st_size
-                prefix = self.read(min(8, self.size))
-                if prefix != MAGIC:
-                    self.issue('MISSING_OPENING_MAGIC', 0)
-                    # Only offsets 0 and 8 can be justified as a missing/damaged magic.
-                    self.stream.seek(0)
-                    self.sha = hashlib.sha256()
-                    self.data_crc = 0
-                    def framed_at(offset):
-                        self.stream.seek(offset)
-                        record_header = self.stream.read(9)
-                        if len(record_header) != 9:
-                            return False
-                        opcode, length = struct.unpack('<BQ', record_header)
-                        minimum = {HEADER: 8, SCHEMA: 14, CHANNEL: 16, MESSAGE: 22,
-                                   CHUNK: 40, METADATA: 8}.get(opcode)
-                        return minimum is not None and minimum <= length <= self.size - offset - 9
+        with self.source.open('rb') as self.stream:
+            before = os.fstat(self.stream.fileno())
+            self.size = before.st_size
+            prefix = self.read(min(8, self.size))
+            if prefix != MAGIC:
+                self.issue('MISSING_OPENING_MAGIC', 0)
+                # Only offsets 0 and 8 can be justified as a missing/damaged magic.
+                self.stream.seek(0)
+                self.sha = hashlib.sha256()
+                self.data_crc = 0
+                def framed_at(offset):
+                    self.stream.seek(offset)
+                    record_header = self.stream.read(9)
+                    if len(record_header) != 9:
+                        return False
+                    opcode, length = struct.unpack('<BQ', record_header)
+                    minimum = {HEADER: 8, SCHEMA: 14, CHANNEL: 16, MESSAGE: 22,
+                               CHUNK: 40, METADATA: 8}.get(opcode)
+                    return minimum is not None and minimum <= length <= self.size - offset - 9
 
-                    if framed_at(0):
-                        self.stream.seek(0)
-                    elif framed_at(8):
-                        self.stream.seek(0)
-                        self.read(8)
-                        self.corrupt(0, 8, 'INVALID_OPENING_MAGIC')
-                    else:
-                        raise ValueError('MCAP framing cannot be established')
-                while self.stream.tell() < self.size:
-                    offset = self.stream.tell()
-                    remaining = self.size - offset
-                    data_crc_before = self.data_crc
-                    summary_crc_before = self.summary_crc
-                    header = self.read(min(9, remaining))
-                    if header == MAGIC:
-                        self.closing = True
-                        break
-                    if len(header) < 9:
-                        self.corrupt(offset, self.size, 'TRUNCATED_TAIL')
-                        break
-                    opcode, length = struct.unpack('<BQ', header)
-                    body = self.read(min(length, self.size - self.stream.tell()))
-                    complete = len(body) == length
-                    if not complete:
-                        self.issue('TRUNCATED_TAIL', offset, declared_size=length, available_size=len(body))
-                    number = len(self.units)
-                    path = self.work / f'{number:08d}.ndjson'
-                    count_before = self.messages
-                    with path.open('wb') as self.unit_stream:
-                        if opcode == CHUNK:
-                            self.chunk(body, offset, complete)
-                        elif complete:
-                            self.content(opcode, body, offset)
-                        else:
-                            self.corrupt(offset, self.size, 'TRUNCATED_TAIL')
-                    if self.messages > count_before:
-                        self.units.append(WorkUnit(number, str(path), self.messages - count_before))
-                    else:
-                        path.unlink()
-                    if complete:
-                        self.saw_framing = True
-                        self.seen.add(opcode)
-                    if opcode == DATA_END and complete:
-                        if len(body) != 4:
-                            self.issue('INVALID_DATA_END', offset)
-                        else:
-                            crc = struct.unpack('<I', body)[0]
-                            if crc and crc != data_crc_before & 0xffffffff:
-                                self.issue('DATA_CRC_MISMATCH', offset)
-                        self.in_summary = True
-                        self.summary_start = self.stream.tell()
-                        self.summary_crc = 0
-                    if opcode == FOOTER and complete:
-                        if len(body) != 20:
-                            self.issue('INVALID_FOOTER', offset)
-                        else:
-                            start, offsets, crc = struct.unpack('<QQI', body)
-                            if start and start != getattr(self, 'summary_start', None):
-                                self.issue('INVALID_SUMMARY_START', offset)
-                            if offsets and not start <= offsets < offset:
-                                self.issue('INVALID_SUMMARY_OFFSET', offset)
-                            actual_crc = zlib.crc32(header + body[:16], summary_crc_before if start else 0) & 0xffffffff
-                            if crc and crc != actual_crc:
-                                self.issue('SUMMARY_CRC_MISMATCH', offset)
-                    if not complete:
-                        break
-                after = os.fstat(self.stream.fileno())
-                if self.stream.tell() < self.size:
-                    raise OSError('snapshot was not fully read')
-            if not self.saw_framing:
-                raise ValueError('MCAP framing cannot be established')
-            for opcode, label in ((HEADER, 'HEADER'), (DATA_END, 'DATA_END'), (FOOTER, 'FOOTER')):
-                if opcode not in self.seen:
-                    self.issue('MISSING_' + label, self.size)
-            if not self.closing:
-                self.issue('MISSING_CLOSING_MAGIC', self.size)
-            merged = []
-            for start, end in sorted(self.ranges):
-                if merged and start <= merged[-1][1]:
-                    merged[-1][1] = max(end, merged[-1][1])
+                if framed_at(0):
+                    self.stream.seek(0)
+                elif framed_at(8):
+                    self.stream.seek(0)
+                    self.read(8)
+                    self.corrupt(0, 8, 'INVALID_OPENING_MAGIC')
                 else:
-                    merged.append([start, end])
-            lost = sum(end - start for start, end in merged)
-            return {
-                'source_path': str(self.source), 'source_snapshot_size': self.size,
-                'source_snapshot_sha256': self.sha.hexdigest(),
-                'source_size_after_scan': after.st_size,
-                'source_stat_before': [before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns],
-                'source_integrity': ('TRUNCATED' if any('TRUNCATED' in i['reason'] or i['reason'].startswith('MISSING_') for i in self.issues)
-                                     else 'CORRUPT') if self.issues else 'COMPLETE',
-                'issues': self.issues,
-                'byte_ranges': {'parsed': self.size - lost, 'unrecoverable': lost},
-                'recovered_messages': self.messages,
-                'recovered_by_topic': self.topic_counts,
-                'unknown_topic_messages': self.unknown_topic_messages,
-                'recovered_message_stream_sha256': self.message_digest.hexdigest(),
-                'work_units': self.units,
-            }
-        finally:
-            source_dir = self.output / 'source'
-            source_dir.mkdir(parents=True, exist_ok=True)
-            for name in ('records', 'channels', 'schemas', 'metadata', 'corrupt_ranges', 'chunk_checks'):
-                if name not in self.files:
-                    (source_dir / (name + '.ndjson')).touch()
-            for stream in self.files.values():
-                stream.close()
+                    raise ValueError('MCAP framing cannot be established')
+            while self.stream.tell() < self.size:
+                offset = self.stream.tell()
+                remaining = self.size - offset
+                data_crc_before = self.data_crc
+                summary_crc_before = self.summary_crc
+                header = self.read(min(9, remaining))
+                if header == MAGIC:
+                    self.closing = True
+                    break
+                if len(header) < 9:
+                    self.corrupt(offset, self.size, 'TRUNCATED_TAIL')
+                    break
+                opcode, length = struct.unpack('<BQ', header)
+                body = self.read(min(length, self.size - self.stream.tell()))
+                complete = len(body) == length
+                if not complete:
+                    self.issue('TRUNCATED_TAIL', offset, declared_size=length, available_size=len(body))
+                if opcode == CHUNK:
+                    self.chunk(body, offset, complete)
+                elif complete:
+                    self.content(opcode, body, offset)
+                else:
+                    self.corrupt(offset, self.size, 'TRUNCATED_TAIL')
+                if complete:
+                    self.saw_framing = True
+                    self.seen.add(opcode)
+                if opcode == DATA_END and complete:
+                    if len(body) != 4:
+                        self.issue('INVALID_DATA_END', offset)
+                    else:
+                        crc = struct.unpack('<I', body)[0]
+                        if crc and crc != data_crc_before & 0xffffffff:
+                            self.issue('DATA_CRC_MISMATCH', offset)
+                    self.in_summary = True
+                    self.summary_start = self.stream.tell()
+                    self.summary_crc = 0
+                if opcode == FOOTER and complete:
+                    if len(body) != 20:
+                        self.issue('INVALID_FOOTER', offset)
+                    else:
+                        start, offsets, crc = struct.unpack('<QQI', body)
+                        if start and start != getattr(self, 'summary_start', None):
+                            self.issue('INVALID_SUMMARY_START', offset)
+                        if offsets and not start <= offsets < offset:
+                            self.issue('INVALID_SUMMARY_OFFSET', offset)
+                        actual_crc = zlib.crc32(header + body[:16], summary_crc_before if start else 0) & 0xffffffff
+                        if crc and crc != actual_crc:
+                            self.issue('SUMMARY_CRC_MISMATCH', offset)
+                if not complete:
+                    break
+            after = os.fstat(self.stream.fileno())
+            if self.stream.tell() < self.size:
+                raise OSError('snapshot was not fully read')
+        if not self.saw_framing:
+            raise ValueError('MCAP framing cannot be established')
+        for opcode, label in ((HEADER, 'HEADER'), (DATA_END, 'DATA_END'), (FOOTER, 'FOOTER')):
+            if opcode not in self.seen:
+                self.issue('MISSING_' + label, self.size)
+        if not self.closing:
+            self.issue('MISSING_CLOSING_MAGIC', self.size)
+        merged = []
+        for start, end in sorted(self.ranges):
+            if merged and start <= merged[-1][1]:
+                merged[-1][1] = max(end, merged[-1][1])
+            else:
+                merged.append([start, end])
+        lost = sum(end - start for start, end in merged)
+        return {
+            'source_path': str(self.source), 'source_snapshot_size': self.size,
+            'source_snapshot_sha256': self.sha.hexdigest(),
+            'source_size_after_scan': after.st_size,
+            'source_stat_before': [before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns],
+            'source_integrity': ('TRUNCATED' if any('TRUNCATED' in i['reason'] or i['reason'].startswith('MISSING_') for i in self.issues)
+                                 else 'CORRUPT') if self.issues else 'COMPLETE',
+            'issues': self.issues,
+            'byte_ranges': {'parsed': self.size - lost, 'unrecoverable': lost},
+            'recovered_messages': self.messages,
+            'recovered_by_topic': self.topic_counts,
+            'unknown_topic_messages': self.unknown_topic_messages,
+            'recovered_message_stream_sha256': self.message_digest.hexdigest(),
+        }

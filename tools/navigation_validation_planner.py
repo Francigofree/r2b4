@@ -12,7 +12,7 @@ from pathlib import Path
 import time
 
 from tools.diag.profiling import evidence_ref
-from tools.mcap_evidence.reader import EvidenceBundle
+from tools.mcap.reader import Capture
 from v3.capture_encoding import encode_value
 from v3.contracts.planner import PlannerInput, TrajectoryRolloutRequest
 from v3.layers.l6_navigation import TrajectoryRolloutComputer
@@ -29,16 +29,16 @@ def evaluate_captured_planner_requests(evidence, root, maximum_requests=4, phase
 
     The caller owns source-MCAP verification and live run binding. ``phases``
     uses the acceptance tool's (command_id, start_ns, end_ns) intervals. Without
-    phases the result applies to the supplied bundle, including synthetic EVI.
+    phases the result applies to the supplied bundle, including synthetic MCAP.
     """
     if type(maximum_requests) is not int or not 1 <= maximum_requests <= 4:
         raise ValueError("maximum_requests must be an integer within 1..4")
-    bundle = EvidenceBundle.open(evidence) if isinstance(evidence, (str, Path)) else evidence
+    bundle = Capture.open(evidence) if isinstance(evidence, (str, Path)) else evidence
     report = {"status": "NOT_EXERCISED",
         "claim": "Captured pure planner requests produce the recorded worker result with unchanged measurement lineage.",
         "metrics": {"maximum_requests": maximum_requests, "samples": [], "matched_requests": 0,
                     "mismatches": 0, "missing_completions": 0,
-                    "capture_sha256": bundle.manifest["source"]["sha256"]},
+                    "capture_sha256": bundle.summary["source"]["sha256"]},
         "evidence_refs": [], "limits": [
             "Only exact checkpoint requests with later source-matched completions are compared.",
             "Current offline call wall/thread CPU time does not reconstruct original worker transport, queueing, GIL or scheduler timing.",

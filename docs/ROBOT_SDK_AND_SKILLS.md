@@ -34,8 +34,8 @@ A `vision.observe` kivételes nagyadat-útja közvetlen
 nem a compact host socketen vagy a control tickben utazik. Az observer/media
 állapot, asset-hivatkozás és semantic event a hoston is követhető.
 
-A publikált software capability-k is `call`-lal érhetők el, például EVI-query,
-explicit compile, DIAG és replay. A nehéz műveletek host guardját a
+A publikált software capability-k is `call`-lal érhetők el, például MCAP-query,
+MCAP-olvasás, DIAG és replay. A nehéz műveletek host guardját a
 [közös evidence adapter](../r2b4_orchestration/agent_evidence_tools.py) alkalmazza;
 ez nem fizikai mozgásengedély. Paraméterek és hatókör: [tooltérkép](TOOLS.md).
 

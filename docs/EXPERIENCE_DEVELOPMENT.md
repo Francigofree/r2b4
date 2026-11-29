@@ -2,20 +2,20 @@
 
 [Dokumentációs térkép](README.md) · [flight recorder](FLIGHT_RECORDER_P0.md)
 
-A meglévő út: observation → MCAP → explicit EVI → DIAG → célzott kísérlet.
+A meglévő út: observation → MCAP → DIAG → célzott kísérlet.
 Nem jár automatikus tuninggal, configtelepítéssel vagy új robotmozgással.
 
 ## Lezárt felvétel feldolgozása
 
 ```bash
-./r evi CAPTURE.mcap --output tmp/EGYEDI/run.evidence --workers 1
-./r evi verify tmp/EGYEDI/run.evidence --source CAPTURE.mcap
-./r diag navigation_root_cause tmp/EGYEDI/run.evidence --json
-./r diag motion_performance tmp/EGYEDI/run.evidence --json
+./r mcap inspect CAPTURE.mcap
+./r mcap verify CAPTURE.mcap
+./r diag navigation_root_cause CAPTURE.mcap --json
+./r diag motion_performance CAPTURE.mcap --json
 ```
 
 A konkrét capture/output azonosítóit a tényleges fájlokra kell cserélni.
-A [compiler](MCAP_EVIDENCE.md) az eredeti source-byte/mező lineage-et őrzi,
+A [olvasó](MCAP_EVIDENCE.md) az eredeti source-byte/mező lineage-et őrzi,
 a [DIAG](DIAG.md) a rögzített döntési mechanizmust és mért kapcsolatot vizsgálja.
 A hiányos capture, a szoftverben elutasított terv és a fizikai elakadás nem ugyanaz.
 

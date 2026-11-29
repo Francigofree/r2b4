@@ -6,9 +6,9 @@ import pytest
 
 from rig import ROOT, resolved_config
 from test_v3_motion_feedback_quality import _NativeFeedback, _warm_native_feedback
-from tools.mcap_evidence.compiler import compile_evidence
-from tools.mcap_evidence.reader import EvidenceBundle
-from tools.mcap_evidence.verify import verify
+from tools.mcap.reader import Capture
+from tools.mcap.reader import Capture
+from tools.mcap.verify import verify
 from v3.capture import CaptureSink
 from v3.capture_behavior import encode_behavior_record, project_behavior_record
 from v3.capture_encoding import encode_capture_record, encode_value
@@ -202,9 +202,9 @@ def test_first_native_feedback_fault_survives_mcap_and_explicit_evi_compilation(
     rows = list(McapReader(path).iter_json_messages())
     encoded = encode_value(evidence)
     assert encoded in rows[-1][1]["tick_evidence"]
-    compiled = compile_evidence(path, tmp_path / "evi", workers=1)
-    assert verify(compiled["output"], source=path)["status"] == "PASS"
-    bundle = EvidenceBundle.open(compiled["output"])
+    compiled = Capture.open(path).inspect()
+    assert verify(compiled["source"]["path"], source=path)["status"] == "PASS"
+    bundle = Capture.open(compiled["source"]["path"])
     ticks = list(bundle.iter_view("ticks"))
     assert encoded in ticks[-1].payload["tick_evidence"]
     if not behavior:

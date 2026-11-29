@@ -1,4 +1,4 @@
-"""Fail-closed analyzer admission against verified EVI evidence capabilities."""
+"""Fail-closed analyzer admission against verified MCAP evidence capabilities."""
 from __future__ import annotations
 
 from .contracts import AdmissionDecision, AdmissionState, AnalyzerContract, CoverageState

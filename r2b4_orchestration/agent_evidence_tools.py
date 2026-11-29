@@ -1,4 +1,4 @@
-"""EVI and DIAG adapters for AgentCore; no duplicated evidence logic."""
+"""MCAP and DIAG adapters for AgentCore; no duplicated evidence logic."""
 from __future__ import annotations
 
 import json
@@ -20,13 +20,13 @@ def _strict_args(value: Mapping[str, object], allowed: set[str]) -> dict[str, ob
 
 def _bundle(root: Path, value: object):
     from tools.diag.context import resolve_evidence
-    from tools.mcap_evidence.reader import EvidenceBundle
+    from tools.mcap.reader import Capture
 
     selected = "latest" if value is None else value
     if not isinstance(selected, (str, Path)):
         raise ValueError("evidence must be a path or 'latest'")
     path = resolve_evidence(root, selected)
-    return EvidenceBundle.open(path, verification="manifest")
+    return Capture.open(path, verification="full")
 
 
 def _summary(root: Path, value: Mapping[str, object]) -> object:
@@ -36,11 +36,10 @@ def _summary(root: Path, value: Mapping[str, object]) -> object:
     return {
         "path": str(bundle.root),
         "verification": bundle.verification,
-        "manifest": {
-            "compiler_status": bundle.manifest.get("compiler_status"),
-            "source_integrity": bundle.manifest.get("source_integrity"),
-            "source": bundle.manifest.get("source"),
-            "compiler": bundle.manifest.get("compiler"),
+        "summary": {
+            "scan_status": bundle.summary.get("scan_status"),
+            "source_integrity": bundle.summary.get("source_integrity"),
+            "source": bundle.summary.get("source"),
         },
         "message_count": bundle.message_count(),
         "message_start_time_ns": start,
@@ -52,8 +51,8 @@ def _summary(root: Path, value: Mapping[str, object]) -> object:
 
 def _query(root: Path, value: Mapping[str, object]) -> object:
     from tools.diag.context import resolve_evidence
-    from tools.mcap_evidence.query import query
-    from tools.mcap_evidence.reader import EvidenceBundle
+    from tools.mcap.query import query
+    from tools.mcap.reader import Capture
 
     allowed = {
         "evidence", "topic", "message_id", "tick_id", "layer", "sensor", "field",
@@ -62,14 +61,14 @@ def _query(root: Path, value: Mapping[str, object]) -> object:
     args = _strict_args(value, allowed)
     evidence = args.pop("evidence", "latest")
     path = resolve_evidence(root, evidence)
-    # Verify the sealed manifest before indexed reading. Full source verification
+    # Verify the MCAP snapshot before source reading. Full source verification
     # remains available through DIAG when that stronger scope is needed.
-    EvidenceBundle.open(path, verification="manifest")
+    capture = Capture.open(path)
     limit = args.get("limit", 20)
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
         raise ValueError("limit must be an integer within [1, 100]")
     args["limit"] = limit
-    rows = list(query(path, **args))
+    rows = list(query(capture, **args))
     return {"evidence": str(path), "count": len(rows), "rows": rows}
 
 
@@ -121,21 +120,6 @@ def _new_output(root: Path, value: object) -> Path:
     return path
 
 
-def _compile(root: Path, value: Mapping[str, object]) -> object:
-    args = _strict_args(value, {"capture", "output", "workers"})
-    capture = _explicit_path(root, args.get("capture"), "capture")
-    output = _new_output(root, args.get("output"))
-    workers = args.get("workers", 1)
-    if type(workers) is not int or not 1 <= workers <= 4:
-        raise ValueError("workers must be an integer within [1, 4]")
-    from tools.mcap_evidence.compiler import compile_evidence
-    from v3.host_cli import hardware_guard
-
-    with hardware_guard(root):
-        return compile_evidence(capture, output, workers=workers, overwrite=False,
-                                command=["agent", "evi.compile", str(capture), str(output)])
-
-
 def _replay_summary(result: Mapping[str, object]) -> dict[str, object]:
     capture = result.get("capture")
     determinism = result.get("determinism")
@@ -180,12 +164,16 @@ def _capture_facts(path: Path, expected_sha256: str | None,
     if path.is_symlink() or not path.is_file():
         raise ValueError("capture must be a regular, non-symlink MCAP file")
     if path.stat().st_size != expected_size:
-        raise ValueError("capture size does not match the sealed evidence snapshot")
-    reader = McapReader(path)
-    digest = reader.sha256()
+        raise ValueError("capture size does not match the verified MCAP snapshot")
+    digest_state = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            digest_state.update(block)
+    digest = digest_state.hexdigest()
     if not expected_sha256 or digest != expected_sha256:
-        raise ValueError("capture hash does not match the sealed evidence snapshot")
+        raise ValueError("capture hash does not match the verified MCAP snapshot")
     try:
+        reader = McapReader(path)
         structure = reader.inspect(verify_chunks=True)
         if not structure.valid:
             raise McapReadError("MCAP structural/deep CRC preflight failed")
@@ -203,7 +191,7 @@ def _capture_facts(path: Path, expected_sha256: str | None,
             "message_stream_sha256": integrity.get("message_stream_sha256"),
         }
     except McapReadError as exc:
-        # A sealed salvage bundle is useful diagnostic evidence even when the
+        # A salvaged MCAP is useful diagnostic evidence even when the
         # source fails its separate canonical capture-completeness gate.
         return {"path": str(path.resolve()), "sha256": digest, "source_checked": True,
                 "status": "EVIDENCE_BLOCKED", "complete": False, "error": str(exc)}
@@ -520,14 +508,14 @@ def read_evidence_feedback(project_root: Path, value: Mapping[str, object]) -> d
             raise ValueError(f"unknown DIAG analyzer: {analyzer}")
     with hardware_guard(root):
         context = open_context(root, evidence, verification="full")
-        capture_facts = {"status": "NOT_CHECKED", "source_checked": False}
+        capture_facts = _capture_facts(context.bundle.root, context.facts.source_sha256, context.facts.source_snapshot_size)
         if args.get("capture") is not None:
             capture_facts = _capture_facts(
                 _explicit_path(root, args["capture"], "capture"),
                 context.facts.source_sha256, context.facts.source_snapshot_size)
             context = replace(context, facts=replace(context.facts, verification_source_checked=True))
         facts = context.facts.as_dict()
-        facts["bundle_manifest_sha256"] = context.bundle.manifest["self_sha256"]
+        facts["reader_summary_sha256"] = context.bundle.summary["self_sha256"]
         trial_binding = _trial_binding(context.bundle, binding, capture_facts, limit)
         motion_scope = _motion_measurement_scope(context.bundle, trial_binding)
         results = []
@@ -577,41 +565,47 @@ def collect_evidence_feedback(project_root: Path, *, evidence: str | Path,
     })
 
 
+def _offline_read(root, operation, args):
+    from v3.host_cli import hardware_guard
+    with hardware_guard(root):
+        return operation(root, args)
+
+
 def build_evidence_tools(project_root: Path):
     root = Path(project_root).resolve()
     return (
         (
             AgentToolSpec(
-                "evi.summary",
-                "Read bounded integrity/coverage/topic/view facts from a sealed EVI bundle.",
+                "mcap.summary",
+                "Read bounded integrity/coverage/topic/view facts from a MCAP capture.",
                 "READ",
-                {"evidence": "optional bundle path or latest"},
+                {"evidence": "optional MCAP path or latest"},
             ),
-            lambda args: _summary(root, args),
+            lambda args: _offline_read(root, _summary, args),
         ),
         (
             AgentToolSpec(
-                "evi.query",
-                "Run the canonical indexed EVI query API against a sealed bundle; use narrow filters and small limits.",
+                "mcap.query",
+                "Run the canonical MCAP query API against a MCAP capture; use narrow filters and small limits.",
                 "READ",
                 {
-                    "evidence": "optional bundle path or latest", "topic": "optional string",
+                    "evidence": "optional MCAP path or latest", "topic": "optional string",
                     "message_id": "optional string", "tick_id": "optional id", "layer": "optional layer id",
                     "sensor": "optional sensor id", "field": "optional field glob", "channel": "optional channel",
                     "sequence": "optional sequence", "source_offset": "optional source offset",
                     "start_ns": "optional timestamp", "end_ns": "optional timestamp", "limit": "optional integer 1..100",
                 },
             ),
-            lambda args: _query(root, args),
+            lambda args: _offline_read(root, _query, args),
         ),
         (
             AgentToolSpec(
-                "evi.source_message",
-                "Read one original message preserved in a sealed EVI bundle by message_id.",
+                "mcap.source_message",
+                "Read one original message preserved in a MCAP capture by message_id.",
                 "READ",
-                {"evidence": "optional bundle path or latest", "message_id": "required string"},
+                {"evidence": "optional MCAP path or latest", "message_id": "required string"},
             ),
-            lambda args: _source_message(root, args),
+            lambda args: _offline_read(root, _source_message, args),
         ),
         (
             AgentToolSpec("diag.list", "List the canonical evidence-native DIAG analyzers.", "READ", {}),
@@ -620,18 +614,11 @@ def build_evidence_tools(project_root: Path):
         (
             AgentToolSpec(
                 "diag.run",
-                "Run one canonical DIAG analyzer on verified EVI evidence. Current host policy requires resident V3 to be stopped.",
+                "Run one canonical DIAG analyzer on verified MCAP evidence. Current host policy requires resident V3 to be stopped.",
                 "READ",
-                {"analyzer": "required analyzer id", "evidence": "optional bundle path or latest"},
+                {"analyzer": "required analyzer id", "evidence": "optional MCAP path or latest"},
             ),
             lambda args: _diag_run(root, args),
-        ),
-        (
-            AgentToolSpec(
-                "evi.compile", "Explicit offline MCAP compilation into a new sealed EVI output; resident V3 must be stopped.",
-                "READ", {"capture": "required explicit MCAP path", "output": "required new bundle path",
-                         "workers": "optional integer 1..4, default 1"}),
-            lambda args: _compile(root, args),
         ),
         (
             AgentToolSpec(
@@ -643,7 +630,7 @@ def build_evidence_tools(project_root: Path):
         (
             AgentToolSpec(
                 "evidence.feedback", "Read compact full-verified trial measurements with source lineage; capture integrity, replay and production outcome remain separate.",
-                "READ", {"evidence": "required explicit sealed bundle path; latest is not trial evidence",
+                "READ", {"evidence": "required explicit MCAP capture path; latest is not trial evidence",
                          "capture": "optional explicit source MCAP to verify source binding and capture completeness",
                          "analyzers": "optional list of 1..4 unique DIAG analyzer ids",
                          "replay_result": "optional canonical replay JSON path, verified against the same source hash",

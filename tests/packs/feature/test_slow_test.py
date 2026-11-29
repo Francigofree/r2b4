@@ -545,9 +545,9 @@ def test_capture_catches_stop_between_live_poll_observations(encoder_configurati
 @pytest.fixture
 def offline_tools(monkeypatch, tmp_path):
     import tempfile
-    import tools.mcap_evidence.compiler as compiler
-    import tools.mcap_evidence.query as query_module
-    import tools.mcap_evidence.verify as verify_module
+    import tools.mcap.reader as mcap_reader
+    import tools.mcap.query as query_module
+    import tools.mcap.verify as verify_module
     import v3.capture_compaction as compaction
     import v3.mcap_replay_bridge as bridge
     import v3.replay as replay_module
@@ -555,16 +555,16 @@ def offline_tools(monkeypatch, tmp_path):
     output = tmp_path / "offline-output"
     output.mkdir()
     monkeypatch.setattr(tempfile, "mkdtemp", lambda **_: str(output))
-    state = SimpleNamespace(calls=[], compiler_status="COMPLETE", verify_status="PASS",
+    state = SimpleNamespace(calls=[], scan_status="COMPLETE", verify_status="PASS",
                             replay_status="MATCH", row_count=2, output=output)
     configuration = {"captured": "configuration"}
 
-    def compile_capture(source, bundle, *, workers):
-        state.calls.append(("compile", source, bundle, workers))
-        return {"compiler_status": state.compiler_status}
+    def open_capture(source):
+        state.calls.append(("scan", source))
+        return SimpleNamespace(summary={"scan_status": state.scan_status})
 
-    def verify_capture(bundle, *, source):
-        state.calls.append(("verify", bundle, source))
+    def verify_capture(bundle):
+        state.calls.append(("verify", bundle))
         return {"status": state.verify_status}
 
     def query_capture(bundle, **parameters):
@@ -591,7 +591,7 @@ def offline_tools(monkeypatch, tmp_path):
         state.calls.append(("write_replay", result, path))
         path.write_text(json.dumps(result))
 
-    monkeypatch.setattr(compiler, "compile_evidence", compile_capture)
+    monkeypatch.setattr(mcap_reader.Capture, "open", open_capture)
     monkeypatch.setattr(verify_module, "verify", verify_capture)
     monkeypatch.setattr(query_module, "query", query_capture)
     monkeypatch.setattr(compaction, "expand_tick_row", expand)
@@ -611,11 +611,11 @@ def test_offline_compiler_query_expansion_and_native_replay_are_required(
     state = offline_tools
     state.replay_status = replay_status
     result = slow_test._analyze_capture(state.capture, state.phases, tmp_path)
-    assert [call[0] for call in state.calls] == ["compile", "verify", "query", "query",
+    assert [call[0] for call in state.calls] == ["scan", "verify", "query", "query",
                                                "expand", "expand", "evaluate", "replay",
                                                "write_replay"]
     compile_call = state.calls[0]
-    assert compile_call[1] == state.capture["path"] and compile_call[3] == 1
+    assert compile_call[1] == state.capture["path"]
     ticks_query = state.calls[3][2]
     assert ticks_query["start_ns"] == state.phases[0]["start_ns"]
     assert ticks_query["end_ns"] == state.phases[-1]["end_ns"]
@@ -645,7 +645,7 @@ def test_incomplete_or_unbounded_offline_evidence_never_replays_or_passes(
         offline_tools, failure, tmp_path):
     state = offline_tools
     if failure == "compiler":
-        state.compiler_status = "INCOMPLETE"
+        state.scan_status = "INCOMPLETE"
     elif failure == "verification":
         state.verify_status = "FAILED"
     elif failure == "no_ticks":

@@ -53,7 +53,7 @@ a menetsort, leállít és nem próbálja újra.
 A mozgás, felügyelet és capture-életciklus kizárólag SDK-műveleteket használ.
 A health-szűrés a meglévő canonical kritikus eszközlistát fogyasztja.
 A részletes encoderadat az SDK-státuszból nem olvasható, ezért a **már
-leállított futás** kiértékelése a meglévő offline MCAP Evidence Compiler,
+leállított futás** kiértékelése a meglévő offline közvetlen MCAP-olvasó,
 ellenőrzött query és native Replayer API-kat használja. A captured config
 és kalibráció az authority; az elemzés nem nyit hardvert és nem ad commandot.
 Az evidence bundle, `result.json` és `replay.json` egyedi

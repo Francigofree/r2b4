@@ -94,8 +94,7 @@ def test_live_motion_scope_is_bound_to_source_run_clock_and_excludes_idle_prefix
     if clock_variant == "simulation":
         metadata.update(source="simulation", physical_hardware=False)
     captured = _native_capture(tmp_path / "scoped.mcap", runtime_events=(terminal,), metadata=metadata)
-    evidence = tmp_path / "scoped.evidence"
-    _tools(ROOT)["evi.compile"]({"capture": str(captured.path), "output": str(evidence)})
+    evidence = captured.path
     feedback = collect_evidence_feedback(ROOT, evidence=evidence, capture=captured.path,
         analyzers=("motion_performance",), binding={"run_id": "fixture-run", "source_hash": "fixture-source"})
     assert feedback["trial_binding"]["status"] == "VERIFIED"
@@ -117,11 +116,11 @@ def test_live_motion_scope_is_bound_to_source_run_clock_and_excludes_idle_prefix
 def test_native_motor_free_compile_replay_and_feedback_keep_separate_scopes(tmp_path):
     captured = _native_capture(tmp_path / "trial.mcap")
     tools = _tools(ROOT)
-    evidence = tmp_path / "trial.evidence"
-    compiled = tools["evi.compile"]({"capture": str(captured.path), "output": str(evidence)})
+    evidence = captured.path
+    compiled = _tools(ROOT)["mcap.summary"]({"evidence": str(evidence)})["summary"]
     replay_path = tmp_path / "trial.replay.json"
     replay = tools["replay.run"]({"capture": str(captured.path), "output": str(replay_path)})
-    assert compiled["compiler_status"] == "COMPLETE"
+    assert compiled["scan_status"] == "COMPLETE"
     assert replay["status"] == "MATCH" and replay["repeated_trace_match"]
     feedback = collect_evidence_feedback(ROOT, evidence=evidence, capture=captured.path,
                                          replay_result=replay_path)
@@ -144,13 +143,10 @@ def test_native_motor_free_compile_replay_and_feedback_keep_separate_scopes(tmp_
     assert measurement["statistics"]["numeric"] == {
         "count": 3, "min": 0., "max": 0., "mean": 0., "nonzero_count": 0}
     assert measurement["statistics"]["examples"][0]["evidence_ref"]["message_id"]
-    assert feedback["evidence"]["bundle_manifest_sha256"] == json.loads(
-        (evidence / "manifest.json").read_text())["self_sha256"]
+    assert len(feedback["evidence"]["reader_summary_sha256"]) == 64
     portable = collect_evidence_feedback(ROOT, evidence=evidence)
-    assert portable["evidence"]["verification_source_checked"] is False
+    assert portable["evidence"]["verification_source_checked"] is True
     assert portable["replay"] == {"status": "NOT_REQUESTED", "verified_match": False}
-    with pytest.raises(FileExistsError):
-        tools["evi.compile"]({"capture": str(captured.path), "output": str(evidence)})
     with pytest.raises(FileExistsError):
         tools["replay.run"]({"capture": str(captured.path), "output": str(replay_path)})
 
@@ -158,8 +154,7 @@ def test_native_motor_free_compile_replay_and_feedback_keep_separate_scopes(tmp_
 def test_stale_mismatched_or_modified_evidence_never_qualifies_a_trial(tmp_path):
     captured = _native_capture(tmp_path / "trial.mcap")
     tools = _tools(ROOT)
-    evidence = tmp_path / "trial.evidence"
-    tools["evi.compile"]({"capture": str(captured.path), "output": str(evidence)})
+    evidence = captured.path
     replay_path = tmp_path / "replay.json"
     tools["replay.run"]({"capture": str(captured.path), "output": str(replay_path)})
     result = json.loads(replay_path.read_text())
@@ -174,26 +169,27 @@ def test_stale_mismatched_or_modified_evidence_never_qualifies_a_trial(tmp_path)
     assert feedback["replay"]["verified_match"] is False
     with pytest.raises(ValueError, match="explicit"):
         collect_evidence_feedback(ROOT, evidence="latest")
+    # A changed source cannot reuse an already verified locator set.
+    from tools.mcap.reader import Capture, CaptureError
+    recording = Capture.open(evidence)
     with captured.path.open("ab") as stream:
         stream.write(b"later")
-    with pytest.raises(ValueError, match="size"):
-        collect_evidence_feedback(ROOT, evidence=evidence, capture=captured.path)
-    indexed = next((evidence / "source" / "messages").glob("*.ndjson"))
-    data = indexed.read_bytes()
-    indexed.write_bytes(data + b" ")
-    with pytest.raises(DiagEvidenceError, match="hash mismatch"):
-        collect_evidence_feedback(ROOT, evidence=evidence)
+    with pytest.raises(CaptureError, match="changed"):
+        list(recording.iter_view("ticks"))
+    damaged = collect_evidence_feedback(ROOT, evidence=evidence)
+    assert damaged["evidence"]["scan_status"] == "PARTIAL"
+    assert damaged["capture"]["status"] == "EVIDENCE_BLOCKED"
 
 
 def test_complete_compiler_does_not_hide_required_capture_loss(tmp_path):
     captured = _native_capture(tmp_path / "lost.mcap", lose_required=True)
     assert not captured.replay_complete
-    evidence = tmp_path / "lost.evidence"
+    evidence = captured.path
     tools = _tools(ROOT)
-    compiled = tools["evi.compile"]({"capture": str(captured.path), "output": str(evidence)})
-    assert compiled["compiler_status"] == "COMPLETE"
+    compiled = _tools(ROOT)["mcap.summary"]({"evidence": str(evidence)})["summary"]
+    assert compiled["scan_status"] == "COMPLETE"
     feedback = collect_evidence_feedback(ROOT, evidence=evidence, capture=captured.path)
-    assert feedback["evidence"]["compiler_status"] == "COMPLETE"
+    assert feedback["evidence"]["scan_status"] == "COMPLETE"
     assert feedback["capture"]["status"] == "EVIDENCE_BLOCKED"
     assert feedback["capture"]["complete"] is False
     assert feedback["replay"]["verified_match"] is False
@@ -243,8 +239,7 @@ def test_feedback_reports_automatic_causal_assessment_from_selected_analyzers(tm
     from tools.diag import registry as registry_module
 
     captured = _native_capture(tmp_path / "causal.mcap")
-    evidence = tmp_path / "causal.evidence"
-    _tools(ROOT)["evi.compile"]({"capture": str(captured.path), "output": str(evidence)})
+    evidence = captured.path
     registry = registry_module.build_default_registry()
     registry.register(AnalyzerContract(analyzer_id="causal_fixture", description="Explicit causal-assessment metadata fixture."),
                       lambda context, owner: AnalyzerOutput(metrics={"certainty": "EVIDENCE_BLOCKED"}, root_cause_inferred=True))
@@ -263,14 +258,12 @@ def test_heavy_evidence_tools_use_canonical_resident_guard(tmp_path, monkeypatch
     monkeypatch.setattr(OperatorController, "status", lambda self: {"runtime_running": True})
     tools = _tools(tmp_path)
     requests = {
-        "evi.compile": {"capture": "trial.mcap", "output": "new.evidence"},
         "replay.run": {"capture": "trial.mcap", "output": "new.replay.json"},
         "evidence.feedback": {"evidence": "trial.evidence"},
     }
     for name, args in requests.items():
         with pytest.raises(HostCliError, match="resident V3"):
             tools[name](args)
-    assert not (tmp_path / "new.evidence").exists()
     assert not (tmp_path / "new.replay.json").exists()
 
 
@@ -282,8 +275,7 @@ def _public_event(kind, value, sequence):
 
 def _bound_evidence(tmp_path, events):
     captured = _native_capture(tmp_path / "bound.mcap", runtime_events=events)
-    evidence = tmp_path / "bound.evidence"
-    _tools(ROOT)["evi.compile"]({"capture": str(captured.path), "output": str(evidence)})
+    evidence = captured.path
     return captured.path, evidence
 
 
@@ -307,7 +299,7 @@ def test_fresh_run_binding_comes_from_recorded_terminal_identity_and_source_refs
     assert ref["publication_time_ns"] == ref["log_time_ns"] == 2_070_000_001
     assert ref["clock_epoch"] == "robot-epoch" and ref["producer_id"] == "skill-host"
     assert ref["event_sequence"] == 1 and ref["field_path"] == "/payload/value"
-    row = _tools(ROOT)["evi.source_message"]({"evidence": str(evidence), "message_id": ref["message_id"]})
+    row = _tools(ROOT)["mcap.source_message"]({"evidence": str(evidence), "message_id": ref["message_id"]})
     assert row["payload"]["payload"]["value"] == terminal
     # Terminal identity is evidence of this attempt, independent of its failure
     # and of an unrequested replay.
@@ -322,8 +314,8 @@ def test_fresh_run_binding_comes_from_recorded_terminal_identity_and_source_refs
         actual = collect_evidence_feedback(ROOT, evidence=evidence, capture=capture, binding=binding)["trial_binding"]
         assert actual["status"] == "EVIDENCE_BLOCKED" and reason in actual["reasons"]
     unchecked = collect_evidence_feedback(ROOT, evidence=evidence, binding=identity)["trial_binding"]
-    assert unchecked["status"] == "EVIDENCE_BLOCKED"
-    assert "SOURCE_CAPTURE_NOT_VERIFIED" in unchecked["reasons"]
+    assert unchecked["status"] == "VERIFIED"
+    assert unchecked["reasons"] == []
 
 
 @pytest.mark.parametrize("kind,state,other_hash,reason", [

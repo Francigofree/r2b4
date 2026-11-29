@@ -10,8 +10,8 @@ from types import SimpleNamespace
 import pytest
 
 from rig import ROOT, resolved_config, room_lidar_scan
-from tools.mcap_evidence.compiler import compile_evidence
-from tools.mcap_evidence.verify import verify
+from tools.mcap.reader import Capture
+from tools.mcap.verify import verify
 from v3.composition.full_fake import OfflineMotorSink
 from v3.composition.native_control import NativeControlComposition
 from v3.contracts import (CommandMode, CommandRequest, DataField, DeviceHealth,
@@ -31,7 +31,7 @@ def test_finite_distance_then_signed_turn_native_mcap_replay_and_evidence(
 ):
     resolved = resolved_config()
     production = resolved.runtime.composition.live_control.control
-    config = replace(production, async_l6=replace(production.async_l6, enabled=False, completion_inputs=False))
+    config = replace(production, navigation=replace(production.navigation, full_nav2_enabled=False), async_l6=replace(production.async_l6, enabled=False, completion_inputs=False))
     composition = NativeControlComposition(OfflineMotorSink(), config)
     registration = RelativeLidarOdometry(resolved.lidar.matcher)
     hub = ObservationHub()
@@ -139,9 +139,9 @@ def test_finite_distance_then_signed_turn_native_mcap_replay_and_evidence(
     replay = replay_capture(capture.path, project_root=ROOT)
     assert replay["status"] == "MATCH", replay["diagnostics"]
     assert replay["determinism"]["repeated_trace_match"]
-    compiled = compile_evidence(capture.path, tmp_path / "finite.evidence", workers=1)
-    assert compiled["compiler_status"] == "COMPLETE"
-    verified = verify(compiled["output"], source=capture.path)
+    compiled = Capture.open(capture.path).inspect()
+    assert compiled["scan_status"] == "COMPLETE"
+    verified = verify(compiled["source"]["path"], source=capture.path)
     assert verified["status"] == "PASS" and verified["quarantined"] == 0
     (tmp_path / "result.json").write_text(json.dumps({"ticks": tick+1, "distance_m": math.hypot(x, y),
         "yaw_rad": yaw, "turn_ticks": turn_ticks,

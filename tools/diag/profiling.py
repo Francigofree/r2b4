@@ -1,4 +1,4 @@
-"""Streaming, domain-neutral descriptive profiling of EVI JSON views."""
+"""Streaming, domain-neutral descriptive profiling of MCAP JSON views."""
 from __future__ import annotations
 
 from collections import Counter, defaultdict
@@ -7,7 +7,7 @@ import json
 import math
 from typing import Iterable
 
-from tools.mcap_evidence.reader import EvidenceBundle, EvidenceViewRow
+from tools.mcap.reader import Capture, ViewRow
 
 from .contracts import EvidenceRef
 
@@ -35,7 +35,7 @@ def flatten(value: object, path: str = ""):
     yield path or "/", value
 
 
-def evidence_ref(row: EvidenceViewRow, field_path: str | None = None) -> EvidenceRef:
+def evidence_ref(row: ViewRow, field_path: str | None = None) -> EvidenceRef:
     return EvidenceRef(
         message_id=row.message_id,
         view=row.view,
@@ -127,7 +127,7 @@ class _FieldStats:
     def add_row(
         self,
         values: list[object],
-        row: EvidenceViewRow,
+        row: ViewRow,
         path: str,
         *,
         max_examples: int,
@@ -192,7 +192,7 @@ def _selected(path: str, tokens: tuple[str, ...], excluded_prefixes: tuple[str, 
 
 
 def profile_view(
-    bundle: EvidenceBundle,
+    bundle: Capture,
     view: str,
     *,
     tokens: Iterable[str] = (),
@@ -231,7 +231,7 @@ def profile_view(
 
 
 def profile_views(
-    bundle: EvidenceBundle,
+    bundle: Capture,
     views: Iterable[str],
     *,
     tokens: Iterable[str] = (),

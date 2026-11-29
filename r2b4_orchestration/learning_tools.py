@@ -112,7 +112,7 @@ def measure_skill_trial(project_root, library, simulator, name, parameters, scen
     """The developer experiment requests capture compilation/replay explicitly.
 
     None of this runs at capture finalization or in a resident control process.
-    Compilation, diagnostics and replay retain their separate owner verdicts.
+    Source inspection, diagnostics and replay retain their separate owner verdicts.
     """
     from v3.host_cli import hardware_guard
     from .agent_evidence_tools import build_evidence_tools, collect_evidence_feedback
@@ -126,14 +126,12 @@ def measure_skill_trial(project_root, library, simulator, name, parameters, scen
         return trial
     capture = Path(capture)
     tools = {spec.name: handler for spec, handler in build_evidence_tools(root)}
-    # A fresh trial has fresh output names; compiler/replay cannot overwrite
+    # A fresh trial has fresh output names; replay cannot overwrite
     # previous local evidence. A pipeline failure is an evidence blocker.
     try:
-        compiled = tools["evi.compile"]({"capture": str(capture),
-                                         "output": str(capture.with_suffix(".evidence"))})
         replay = tools["replay.run"]({"capture": str(capture),
                                      "output": str(capture.with_suffix(".replay.json"))})
-        feedback = collect_evidence_feedback(root, evidence=str(capture.with_suffix(".evidence")),
+        feedback = collect_evidence_feedback(root, evidence=str(capture),
                                              capture=str(capture),
                                              analyzers=("evidence_health", "safety", "motion_performance") if
                                                  trial.get("scenario", {}).get("kind") == "differential_drive" else
@@ -159,7 +157,7 @@ def measure_skill_trial(project_root, library, simulator, name, parameters, scen
                 binding["reasons"].append("TRIAL_ASSESSMENT_SHA256_MISMATCH")
         if binding["reasons"]:
             binding.update(status="EVIDENCE_BLOCKED", reasons=list(dict.fromkeys(binding["reasons"])))
-        trial["evidence"] = {"compiled": compiled, "replay": replay, "feedback": feedback}
+        trial["evidence"] = {"replay": replay, "feedback": feedback}
         if feedback["trial_binding"]["status"] != "VERIFIED":
             trial["assessment"] = {**trial.get("assessment", {}), "status": "INCOMPLETE",
                                     "reason": "TRIAL_EVIDENCE_BINDING_FAILED"}
@@ -459,7 +457,7 @@ def build_learning_tools(project_root: Path, *, interface=None, event_sink=None)
         from .skill_learning import SkillLearningLoop
         from v3.mcap_reader import McapReader
         from v3.mcap_capture import RUNTIME_TOPIC
-        from tools.mcap_evidence.reader import EvidenceBundle
+        from tools.mcap.reader import Capture
         args = dict(arguments)
         if set(args) - {"evidence", "capture", "run_id", "source_hash", "replay_result", "conditions"}:
             raise ValueError("unknown learning.live_feedback arguments")
@@ -507,7 +505,7 @@ def build_learning_tools(project_root: Path, *, interface=None, event_sink=None)
             timing_bound = False
         path = Path(args["evidence"])
         path = path if path.is_absolute() else root / path
-        bundle = EvidenceBundle.open(path, verification="manifest")
+        bundle = Capture.open(path, verification="full")
         observed_motion = False
         native_failure = None
         scoped_ticks = scanned_ticks = 0
@@ -616,10 +614,10 @@ def build_learning_tools(project_root: Path, *, interface=None, event_sink=None)
 
     return ((AgentToolSpec(
         "learning.trial",
-        "Run one explicit motor-free scenario through the shared SDK/host/Python worker, then compile its fresh capture, replay and measure DIAG. Independent scenario checks assess only simulated behavior.",
+        "Run one explicit motor-free scenario through the shared SDK/host/Python worker, then inspect its fresh capture, replay and measure DIAG. Independent scenario checks assess only simulated behavior.",
         "READ", {"name": "required saved skill name", "parameters": "optional object",
                   "scenario": "optional independent scenario or {kind:scenario_suite,scenarios:[1..8]}; absent means INCOMPLETE",
-                  "timeout_s": "optional seconds in (0,20], default10. Offline compiler/replay complete before the next budget check."}), trial),
+                  "timeout_s": "optional seconds in (0,20], default10. Offline replay complete before the next budget check."}), trial),
         (AgentToolSpec("learning.read",
             "Read full trial measurement details on demand by JSON pointer, with bounded list/object/string paging. Use the measured artifact path and SHA256 from learning.trial or prior iteration; omitted previews are not full values.",
             "READ", {"feedback_path": "required explicit measured.json path", "sha256": "optional expected artifact SHA256",
@@ -631,8 +629,8 @@ def build_learning_tools(project_root: Path, *, interface=None, event_sink=None)
         (AgentToolSpec("learning.live_plan", "Prepare a bounded live experiment and explicit user approval question. Return APPROVAL_REQUIRED; ask the user before any motion. This tool never executes the saved skill or proposed steps.", "READ",
             {"name": "required saved skill", "parameters": "optional skill parameters", "steps": "required 1..4 canonical move_relative/turn_by steps",
              "max_duration_s": "optional total duration 1..30, default 20", "purpose": "optional measured learning question"}), live_plan),
-        (AgentToolSpec("learning.live_feedback", "Measure an explicit original production capture through EVI and motion_performance with expected skill run/source identity. Full details remain in feedback_path/SHA256 for learning.read. Simulation cannot satisfy live validation. Estimator evidence does not establish independent physical accuracy.", "READ",
-            {"evidence": "required compiled EVI path", "capture": "required original MCAP path", "run_id": "required expected skill run identity",
+        (AgentToolSpec("learning.live_feedback", "Measure an explicit original production capture through MCAP and motion_performance with expected skill run/source identity. Full details remain in feedback_path/SHA256 for learning.read. Simulation cannot satisfy live validation. Estimator evidence does not establish independent physical accuracy.", "READ",
+            {"evidence": "required MCAP path", "capture": "required original MCAP path", "run_id": "required expected skill run identity",
              "source_hash": "required expected skill source hash", "replay_result": "optional canonical full-rate replay JSON",
              "conditions": "optional 0..8 independent {metric:group/key,maximum:number} predicates"}), live_feedback))
 

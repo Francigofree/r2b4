@@ -1,4 +1,4 @@
-"""Render a recorded local 2D path and bounded LiDAR returns from verified EVI.
+"""Render a recorded local 2D path and bounded LiDAR returns from verified MCAP.
 
 This is a passive offline view, not SLAM, planner occupancy or Atlas alignment.
 The original MCAP remains evidence authority. Older behavior captures can show
@@ -18,7 +18,7 @@ import math
 from pathlib import Path
 import sys
 
-from tools.mcap_evidence.reader import EvidenceBundle
+from tools.mcap.reader import Capture
 from v3.navigation_map_capture import NAVIGATION_MAP_TOPIC, validate_navigation_map
 from v3.local_costmap_capture import LOCAL_COSTMAP_TOPIC, validate_local_costmap
 
@@ -424,19 +424,19 @@ def _svg(panels, source_name, holds=()):
 
 
 def render(bundle, output_dir):
-    """Write standalone artifacts without modifying the sealed evidence bundle."""
+    """Write standalone artifacts without modifying the source MCAP."""
     if bundle.verification.get("status") != "PASS":
-        raise ValueError("verified EVI evidence is required")
+        raise ValueError("verified MCAP evidence is required")
     output = Path(output_dir).expanduser().absolute()
     if output.exists() or output.is_symlink():
         raise FileExistsError("output directory already exists: " + str(output))
     output = output.resolve()
     if output.is_relative_to(bundle.root.resolve()):
-        raise ValueError("output must be outside the sealed evidence bundle")
+        raise ValueError("output must be outside the source MCAP")
     panels, lineage, quality, scope = collect(bundle)
     timeline = _timeline(bundle, panels)
     holds = _sampled_holds(panels)
-    source = _dict(bundle.manifest.get("source"))
+    source = _dict(bundle.summary.get("source"))
     warnings = []
     if not quality.get("projected_map_samples"):
         warnings.append("OBSTACLE_GEOMETRY_NOT_RECORDED_OR_NOT_PROJECTABLE")
@@ -449,9 +449,9 @@ def render(bundle, output_dir):
     if timeline["counts"].get("invalid_snapshots") or timeline["counts"].get("unaligned_snapshots"):
         warnings.append("LOCAL_COSTMAP_SNAPSHOT_OR_STATE_ALIGNMENT_GAPS")
     report = {"schema": "R2B4_OFFLINE_ATLAS2D_V1", "source": source,
-              "evidence_bundle": str(bundle.root), "verification": bundle.verification,
-              "compiler_status": bundle.manifest.get("compiler_status"),
-              "source_integrity": bundle.manifest.get("source_integrity"),
+              "capture": str(bundle.root), "verification": bundle.verification,
+              "scan_status": bundle.summary.get("scan_status"),
+              "source_integrity": bundle.summary.get("source_integrity"),
               "capture_scope": scope,
               "motion_authority": False, "exact_replay": "NOT_PERFORMED",
               "path": "SAMPLED_L3_LOCAL_ESTIMATE", "obstacles": "BOUNDED_MEASURED_RETURN_HISTORY",
@@ -485,11 +485,11 @@ def render(bundle, output_dir):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("bundle", help="sealed MCAP Evidence Compiler bundle (r evi CAPTURE.mcap)")
+    parser.add_argument("capture", help="MCAP file (r mcap CAPTURE.mcap)")
     parser.add_argument("--output-dir", required=True, help="new directory for interactive HTML, SVG, CSV and provenance JSON")
     args = parser.parse_args(argv)
     try:
-        result = render(EvidenceBundle.open(args.bundle), args.output_dir)
+        result = render(Capture.open(args.capture), args.output_dir)
     except (OSError, ValueError, RuntimeError) as exc:
         print(json.dumps({"status": "FAIL", "error": str(exc)}), file=sys.stderr)
         return 1

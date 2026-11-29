@@ -11,77 +11,37 @@ import pytest
 from tools.diag.context import DiagEvidenceError, resolve_evidence
 from tools.diag.contracts import AnalyzerContract, AnalyzerOutput
 from tools.diag.registry import AnalyzerRegistry
-from tools.mcap_evidence.index import DDL
-from tools.mcap_evidence.reader import EvidenceBundle
+from tools.mcap.reader import Capture
 
 
-def _indexed_bundle(tmp_path: Path) -> EvidenceBundle:
-    root = tmp_path / "run.evidence"
-    (root / "normalized" / "layers").mkdir(parents=True)
-    view_path = root / "normalized" / "layers" / "L8_00000_00000.ndjson"
-    row = {
-        "message_id": "msg-1",
-        "source_pointer": "/expected/layers/L8",
-        "topic": "/r2b4/tick",
-        "log_time_ns": 100,
-        "payload": {"requested_v_mps": 0.1, "requested_omega_rad_s": 0.2},
-    }
-    raw = (json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n").encode()
-    view_path.write_bytes(raw)
-    (root / "source" / "messages").mkdir(parents=True)
-    source_path = root / "source" / "messages" / "tick_00000_00000.ndjson"
-    source_row = {
-        "message_id": "msg-1", "topic": "/r2b4/tick", "channel_id": 1,
-        "sequence": 1, "source_offset": 10, "log_time_ns": 100, "publish_time_ns": 100,
-        "decode_status": "JSON", "payload_sha256": "x", "payload_base64": "e30=", "payload": {"tick_id": 7},
-    }
-    source_raw = (json.dumps(source_row, sort_keys=True, separators=(",", ":")) + "\n").encode()
-    source_path.write_bytes(source_raw)
-    db = sqlite3.connect(root / "index.sqlite")
-    db.executescript(DDL)
-    db.execute(
-        "INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        ("msg-1", "/r2b4/tick", 1, 1, 10, f"{100:020d}", f"{100:020d}", "7",
-         "source/messages/tick_00000_00000.ndjson", 0, len(source_raw), "JSON", "x"),
-    )
-    db.execute(
-        "INSERT INTO views VALUES (?,?,?,?,?)",
-        ("msg-1", "/expected/layers/L8", "normalized/layers/L8_00000_00000.ndjson", 0, len(raw)),
-    )
-    db.execute("INSERT INTO fields VALUES (?,?)", ("/tick_id", "msg-1"))
-    db.commit(); db.close()
-    return EvidenceBundle(
-        root=root,
-        manifest={}, coverage={}, integrity={}, verification={"status": "PASS", "source_checked": False},
-    )
+def _indexed_bundle(tmp_path: Path) -> Capture:
+    from v3.mcap_writer import StdlibMcapWriter
+    source=tmp_path/'run.mcap'
+    with source.open('wb') as stream:
+        writer=StdlibMcapWriter(stream);writer.start();channel=writer.register_channel('/r2b4/tick')
+        payload={'tick_id':7,'expected':{'layers':{'L8':{'requested_v_mps':.1,'requested_omega_rad_s':.2}}}}
+        writer.add_message(channel,log_time_ns=100,data=json.dumps(payload).encode(),sequence=1)
+        writer.finish()
+    return Capture.open(source)
 
 
-def test_evidence_reader_iterates_normalized_view_without_mcap(tmp_path: Path):
-    bundle = _indexed_bundle(tmp_path)
-    assert bundle.view_names() == ("layers/L8",)
-    assert bundle.view_count("layers/L8") == 1
-    rows = list(bundle.iter_view("layers/L8"))
-    assert len(rows) == 1
-    assert rows[0].tick_id == 7
-    assert rows[0].payload["requested_omega_rad_s"] == 0.2
-    assert bundle.view_alignment(("layers/L8",))["common_messages"] == 1
+def test_evidence_reader_projects_original_mcap(tmp_path):
+    capture=_indexed_bundle(tmp_path)
+    assert capture.view_count('layers/L8')==1
+    row=next(capture.iter_view('layers/L8'))
+    assert row.tick_id==7 and row.payload['requested_omega_rad_s']==.2
+    assert capture.view_alignment(('layers/L8',))['common_messages']==1
 
 
-def test_resolve_evidence_defaults_to_latest_bundle(tmp_path: Path):
-    capture_dir = tmp_path / "runtime" / "captures"
-    older = capture_dir / "a.evidence"
-    newer = capture_dir / "b.evidence"
-    for bundle in (older, newer):
-        bundle.mkdir(parents=True)
-        (bundle / "manifest.json").write_text("{}")
-    (older / "manifest.json").touch()
+def test_resolve_evidence_defaults_to_latest_mcap(tmp_path):
     import os
-    os.utime(older / "manifest.json", ns=(1, 1))
-    os.utime(newer / "manifest.json", ns=(2, 2))
-    assert resolve_evidence(tmp_path, None) == newer.resolve()
-    assert resolve_evidence(tmp_path, "latest") == newer.resolve()
-    with pytest.raises(DiagEvidenceError):
-        resolve_evidence(tmp_path, capture_dir / "x.mcap")
+    directory=tmp_path/'runtime'/'captures';directory.mkdir(parents=True)
+    older,newer=directory/'a.mcap',directory/'b.mcap'
+    for source in (older,newer):source.write_bytes(b'capture')
+    os.utime(older,ns=(1,1));os.utime(newer,ns=(2,2))
+    assert resolve_evidence(tmp_path,None)==newer.resolve()
+    assert resolve_evidence(tmp_path,'latest')==newer.resolve()
+    with pytest.raises(DiagEvidenceError):resolve_evidence(tmp_path,directory/'x.mcap')
 
 
 def test_registry_rejects_prescriptive_output_keys():
@@ -101,7 +61,7 @@ def test_diag_cli_no_args_means_full_latest(monkeypatch, tmp_path: Path, capsys)
     from tools.diag import cli
 
     (tmp_path / "v3").mkdir()
-    (tmp_path / "tools" / "mcap_evidence").mkdir(parents=True)
+    (tmp_path / "tools" / "mcap").mkdir(parents=True)
     facts = SimpleNamespace(as_dict=lambda: {"path": "latest"})
     context = SimpleNamespace(facts=facts)
     called = {}
@@ -134,9 +94,9 @@ def test_compact_navigation_lineage_survives_mcap_evi_and_diag(tmp_path: Path):
     from test_spatial_service import Clock
     from tools.diag.context import open_context
     from tools.diag.registry import build_default_registry
-    from tools.mcap_evidence.compiler import compile_evidence
-    from tools.mcap_evidence.query import query
-    from tools.mcap_evidence.verify import verify
+    from tools.mcap.reader import Capture
+    from tools.mcap.query import query
+    from tools.mcap.verify import verify
     from v3.capture_behavior import encode_behavior_record, project_behavior_record
     from v3.contracts import (CommandMode, CommandRequest, LifecycleState, MissionIntent,
                              MissionLifecycle, NavigationStatus, RawDeviceBatch, VelocityTarget)
@@ -193,12 +153,12 @@ def test_compact_navigation_lineage_survives_mcap_evi_and_diag(tmp_path: Path):
                                data=json.dumps(payload).encode(), sequence=tick_id)
         writer.finish()
     original = source.read_bytes()
-    compiled = compile_evidence(source, tmp_path / "navigation.evidence", workers=1)
-    assert compiled["compiler_status"] == "COMPLETE"
-    assert verify(compiled["output"], source=source)["status"] == "PASS"
-    indexed = list(query(compiled["output"], field="/expected/layers/L6/motion_validity/geometry_revision"))
+    compiled = Capture.open(source).inspect()
+    assert compiled["scan_status"] == "COMPLETE"
+    assert verify(compiled["source"]["path"], source=source)["status"] == "PASS"
+    indexed = list(query(compiled["source"]["path"], field="/expected/layers/L6/motion_validity/geometry_revision"))
     assert len(indexed) == 3
-    context = open_context(ROOT, compiled["output"])
+    context = open_context(ROOT, compiled["source"]["path"])
     navigation_rows = list(context.bundle.iter_view("layers/L6"))
     assert [row.payload["progress"] for row in navigation_rows] == upper_progress == [progress] * 3
     assert navigation_rows[-1].payload["reason"] == "GEOMETRY_HOLD"

@@ -1,8 +1,6 @@
 """Producer provenance for DIAG artifacts.
 
-The evidence compiler provenance describes how the EVI bundle was built.  This
-module independently fingerprints the DIAG producer source that transformed that
-bundle into diagnostic data.
+This module fingerprints the DIAG producer and shared MCAP reader sources.
 """
 from __future__ import annotations
 
@@ -32,9 +30,7 @@ def _git(root: Path, *args: str) -> tuple[int, str]:
 
 def _source_paths(root: Path) -> tuple[Path, ...]:
     paths = sorted((root / "tools" / "diag").rglob("*.py"))
-    reader = root / "tools" / "mcap_evidence" / "reader.py"
-    if reader.is_file():
-        paths.append(reader)
+    paths.extend((root / "tools" / "mcap").glob("*.py"))
     return tuple(sorted({path.resolve() for path in paths}))
 
 
@@ -51,7 +47,7 @@ def _source_sha256(root: Path, paths: tuple[Path, ...]) -> str:
 
 
 def _diag_source_dirty(root: Path) -> bool | None:
-    code_paths = ("tools/diag", "tools/mcap_evidence/reader.py")
+    code_paths = ("tools/diag", "tools/mcap")
     rc, _ = _git(root, "diff", "--quiet", "HEAD", "--", *code_paths)
     if rc not in (0, 1):
         return None

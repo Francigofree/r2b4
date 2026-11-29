@@ -132,17 +132,17 @@ def read_recording(path, root, evidence=None):
     if evidence is not None:
         from tools.diag.context import open_context
         from tools.diag.registry import build_default_registry
-        from tools.mcap_evidence.verify import verify_artifacts
+        from tools.mcap.verify import verify
         context = open_context(Path(root), evidence)
         bundle = context.bundle
-        if bundle.manifest["source"].get("sha256") != digest:
-            raise ValueError("EVIDENCE_BLOCKED: EVI and capture SHA256 differ")
-        verified = verify_artifacts(bundle.root, bundle.manifest, source=path)
+        if bundle.summary["source"].get("sha256") != digest:
+            raise ValueError("EVIDENCE_BLOCKED: MCAP and capture SHA256 differ")
+        verified = verify(bundle, source=path)
         if verified["status"] != "PASS":
-            raise ValueError("EVIDENCE_BLOCKED: EVI verification failed")
+            raise ValueError("EVIDENCE_BLOCKED: MCAP verification failed")
         registry = build_default_registry()
         recording["observed_diagnostics"] = {
-            "evidence": str(bundle.root), "manifest_sha256": _sha256(bundle.root / "manifest.json"),
+            "evidence": str(bundle.root), "reader_summary_sha256": bundle.summary["self_sha256"],
             "verification": verified,
             "reports": [registry.run(name, context).as_dict() for name in
                         ("navigation", "navigation_root_cause", "motion_performance")],
@@ -334,7 +334,7 @@ def parser():
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument("--project-root", type=Path, default=PROJECT_ROOT)
     result.add_argument("--capture", type=Path, required=True, help="original finalized recorded MCAP authority")
-    result.add_argument("--evidence", type=Path, help="matching sealed EVI bundle; reads recorded DIAG metrics and lineage")
+    result.add_argument("--evidence", type=Path, help="MCAP capture; reads recorded DIAG metrics and lineage")
     result.add_argument("--scenarios", type=Path, required=True, help=SUITE_SCHEMA + " JSON; source hash, train and holdout arrays")
     result.add_argument("--config", type=Path, help="explicit complete alternate vezerles.json; never written")
     result.add_argument("--variants", type=int, default=200, help="bounded search size [1,512]")

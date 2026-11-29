@@ -1,12 +1,12 @@
 """Evidence lineage/index accounting measurements."""
 from __future__ import annotations
 
-from ..basis import coverage_fields, index_query, manifest_fields, source_lineage
+from ..basis import coverage_fields, index_query, source_summary_fields, source_lineage
 from ..contracts import AnalyzerContract, AnalyzerOutput, DiagnosticObservation, ObservationKind
 
 CONTRACT = AnalyzerContract(
     analyzer_id="lineage",
-    description="Message/view/field lineage accounting from the verified EVI index and coverage artifacts.",
+    description="Message/view/field lineage accounting from the verified MCAP index and coverage census.",
     contract_version=2,
 )
 
@@ -28,14 +28,14 @@ def run(context, registry) -> AnalyzerOutput:
         "topic_counts": dict(facts.topics),
         "source_snapshot_sha256": facts.source_sha256,
         "source_snapshot_size": facts.source_snapshot_size,
-        "source_bytes_reopened_by_diag": False,
+        "source_bytes_reopened_by_diag": True,
         "verification_source_checked": facts.verification_source_checked,
     }
     observations = (
         DiagnosticObservation(
             kind=ObservationKind.RELATIONSHIP,
             code="LINEAGE_VIEW_ACCOUNTING",
-            message="Normalized-view totals from the evidence index and coverage artifact are compared.",
+            message="Normalized-view totals from the evidence index and coverage census are compared.",
             values={"index": view_total, "coverage": facts.normalized_views, "equal": view_total == facts.normalized_views},
             evidence_basis=(
                 index_query(*tuple(facts.view_counts), operation="sum_view_counts"),
@@ -44,15 +44,15 @@ def run(context, registry) -> AnalyzerOutput:
         ),
         DiagnosticObservation(
             kind=ObservationKind.FACT,
-            code="LINEAGE_EVIDENCE_ONLY_SOURCE_SCOPE",
-            message="DIAG consumed the EVI bundle and did not reopen the source MCAP.",
+            code="LINEAGE_MCAP_SOURCE_SCOPE",
+            message="DIAG verified and read the original MCAP directly.",
             values={
-                "source_sha256_from_manifest": facts.source_sha256,
-                "source_bytes_reopened_by_diag": False,
+                "source_sha256": facts.source_sha256,
+                "source_bytes_reopened_by_diag": True,
             },
             evidence_basis=(
-                manifest_fields("/source/sha256", "/source/snapshot_size"),
-                source_lineage(source_bytes_reopened_by_diag=False),
+                source_summary_fields("/source/sha256", "/source/snapshot_size"),
+                source_lineage(source_bytes_reopened_by_diag=True),
             ),
         ),
     )

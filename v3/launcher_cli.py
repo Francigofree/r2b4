@@ -83,7 +83,7 @@ def command_entries() -> list[dict[str, object]]:
     """
     from r2b4_er2.cli import _parser as er2_parser
     from r2b4_voice.openai_oauth import cli_parser as chatgpt_parser
-    from tools.mcap_evidence.cli import parser as evidence_parser
+    from tools.mcap.cli import parser as evidence_parser
     from r2b4_orchestration.learning_cli import parser as learning_parser
     from tools.navigation_simulator.__main__ import parser as simulator_parser
 
@@ -96,7 +96,7 @@ def command_entries() -> list[dict[str, object]]:
                 for name, (usage, description) in host_cli.COMMAND_HELP.items())
     for name, aliases, parser in (
         ("er2", [], er2_parser()), ("chatgpt", [], chatgpt_parser()),
-        ("evi", [], evidence_parser()), ("cam", ["camera"], launcher_extras.camera_parser()),
+        ("mcap", [], evidence_parser()), ("cam", ["camera"], launcher_extras.camera_parser()),
         ("learn", [], learning_parser()),
         ("sim", [], simulator_parser()),
     ):
@@ -124,7 +124,7 @@ def _catalog_root(root: Path | str | None) -> Path:
 def command_catalog(*, project_root: Path | str | None = None) -> dict[str, object]:
     from r2b4_er2.cli import _parser as er2_parser
     from r2b4_voice.openai_oauth import cli_parser as chatgpt_parser
-    from tools.mcap_evidence.cli import OPERATIONS
+    from tools.mcap.cli import OPERATIONS
     root = _catalog_root(project_root)
     entries = command_entries()
     return {
@@ -140,7 +140,7 @@ def command_catalog(*, project_root: Path | str | None = None) -> dict[str, obje
             "modes": launcher_extras.test_modes(),
             "packs": list(launcher_extras.test_runner._pack_names()),
         },
-        "evidence": {"command": "evi", "operations": list(OPERATIONS), "default_source": "latest"},
+        "evidence": {"command": "mcap", "operations": list(OPERATIONS), "default_source": "latest"},
         "public_robot": launcher_extras.public_catalog(root),
         "er2": {
             "commands": sorted(launcher_extras._subparsers(er2_parser()).choices),
@@ -203,7 +203,7 @@ def print_help() -> None:
         "  r x / r sd                STOP / STOP és runtime-leállítás\n"
         "  r skill robot_skills/terkepesz_r2b4.py   Mentett Python-skill indítása\n"
         "  r skill                   Mentett skillek listája\n"
-        "  r evi                     Legutolsó lezárt MCAP → evidence\n"
+        "  r mcap                     Legutolsó lezárt MCAP vizsgálata\n"
         "  r diag                    Legutolsó evidence → teljes offline diagnosztika\n"
         "  r help PARANCS            A parancs saját részletes súgója\n"
         "  r commands [--json]       Teljes parancs- és capability-katalógus\n"
@@ -247,7 +247,7 @@ def _commands(argv: list[str]) -> int:
         + " | modes " + "/".join(capture["modes"])
     )
     print("Test modes: " + ", ".join(catalog["tests"]["modes"]))
-    print("Evidence: r evi [MCAP|latest] | r evi verify BUNDLE | r evi query BUNDLE")
+    print("Evidence: r mcap [MCAP|latest] | r mcap verify MCAP | r mcap query MCAP")
     print("\nER2: r er2 " + "|".join(catalog["er2"]["commands"]) + '; röviden: r er2 "FELADAT"')
     print("Camera: r cam " + "|".join(catalog["camera"]["operations"]) + "; r help cam")
     print('Agent route: r "REQUEST"; dry-run: r route "REQUEST" --json')
@@ -332,7 +332,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         root = project_root()
         from v3.runtime_performance import apply_host_affinity
-        role = "diagnostics" if args and args[0] in {"pytest", "tests", "test", "tune", "tool", "cpu", "cpu2", "diag", "evi", "learn", "maplive", "sim"} else "operator"
+        role = "diagnostics" if args and args[0] in {"pytest", "tests", "test", "tune", "tool", "cpu", "cpu2", "diag", "mcap", "learn", "maplive", "sim"} else "operator"
         apply_host_affinity(root, role)
 
         # Private, read-only shell completion transport. It is intentionally not
@@ -376,7 +376,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.append("--help")
         args = _normalize_er2_args(args)
         if args[0] in {"th", "testhub"}:
-            raise LauncherError("A Test Hub megszűnt. Offline evidence: r evi CAPTURE.mcap")
+            raise LauncherError("A Test Hub megszűnt. Offline evidence: r mcap CAPTURE.mcap")
         if args[0] == "maplive":
             from tools.r2b4_minimap_live import main as maplive_main
             return maplive_main(args[1:])
@@ -386,8 +386,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args[0] == "nav2":
             from tools.nav2_planner import main as nav2_main
             return nav2_main(args[1:], project_root=root)
-        if args[0] == "evi":
-            from tools.mcap_evidence.cli import main as evidence_main
+        if args[0] == "mcap":
+            from tools.mcap.cli import main as evidence_main
             return evidence_main(args[1:], project_root=root)
         if args[0] == "sim":
             from tools.navigation_simulator.__main__ import main as simulator_main

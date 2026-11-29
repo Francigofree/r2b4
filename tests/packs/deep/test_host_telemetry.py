@@ -109,11 +109,11 @@ def test_production_process_records_host_evidence_without_control_transport(tmp_
     # publication happened in the already-existing observation process.
     assert session._enqueued_count == 1 and not session.transport_drop_count
 
-    from tools.mcap_evidence.compiler import compile_evidence
-    from tools.mcap_evidence.query import query
-    from tools.mcap_evidence.verify import verify
+    from tools.mcap.reader import Capture
+    from tools.mcap.query import query
+    from tools.mcap.verify import verify
 
-    bundle = compile_evidence(output, tmp_path / "host.evidence", workers=1)["output"]
+    bundle = str(Capture.open(output).root)
     assert verify(bundle, source=output)["messages"] > 0
     exported = list(query(bundle, topic=EVENT_TOPIC, field="payload.sample_sequence"))
     assert [item["payload"] for item in exported] == [row for _, row in rows]

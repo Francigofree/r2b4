@@ -39,7 +39,7 @@ Sikeres, azóta változatlan validációt nem kell újra futtatni konkrét ok n�
 | --- | --- |
 | Source/config ellenőrzés | Telepített dependency, friss readiness vagy fizikai működés |
 | Szintetikus pytest | Szenzorminőség, modellel való élő routing, robotikai pontosság |
-| EVI COMPLETE / verified bundle | A production capture teljes replay scope-ja vagy sikeres robotfeladat |
+| MCAP scan COMPLETE / verified snapshot | A production capture teljes replay scope-ja vagy sikeres robotfeladat |
 | Natív replay MATCH | Helyes fizikai becslés vagy a külső SLAM/Nav2 algoritmus újrafuttatása |
 | L3 pose/velocity | Független chassis-ground-truth |
 | 5 Hz-es behavior capture | Minden 50 Hz tick/input és exact replay |

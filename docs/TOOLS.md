@@ -12,8 +12,8 @@ saját parser/source tartozik. A diagnosztikai név nem garantál motormentessé
 | Feladat | Forrás | Útmutató |
 | --- | --- | --- |
 | CLI/catalog/completion | [launcher_cli](../v3/launcher_cli.py), [host_cli](../v3/host_cli.py) | [r launcher](R_LAUNCHER.md) |
-| MCAP compiler/query/verify | [mcap_evidence](../tools/mcap_evidence/cli.py) | [EVI és replay](MCAP_EVIDENCE.md) |
-| Natív capture/replay | [replay](../v3/replay.py), [mcap_inspect](../v3/mcap_inspect.py) | [EVI és replay](MCAP_EVIDENCE.md) |
+| MCAP inspect/query/verify | [mcap](../tools/mcap/cli.py) | [MCAP és replay](MCAP_EVIDENCE.md) |
+| Natív capture/replay | [replay](../v3/replay.py), [mcap_inspect](../v3/mcap_inspect.py) | [MCAP és replay](MCAP_EVIDENCE.md) |
 | Evidence DIAG | [diag CLI](../tools/diag/cli.py), [registry](../tools/diag/registry.py) | [DIAG](DIAG.md) |
 | SLAM/Nav2 lifecycle és map save | [slam_toolbox](../tools/slam_toolbox.py), [nav2_planner](../tools/nav2_planner.py) | [ROS-leltár](ROS2_COMPONENTS.md) |
 | Teljes ROS virtual-device szimulátor | [navigation_simulator](../tools/navigation_simulator/__main__.py) | [r sim](LOCAL_NAVIGATION_SIMULATOR.md) |
@@ -26,7 +26,7 @@ saját parser/source tartozik. A diagnosztikai név nem garantál motormentessé
 
 | Eszköz | Scope |
 | --- | --- |
-| [atlas2d](../tools/atlas2d.py) | Verified EVI-ből történeti lokális 2D út és bounded LiDAR-return export |
+| [atlas2d](../tools/atlas2d.py) | Verified MCAP-ből történeti lokális 2D út és bounded LiDAR-return export |
 | [mcap50-to-map](../tools/mcap50-to-map.py) | Teljes 50 Hz-es MCAP offline occupancy/atlasz építés; nem live map-provider |
 | [r2b4_terkep](../tools/r2b4_terkep.py) | SLAM és tényleges Nav2 local costmap csak olvasó kép/export; cache/mentett map provenance külön |
 | [minimap_live](../tools/r2b4_minimap_live.py) | Passzív L4 ASCII nézet; nem parancsküldő |

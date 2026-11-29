@@ -32,12 +32,12 @@ A help/discovery nem indít skillt, fizikai runtime-ot, authot vagy evidence-fel
 | RobotInterface / LCE | `read`, `execute`, `skill`; [publikus rendszer](PUBLIC_ROBOT_SYSTEM.md) |
 | ROS életciklus | `slam`, `nav2`; [ROS-leltár](ROS2_COMPONENTS.md) |
 | Kamera | `cam` / `camera`; [perception](PERCEPTION_AND_VOICE.md) |
-| Offline evidence | `evi`, `diag`; [EVI](MCAP_EVIDENCE.md), [DIAG](DIAG.md) |
+| Offline evidence | `mcap`, `diag`; [MCAP](MCAP_EVIDENCE.md), [DIAG](DIAG.md) |
 | Szimuláció / tanulás / tuning | `sim`, `learn`, `tune`; [eszköztérkép](TOOLS.md) |
 | Host/fejlesztő | `test`, `pytest`, `tools`, `tool`, `host`, `cpu2`, `git`; aktuális lista a katalógusban |
 | Szöveg / voice / modell | szöveges kérés, `route`, `voice`, `chatgpt`, `er2`; [voice](PERCEPTION_AND_VOICE.md) |
 
-A top-level `diag` offline EVI-elemző; a `d` és `rt diag` élő runtime-diagnosztika.
+A top-level `diag` offline MCAP-elemző; a `d` és `rt diag` élő runtime-diagnosztika.
 A `tool` tetszőleges felsorolt segédet futtathat; a név nem állít motormentességet.
 A `git`/gitre elérhetősége nem felhasználói commit/push engedély.
 

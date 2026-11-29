@@ -273,7 +273,7 @@ A szoftveres log mellé a tényleges PWM/IN jelek független időmérése kell. 
 
 **Firmware replay:** helyi encoderesemények, idő, fogadott célok/STOP/config és induló algoritmusállapot alapján a C mag reprodukálja a belső döntéseket és outputot, rögzített numerikus toleranciával. A 20 ms-os host capture önmagában nem rekonstruálja az összes 1 ms-os PI/PWM-lépést. Ehhez külön, bounded firmware-debug scope kell, közvetlen capture útvonalon.
 
-Releváns capture esetén a [natív Replayer és explicit MCAP Evidence Compiler](MCAP_EVIDENCE.md) használatos. Exact V3 MATCH nem bizonyítja a fizikai fékutat vagy a firmware worst-case idejét. Hiányos debug scope-ból nem állítható teljes MCU-hurok-reprodukció.
+Releváns capture esetén a [natív Replayer és explicit közvetlen MCAP-olvasó](MCAP_EVIDENCE.md) használatos. Exact V3 MATCH nem bizonyítja a fizikai fékutat vagy a firmware worst-case idejét. Hiányos debug scope-ból nem állítható teljes MCU-hurok-reprodukció.
 
 ## 14 Megvalósítás előtt lezárandó kérdések
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 import json
 
-from tools.mcap_evidence.reader import EvidenceViewRow
+from tools.mcap.reader import ViewRow
 from tools.navigation_live_validation import (
     _binding, _diagnostics, _digest, _publication, _replay_coverage, _spatial, _tick_measurements,
     evaluate_navigation_live,
@@ -30,7 +30,7 @@ class Bundle:
 
 def row(view, payload, *, tick=1, stamp=None):
     stamp = stamp if stamp is not None else payload.get("monotonic_ns", tick * 20)
-    return EvidenceViewRow(view, "m-" + view + "-" + str(tick), "", "/r2b4/" + view, stamp, tick, payload)
+    return ViewRow(view, "m-" + view + "-" + str(tick), "", "/r2b4/" + view, stamp, tick, payload)
 
 
 def tick(number, *, command="motion", reason="LOCAL_GUIDANCE_REVALIDATED", output=0):
@@ -175,7 +175,7 @@ def test_scoped_replay_must_cover_all_observed_phase_and_cleanup_ticks():
 
 
 def test_real_mcap_evi_roundtrip_cannot_become_positive_live_evidence_without_native_integrity(tmp_path, monkeypatch):
-    from tools.mcap_evidence.compiler import compile_evidence
+    from tools.mcap.reader import Capture
     from v3.mcap_writer import StdlibMcapWriter
     import v3.host_cli
 
@@ -188,8 +188,8 @@ def test_real_mcap_evi_roundtrip_cannot_become_positive_live_evidence_without_na
         channel = writer.register_channel("/r2b4/tick")
         writer.add_message(channel, log_time_ns=20, sequence=1, data=json.dumps(value).encode())
         writer.finish()
-    evidence = tmp_path / "minimal.evidence"
-    compile_evidence(capture, evidence, workers=1)
+    evidence = capture
+    Capture.open(capture).inspect()
     report = evaluate_navigation_live(evidence=evidence, capture=capture, skill_result={"phases": []}, project_root=tmp_path)
     assert report["status"] == "FAIL"
     assert report["features"]["capture_integrity"]["status"] == "FAIL"

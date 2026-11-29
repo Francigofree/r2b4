@@ -28,7 +28,7 @@ le, nem friss live elfogadást. A konkrét plugin, algoritmus, tuning, processzs
 | ER2 és metrikus mozgások? | [ER2 / finite action](ER2_NAVIGATION.md) | [finite executor](../v3/finite_navigation.py), [ER2 bridge](../r2b4_er2/tool_bridge.py) |
 | Milyen parancs/tool létezik? | [r launcher](R_LAUNCHER.md), [tooltérkép](TOOLS.md) | `./r commands --json`, `./r tools`, `./r caps --json` |
 | Mit tartalmaz a capture? | [Flight recorder](FLIGHT_RECORDER_P0.md) | [capture sidecar](../v3/process_sidecars.py) |
-| Hogyan dolgozom fel / replayelem? | [EVI és replay](MCAP_EVIDENCE.md) | [compiler](../tools/mcap_evidence/compiler.py), [Replayer](../v3/replay.py) |
+| Hogyan dolgozom fel / replayelem? | [MCAP és replay](MCAP_EVIDENCE.md) | [olvasó](../tools/mcap/reader.py), [Replayer](../v3/replay.py) |
 | Miért állt meg / hol az első hiba? | [DIAG](DIAG.md), [experience út](EXPERIENCE_DEVELOPMENT.md) | [analyzerek](../tools/diag/analyzers/) |
 | Hogyan szimulálok/hangolok? | [ROS simulator](LOCAL_NAVIGATION_SIMULATOR.md), [natív kísérletek](ROBOT_MOTION_EXPERIMENTS.md) | [sim runtime](../tools/navigation_simulator/runtime.py), [tunerek](../tools/tuners/) |
 | Melyik teszt kell, mi bizonyított? | [pytest policy](PYTEST_POLICY.md), [validáció/korlátok](DEVELOPMENT.md), [tesztfa](../tests/README.md) | [test runner](../v3/test_runner.py), manifestek |

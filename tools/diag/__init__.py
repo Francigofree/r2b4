@@ -1,7 +1,7 @@
 """Evidence-native offline diagnostics for R2B4.
 
-The package consumes sealed EVI bundles only. It does not open MCAP files and it
-has no recommendation/suggestion output channel.
+The package reads original MCAP files through the shared reader and has no
+recommendation/suggestion output channel.
 """
 from .contracts import (
     AdmissionState,

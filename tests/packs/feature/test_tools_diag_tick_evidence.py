@@ -8,8 +8,8 @@ import pytest
 from tools.diag.context import open_context
 from tools.diag.registry import build_default_registry
 from tools.diag.tick_evidence import command_ingress_summary, wheel_feedback_summary
-from tools.mcap_evidence.compiler import compile_evidence
-from tools.mcap_evidence.reader import EvidenceViewRow
+from tools.mcap.reader import Capture
+from tools.mcap.reader import ViewRow
 from v3.mcap_writer import StdlibMcapWriter
 
 
@@ -42,7 +42,7 @@ class Bundle:
     def iter_view(self, view):
         assert view == "ticks"
         for index, value in enumerate(self.values):
-            yield EvidenceViewRow(view, f"m{index}", "", "/r2b4/tick", value["monotonic_ns"], value["tick_id"], value)
+            yield ViewRow(view, f"m{index}", "", "/r2b4/tick", value["monotonic_ns"], value["tick_id"], value)
 
 
 def test_native_mcap_evi_diag_uses_compact_evidence_without_raw_sensor_views(tmp_path):
@@ -55,8 +55,8 @@ def test_native_mcap_evi_diag_uses_compact_evidence_without_raw_sensor_views(tmp
         for value in values:
             writer.add_message(channel, log_time_ns=value["monotonic_ns"], sequence=value["tick_id"], data=json.dumps(value).encode())
         writer.finish()
-    compiled = compile_evidence(source, tmp_path / "compact.evidence", workers=1)
-    selected = open_context(Path(__file__).resolve().parents[3], compiled["output"])
+    compiled = Capture.open(source).inspect()
+    selected = open_context(Path(__file__).resolve().parents[3], compiled["source"]["path"])
     registry = build_default_registry()
     drive = registry.run("drive", selected)
     assert drive.metrics["sensor_views"] == []

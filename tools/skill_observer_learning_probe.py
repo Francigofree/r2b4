@@ -15,8 +15,8 @@ import tempfile
 from r2b4_orchestration.agent_contracts import AgentModelReply
 from r2b4_orchestration.learning_cli import run_learning
 from r2b4_orchestration.skill_library import SkillLibrary
-from tools.mcap_evidence.query import query
-from tools.mcap_evidence.reader import EvidenceBundle
+from tools.mcap.query import query
+from tools.mcap.reader import Capture
 from v3.mcap_reader import EVENT_TOPIC
 from v3.public_runtime_evidence import PUBLIC_RUNTIME_EVENT_TOPIC
 
@@ -132,7 +132,7 @@ def _trial_proof(iteration, expected_reports):
              "evidence belongs to a different execution or program version")
     _require(feedback["replay"]["status"] == "MATCH"
              and feedback["replay"]["verified_match"] is True, "native replay did not MATCH")
-    bundle = EvidenceBundle.open(Path(trial["capture"]).with_suffix(".evidence"), verification="manifest")
+    bundle = Capture.open(Path(trial["capture"]), verification="full")
     outputs = list(bundle.iter_view("layers/L12"))
     _require(len(outputs) == bundle.view_count("ticks") == 2, "capture omitted native final outputs")
     _require(all(row.payload["left_output"] == row.payload["right_output"] == 0. for row in outputs),
@@ -145,7 +145,7 @@ def _trial_proof(iteration, expected_reports):
              "capture reports differ from the independently checked output")
     return {"run_id": runtime["run_id"], "source_hash": runtime["source_hash"],
             "assessment": trial["assessment"]["status"], "capture": trial["capture"],
-            "evidence": str(bundle.root), "bundle_manifest_sha256": feedback["evidence"]["bundle_manifest_sha256"],
+            "evidence": str(bundle.root), "reader_summary_sha256": feedback["evidence"]["reader_summary_sha256"],
             "source_sha256": feedback["evidence"]["source_sha256"], "replay": feedback["replay"]["status"],
             "trial_binding": binding["status"], "captured_final_output_rows": len(outputs),
             "nonzero_final_output_rows": 0, "reports": expected_reports}

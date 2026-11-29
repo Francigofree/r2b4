@@ -1,14 +1,14 @@
 # DIAG — evidence-alapú diagnosztika
 
-[Dokumentációs térkép](README.md) · [EVI](MCAP_EVIDENCE.md) ·
+[Dokumentációs térkép](README.md) · [MCAP](MCAP_EVIDENCE.md) ·
 [fejlesztési evidence](EXPERIENCE_DEVELOPMENT.md)
 
 ## Bemenet és kimenet
 
-A [DIAG context](../tools/diag/context.py) sealed EVI bundle-t olvas teljes
-bundle-verifikáció után. A DIAG nem nyitja meg a source MCAP-ot és nem épít
-második capture-parsert. A compiler teljessége, a capture integritása, az analyzer
-alkalmazhatósága és a robot fizikai eredménye külön tény.
+A [DIAG context](../tools/diag/context.py) az eredeti MCAP-ot olvassa a
+[közös olvasón](../tools/mcap/reader.py) keresztül, teljes strukturális scan után.
+A scan teljessége, a production capture integritása, az analyzer alkalmazhatósága
+és a robot fizikai eredménye külön tény.
 
 A [kimeneti típusok](../tools/diag/contracts.py) fact, derived measurement,
 relationship és data quality megfigyelést, numerikus metrikát, epizódot,
@@ -25,14 +25,14 @@ adat keletkezésének okát.
 
 ```bash
 ./r diag list --json
-./r diag admission navigation RUN.evidence --json --no-save
-./r diag navigation_root_cause RUN.evidence --json
-./r diag motion_performance RUN.evidence --json
-./r diag full RUN.evidence --json
+./r diag admission navigation RUN.mcap --json --no-save
+./r diag navigation_root_cause RUN.mcap --json
+./r diag motion_performance RUN.mcap --json
+./r diag full RUN.mcap --json
 ```
 
-Argumentum nélkül: `full latest`; a `runtime/captures/*.evidence` legfrissebb
-sealed manifestjét választja. Egyedi EVI outputhoz explicit út kell.
+Argumentum nélkül: `full latest`; a `runtime/captures/*.mcap` legfrissebb
+lezárt fájlját választja. Sérült forrás explicit úttal vizsgálható.
 Alapból a [persistence](../tools/diag/persistence.py) atomi artifactot ment a
 `runtime/diag/` alá; `--no-save` ideiglenes futást kér.
 
@@ -66,12 +66,12 @@ Megvalósítások: [analyzers](../tools/diag/analyzers/).
 Admission: APPLICABLE, NOT_APPLICABLE, INSUFFICIENT_EVIDENCE vagy ERROR.
 Hiányzó required evidence nem nulla mérés és nem automatikus siker.
 Az admission/analyzer eredménytől függően a CLI exit 2 is lehet;
-ez nem automatikusan compilerhiba.
+ez nem automatikusan olvasási hiba.
 
 ## Agent és bizonyítás
 
 A [közös evidence toolok](../r2b4_orchestration/agent_evidence_tools.py)
-`diag.list/run`, EVI-query, replay és bounded feedback felületet publikálnak.
+`diag.list/run`, MCAP-query, replay és bounded feedback felületet publikálnak.
 A teljes artifact a hivatkozáson marad; a méretkorlátos összefoglaló omissiont,
 pointert és hash-t őriz. A source `message_id/source_pointer/tick_id` az első
 hibás boundaryhoz való visszakeresést teszi lehetővé.

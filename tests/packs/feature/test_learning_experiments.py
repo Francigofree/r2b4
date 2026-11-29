@@ -217,7 +217,7 @@ def test_actual_simulated_capture_cannot_validate_live_robot_motion(learning_roo
     with MotorlessSkillSimulator(ROOT, library) as simulator:
         measured = learning_tools.measure_skill_trial(ROOT, library, simulator, "observe", {}, scenario, timeout_s=5)
     runtime = measured["runtime"]
-    result = handlers(ROOT)["learning.live_feedback"]({"evidence": str(Path(measured["capture"]).with_suffix(".evidence")),
+    result = handlers(ROOT)["learning.live_feedback"]({"evidence": str(Path(measured["capture"])),
         "capture": measured["capture"], "run_id": runtime["run_id"], "source_hash": runtime["source_hash"],
         "conditions": [{"metric": "tracking/linear_rmse_mps", "maximum": 1}]})
     assert result["status"] == "EVIDENCE_BLOCKED" and result["goal_satisfaction"] == "UNASSESSED"
@@ -244,7 +244,7 @@ def test_actual_simulated_capture_cannot_validate_live_robot_motion(learning_roo
 def test_passing_live_metric_cannot_hide_terminal_fault_or_interrupted_action(
         learning_root, monkeypatch, terminal_state, safety_decision, safety_reason, action_status, event_count, expected):
     from r2b4_orchestration import agent_evidence_tools
-    from tools.mcap_evidence.reader import EvidenceBundle
+    from tools.mcap.reader import Capture
     from v3 import mcap_reader
     from v3.public_runtime_evidence import PUBLIC_RUNTIME_EVENT_TOPIC
     root, _ = learning_root
@@ -294,7 +294,7 @@ def test_passing_live_metric_cannot_hide_terminal_fault_or_interrupted_action(
                             "kind": "ACTION_RESULT", "action": "v3.command.move_relative", "measurement_time_ns": 200,
                             "status": status, "reason": "SAFETY_STOP" if status == "INTERRUPTED" else None}}})
 
-    monkeypatch.setattr(EvidenceBundle, "open", lambda *args, **kwargs: Bundle())
+    monkeypatch.setattr(Capture, "open", lambda *args, **kwargs: Bundle())
     result = handlers(root)["learning.live_feedback"]({"evidence": "explicit.evidence", "capture": "explicit.mcap",
         "run_id": "run", "source_hash": "source", "conditions": [{"metric": "tracking/linear_rmse_mps", "maximum": .01}]})
     assert result["checks"][0]["passed"] is True

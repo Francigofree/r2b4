@@ -1,41 +1,76 @@
-# MCAP Evidence Compiler
+# MCAP-alapú offline evidence és replay
 
-[Dokumentációs térkép](README.md) · [Flight recorder](FLIGHT_RECORDER_P0.md) ·
-[DIAG](DIAG.md)
+[Dokumentációs térkép](README.md) · [Flight recorder](FLIGHT_RECORDER_P0.md) · [DIAG](DIAG.md)
 
-Az explicit offline compiler otthona a [tools/mcap_evidence](../tools/mcap_evidence/).
-Runtime shutdown → capture finalize → sidecar exit → runtime exit; ezután nincs
-automatikus evidence-feldolgozás. A közös host/agent software felületen explicit
-`evi.compile/query/summary/source_message`, `diag.run`, `replay.run` és
-`evidence.feedback` is elérhető; [owning adapter](../r2b4_orchestration/agent_evidence_tools.py).
-Ez nem automatikus shutdown-feldolgozás és nem control authority.
+Az egyetlen tárolt forrás az eredeti MCAP. A [közös olvasó](../tools/mcap/reader.py)
+közvetlenül ebből szolgáltat üzeneteket, diagnosztikai nézeteket és keresést.
+Nincs EVI compiler, külön `.evidence` könyvtár, NDJSON-export vagy SQLite-előfeltétel.
+Runtime shutdown → capture finalize → sidecar exit → runtime exit; automatikus
+offline elemzés továbbra sincs.
 
 ```bash
-./r evi
-./r evi latest --workers 1
-./r evi capture.mcap
-./r evi compile capture.mcap
-./r evi capture.mcap --output /tmp/run.evidence --workers auto
-./r evi verify /tmp/run.evidence --source capture.mcap
-./r evi query /tmp/run.evidence --tick-id 1505 --layer L11
-./r evi query /tmp/run.evidence --field 'expected.layers.L11.*' --limit 10
-python3 -m tools.mcap_evidence --help
+./r mcap                           # inspect latest
+./r mcap inspect CAPTURE.mcap
+./r mcap verify CAPTURE.mcap
+./r mcap query CAPTURE.mcap --tick-id 1505 --layer L11
+./r mcap query CAPTURE.mcap --field 'expected.layers.L11.*' --limit 10
+./r mcap source-message CAPTURE.mcap msg-000000000001
+./r mcap records CAPTURE.mcap --kind metadata
+./r diag full CAPTURE.mcap --json
+./r diag motion_performance CAPTURE.mcap --json --no-save
+python3 -m tools.mcap --help
 ```
 
-A forrás elhagyásakor vagy `latest` esetén az `r evi` a repo
-`runtime/captures/*.mcap` fájljai közül a legutóbb módosított valódi, nem symlink
-fájlt választja. Azonos módosítási időnél a fájlnév dönt. A production capture
-csak finalizálás után publikálja a `.mcap` fájlt; a `.partial` fájlok kimaradnak.
-A választott abszolút út stderr-en látható. Ha nincs capture, a parancs hibával
-leáll; explicit forrás továbbra is megadható, sérült MCAP mentéséhez is.
-Meglévő evidence-t ez a kényelmi alapértelmezés sem ír felül; új feldolgozáshoz
-adj másik célkönyvtárat a `--output` opcióval.
+A forrás elhagyásakor vagy `latest` esetén a CLI és a DIAG a
+`runtime/captures/*.mcap` legutóbb módosított valódi, nem symlink fájlját választja;
+azonos mtime esetén a fájlnév dönt. Aktív `.partial` fájl nincs az automatikus
+választásban. Sérült, már nem változó fájl explicit úttal vizsgálható.
 
-Nincs automatikus batch, diagnosis, triage, tuning, replay vagy pytest. Ezek külön
-fogyasztók/feladatok. A compiler-státusz nem robotikai verdict.
-Canonical replay továbbra is külön: `python3 -m v3.replay replay ...`.
+Az agent/host felület: `mcap.summary/query/source_message`, `diag.list/run`,
+`replay.run`, `evidence.feedback`. Az `evidence` paraméter MCAP-fájlt jelent.
+A korábbi `evi.compile` és `r evi` megszűnt: a fordítási lépést el kell hagyni,
+a korábbi bundle-path helyett az eredeti MCAP útját kell megadni. Korábbi lokális
+artifactot a refaktor nem töröl és nem ír át. A megosztható önálló artifact maga az MCAP.
 
-## Natív replay és scope
+## Megőrzött funkciók és adatjelentés
+
+| Korábbi feladat | Közvetlen MCAP-megoldás |
+| --- | --- |
+| Coverage, integrity és készlet | `Capture.inspect()`, `mcap inspect/verify`, DIAG `evidence_health` |
+| Topic, tick, layer, sensor, field és időszűrés | [query](../tools/mcap/query.py); minden array-elem kereshető |
+| Normalizált ticks/events/runtime/checkpoints/layers/sensors/LiDAR nézet | `Capture.iter_view()`; eredeti JSON és JSON pointer |
+| Eredeti üzenet és lineage | `source_message(message_id)`, byte offset, chunk/nested offset, channel, sequence, log/publish ns, payload size/hash/base64 |
+| Schema/channel/metadata, ismeretlen rekord, sérülési tartomány | `mcap records`; az eredeti bájtok az MCAP-ban maradnak |
+| DIAG, Atlasz, validáció, tanulás és simulator analyze | Közös `Capture` olvasó; nincs előzetes export |
+| Determinisztikus újrafuttatás | Változatlan canonical Replayer, közvetlen MCAP-forrás |
+
+A [scanner](../tools/mcap/scanner.py) egyszer, fix `fstat` EOF-ig olvas,
+CRC/framing/footer ellenőrzéssel. Csak bizonyított rekordhatáron ment adatot;
+nincs byte-pattern alapú resync. A teljes üzenetek egy félbevágott uncompressed
+chunkból is olvashatók. Binary, invalid UTF-8, hibás vagy duplicate-key JSON
+nem lesz nézet, de eredeti bájtjai továbbra is lekérhetők. Unknown rekordok
+nem tűnnek el. Zstd/lz4 esetén a megfelelő opcionális decoder szükséges;
+ismeretlen vagy hiányzó decoder explicit hiba.
+
+Az index memóriában csak üzenetlokátorokat, név- és mezőszámlálókat tart;
+payloadok az MCAP-ban maradnak. A memóriaigény az üzenetszámmal és a különböző
+mezőutak számával nő; olvasáskor legfeljebb egy chunk van cache-elve, nincs teljes
+futásnyi payloadlista. Az első megnyitás teljes scan; a nézetek később a lokátorok
+alapján olvasnak. A scan és az elemzés offline feladat, nem kerül a control islandre.
+
+A query forrássorrendű. A nézetek sorrendje `(log_time_ns, message_id, source_pointer)`;
+a fizikai mérési idő és a publish/log idő külön marad. A forrás stat identityje,
+teljes hash-e és az olvasott payload hash-e védi a lokátorokat: megváltozott fájlt
+újra kell nyitni, korábbi ellenőrzés nem vihető át rá.
+
+A `scan_status=COMPLETE/PARTIAL` a strukturális feldolgozás állapota.
+A `verification.status=PASS` a rögzített MCAP snapshot és a biztonságosan olvasható
+üzenetek ellenőrzését jelenti; PARTIAL forrásnál sem állít capture-teljességet.
+A production `capture_integrity`, az analyzer admission és a replay eredménye
+külön kapu. Hiányzó input nem válik nullává, üres eredménnyé vagy sikeres replayvé.
+A DIAG producer forráslenyomata a közös MCAP-olvasó teljes csomagját is lefedi.
+
+## Natív replay és bizonyítási határ
 
 ```bash
 python -m v3.replay inspect CAPTURE.mcap
@@ -45,102 +80,14 @@ python -m v3.replay verify-result tmp/EGYEDI_REPLAY.json
 
 A [Replayer](../v3/replay.py) a rögzített lezárt input/state/config alapján
 futtatja újra a V3-at; külső SLAM/Nav2/vision worker nem indul. Az 50 Hz-es teljes
-sensor-debug scope, szükséges checkpoint, source-idő/sorrend és integritás
-előfeltétel, nem automatikus MATCH. Az 5 Hz-es behavior capture hiányzó inputját
-nem pótolja az EVI compiler: az elégtelen scope BLOCKED maradhat.
-MATCH nem független fizikai cél- vagy lokalizációs pontosságbizonyíték.
-A tick/idő/layer szelet opcióit a `python -m v3.replay --help` és a replay alparancs
-súgója adja; a szeletnek is tartalmaznia kell a szükséges kezdőállapotot.
+sensor-debug scope, szükséges checkpoint és integritás előfeltétel. Az 5 Hz-es
+behavior capture hiányzó inputját az offline olvasó nem pótolja. MATCH nem
+független fizikai cél- vagy lokalizációs pontosságbizonyíték.
 
-Implementáció: [compiler](../tools/mcap_evidence/compiler.py),
-[normalization](../tools/mcap_evidence/normalize.py),
-[indexed query](../tools/mcap_evidence/query.py),
-[consumer API](../tools/mcap_evidence/reader.py),
-[verification](../tools/mcap_evidence/verify.py), [CLI](../tools/mcap_evidence/cli.py).
-Tesztek: [compiler](../tests/packs/deep/test_mcap_evidence.py),
-[query/index](../tests/packs/deep/test_mcap_evidence_sparse_index.py),
-[CLI](../tests/packs/feature/test_mcap_evidence_cli.py),
-[native replay](../tests/packs/deep/test_v3_normal_native_replay.py).
-
-## Feldolgozás és státusz
-
-1. Egy strukturális forward scan az induláskor megnyitott file `fstat` EOF-jáig.
-   A message-ek eredeti byte-jai ideiglenes work-unit fájlokba kerülnek. Futás
-   közben növekvő forrásnál a későbbi byte-ok nem kerülnek az adott bundle-be.
-2. ProcessPool decode/export/index; work-unitonként saját shard és SQLite index.
-   IPC-n csak fájlnevek, unit-azonosítók és számlálók mennek. `auto` esetén a
-   workerszám `min(os.cpu_count() or 1, work_unit_count)`; `--workers 1` soros út.
-3. Forrássorrendben determinisztikus merge, coverage és file-hash manifest.
-4. Kötelező verification, majd atomi publikálás ugyanazon filesystemen.
-
-| Státusz | Jelentés | Exit code |
-|---|---|---|
-| COMPLETE | Strukturálisan teljes forrás, minden recoverelt message feldolgozva | 0 |
-| PARTIAL | Sérült/hiányos forrás, minden biztonságosan recoverelt message elszámolt | 0 |
-| FAILED | Compiler/I/O/decoder hiba; új final bundle nincs | 1 |
-| INTERRUPTED | Ctrl-C/SIGTERM; új final bundle nincs | 130 |
-
-CLI argumentumhiba: 2. SIGKILL után maradhat `.tmp-*` könyvtár, de félkész final
-bundle nem publikálódik. A compiler nem kezeli vagy törli más futások ideiglenes
-könyvtárait.
-
-A hiányzó footer/DataEnd/closing magic vagy hibás CRC nem akadályozza a már
-biztonságosan keretezett message-ek mentését. Bizonytalan record length után nincs
-byte-pattern alapú resync. Félbevágott uncompressed chunkból a teljes nested
-message-ek kimenthetők. Unknown recordok eredeti tartalma megmarad.
-
-Az R2B4 uncompressed MCAP út stdlib-only. Külső zstd/lz4 capture-hez a megfelelő
-`zstandard`/`lz4` Python decoder szükséges; hiánya explicit FAILED, nem hamis
-„minden feldolgozva” állítás. A strukturális scan egy chunk tartalmát tartja RAM-ban;
-a fájl teljes tartalmát nem tölti be. A strict `v3/mcap_reader.py` változatlan.
-
-## Bundle
-
-- `manifest.json`: `R2B4_MCAP_EVIDENCE_MANIFEST`, compiler státusz, Git commit,
-  dirty jelzés, a compiler forrásfájljainak hash-e, parancs és output inventory.
-- `coverage.json`: `R2B4_MCAP_EVIDENCE_COVERAGE`, message-, byte-, leaf- és
-  normalized-view elszámolás. `recovered = json_decoded + quarantined = exported`.
-- `integrity.json`: snapshot méret/hash, source változás, CRC/framing tények és
-  recoverelt source-message stream hash. Ez nem production capture verdict.
-- `index.json`, `field_index.json`: `R2B4_MCAP_EVIDENCE_INDEX`, topic/message
-  számlálók és minden JSON leaf path census-a. A keresési postings `index.sqlite`-ban.
-- `source/records.ndjson`, `channels.ndjson`, `schemas.ndjson`, `metadata.ndjson`,
-  `chunk_checks.ndjson`, `corrupt_ranges.ndjson`: strukturális evidence.
-- `source/messages/*.ndjson`: `R2B4_MCAP_EVIDENCE_SOURCE` sorok. Stabil message ID,
-  source offset, channel, sequence, eredeti ns időpontok, payload méret/hash,
-  dekódolt JSON és az eredeti byte-ok base64 alakban is.
-- `source/quarantined_messages_*.ndjson`: UTF-8/JSON hibás vagy nem JSON-encodingú
-  message-ek teljes eredeti byte-jai. Semmi nem tűnik el dekódolási hiba miatt.
-- `normalized/`: ticks, events, runtime, checkpoints, layers, sensors, lidar és
-  általános topics nézetek. Minden sor `message_id` + `source_pointer` lineage-et
-  hordoz. Nincs domain-értelmezés vagy verdict.
-
-A shard neve unit- és partszámot tartalmaz. `--shard-bytes` alapértéke 32 MiB;
-egyetlen nagy sort nem vág ketté. A raw LiDAR pontok, timestamp, health, revision
-és geometria teljes egészében megmaradnak, akkor is, ha egy sor nagyobb a célnál.
-Tömörített chunknál az eredeti compressed byte-ok külön `source/chunks/` fájlban
-maradnak; a message lokátora chunk-offset + uncompressed nested-offset.
-
-A canonical field path JSON pointer: `/expected/layers/L11/foo`. Üres object és
-array is leaf. Querynél egyszerű dotted rövidítés és glob (`*`, `?`) használható;
-pontot/slasht tartalmazó kulcsokra a JSON pointer pontos, escaped alakja ajánlott.
-Arrays minden indexelt eleme szerepel: nincs sampling vagy field whitelist.
-Topic-, channel-, sequence-, offset-, message-, tick-, layer-, sensor- és ns
-időintervallum-szűrés SQLite indexből történik; MCAP nem nyílik meg.
-
-A verification minden export hash-ét, a source-stream és output message-ek
-azonosságát, a field censust, byte accountingot és normalized projection lineage-et
-ellenőrzi. `--source` ezen felül az eredeti snapshot byte-jainak hash-ét is újraolvassa.
-Enélkül a verification a hordozható bundle belső egyezőségét ellenőrzi.
-
-## Publikálás és védelem
-
-A compiler `<output>.tmp-*` könyvtárba dolgozik. A final path csak sikeres
-verification után jelenik meg. A Linux `renameat2` no-replace/exchange művelete
-atomi publikálást és atomi felülírást biztosít. Meglévő output alapból hiba.
-
-`--overwrite` kizárólag valódi, nem symlink könyvtáron engedélyezett, amelynek
-`manifest.json` schema-ja pontosan `R2B4_MCAP_EVIDENCE_MANIFEST`. Régi Test Hub vagy
-ismeretlen könyvtár védett. Hiba/megszakítás esetén a korábbi bundle megmarad.
-Inputot tartalmazó célkönyvtár nem választható. A runtime capture-eket és korábbi
-lokális diagnosztikai adatokat a compiler nem módosítja.
+A migráció sorrendje: source/caller leltár → közös direct reader és salvage →
+fogyasztók/CLI/agent átvezetése → EVI export/index/compiler törlése → bájt-,
+nézet-, query-, integritás- és replay-regresszió. A régi bundle-implementációra
+írt exporttesztek helyett a közvetlen forrás funkcionális szerződései futnak:
+[MCAP tesztek](../tests/packs/deep/test_mcap_evidence.py),
+[CLI/DIAG](../tests/packs/feature/test_mcap_evidence_cli.py),
+[agent feedback](../tests/packs/feature/test_agent_evidence_feedback.py).

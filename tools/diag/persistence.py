@@ -26,8 +26,8 @@ def _evidence_slug(value: str | Path | None) -> str:
     if value is None:
         return "evidence"
     name = Path(str(value)).name
-    if name.endswith(".evidence"):
-        name = name[: -len(".evidence")]
+    if name.endswith(".mcap"):
+        name = name[: -len(".mcap")]
     return _slug(name, fallback="evidence")
 
 

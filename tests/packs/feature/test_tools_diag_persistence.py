@@ -71,7 +71,7 @@ def test_diag_json_stdout_stays_machine_readable_while_default_is_saved(
     from tools.diag import cli
 
     (tmp_path / "v3").mkdir()
-    (tmp_path / "tools" / "mcap_evidence").mkdir(parents=True)
+    (tmp_path / "tools" / "mcap").mkdir(parents=True)
     _fake_cli(monkeypatch, cli, tmp_path=tmp_path)
 
     assert cli.main(["--json"], project_root=tmp_path) == 0
@@ -89,7 +89,7 @@ def test_diag_no_save_is_explicit_ephemeral_mode(monkeypatch, tmp_path: Path, ca
     from tools.diag import cli
 
     (tmp_path / "v3").mkdir()
-    (tmp_path / "tools" / "mcap_evidence").mkdir(parents=True)
+    (tmp_path / "tools" / "mcap").mkdir(parents=True)
     _fake_cli(monkeypatch, cli, tmp_path=tmp_path)
 
     assert cli.main(["--json", "--no-save"], project_root=tmp_path) == 0

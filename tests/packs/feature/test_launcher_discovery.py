@@ -14,7 +14,7 @@ def offline_root(monkeypatch, tmp_path):
     from v3.adapters.vision_media_socket import VisionClient
 
     (tmp_path / 'v3').mkdir()
-    (tmp_path / 'tools' / 'mcap_evidence').mkdir(parents=True)
+    (tmp_path / 'tools' / 'mcap').mkdir(parents=True)
     (tmp_path / 'pytest.ini').write_text('[pytest]\n')
     monkeypatch.setattr(launcher_cli, 'project_root', lambda: tmp_path)
     monkeypatch.setattr(runtime_performance, 'apply_host_affinity', lambda *args: None)
@@ -117,9 +117,9 @@ def test_public_catalog_discovers_adapter_read_and_action_names_without_querying
         assert declared_actions <= actions
 
 
-@pytest.mark.parametrize('operation', (None, 'compile', 'verify', 'verify-evidence', 'query'))
+@pytest.mark.parametrize('operation', (None, 'inspect', 'verify', 'query', 'records'))
 def test_evidence_completion_uses_each_owning_operation_parser(operation, monkeypatch, offline_root):
-    from tools.mcap_evidence import cli
+    from tools.mcap import cli
 
     owning_parser = cli.parser
 
@@ -129,15 +129,13 @@ def test_evidence_completion_uses_each_owning_operation_parser(operation, monkey
         return parser
 
     monkeypatch.setattr(cli, 'parser', extended_parser)
-    words = ['evi', 'INPUT', '--'] if operation is None else ['evi', operation, 'INPUT', '--']
+    words = ['mcap', 'INPUT', '--'] if operation is None else ['mcap', operation, 'INPUT', '--']
     _, candidates = launcher_extras.completion(len(words), words, offline_root)
     expected = {option for action in extended_parser(operation)._actions
                 for option in action.option_strings if option.startswith('--')}
     assert set(candidates) == expected
-    if operation in ('verify', 'verify-evidence', 'query'):
+    if True:
         assert '--workers' not in candidates
-    else:
-        assert {'--workers', '--output'} <= set(candidates)
 
 
 def test_test_pack_completion_tracks_current_pack_directories(monkeypatch, offline_root):
@@ -188,12 +186,12 @@ def test_chatgpt_nested_help_never_invokes_authentication(monkeypatch, offline_r
     assert '--no-open' in capsys.readouterr().out
 
 
-def test_no_argument_evi_receives_the_launcher_project_root(monkeypatch, offline_root):
-    from tools.mcap_evidence import cli
+def test_no_argument_mcap_receives_the_launcher_project_root(monkeypatch, offline_root):
+    from tools.mcap import cli
 
     called = []
     monkeypatch.setattr(cli, 'main', lambda args, *, project_root: called.append((args, project_root)) or 0)
-    assert launcher_cli.main(['evi']) == 0
+    assert launcher_cli.main(['mcap']) == 0
     assert called == [([], offline_root)]
 
 

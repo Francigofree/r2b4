@@ -17,7 +17,7 @@ nem másolják vagy bővítik e contract authorityját.
 
 * **Architekturális ownership, réteghatár, control/safety authority és engedélyezett adatél:** ez a dokumentum.
 * **Pillanatnyi algoritmus, típusmező, konfiguráció és tuning:** canonical source + aktív config, e contract korlátain belül.
-* **Egy konkrét futás tényei:** a végleges, integritás-ellenőrzött capture és az abból dolgozó canonical Replayer és az explicit offline MCAP Evidence Compiler evidence.
+* **Egy konkrét futás tényei:** a végleges, integritás-ellenőrzött capture és az abból dolgozó canonical Replayer és a közvetlen MCAP-alapú offline diagnosztika.
 * **Történeti dokumentáció, nyers log, fejlesztési jegyzet:** háttéranyag.
 
 Source-first hibakeresésnél a tényleges viselkedést a source-ból kell megérteni, de véletlen source-drift nem írhatja felül ezt a contractot. Ha source és e dokumentum architekturális szabályban ellentmond, az eltérés hiba mindaddig, amíg a contractot tudatosan és az érintett source-szal együtt nem módosítják.
@@ -406,8 +406,8 @@ Külső GUI/vizualizáció/agent kliens használhat saját függőségeket a V3 
 
 Capture, replay és offline evidence-feldolgozás passzív capability, nem control authority. Hibájuk vagy lassúságuk nem módosíthat robotdöntést vagy motor-outputot. A persistent container formátuma implementációs döntés; a követelmény az ellenőrizhető integrity és a bounded visszakereshetőség.
 
-Az MCAP Evidence Compiler kizárólag az inputból közvetlenül bizonyítható adatot
-menti, normalizálja, indexeli és ellenőrzi. Nem diagnosztikai orchestrator, nem
+Az offline MCAP-olvasó kizárólag az inputból közvetlenül bizonyítható adatot
+normalizálja, indexeli és ellenőrzi. Nem diagnosztikai orchestrator, nem
 futtat replayt vagy pytestet, és nem ad robotikai verdictet. A diagnózis külön
 fogyasztó felelőssége.
 
@@ -439,23 +439,24 @@ Ha validation scope replayt kér, csak tényleges `MATCH` teljesítheti a replay
 
 Capture/evidence hiány nem software divergence. Software divergence csak elegendő evidence/state mellett, tényleges canonical replay-eltérésből állítható. Bounded, rövid életű conversion/bridge artifact megengedett, de nem válik authorityvá; az eredeti final capture marad authority.
 
-### 11.3 Explicit offline evidence compiler
+### 11.3 Explicit offline MCAP-olvasás
 
 A runtime és az operator lifecycle a capture finalizálásával lezárul. Nincs
-automatikus evidence-feldolgozás, supervisor vagy RobotInterface evidence capability.
-A developer később explicit `r evi` paranccsal indítja a `tools/mcap_evidence`
-compilert. Production és replay nem importálhatja ezt a csomagot.
+automatikus evidence-feldolgozás vagy supervisor. A developer explicit `r mcap`
+vagy `r diag` paranccsal dolgozik az eredeti MCAP-on a `tools/mcap` közös
+olvasóján keresztül. Production és canonical replay nem importálhatja ezt a csomagot.
 
-A compiler snapshot EOF-ig olvas, minden biztonságosan recoverelhető message-et
-elszámol, a sérülést és a bizonytalan byte-tartományokat jelenti. Nem gyengíti a
-strict production/replay readert. A teljes raw payload exportálódik; a shardolás
-nem jelent truncationt. A bundle csak export, index, coverage és verification után
-publikálható atomikusan. Régi evidence automatikusan nem törölhető.
+Az offline olvasó snapshot EOF-ig olvas, minden biztonságosan recoverelhető
+message-et elszámol, a sérülést és a bizonytalan byte-tartományokat jelenti.
+Nem gyengíti a strict production/replay readert. A teljes raw payload az MCAP-ban
+marad, eredeti bájtjai elérhetők; a nézet vagy lekérdezési limit nem jelent
+source truncationt. Nincs köztes EVI/bundle előfeltétel. Korábbi capture és
+evidence automatikusan nem törölhető.
 
-A `COMPLETE`/`PARTIAL` compiler-státusz a feldolgozás és a forrás struktúrájának
+A `COMPLETE`/`PARTIAL` scan-státusz a feldolgozás és a forrás struktúrájának
 állapota; nem robotikai verdict vagy exact-replay állítás. A capture marad az
-eredeti authority. Az offline index és minden normalized nézet visszavezethető
-source message-re. Részletes CLI/bundle szerződés: `docs/MCAP_EVIDENCE.md`.
+eredeti authority. Az offline index és minden normalizált nézet visszavezethető
+source message-re. Részletes CLI/olvasási szerződés: `docs/MCAP_EVIDENCE.md`.
 
 ### 11.4 Verdict és root-cause szemantika
 

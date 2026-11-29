@@ -12,8 +12,8 @@ def index_query(*views: str, **details: object) -> EvidenceBasis:
     return EvidenceBasis(EvidenceBasisKind.INDEX_QUERY, views=tuple(views), details=details)
 
 
-def manifest_fields(*fields: str, **details: object) -> EvidenceBasis:
-    return EvidenceBasis(EvidenceBasisKind.MANIFEST_FIELDS, fields=tuple(fields), details=details)
+def source_summary_fields(*fields: str, **details: object) -> EvidenceBasis:
+    return EvidenceBasis(EvidenceBasisKind.SOURCE_SUMMARY_FIELDS, fields=tuple(fields), details=details)
 
 
 def coverage_fields(*fields: str, **details: object) -> EvidenceBasis:
@@ -21,17 +21,17 @@ def coverage_fields(*fields: str, **details: object) -> EvidenceBasis:
 
 
 def verification_gate(**details: object) -> EvidenceBasis:
-    return EvidenceBasis(EvidenceBasisKind.VERIFICATION_GATE, details=details or {"gate": "EVI_FULL_VERIFY"})
+    return EvidenceBasis(EvidenceBasisKind.VERIFICATION_GATE, details=details or {"gate": "MCAP_FULL_VERIFY"})
 
 
 def source_lineage(**details: object) -> EvidenceBasis:
-    return EvidenceBasis(EvidenceBasisKind.SOURCE_LINEAGE, details=details or {"source": "EVI_MANIFEST_AND_INDEX"})
+    return EvidenceBasis(EvidenceBasisKind.SOURCE_LINEAGE, details=details or {"source": "MCAP_SOURCE_AND_LOCATORS"})
 
 
 __all__ = [
     "coverage_fields",
     "index_query",
-    "manifest_fields",
+    "source_summary_fields",
     "source_lineage",
     "verification_gate",
     "view_scan",

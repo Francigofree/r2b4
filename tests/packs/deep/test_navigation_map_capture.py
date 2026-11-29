@@ -12,9 +12,9 @@ import pytest
 
 from rig import ROOT, healthy_localization, resolved_config
 from test_flight_recorder import closed_stop_record
-from tools.mcap_evidence.compiler import compile_evidence
-from tools.mcap_evidence.query import query
-from tools.mcap_evidence.verify import verify
+from tools.mcap.reader import Capture
+from tools.mcap.query import query
+from tools.mcap.verify import verify
 from v3.adapters import process_lidar_port
 from v3.adapters.native_lidar_port import NativeRawLidarSnapshot
 from v3.adapters.rplidar_c1 import RplidarPoint
@@ -128,10 +128,10 @@ def test_spawned_map_capture_preserves_physical_time_geometry_and_compiler_field
     assert integrity["sample_complete"] and not integrity["replay_complete"]
     assert not integrity["raw_evidence_requested"] and not integrity["raw_evidence_complete"]
     assert not list(McapReader(path).iter_json_messages(topics=[RAW_LIDAR_TOPIC]))
-    compiled = compile_evidence(path, tmp_path / "map.evidence", workers=1)
-    assert compiled["compiler_status"] == "COMPLETE"
-    assert verify(compiled["output"], source=path)["messages"] > 0
-    exported = [row["payload"] for row in query(compiled["output"], topic=EVENT_TOPIC)
+    compiled = Capture.open(path).inspect()
+    assert compiled["scan_status"] == "COMPLETE"
+    assert verify(compiled["source"]["path"], source=path)["messages"] > 0
+    exported = [row["payload"] for row in query(compiled["source"]["path"], topic=EVENT_TOPIC)
                 if row["payload"].get("source_topic") == NAVIGATION_MAP_TOPIC]
     assert exported == [row for _, row in recorded]
 
@@ -327,10 +327,10 @@ def test_actual_l4_grid_has_direct_spawn_parity_and_one_existing_enqueue(tmp_pat
             assert "occupied_cells" not in ticks[-1][0]["expected"]["layers"]["L4"]["local_costmap"]
     assert payloads[0] == payloads[1] and ticks[0] == ticks[1]
     if case == "occupied":
-        compiled = compile_evidence(tmp_path / "process.mcap", tmp_path / "actual-grid.evidence", workers=1)
-        assert compiled["compiler_status"] == "COMPLETE"
-        verify(compiled["output"], source=tmp_path / "process.mcap")
-        exported = [row["payload"]["payload"] for row in query(compiled["output"], topic=EVENT_TOPIC)
+        compiled = Capture.open(tmp_path / "process.mcap").inspect()
+        assert compiled["scan_status"] == "COMPLETE"
+        verify(compiled["source"]["path"], source=tmp_path / "process.mcap")
+        exported = [row["payload"]["payload"] for row in query(compiled["source"]["path"], topic=EVENT_TOPIC)
                     if row["payload"].get("source_topic") == LOCAL_COSTMAP_TOPIC]
         assert exported == [expected]
 

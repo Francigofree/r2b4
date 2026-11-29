@@ -55,15 +55,15 @@ capture-t és nem indít automatikus evidence-feldolgozást.
 Explicit offline feldolgozás a lezárt, konkrét MCAP-hivatkozáson:
 
 ```bash
-./r evi CAPTURE.mcap --output /tmp/EGYEDI_CEL/capture.evidence
-./r evi verify /tmp/EGYEDI_CEL/capture.evidence --source CAPTURE.mcap
-./r diag full /tmp/EGYEDI_CEL/capture.evidence
+./r mcap inspect CAPTURE.mcap
+./r mcap verify CAPTURE.mcap
+./r diag full CAPTURE.mcap
 ```
 
 A canonical replay külön, explicit offline lépés. Nagy FULL capture esetén a
 meglévő checkpointos incident ablakot kell kiválasztani úgy, hogy a teljes
 mérési fázist és az igazolt STOP-ot lefedje. Az offline validator a replay
-eredményét ellenőrzi, és a natív MCAP, EVI, DIAG, skill terminal binding és fázis command-azonosítók alapján
+eredményét ellenőrzi, és a natív MCAP, DIAG, skill terminal binding és fázis command-azonosítók alapján
 állít össze forráshoz kötött eredményt. A Python-return, a capture integrity,
 a replay `MATCH`, a mért navigation/timing-mutatók és a független fizikai siker
 külön verdict. A skill visszatérésekor ezek `PENDING_OFFLINE`, `NOT_RUN`, illetve
@@ -93,7 +93,7 @@ A végleges offline elfogadási riport bemenetei az eredeti, változatlan artifa
 
 ```bash
 python -m tools.navigation_live_validation \
-  --capture CAPTURE.mcap --evidence /tmp/EGYEDI_CEL/capture.evidence \
+  --capture CAPTURE.mcap --evidence CAPTURE.mcap \
   --replay-result /tmp/EGYEDI_CEL/replay.json \
   --skill-result /tmp/EGYEDI_CEL/skill_result.json \
   --diag-results /tmp/EGYEDI_CEL/diag_results.json \

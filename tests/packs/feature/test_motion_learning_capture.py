@@ -65,11 +65,11 @@ def test_live_learning_plan_has_no_motor_effect_and_identical_direct_process_cap
             return outputs, value
 
     outputs, value = asyncio.run(exercise())
-    from tools.mcap_evidence.compiler import compile_evidence
-    from tools.mcap_evidence.query import query
-    from tools.mcap_evidence.verify import verify
+    from tools.mcap.reader import Capture
+    from tools.mcap.query import query
+    from tools.mcap.verify import verify
     for output in outputs:
-        bundle = compile_evidence(output, output.with_suffix(".evidence"), workers=1)["output"]
+        bundle = str(Capture.open(output).root)
         assert verify(bundle, source=output)["messages"] > 0
         rows = list(query(bundle, topic="/r2b4/event", field="payload.value.run_id", limit=10))
         assert [row["payload"]["payload"]["value"] for row in rows] == [value]

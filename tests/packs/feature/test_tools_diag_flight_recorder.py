@@ -10,9 +10,9 @@ import pytest
 from tools.diag.analyzers import execution_chain, motion_performance, navigation
 from tools.diag.context import open_context
 from tools.diag.registry import build_default_registry
-from tools.mcap_evidence.compiler import compile_evidence
-from tools.mcap_evidence.reader import EvidenceViewRow
-from tools.mcap_evidence.verify import verify
+from tools.mcap.reader import Capture
+from tools.mcap.reader import ViewRow
+from tools.mcap.verify import verify
 from v3.mcap_writer import StdlibMcapWriter
 
 
@@ -92,9 +92,9 @@ def test_between_sample_decisions_survive_native_mcap_evi_and_diag(tmp_path):
                            data=json.dumps(finalized).encode())
         writer.finish()
     original = capture.read_bytes()
-    compiled = compile_evidence(capture, tmp_path / "flight.evidence", workers=1)
-    assert verify(compiled["output"], source=capture)["status"] == "PASS"
-    context = open_context(tmp_path, compiled["output"])
+    compiled = Capture.open(capture).inspect()
+    assert verify(compiled["source"]["path"], source=capture)["status"] == "PASS"
+    context = open_context(tmp_path, compiled["source"]["path"])
     assert context.bundle.view_count("layers/L6") == 3  # Nested events never duplicate tick layer views.
     registry = build_default_registry()
     result = registry.run("navigation", context)
@@ -153,7 +153,7 @@ class StreamingBundle:
             if self.blocked:
                 sample["expected"]["layers"]["L12"].update(safety_decision="STOP", left_output=0., right_output=0.)
             payload = sample if view == "ticks" else sample["expected"]["layers"][view.split("/")[1]]
-            yield EvidenceViewRow(view, f"m{tick:06d}", "" if view == "ticks" else "/expected/" + view,
+            yield ViewRow(view, f"m{tick:06d}", "" if view == "ticks" else "/expected/" + view,
                                   "/r2b4/tick", timestamp, tick, payload)
 
 
@@ -214,7 +214,7 @@ def test_execution_chain_streams_and_bounds_diverse_state_chains():
                 payload = _sample(tick, tick)["expected"]["layers"][view.split("/")[1]]
                 if view == "layers/L5":
                     payload["mode"] = f"diverse-{tick}"
-                yield EvidenceViewRow(view, f"m{tick:06d}", "/expected/" + view,
+                yield ViewRow(view, f"m{tick:06d}", "/expected/" + view,
                                       "/r2b4/tick", tick, tick, Payload(payload))
 
     result = execution_chain._cross_layer_flow(SimpleNamespace(bundle=Bundle()))
@@ -236,7 +236,7 @@ def test_invalid_decision_identity_is_explicit_and_examples_are_bounded():
 
         def iter_view(self, view):
             for tick, payload in enumerate(events):
-                yield EvidenceViewRow(view, f"event-{tick}", "", "/r2b4/event", tick, None, payload)
+                yield ViewRow(view, f"event-{tick}", "", "/r2b4/event", tick, None, payload)
 
     decisions = navigation._decision_events(Bundle())
     assert decisions["event_count"] == 24
