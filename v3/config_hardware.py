@@ -429,15 +429,11 @@ def _encoder_runtime_config(
 ) -> NativeEncoderRuntimeConfig:
     encoders = _mapping(hardware.get("encoderek"), "hardware config encoderek")
     count_mode = encoders.get("count_mode")
-    if count_mode != "X1_A_RISING":
-        raise ValueError("hardware config encoderek.count_mode must be X1_A_RISING")
+    if count_mode != "X4_BOTH_EDGES":
+        raise ValueError("hardware config encoderek.count_mode must be X4_BOTH_EDGES")
 
     _positive_int(physics["encoder_impulzus_per_fordulat"], "physics.encoder_impulzus_per_fordulat")
     forward_b_level = physics["encoder_forward_b_level"]
-    debounce_micros = policy["a_debounce_micros"]
-    direction_guard_micros = policy["direction_guard_micros"]
-    direction_change_confirm_edges = policy["direction_change_confirm_edges"]
-    direction_change_confirm_window_micros = policy["direction_change_confirm_window_micros"]
     pull_up = _required_bool(
         encoders.get("input_pull_up"),
         "hardware config encoderek.input_pull_up",
@@ -452,12 +448,6 @@ def _encoder_runtime_config(
                 "hardware config encoderek.invert_bal",
             ),
             pull_up=pull_up,
-            a_debounce_micros=debounce_micros,  # type: ignore[arg-type]
-            direction_guard_micros=direction_guard_micros,  # type: ignore[arg-type]
-            direction_change_confirm_edges=direction_change_confirm_edges,  # type: ignore[arg-type]
-            direction_change_confirm_window_micros=(
-                direction_change_confirm_window_micros  # type: ignore[arg-type]
-            ),
         ),
         right=GpioCounterChannelConfig(
             pin_a=encoders.get("jobb_a_pin"),  # type: ignore[arg-type]
@@ -468,12 +458,6 @@ def _encoder_runtime_config(
                 "hardware config encoderek.invert_jobb",
             ),
             pull_up=pull_up,
-            a_debounce_micros=debounce_micros,  # type: ignore[arg-type]
-            direction_guard_micros=direction_guard_micros,  # type: ignore[arg-type]
-            direction_change_confirm_edges=direction_change_confirm_edges,  # type: ignore[arg-type]
-            direction_change_confirm_window_micros=(
-                direction_change_confirm_window_micros  # type: ignore[arg-type]
-            ),
         ),
         gpio_chip=gpio_chip,
         edge_history_capacity=policy["edge_history_capacity"],

@@ -34,14 +34,6 @@ class GpioCounterChannelConfig:
     forward_b_level: int = 1
     invert: bool = False
     pull_up: bool = False
-    a_debounce_micros: int = 0
-    # Around an A physical edge, B must be stable for this interval.  The
-    # production config uses 50 us; zero preserves the generic X1 primitive.
-    direction_guard_micros: int = 0
-    # A genuine sign reversal must persist for this many A-rising candidates
-    # before it is committed to signed edge history.
-    direction_change_confirm_edges: int = 1
-    direction_change_confirm_window_micros: int = 250_000
 
     def __post_init__(self) -> None:
         _nonnegative_int(self.pin_a, "pin_a")
@@ -56,20 +48,7 @@ class GpioCounterChannelConfig:
             raise ValueError("forward_b_level must be 0 or 1")
         _bool(self.invert, "invert")
         _bool(self.pull_up, "pull_up")
-        _nonnegative_int(self.a_debounce_micros, "a_debounce_micros")
-        _nonnegative_int(self.direction_guard_micros, "direction_guard_micros")
-        confirm_edges = _nonnegative_int(
-            self.direction_change_confirm_edges,
-            "direction_change_confirm_edges",
-        )
-        if not 1 <= confirm_edges <= 8:
-            raise ValueError("direction_change_confirm_edges must be within [1, 8]")
-        confirm_window = _nonnegative_int(
-            self.direction_change_confirm_window_micros,
-            "direction_change_confirm_window_micros",
-        )
-        if confirm_window == 0:
-            raise ValueError("direction_change_confirm_window_micros must be positive")
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,7 +102,6 @@ class GpioAlertCallback(Protocol):
 class GpioCounterBackend(Protocol):
     """Injected lgpio-style operations; the concrete module stays outside V3."""
 
-    RISING_EDGE: int
     BOTH_EDGES: int
     SET_PULL_UP: int
 
@@ -135,13 +113,6 @@ class GpioCounterBackend(Protocol):
         pin: int,
         edge: int,
         flags: int,
-    ) -> object: ...
-
-    def gpio_set_debounce_micros(
-        self,
-        handle: int,
-        pin: int,
-        debounce_micros: int,
     ) -> object: ...
 
     def gpio_read(self, handle: int, pin: int) -> int: ...
@@ -194,19 +165,18 @@ class _CounterState:
     pulse_count: int = 0
     read_errors: int = 0
     invalid_alerts: int = 0
-    initial_level_b: int = 0
+    level_a: int = 0
+    last_event_timestamp_ns: int | None = None
     level_b: int = 0
     edge_history: deque[SignedPulseEdge] | None = None
-    b_history: deque[tuple[int, int]] | None = None
     last_a_timestamp_ns: int | None = None
     last_b_timestamp_ns: int | None = None
     last_b_level: int | None = None
     confirmed_direction: int = 0
     pending_direction: int = 0
-    pending_a_timestamps: list[int] | None = None
     quadrature_rejections: int = 0
-    # Passive parts of the aggregate: repeated B level, ambiguous A/B phase,
-    # and reversal candidates discarded before direction confirmation.
+    # Snapshot-compatible passive counters. No delayed reversal confirmation
+    # or asymmetric phase filtering runs in the X4 decoder.
     b_duplicate_rejections: int = 0
     a_phase_rejections: int = 0
     direction_rejections: int = 0
@@ -237,17 +207,13 @@ class _CounterView:
 
 
 class NativeGpioSignedCounterPair:
-    """Own one GPIO handle and expose two signed pulse-counter views.
+    """Own both A/B edges, with one X4 Gray decoder per wheel.
 
-    Direction is resolved against the *physical* A-edge time, not simply the
-    last B callback delivered by Python.  B transitions are kept in a bounded
-    timestamped history.  The A callback timestamp is moved back by the
-    configured lgpio debounce delay before direction lookup and before it is
-    written to encoder edge history.
-
-    A late B callback whose timestamp belongs at or before an already committed
-    A edge is diagnostic evidence of callback-order ambiguity.  It is rejected
-    and increments ``invalid_alerts`` so the next encoder read fails closed.
+    Every adjacent Gray transition is one signed count, including reversals
+    and bounce (a forward/back transition cancels exactly). Callback times are
+    physical lgpio times; there is no asymmetric debounce or inferred A edge.
+    Lost/duplicate/out-of-order notifications are explicit integrity failures.
+    The Pico PIO replaces this transitional Linux owner at the drive boundary.
     """
 
     __slots__ = (
@@ -286,8 +252,6 @@ class NativeGpioSignedCounterPair:
         self._states = {
             side: _CounterState(
                 edge_history=deque(maxlen=config.edge_history_capacity),
-                b_history=deque(maxlen=config.edge_history_capacity),
-                pending_a_timestamps=[],
                 diagnostic_events=(deque(maxlen=config.diagnostic_event_capacity)
                     if config.diagnostic_event_capacity else None),
             )
@@ -303,19 +267,21 @@ class NativeGpioSignedCounterPair:
         self._handle = self._open_handle()
         try:
             self._initialize()
+            with self._lock:
+                if self._failed:
+                    raise OSError(errno.EIO, "ENCODER_X4_INITIALIZATION_INVALID")
+                self._running = True
         except Exception:
             self._failed = True
             self._closed = True
             self._release_resources(suppress_errors=True)
             raise
-        self._running = True
 
     @staticmethod
     def _validate_backend(backend: GpioCounterBackend) -> None:
         for method_name in (
             "gpiochip_open",
             "gpio_claim_alert",
-            "gpio_set_debounce_micros",
             "gpio_read",
             "callback",
             "gpio_free",
@@ -325,7 +291,7 @@ class NativeGpioSignedCounterPair:
                 raise TypeError(
                     f"backend must provide a callable {method_name} method"
                 )
-        for constant_name in ("RISING_EDGE", "BOTH_EDGES", "SET_PULL_UP"):
+        for constant_name in ("BOTH_EDGES", "SET_PULL_UP"):
             value = getattr(backend, constant_name, None)
             if not isinstance(value, int) or isinstance(value, bool) or value < 0:
                 raise TypeError(
@@ -347,50 +313,22 @@ class NativeGpioSignedCounterPair:
         channels = (("left", self._config.left), ("right", self._config.right))
         for _, channel in channels:
             flags = self._backend.SET_PULL_UP if channel.pull_up else 0
-            for pin, edge in (
-                (channel.pin_a, self._backend.RISING_EDGE),
-                (channel.pin_b, self._backend.BOTH_EDGES),
-            ):
-                self._checked_call(
-                    self._backend.gpio_claim_alert(
-                        self._handle,
-                        pin,
-                        edge,
-                        flags,
-                    ),
-                    f"claim GPIO alert {pin}",
-                )
+            for pin in (channel.pin_a, channel.pin_b):
+                self._checked_call(self._backend.gpio_claim_alert(
+                    self._handle, pin, self._backend.BOTH_EDGES, flags),
+                    f"claim GPIO alert {pin}")
                 self._claimed_pins.append(pin)
-
         for side, channel in channels:
-            if channel.a_debounce_micros:
-                self._checked_call(
-                    self._backend.gpio_set_debounce_micros(
-                        self._handle,
-                        channel.pin_a,
-                        channel.a_debounce_micros,
-                    ),
-                    f"set GPIO debounce {channel.pin_a}",
-                )
-            self._callbacks.append(
-                self._register_callback(
-                    channel.pin_b,
-                    self._backend.BOTH_EDGES,
-                    self._b_handler(side, channel.pin_b),
-                )
-            )
-            with self._lock:
-                initial = self._read_level(channel.pin_b)
-                state = self._states[side]
-                state.initial_level_b = initial
-                state.level_b = initial
-            self._callbacks.append(
-                self._register_callback(
-                    channel.pin_a,
-                    self._backend.RISING_EDGE,
-                    self._a_handler(side, channel),
-                )
-            )
+            # Initialization is performed with motor output disabled. Do not
+            # invent displacement from the initial phase of the encoder.
+            state = self._states[side]
+            state.level_a = self._read_level(channel.pin_a)
+            state.level_b = self._read_level(channel.pin_b)
+            state.last_b_level = state.level_b
+            for name, pin in (("B", channel.pin_b), ("A", channel.pin_a)):
+                self._callbacks.append(self._register_callback(
+                    pin, self._backend.BOTH_EDGES,
+                    self._edge_handler(side, channel, name, pin)))
 
     def _read_level(self, pin: int) -> int:
         level = self._backend.gpio_read(self._handle, pin)
@@ -457,242 +395,71 @@ class NativeGpioSignedCounterPair:
             )
         )
 
-    def _b_handler(
-        self,
-        side: str,
-        expected_pin: int,
+    def _edge_handler(
+        self, side: str, config: GpioCounterChannelConfig,
+        channel: str, pin: int,
     ) -> Callable[[int, int, int, int], None]:
+        # AB bits: A=bit 1, B=bit 0. Positive: 00,01,11,10,00.
+        deltas = (0, 1, -1, 0, -1, 0, 0, 1,
+                  1, 0, 0, -1, 0, -1, 1, 0)
+        polarity = (-1 if config.invert else 1) * (1 if config.forward_b_level else -1)
+
         def handle(chip: int, gpio: int, level: int, tick: int) -> None:
             received_ns = self._callback_receipt_ns()
             with self._lock:
-                if self._closed:
+                if self._closed or self._failed:
                     return
                 state = self._states[side]
                 self._record_callback_delivery(state, tick, received_ns)
-                if (
-                    not self._valid_alert(chip, gpio, expected_pin)
-                    or not isinstance(level, int)
-                    or isinstance(level, bool)
-                    or level not in (0, 1)
-                    or not self._valid_tick(tick)
-                ):
+                if (not self._valid_alert(chip, gpio, pin)
+                        or type(level) is not int or level not in (0, 1)
+                        or not self._valid_tick(tick)):
                     state.invalid_alerts += 1
+                    self._failed, self._running = True, False
                     return
-
-                assert state.b_history is not None
-                # A B transition which belongs at/before an already observed
-                # physical A edge arrived too late to establish that A edge's
-                # direction. This remains a hard ordering diagnostic.
-                if (
-                    state.last_a_timestamp_ns is not None
-                    and tick <= state.last_a_timestamp_ns
-                ):
+                if state.last_event_timestamp_ns is not None and tick <= state.last_event_timestamp_ns:
                     state.invalid_alerts += 1
-                    self._record_event(
-                        state, channel="B", callback_timestamp_ns=tick,
-                        physical_timestamp_ns=tick, level=level, accepted=False,
-                        reason="B_LATE_AFTER_A",
-                    )
-                    return
-                if state.b_history and tick <= state.b_history[-1][0]:
-                    state.invalid_alerts += 1
-                    self._record_event(
-                        state, channel="B", callback_timestamp_ns=tick,
-                        physical_timestamp_ns=tick, level=level, accepted=False,
-                        reason="B_NONMONOTONIC",
-                    )
-                    return
-                if level == state.level_b:
-                    state.quadrature_rejections += 1
-                    state.b_duplicate_rejections += 1
-                    self._record_event(
-                        state, channel="B", callback_timestamp_ns=tick,
-                        physical_timestamp_ns=tick, level=level, accepted=False,
-                        reason="B_DUPLICATE_LEVEL",
-                    )
-                    return
-
-                state.b_history.append((tick, level))
-                state.level_b = level
-                state.last_b_timestamp_ns = tick
-                state.last_b_level = level
-                self._record_event(
-                    state, channel="B", callback_timestamp_ns=tick,
-                    physical_timestamp_ns=tick, level=level, accepted=True,
-                    reason="B_TRANSITION",
-                )
-
-        return handle
-
-    @staticmethod
-    def _b_evidence_at_physical_a(
-        state: _CounterState,
-        physical_tick: int,
-        guard_ns: int,
-    ) -> tuple[int | None, str]:
-        assert state.b_history is not None
-        previous: tuple[int, int] | None = None
-        following: tuple[int, int] | None = None
-        # Accepted B timestamps are strictly increasing. A refers to the
-        # current edge (minus debounce), so its neighbours are at the newest
-        # end of this bounded history. Keep the same bracketing/guard proof
-        # without walking hundreds of old transitions on every A callback.
-        for event in reversed(state.b_history):
-            if event[0] > physical_tick:
-                following = event
-                continue
-            if event[0] == physical_tick:
-                return None, "B_AT_A_TIMESTAMP"
-            previous = event
-            break
-        if guard_ns > 0:
-            if previous is not None and physical_tick - previous[0] <= guard_ns:
-                return None, "B_UNSTABLE_BEFORE_A"
-            if following is not None and following[0] - physical_tick <= guard_ns:
-                return None, "B_UNSTABLE_AFTER_A"
-        return (
-            previous[1] if previous is not None else state.initial_level_b,
-            "B_STABLE_AT_A",
-        )
-
-    @staticmethod
-    def _append_signed_edge(
-        state: _CounterState,
-        timestamp_ns: int,
-        direction: int,
-    ) -> None:
-        assert state.edge_history is not None
-        state.pulse_count += direction
-        state.edge_history.append(SignedPulseEdge(timestamp_ns, state.pulse_count))
-
-    @staticmethod
-    def _reject_pending_direction(state: _CounterState) -> None:
-        assert state.pending_a_timestamps is not None
-        if state.pending_a_timestamps:
-            state.quadrature_rejections += len(state.pending_a_timestamps)
-            state.direction_rejections += len(state.pending_a_timestamps)
-        state.pending_a_timestamps.clear()
-        state.pending_direction = 0
-
-    def _commit_a_direction(
-        self,
-        state: _CounterState,
-        channel: GpioCounterChannelConfig,
-        physical_tick: int,
-        direction: int,
-    ) -> tuple[bool, str]:
-        assert state.pending_a_timestamps is not None
-        confirm_edges = channel.direction_change_confirm_edges
-        if state.confirmed_direction == 0:
-            state.confirmed_direction = direction
-            self._append_signed_edge(state, physical_tick, direction)
-            return True, "A_INITIAL_DIRECTION"
-
-        if direction == state.confirmed_direction:
-            if state.pending_a_timestamps:
-                self._reject_pending_direction(state)
-            self._append_signed_edge(state, physical_tick, direction)
-            return True, "A_CONFIRMED_DIRECTION"
-
-        if confirm_edges == 1:
-            state.direction_change_candidates += 1
-            state.direction_changes_confirmed += 1
-            state.confirmed_direction = direction
-            self._append_signed_edge(state, physical_tick, direction)
-            return True, "A_REVERSAL_CONFIRMED"
-
-        window_ns = channel.direction_change_confirm_window_micros * 1_000
-        if state.pending_direction != direction:
-            self._reject_pending_direction(state)
-        elif (
-            state.pending_a_timestamps
-            and physical_tick - state.pending_a_timestamps[0] > window_ns
-        ):
-            self._reject_pending_direction(state)
-
-        if not state.pending_a_timestamps:
-            state.pending_direction = direction
-        state.pending_a_timestamps.append(physical_tick)
-        state.direction_change_candidates += 1
-
-        if len(state.pending_a_timestamps) < confirm_edges:
-            return False, "A_REVERSAL_PENDING"
-
-        pending = tuple(state.pending_a_timestamps)
-        state.pending_a_timestamps.clear()
-        state.pending_direction = 0
-        state.confirmed_direction = direction
-        state.direction_changes_confirmed += 1
-        for timestamp_ns in pending:
-            self._append_signed_edge(state, timestamp_ns, direction)
-        return True, "A_REVERSAL_CONFIRMED"
-
-    def _a_handler(
-        self,
-        side: str,
-        channel: GpioCounterChannelConfig,
-    ) -> Callable[[int, int, int, int], None]:
-        def handle(chip: int, gpio: int, level: int, tick: int) -> None:
-            received_ns = self._callback_receipt_ns()
-            with self._lock:
-                if not self._running:
-                    return
-                state = self._states[side]
-                self._record_callback_delivery(state, tick, received_ns)
-                if (
-                    not self._valid_alert(chip, gpio, channel.pin_a)
-                    or not isinstance(level, int)
-                    or isinstance(level, bool)
-                    or level != 1
-                    or not self._valid_tick(tick)
-                ):
-                    state.invalid_alerts += 1
-                    return
-
-                # lgpio timestamps a debounced level change after the configured
-                # debounce interval.  Recover the physical A transition time so
-                # B is sampled from the matching quadrature instant.
-                debounce_ns = channel.a_debounce_micros * 1_000
-                # Real lgpio epochs are vastly larger than the debounce delay.
-                # Preserve tiny synthetic test clocks (< debounce_ns) as-is;
-                # live callbacks use the documented debounce correction.
-                physical_tick = tick - debounce_ns if tick >= debounce_ns else tick
-
-                if (
-                    state.last_a_timestamp_ns is not None
-                    and physical_tick <= state.last_a_timestamp_ns
-                ):
-                    state.invalid_alerts += 1
-                    return
-
-                guard_ns = channel.direction_guard_micros * 1_000
-                level_b, evidence_reason = self._b_evidence_at_physical_a(
-                    state, physical_tick, guard_ns
-                )
-                if level_b is None:
-                    state.quadrature_rejections += 1
-                    state.a_phase_rejections += 1
-                    state.last_a_timestamp_ns = physical_tick
-                    self._record_event(
-                        state, channel="A", callback_timestamp_ns=tick,
-                        physical_timestamp_ns=physical_tick, level=1, accepted=False,
-                        reason=evidence_reason,
-                    )
-                    return
-
-                direction = 1 if level_b == channel.forward_b_level else -1
-                if channel.invert:
-                    direction = -direction
-                accepted, reason = self._commit_a_direction(
-                    state, channel, physical_tick, direction
-                )
-                state.last_a_timestamp_ns = physical_tick
-                self._record_event(
-                    state, channel="A", callback_timestamp_ns=tick,
-                    physical_timestamp_ns=physical_tick, level=1, accepted=accepted,
-                    reason=reason, candidate_direction=direction,
-                )
-
+                    self._failed, self._running = True, False
+                    reason = "X4_NONMONOTONIC"
+                    accepted, direction = False, None
+                else:
+                    previous = (state.level_a << 1) | state.level_b
+                    if channel == "A":
+                        state.level_a = level
+                        state.last_a_timestamp_ns = tick
+                    else:
+                        state.level_b = level
+                        state.last_b_level = level
+                        state.last_b_timestamp_ns = tick
+                    current = (state.level_a << 1) | state.level_b
+                    state.last_event_timestamp_ns = tick
+                    delta = deltas[(previous << 2) | current]
+                    accepted = delta != 0
+                    direction = delta * polarity if accepted else None
+                    if not accepted:
+                        # A duplicate callback can indicate a missing opposite
+                        # edge. Never silently certify its count as complete.
+                        state.invalid_alerts += 1
+                        self._failed, self._running = True, False
+                        state.quadrature_rejections += 1
+                        if channel == "B":
+                            state.b_duplicate_rejections += 1
+                        else:
+                            state.a_phase_rejections += 1
+                        reason = "X4_INVALID_TRANSITION"
+                    else:
+                        if state.confirmed_direction and direction != state.confirmed_direction:
+                            state.direction_change_candidates += 1
+                            state.direction_changes_confirmed += 1
+                        state.confirmed_direction = direction
+                        state.pulse_count += direction
+                        assert state.edge_history is not None
+                        state.edge_history.append(SignedPulseEdge(tick, state.pulse_count))
+                        reason = "X4_ACCEPTED"
+                self._record_event(state, channel=channel,
+                    callback_timestamp_ns=tick, physical_timestamp_ns=tick,
+                    level=level, accepted=accepted, reason=reason,
+                    candidate_direction=direction)
         return handle
 
     def _callback_receipt_ns(self) -> int | None:
@@ -757,7 +524,7 @@ class NativeGpioSignedCounterPair:
             )
 
     def check_notification_delivery(self, now_ns: int) -> None:
-        """Detect physical B changes missing from a still-alive notifier.
+        """Detect physical A/B changes missing from a still-alive notifier.
 
         This is device-owner I/O, never a control read or synthetic pulse.
         Quiet, matching pins are legal standstill. An observed contradiction
@@ -768,14 +535,14 @@ class NativeGpioSignedCounterPair:
                 before = self._states[side].last_callback_received_ns
             # Do not hold the callback lock across physical I/O. A callback
             # racing this read invalidates the comparison below.
-            level = self._read_level(channel.pin_b)
+            levels = (self._read_level(channel.pin_a), self._read_level(channel.pin_b))
             with self._lock:
                 state = self._states[side]
                 if (before != state.last_callback_received_ns
                         or (before is not None and now_ns - before < 150_000_000)):
                     state.delivery_mismatch_since_ns = None
                     continue
-                if level == state.level_b and state.delivery_mismatch_since_ns is None:
+                if levels == (state.level_a, state.level_b) and state.delivery_mismatch_since_ns is None:
                     continue
                 if state.delivery_mismatch_since_ns is None:
                     state.delivery_mismatch_since_ns = now_ns
@@ -783,7 +550,7 @@ class NativeGpioSignedCounterPair:
                     raise OSError(errno.EIO,
                         f"ENCODER_NOTIFICATION_DELIVERY_STALLED:{side}:"
                         f"last_callback_ns={before}:mismatch_since_ns={state.delivery_mismatch_since_ns}:"
-                        f"current_b={level}:delivered_b={state.level_b}")
+                        f"current_ab={levels}:delivered_ab={(state.level_a, state.level_b)}")
 
     def _snapshot_locked(self, side: str) -> SignedPulseCounterSnapshot:
         state = self._states[side]
@@ -801,7 +568,7 @@ class NativeGpioSignedCounterPair:
             direction_changes_confirmed=state.direction_changes_confirmed,
             confirmed_direction=state.confirmed_direction,
             pending_direction=state.pending_direction,
-            pending_direction_edges=len(state.pending_a_timestamps or ()),
+            pending_direction_edges=0,
             last_a_timestamp_ns=state.last_a_timestamp_ns,
             last_b_timestamp_ns=state.last_b_timestamp_ns,
             last_b_level=state.last_b_level,

@@ -1,7 +1,7 @@
 {
   "nyomtav_szelesseg_m": 0.3557,
-  "encoder_impulzus_per_fordulat": 663,
-  "lepes_hossz_m": 0.000644429262323014,
+  "encoder_impulzus_per_fordulat": 2652,
+  "lepes_hossz_m": 0.0001611073155807535,
   "lepes_hossz_bal_szorzo": 1.0,
   "lepes_hossz_jobb_szorzo": 1.0,
   "footprint_length_m": 0.36,

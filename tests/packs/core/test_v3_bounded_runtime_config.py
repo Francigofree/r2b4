@@ -61,12 +61,12 @@ def test_loader_rejects_motor_encoder_pin_collision(tmp_path: Path):
     with pytest.raises(ValueError, match='motor and encoder GPIO pins'):
         load_bounded_physical_runtime_config(hardware, PHYSICS_PATH, SPEED_MAP_PATH, _profile(), control_path=CONTROL_PATH)
 
-def test_loader_rejects_non_x1_encoder_count_mode(tmp_path: Path):
+def test_loader_rejects_retired_encoder_count_mode(tmp_path: Path):
 
     def invalidate(payload):
-        payload['encoderek']['count_mode'] = 'X4_BOTH_EDGES'
+        payload['encoderek']['count_mode'] = 'X1_A_RISING'
     hardware = _changed_json(tmp_path, HARDWARE_PATH, invalidate)
-    with pytest.raises(ValueError, match='must be X1_A_RISING'):
+    with pytest.raises(ValueError, match='must be X4_BOTH_EDGES'):
         load_bounded_physical_runtime_config(hardware, PHYSICS_PATH, SPEED_MAP_PATH, _profile(), control_path=CONTROL_PATH)
 
 def test_loader_rejects_duplicate_encoder_calibration_authority(tmp_path):

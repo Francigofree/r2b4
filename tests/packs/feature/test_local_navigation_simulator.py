@@ -10,6 +10,35 @@ from tools.navigation_simulator.experiments import compare,read_suite
 from tools.tuners.r2b4_motion_tuner import resolve_config,PROJECT_ROOT,run_experiment
 
 
+@pytest.mark.parametrize("direction", (-1, 1))
+def test_virtual_x4_first_edge_and_reversal_have_no_confirmation_delay(direction):
+    from v3.contracts import DeviceSample
+    plant = Plant.__new__(Plant)
+    plant.resolved = resolve_config(PROJECT_ROOT, {})
+    plant.now_ns, plant.dt_ns = 1_000_000_000, 20_000_000
+    plant.encoder_edges = {side: dict(pulse=0, timestamp=None, direction=0, confirmed=0)
+                           for side in ("left", "right")}
+    row = DeviceSample("ENCODER", "wheel_velocity", 1, plant.now_ns, ())
+    for side in ("left", "right"):
+        step = getattr(plant.resolved.runtime.sensor_inputs.inputs.encoder_backend, side+"_step_distance_m")
+        setattr(plant, side+"_distance", direction*1.25*step)
+        setattr(plant, side, direction*.1)
+    first = {f.key: f.value for f in plant._encoder_evidence(row).values}
+    assert first["left_confirmed_direction"] == direction
+    edge = first["left_last_accepted_edge_timestamp_ns"]
+    plant.now_ns += plant.dt_ns
+    unchanged = {f.key: f.value for f in plant._encoder_evidence(row).values}
+    assert unchanged["left_last_accepted_edge_timestamp_ns"] == edge
+    for side in ("left", "right"):
+        setattr(plant, side+"_distance", 0.)  # a single count in reverse
+        setattr(plant, side, -direction*.1)
+    reversed_edge = {f.key: f.value for f in plant._encoder_evidence(row).values}
+    for side in ("left", "right"):
+        assert reversed_edge[side+"_confirmed_direction"] == -direction
+        assert reversed_edge[side+"_last_accepted_edge_direction"] == -direction
+        assert reversed_edge[side+"_last_accepted_edge_timestamp_ns"] > edge
+
+
 def test_shutdown_timeout_still_terminates_other_owned_groups_and_closes_logs(monkeypatch):
     import signal
     import subprocess

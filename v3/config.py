@@ -508,7 +508,7 @@ class ConfigResolver:
             resolved_control.world_model, resolved_control.navigation, resolved_control.async_l6)
         motor = _keys({"pwm_backend": "lgpio", **c["motor"]},
                       {"pwm_frequency_hz", "pwm_decay_mode", "pwm_backend"}, "motor")
-        _keys(c["encoder"], {"a_debounce_micros", "direction_guard_micros", "direction_change_confirm_edges", "direction_change_confirm_window_micros", "edge_history_capacity", "diagnostic_event_capacity"}, "encoder")
+        _keys(c["encoder"], {"edge_history_capacity", "diagnostic_event_capacity"}, "encoder")
         _keys(c["imu"], {"operation_mode", "startup_timeout_ns", "startup_poll_interval_ns"}, "imu")
         encoder = _encoder_runtime_config(h, p, gpio_chip=h["gpio_chip"], policy=c["encoder"])
         motor_output = GpioMotorFrameSinkConfig(_motor_channel(h["motorok"],"bal_oldal",motor["pwm_decay_mode"]),

@@ -19,37 +19,18 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from v3.adapters.gpio_counter import (
-    GpioCounterChannelConfig,
-    GpioCounterPairConfig,
     NativeGpioSignedCounterPair,
 )
 
 
 def load_pair(path: Path, gpio_chip: int):
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    enc = raw["encoderek"]
-    common = dict(
-        forward_b_level=int(enc["forward_b_level"]),
-        pull_up=bool(enc["input_pull_up"]),
-        a_debounce_micros=int(enc["a_debounce_micros"]),
-        direction_guard_micros=int(enc.get("direction_guard_micros", 50)),
-        direction_change_confirm_edges=int(enc.get("direction_change_confirm_edges", 3)),
-        direction_change_confirm_window_micros=int(
-            enc.get("direction_change_confirm_window_micros", 250_000)
-        ),
-    )
-    return GpioCounterPairConfig(
-        left=GpioCounterChannelConfig(
-            int(enc["bal_a_pin"]), int(enc["bal_b_pin"]),
-            invert=bool(enc["invert_bal"]), **common,
-        ),
-        right=GpioCounterChannelConfig(
-            int(enc["jobb_a_pin"]), int(enc["jobb_b_pin"]),
-            invert=bool(enc["invert_jobb"]), **common,
-        ),
-        gpio_chip=gpio_chip,
-        diagnostic_event_capacity=16384,
-    )
+    from dataclasses import replace
+    from v3.config import ConfigResolver
+    conf = path.parent
+    resolved = ConfigResolver(path, conf / "fizika.json", conf / "speed_map.json",
+                              conf / "vezerles.json").resolve()
+    config = resolved.runtime.sensor_inputs.inputs.encoder_counter
+    return replace(config, gpio_chip=gpio_chip, diagnostic_event_capacity=16384)
 
 
 def main() -> int:
@@ -69,8 +50,9 @@ def main() -> int:
 
     hardware = Path(args.hardware).resolve()
     config = load_pair(hardware, args.gpio_chip)
-    output = Path(args.output) if args.output else Path("runtime") / (
-        "encoder_ab_probe_" + time.strftime("%Y%m%d_%H%M%S") + ".ndjson"
+    output = Path(args.output) if args.output else PROJECT_ROOT / "tmp" / (
+        "encoder_ab_probe_" + time.strftime("%Y%m%d_%H%M%S")
+        + f"_{time.monotonic_ns()}.ndjson"
     )
     output.parent.mkdir(parents=True, exist_ok=True)
 
@@ -91,7 +73,7 @@ def main() -> int:
     with output.open("w", encoding="utf-8") as handle:
         handle.write(json.dumps({
             "record_type": "header",
-            "schema": "R2B4_ENCODER_AB_PROBE_V1",
+            "schema": "R2B4_ENCODER_AB_PROBE_X4_V2",
             "motor_output_authority": False,
             "hardware": str(hardware),
             "started_monotonic_ns": started,

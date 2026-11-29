@@ -28,6 +28,15 @@ teljes `runtime.nav2_navigation`, planner-only `runtime.nav2_planner=null`,
 nem jelent CPU-izolációt; a konkrét maszkot a policy és a host környezete
 adja. A konfiguráció módosítása nem frissíti egy már futó runtime snapshotját.
 
+2026-11-29-i encoder-változás: kizárólag `X4_BOTH_EDGES`, **2652 X4 count /
+kerékfordulat**, **0,0001611073155807535 m/count**. A `lepes_hossz_m` már ezt az
+X4 egységet jelenti; a resolver nem osztja újra néggyel. Az encoder history
+2048 él, a velocity-fit minimuma 16 count; a fizikai 40–160 ms ablak megmaradt.
+Az X1-specifikus debounce/guard/iránymegerősítő policy megszűnt; X1 live módot
+a resolver elutasít. Régi capture replayje a rögzített méter/countot őrzi.
+Pico-motor-provider még nincs bekötve; az új [mérőfirmware és build](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#22-első-megvalósítási-mérföldkő--x4-és-pico-alapok)
+motor-output nélkül készült, a live motorút egyelőre a fenti RP1 baseline.
+
 ## Fizikai referencia
 
 A forrás a Raspberry Pi/DRV8871 differenciális platformot, RPLIDAR C1-et,

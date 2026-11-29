@@ -340,9 +340,9 @@ def test_encoder_process_preserves_source_time_through_stall_and_crash(tmp_path,
         '    return _gpio.gpiochip_open(chip)\n'
         'def _emit_edges():\n'
         f'    while not Path({str(emit_request)!r}).exists(): time.sleep(.002)\n'
-        f'    _gpio.emit({left.pin_a}, 1, {physical_ns + left.a_debounce_micros*1_000}, '
+        f'    _gpio.emit({left.pin_a}, 1, {physical_ns}, '
         f'chip={inputs.encoder_counter.gpio_chip})\n'
-        f'    _gpio.emit({right.pin_a}, 1, {physical_ns + 2_000_000 + right.a_debounce_micros*1_000}, '
+        f'    _gpio.emit({right.pin_a}, 1, {physical_ns + 2_000_000}, '
         f'chip={inputs.encoder_counter.gpio_chip})\n'
         'def callback(handle, pin, edge, function):\n'
         '    result = _gpio.callback(handle, pin, edge, function)\n'
@@ -391,7 +391,7 @@ def test_encoder_process_preserves_source_time_through_stall_and_crash(tmp_path,
             physical_edge_ns = accepted_edges[f'{side}_last_accepted_edge_timestamp_ns']
             assert getattr(reading.diagnostics, f'{side}_last_a_timestamp_ns') == physical_edge_ns
             assert getattr(reading.diagnostics, f'{side}_last_callback_received_ns') > (
-                physical_edge_ns + channel.a_debounce_micros * 1_000)
+                physical_edge_ns)
         samples = []
         started_ns = time.monotonic_ns()
         for tick in range(50):

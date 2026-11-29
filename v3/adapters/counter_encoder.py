@@ -14,7 +14,7 @@ from .live_encoder import (
     EncoderVelocityReading,
 )
 
-_MAX_ESTIMATION_EDGES = 128
+_MAX_ESTIMATION_EDGES = 512
 _FULL_TRUST_EPSILON = 1e-12
 
 

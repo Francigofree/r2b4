@@ -1,10 +1,12 @@
 # R2B4 fizikai vezérlés — Pico 2 W, LiDAR és AMR refaktorterv
 
-**Státusz:** egységes, priorizált megvalósítási terv, frissítve 2026-11-29-én,
-az `1f038e8` source/config állapotából. Csak tervezés; firmware, source, aktív
-config és normatív contract nem változott. A korábbi Pico-terv műszaki részletei
-ebben a lapban maradnak; a teljes függőségi sorrend a 12., a LiDAR a 18., a
-közös elfogadás a 20. fejezetben található. Nincs külön új roadmap.
+**Státusz:** a refaktor megkezdődött, 2026-11-29. Az első mérföldkő az X4-only
+encoderút, natív Pico hajtásmag és motorletiltott Pico mérőfirmware. A teljes
+Pico motor-provider/USB-integráció még nincs bekötve; L11/L12 production
+ownershipje egyelőre változatlan. Az X1 portolása kikerült a tervből.
+A végrehajtási sorrend a 12., a LiDAR a 18., az elfogadás a 20., a konkrét
+megvalósítás/validáció és build a 22. fejezetben található. Nincs új roadmap.
+
 
 A meglévő Pi 5 mellé **egyetlen Raspberry Pi Pico 2 W** kerül, amely mindkét kerék encoderét, sebességbecslését, feed-forward/PI szabályozását és PWM-kimenetét kezeli. A mérés–szabályozás–PWM belső hurok saját MCU-időalapon, Linux-szolgáltatás nélkül működik. A Pi 5 megtartja a navigációt, a mozgáskorlátokat, a lifecycle-t és a felső szintű mozgásengedélyezést. Fizikai hajtás csak a hostengedély és a Pico helyi engedélyének együttes fennállásával lehet.
 
@@ -15,7 +17,7 @@ Az önállóság érvényes felső szintű engedélyen belüli szabályozást je
 - Egy Pico kezeli együtt a két kereket; közös órából és összetartozó célpárból dolgozik.
 - **RP1-fejlesztési ág nincs.** A jelenlegi output csak az átállás előtti baseline; Pico után nincs automatikus vagy üzemi RP1-fallback. A hajtás integrációs kapuját a LiDAR-driver és teljes adatút korszerűsítése követi, majd közös AMR-elfogadás.
 - A firmware a hivatalos Pico C/C++ SDK-ra épül. PIO és szükség szerint DMA végzi az időzített jelmegfigyelést; RP2350 C-kód a dekódolást, becslést és szabályozást; a dedikált PWM periféria a jelgenerálást.
-- Az első működő változat megtartja az X1 encoder-szemantikát és a jelenlegi szabályozó viselkedését. A gyorsabb helyi ciklus, rövidebb mérési ablak és X4 külön mérési lépcső.
+- Az encoder kizárólag **X4**, mindkét A/B csatorna mindkét élével. X1 driver, X1 firmware-port vagy live fallback nincs. A kerékfordulatonkénti count és a méter/count skála együtt változik; a rögzített régi capture mértékegysége változatlan.
 - A Pi 5 és Pico közti kapcsolat vezetékes USB CDC, kis bináris keretekkel. A rádió az első változatban kikapcsolt.
 - A motorhidak megmaradnak. Pico módban kizárólag a Pico hajthatja a négy motorvezérlő bemenetet; nincs párhuzamos RP1-író vagy automatikus visszaállás.
 - A repository feloldott konfigurációja a paraméterek authorityja. A Pico csak disarmed állapotban kap és ellenőriz hajtásparamétereket.
@@ -26,7 +28,7 @@ Az önállóság érvényes felső szintű engedélyen belüli szabályozást je
 | Terület | Jelenlegi forrás és szerep |
 | --- | --- |
 | Encoder owner | [process_encoder_backend.py](../v3/adapters/process_encoder_backend.py): külön processz, lgpio callbackek, számláló és sebességbecslő |
-| Encoder-szemantika | [gpio_counter.py](../v3/adapters/gpio_counter.py): X1, fizikai élidő, debounce-korrekció, B guard, irányváltás-megerősítés |
+| Encoder-szemantika | [gpio_counter.py](../v3/adapters/gpio_counter.py): X4 Gray-dekódolás mindkét A/B élen, fizikai eseményidő, azonnali irányváltás és latchelt integritáshiba |
 | Sebességbecslés | [counter_encoder.py](../v3/adapters/counter_encoder.py), [live_encoder.py](../v3/adapters/live_encoder.py): RAW count/távolság és külön velocity/trust |
 | L11 | [l11_actuator_control.py](../v3/layers/l11_actuator_control.py): kalibrációs görbék, PI-állapot, kerékenkénti evidence és uncertainty policy |
 | L12 | [l12_safety_final.py](../v3/layers/l12_safety_final.py): final safety, latch és egyetlen normál writer-hívás |
@@ -34,7 +36,17 @@ Az önállóság érvényes felső szintű engedélyen belüli szabályozást je
 | Production wiring | [v3_hardware_runtime.py](../v3_hardware_runtime.py): encoder owner és fizikai input/output összekötése |
 | Konfiguráció | [config.py](../v3/config.py), [CONFIGURATION.md](CONFIGURATION.md): egyszeri, szigorú feloldás a négy canonical configfájlból |
 
-A felderített baseline: bal encoder GPIO23/24, jobb GPIO25/16; motorvezérlő GPIO12/13/18/19; X1 A-rising, bal encoder invertált, jobb motor invertált. A lépéstáv 0,000644429262323014 m, a két geometriai szorzó 1,0. A PWM 8 kHz, a PWM decay policy `brake`; a tiltott final kimenet ettől függetlenül minden bemeneten nulla. Az encoder-publikálás és a V3 tick 20 ms. Encoder-policy: 150 µs A debounce, 50 µs B guard, három ellenirányú él 250 ms ablakban; velocity-fit legalább négy impulzusnyi countkülönbséggel és 40–160 ms ablakban. A velocity bizonytalan/megbízható sávhatára 0,13/0,15 m/s.
+A jelenlegi encoder bekötése bal GPIO23/24, jobb GPIO25/16; a motorvezérlő
+GPIO12/13/18/19 marad. A count mode `X4_BOTH_EDGES`, 2652 count/kerékfordulat,
+0,0001611073155807535 m/count, a két geometriai szorzó 1,0. A bal encoder és a
+jobb motor invertált. A régi 663 A-rising count és 0,000644429262323014 m/count
+csak a történeti mértékegység; a négyszeres count nem négyszeres elmozdulás.
+A PWM 8 kHz, `brake` decay; a tiltott final kimenet minden bemeneten nulla.
+Encoder-publikálás és V3 tick 20 ms. A host velocity-fit legalább 16 count és
+40–160 ms ablak; history 2048 él, a bounded fit legfeljebb 512 élt vizsgál.
+Az X1-specifikus debounce, B guard és háromélű iránymegerősítés megszűnt.
+A velocity uncertainty/trust 0,13/0,15 m/s sávhatára egyelőre megmaradt.
+
 
 Ezek átvételi baseline-ok a [hardver.json](../conf/hardver.json), [fizika.json](../conf/fizika.json), [speed_map.json](../conf/speed_map.json) és [vezerles.json](../conf/vezerles.json) alapján. Nem új tuningajánlások és nem friss fizikai kalibráció.
 
@@ -109,13 +121,30 @@ A LOW bemenet a motor gerjesztésének megszüntetését jelenti, nem pillanatny
 
 A firmware kis, platformfüggetlen C algoritmusmagból és Pico-specifikus PIO/DMA/timer/PWM/USB adapterekből álljon. Ugyanaz az algoritmusmag fusson natív tesztben és a firmware-ben. Új RTOS vagy többmagos keretrendszer nem előfeltétel; az első kiosztás egy bounded, időzített végrehajtás. A második mag később csak mért jitterprobléma miatt válassza le a kommunikációt.
 
-### 6.1 Első migráció
+### 6.1 X4 acquisition, X1 port nélkül
 
-A PIO időzített jelmegfigyelést és időinformációt ad, a helyi C-dekóder tartja fenn az X1 A-rising, debounce, B guard és háromélű irányváltás-megerősítés szabályait. A teljes munka a Picón marad, akkor is, ha a bonyolultabb elfogadási logika C-ben fut. Ez elkerüli, hogy a Linuxról leválasztással egyidejűleg megváltozzon az odometria mértékegysége.
+A hivatalos Pico substep PIO program adja a nyers X4 countot és az utolsó
+átmenet korát. Az átvett 32 utasításos mérőprogramban négyből három illegális
+kétbites ugrás kerékenkénti IRQ-latchbe fut; a negyedik a FIFO-full ággal közös,
+így nem észlelhető. A teljes hibadetektálás motorengedélyezési kapu, lásd a
+22. fejezetet. A C adapter véges FIFO-timeoutot alkalmaz.
+A változtatás és licenc a [vendor eredetjelölésben](../firmware/pico_drive/vendor/UPSTREAM)
+szerepel. Nem vesszük át a példa motor-tesztprogramját vagy blokkoló FIFO-helperét.
 
-Az acquisition PoC-ban rögzítendő a tényleges mintaperiódus/időfelbontás, a legrövidebb megfigyelendő jelállapot és a bounded DMA-tartalék. A jel megfigyelt időpontja és debounce utáni elfogadása külön idő; `lgpio` callback-késleltetést a Pico-időből nem szabad ismét levonni. A ±50 µs guard közelében a kvantálási bizonytalanságot konzervatívan kell kezelni. A history, pending reversal és a kétkerék-snapshot közös, már feldolgozott mérési határhoz tartozzon.
+A Pico mérés egy 32 bites nyers counter körbefordulását signed 64 bites,
+boothoz kötött elmozdulássá bontja ki. Az első fázis nem elmozdulás. A skála
+az új X4 méter/count; nincs count/4 csonkolás, mesterséges X1 vagy interpolált
+raw pozíció. A számláló, a sebesség és a mérési idő külön állapot. Az új
+irány első éle számít, sebessége azonban előző azonos irányú időintervallum
+nélkül még nem minősített. A teljes kétkerék-snapshot atomi.
 
-Az összehasonlító portban megőrzendő a négy kalibrációs görbe, geometria, polarity, integrátor/anti-windup, uncertainty és per-wheel accepted-edge liveness viselkedése. A port először a 20 ms-os helyi szabályozási periódussal hasonlítható a jelenlegi Python implementációhoz. Ez regressziós referencia, nem a végleges firmware minden régi heurisztikájának kötelező befagyasztása. A számlálási, irány- és állapotdöntésekre exact összevetés kell; a numerikus PI/fit eltéréshez előre megadott tolerancia. A meglévő speed map kezdőérték, fizikai érvényességét az új PWM-megvalósítással újra kell ellenőrizni.
+A prototípusban a Pico algoritmusmag count/élidő alapú becslése és dt-alapú
+FF/PI-je natívan tesztelhető. A négy kalibrációs görbe és a polarity/geometria
+átvételekor egyetlen ConfigResolver maradjon a production authority; aktív
+hajtásparaméterezés/USB CONFIG még a következő csomag. A jelenlegi motorletiltott
+image csak az encoder-skálát/polaritást kapja generált fejlécben. Nincs X1
+összehasonlító port. A meglévő speed map új PWM-mel való fizikai érvényessége
+és a helyi szabályozó hangolása továbbra is külön mérés.
 
 ### 6.2 Helyi szabályozás és védelem
 
@@ -133,13 +162,19 @@ Reteszelt hibában a bizonyítottan futó, LOW kimenetet fenntartó safety-ciklu
 etethet WDT-t; a latchelt domainhiba nem indokol végtelen rebootot. Az etetés
 a végrehajtás előrehaladását és biztonságos kimenetét igazolja, nem törli a faultot.
 
-### 6.3 Gyorsítás és későbbi X4
+### 6.3 X4 sebességbecslés és a későbbi gyorsítás
 
 A baseline offload után 1 ms-os helyi szabályozási periódus a fejlesztési cél. Ez nem hardvergarancia: worst-case ciklusidő, jitter, encoder-információkor, PI-stabilitás és leállítás alapján fogadható el. A 20 ms-os V3 célkiadás és kezdeti feedback-frekvencia ettől külön marad. A gyorsabb PI nem jelent új mérést minden ciklusban.
 
-A jelenlegi 0,644429 mm/X1 count mellett az egyciklusos `countkülönbség / dt` sebességkvantuma 20 ms-nál körülbelül 0,0322 m/s, 1 ms-nál 0,6444 m/s. Ezek konfigurációból számolt értékek, nem új hardvermérések. Az 1 kHz-es PI ezért nem alapozható önmagában egyetlen 1 ms-os countablakra. Az élközi idő és a mérés információkora a gyorsítás fő tervezési kérdése.
+A 0,161107 mm/X4 count mellett a `countkülönbség / dt` sebességkvantuma
+20 ms-nál kb. 0,00806 m/s, 1 ms-nál 0,1611 m/s. Az 1 kHz-es PI ezért nem
+alapozható egyetlen 1 ms-os countablakra. A hivatalos PIO count+átmenetkor
+referencia rövidítheti az információkésést; a fázisok egyenetlensége és a jelzaj
+mérendő. A host meglévő 40–160 ms fitje átmenetileg megmarad, a Pico-mag már
+helyi count/élidő becslést használ. Kisebb ablak/gyorsabb PI csak mért követési
+hibával, jitterrel és megállítással fogadható el. X4 már a kiindulás, nem későbbi
+opció; nincs visszaút X1-re.
 
-A 40–160 ms velocity-ablak rövidítése és egy count/élidő alapú hibrid becslő külön algoritmusváltoztatás. A kisebb debounce és reversal-késleltetés csak mért jelminőséggel indokolható. Az X4 substep referencia jó későbbi lehetőség: kerékenként egy SM-ben countot, irányt és utolsó átmenetkort ad, közös 32 utasítással. [R2: hivatalos substep példa](https://github.com/raspberrypi/pico-examples/tree/0d62f75bafc2c8120d3276c3343d1a9195e909e9/pio/quadrature_encoder_substep). Nem helyettesíti a teljes élhistóriát vagy a jelenlegi acceptance policyt. X4 esetén külön count mode és távolságskála kell; egyszerű egész osztás néggyel nem X1-ekvivalencia. Az interpolált pozíció nem írhatja át a RAW elmozdulást.
 
 ## 7 Kapcsolat és kicsi hajtásprotokoll
 
@@ -264,7 +299,7 @@ folytatható, a fizikai release azonban mindkét hardveres kaput megköveteli.
 | Prioritás / csomag | Konkrét eredmény és owning hely | Hol végezhető? | Kilépési feltétel |
 | --- | --- | --- | --- |
 | P0 — baseline és határok | Aktív négy config, source-ref, teljes/hiányos MCAP-készlet, mértékegység- és állapottulajdonos-leltár; 4./17. fejezet contractdeltái; kapcsolási terv és megállási budget | PC, meglévő artifactok; bekötés ellenőrzése motor nélkül | Minden követelmény source/config/evidence vagy explicit nyitott kérdés; nincs RP1-fejlesztési tétel; protokoll és tiltóút reviewelhető |
-| P1 — offline hajtásmag | `firmware/pico_drive/`: natívan fordítható algoritmusmag, X1 összevetés, hivatalos substep alternatíva, parser/állapotgép/időillesztés | PC; kezdeti dependency-letöltés után hálózat nélkül | Count/irány/state exact; fit/PI referencia max. abszolút eltérés `1e-6` azonos egységben, eltérő floating-point buildnél dokumentált tolerancia; faultmátrixban nulla jogosulatlan célalkalmazás |
+| P1 — offline hajtásmag | `firmware/pico_drive/`: natívan fordítható X4 algoritmusmag, hivatalos substep PIO-adaptáció, parser/állapotgép/időillesztés | PC; kezdeti dependency-letöltés után hálózat nélkül | Count/irány/state exact; fit/PI referencia max. abszolút eltérés `1e-6` azonos egységben, eltérő floating-point buildnél dokumentált tolerancia; faultmátrixban nulla jogosulatlan célalkalmazás |
 | P2 — Pico motormentes HIL | PIO/PWM/USB adapter, valódi pinjelek, reset/watchdog/host-kill/flood; meglévő encoder-probe és capture illesztése | Egy Pico + jelgenerátor/logikai analizátor; motorhíd kimenete leválasztva | A 13./20. fejezet terhelési és időzítési feltételei teljesülnek; biztonságos LOW boot/brownout/BOOTSEL; két kerék együtt vizsgálva |
 | P3 — V3 Pico-integráció | Új typed cél/feedback, host L11 egyszerűsítés, L12 permit/STOP, L3 idő/generation, strict config; C magot használó opcionális simulator-sink | PC/ROS és motormentes Pico; külön fizikai kalibráció | `r test release`, célzott packok, teljes V3 replay, régi capture-kompatibilitás, virtuális faultok; fizikai részhez 20. fejezet motor-/fékútgate |
 | P4 — LiDAR-driver és idő | Pinnelt SLAMTEC SDK kis C ABI adapterrel a meglévő LiDAR-owner processzben; C1 azonosítás/mód/health/időforrás; `rplidar_c1.py` live parser kiváltása | PC fixture + motormentes C1 | A 18. fejezet szemantikai/time/coverage A–B kapui; nincs két serial owner vagy újrajátszáskor device-open |
@@ -273,7 +308,7 @@ folytatható, a fizikai release azonban mindkét hardveres kaput megköveteli.
 
 P3 eredménye külön legyen **szoftveresen integrált** és **fizikailag elfogadott**.
 P4 kezdéséhez az előbbi elegendő; a Pico fizikai hibái a LiDAR-cserével nem
-minősülhetnek megoldottnak. Az 1 kHz, X4, EKF-csere és új collision node csak
+minősülhetnek megoldottnak. Az X4 kötelező kiindulás. Az 1 kHz, EKF-csere és új collision node csak
 akkor kerül a kötelező scope-ba, ha a mérés az AMR-célhoz szükségesnek mutatja.
 
 A firmware build/feltöltés motor-output nélkül történjen; aktív menet közben
@@ -308,7 +343,7 @@ Releváns capture esetén a [natív Replayer és közvetlen MCAP-olvasó](MCAP_E
 ## 14 Megvalósítás előtt lezárandó kérdések
 
 - Tényleges encoder-kimeneti jelszint és jelalak, panellehúzások, végleges Pico pinout és táp/USB kialakítás.
-- A PIO/acquisition kiválasztott időfelbontása, garantáltan felismerhető legrövidebb állapot, DMA-tartalék és az X1 policy határeseteinek eredménye.
+- A PIO/acquisition kiválasztott időfelbontása, garantáltan felismerhető legrövidebb állapot, FIFO-tartalék, X4 fázis/zaj/reversal és az IRQ-latch határeseteinek eredménye.
 - Megengedett motor- és hosthiba utáni elmozdulás; ebből a cél-élettartam, watchdog és fizikai tiltóút követelménye.
 - Mért MCU↔host időillesztési uncertainty és a lezárt feedbackre alkalmazható freshness-határ.
 - Az új PWM-mel használható kalibráció és a rövidebb helyi ciklushoz elfogadható PI/becslő hangolás.
@@ -357,7 +392,7 @@ A [gyártói bus-watchdog](https://emanual.robotis.com/docs/en/dxl/x/xl430-w250/
 A Raspberry Pi és TI forrásai a hardver/SDK lehetőségeit támasztják alá; a projekt- és egyetemi források összehasonlítási alapok. A fenti kiosztás, állapotgép, protokoll és timingbudget R2B4-tervezési döntés.
 
 - **[R1] Raspberry Pi:** [Pico 2 W adatlap](https://datasheets.raspberrypi.com/picow/pico-2-w-datasheet.pdf), 2026-11-19-i build. Board pinout, 3,3 V I/O, USB és tápellátás.
-- **[R2] Raspberry Pi:** [quadrature_encoder_substep](https://github.com/raspberrypi/pico-examples/tree/0d62f75bafc2c8120d3276c3343d1a9195e909e9/pio/quadrature_encoder_substep). Helyi count/irány/átmenetkor, egy SM/encoder, 32 utasítás; nem kész R2B4 X1 adapter.
+- **[R2] Raspberry Pi:** [quadrature_encoder_substep](https://github.com/raspberrypi/pico-examples/tree/0d62f75bafc2c8120d3276c3343d1a9195e909e9/pio/quadrature_encoder_substep). Helyi count/irány/átmenetkor, egy SM/encoder, 32 utasítás; a bounded kiolvasás és integritásfelügyelet R2B4-adaptáció.
 - **[R3] Raspberry Pi:** [SDK hardware API](https://www.raspberrypi.com/documentation/pico-sdk/hardware.html); ellenőrzött SDK-ref `079c6f39023649b154152db30f1d781e884879bc`, [PWM](https://github.com/raspberrypi/pico-sdk/blob/079c6f39023649b154152db30f1d781e884879bc/src/rp2_common/hardware_pwm/include/hardware/pwm.h), [timer](https://github.com/raspberrypi/pico-sdk/blob/079c6f39023649b154152db30f1d781e884879bc/src/rp2_common/hardware_timer/include/hardware/timer.h).
 - **[R4] Raspberry Pi:** [watchdog API](https://github.com/raspberrypi/pico-sdk/blob/079c6f39023649b154152db30f1d781e884879bc/src/rp2_common/hardware_watchdog/include/hardware/watchdog.h). Resetfelület; nem teljes motorleállítási garancia.
 - **[R5] Raspberry Pi:** [SDK/TinyUSB CDC példa](https://github.com/raspberrypi/pico-examples/tree/0d62f75bafc2c8120d3276c3343d1a9195e909e9/usb/device/dev_multi_cdc). A saját bounded hajtásprotokollhoz felhasználható USB-példa.
@@ -378,7 +413,7 @@ teszt fejlesztői bizonyíték, nem önmagában production-wiring igazolás.
 | --- | --- |
 | `WheelActuatorController` → [native control composition](../v3/composition/native_control.py) → [L11](../v3/layers/l11_actuator_control.py); `wheel_pi`, speed map és sensor-policy | A host ma ténylegesen FF/PI-t futtat. A Pico céladapterének bevezetésekor ezt kell megszüntetni, nem mellé tenni még egy hurkot. [PWM contract teszt](../tests/packs/core/test_v3_motor_pwm_contract.py) |
 | `FinalSafetyGate.finalize/_lidar_stop` → ugyanaz a composition → `NativeMotorOutputComposition` → `NativeMotorWriter` → `Rp1MotorFrameSink`; `motor.pwm_backend=rp1` | L12 ma normalized duty-t ír, a mozgásvizsgálat nullatesztje is ehhez kötött. A typed sebességcél és az enqueue/apply különválasztása kötelező. [L12 testkörvonal](../tests/packs/feature/test_v3_lidar_body_clearance.py), [writer timing](../tests/packs/feature/test_v3_motor_writer_timing.py) |
-| `ProcessEncoderSource` → [hardver input owner](../v3_hardware_runtime.py) → `lgpio` callback/fit → L3/L11; X1, 20 ms publikálás | A callback-processz a Pico saját acquisitionjával megszűnik. A callback-latency mezők nem nevezhetők át MCU-mérésnek. [Encoder adapter](../v3/adapters/live_encoder.py), [counter](../v3/adapters/counter_encoder.py) |
+| `ProcessEncoderSource` → [hardver input owner](../v3_hardware_runtime.py) → `lgpio` callback/fit → L3/L11; X4, 20 ms publikálás | A callback-processz a Pico saját acquisitionjával megszűnik. A callback-latency mezők nem nevezhetők át MCU-mérésnek. [Encoder adapter](../v3/adapters/live_encoder.py), [counter](../v3/adapters/counter_encoder.py) |
 | `NativeRplidarC1` → `open_native_lidar_port` → [process_lidar_factory](../v3_process_runtime.py) / [ProcessLidarPort](../v3/adapters/process_lidar_port.py) → compact input + raw evidence + SLAM datagram | Saját Python standard 5-byte parser, host receipt alapú pontidő, midpoint scan, processzhatáron már külön raw ág. A driver cserélendő, a meglévő szétválasztás újrahasznosítandó. [Driver](../tests/packs/feature/test_v3_rplidar_c1.py), [process edge](../tests/packs/feature/test_v3_latest_lidar_backend.py) |
 | L3 `_PoseFilter` → [StateEstimator](../v3/layers/l3_state_estimation.py) → completed local odom → [SLAM bridge](../v3/slam_toolbox_bridge.py) → Nav2; `global_backend=slam_toolbox` | Már van egy lokális, ötdimenziós wheel/IMU EKF és külön map–odom alignment; nem hiányzó fúziós rendszert kell nulláról építeni. [EKF/alignment](../tests/packs/feature/test_v3_single_ekf_map_alignment.py) |
 
@@ -592,7 +627,7 @@ frame-szemantikája követendő, a meglévő R2B4 frame-azonosítók megtarthat�
 
 | Megoldás | Újrahasznosítási döntés és indok |
 | --- | --- |
-| Pico SDK + PIO substep + TinyUSB | Elsődleges periféria-/encoder referencia. P1-ben compare a jelenlegi X1 maggal; a hivatalos count+élkor módszer előnyösebb lehet egy saját teljes DMA-eseményframeworknél. Csak a hiányzó X1/health/policy adapter saját kód. |
+| Pico SDK + PIO substep + TinyUSB | Elsődleges periféria-/encoder referencia. A hivatalos count+élkor PIO átvéve; saját kód a bounded kiolvasás, IRQ-health, count-idő becslő és drive-safety mag. Nincs X1-port vagy teljes DMA-eseményframework. |
 | Linorobot2, OpenCR | Meglévő részletes 15. fejezet; friss Linorobot ref lent. Hasznos MCU cél–feedback és motorhatár; teljes firmware/micro-ROS átvételhez nincs igazolt előny a jelenlegi rendszerben. |
 | [`diff_drive_controller`](https://control.ros.org/jazzy/doc/ros2_controllers/diff_drive_controller/doc/userdoc.html) | Bevált wheel-velocity, hardware-feedback, timeout és geometria referencia. Most a teljes controller_manager bevezetése L9/L10/odom duplikációt okozna; ezért nincs ROS2→motor kerülőút. Későbbi teljes stackcsere csak kimutatható fenntartási előnnyel. |
 | [`control_toolbox::Pid`](https://github.com/ros-controls/control_toolbox/blob/master/doc/control_toolbox.md) | dt, saturation és anti-windup referencia. A jelenlegi header ROS/real-time függőségei miatt nem közvetlen Pico dependency; kis PI-mag/adaptáció, ellenőrzött numerikával. A Jazzy és új API-kat nem szabad keverni. |
@@ -687,7 +722,7 @@ ismét ellenőrizve: Pico SDK `079c6f3`, pico-examples `0d62f75`; a 16. fejezet
 teljes commitlinkjei érvényesek. A hivatalos
 [substep leírás](https://github.com/raspberrypi/pico-examples/blob/0d62f75bafc2c8120d3276c3343d1a9195e909e9/pio/quadrature_encoder_substep/README.md)
 count+átmenetkor hibridet, fáziskalibrációt és encoder/SM erőforrást ismertet;
-ez kutatott újrahasznosítási alap, nem X1/drop/health elfogadás. A friss
+ez kutatott újrahasznosítási alap, nem fizikai X4/drop/health elfogadás. A friss
 [Linorobot2 jazzy ref](https://github.com/linorobot/linorobot2_hardware/tree/c8435d51a7154e9e8535d554b1e99a5df86251e3)
 Pico 2 W targetet, 20 ms timeres helyi szabályozást és 200 ms command-timeoutot
 továbbra is tartalmaz. A 15. fejezet régebbi, pinnelt kódelemzése történetileg
@@ -696,8 +731,8 @@ reprodukálható; az új refből sincs R2B4-re igazolt WCET vagy teljes safety g
 A kutatásból választott irány: **gyártói periféria/driver és meglévő ROS
 algoritmus újrahasznosítása; saját kód csak a robothoz kötött kis adapter,
 engedélyezési/időzítési határ és tesztelhető algoritmusmag**. SDK API létezése
-nem hardverteszt. Jelen tervezésben nem történt firmware-build, flash,
-drivertelepítés, friss replay/szimuláció vagy fizikai mérés.
+nem hardverteszt. Az eredeti tervezési kutatás nem fizikai bizonyíték; az azóta elkészült
+fordítás és offline ellenőrzések a 22. fejezetben szerepelnek.
 
 A konkrét fennmaradó bizonyítás: encoder jelszint/jelalak és panelkapcsolás;
 tracking kerék mechanika, buszfeszültség/terhelés és négygörbés kalibráció;
@@ -705,3 +740,83 @@ Pico resetkori LOW/WDT-idő; C1 időforrás/óraillesztés/coverage; külső gro
 truth melletti pontosság és coast-fékút. Ezekhez a 14./20. fejezet mérési kapui
 tartoznak; hiányuk nem akadályozza az offline implementáció előkészítését,
 de fizikai AMR-release nem jelenthető ki nélkülük.
+
+
+## 22 Első megvalósítási mérföldkő — X4 és Pico alapok
+
+**2026-11-29, megvalósítva; nem teljes Pico production-integráció.**
+
+- A jelenlegi [GPIO encoder owner](../v3/adapters/gpio_counter.py) X4-only:
+  mindkét A/B él, Gray-fázissorrend, azonnali signed irányváltás, nyers bounce
+  esetén helyes nettó count. Hibás/dupla/nem monoton értesítés a counter healtht
+  reteszelten letiltja; nem keletkezik kitalált mozgás. A delivery-watchdog
+  mindkét fázist vizsgálja. Az X1 runtime-policy és driverág megszűnt.
+- A három érintett aktív configban count mode/skála/history/fit minimum együtt
+  váltott; a resolver X1-et és a törölt heurisztikamezőket elutasítja. A
+  [motormentes A/B probe](../tools/v3_encoder_ab_probe.py) ugyanebből a resolverből
+  dolgozik. Régi replay-configból csak a már nem futó acquisition-policy mezői
+  maradnak ki; a rögzített count/méter és decision-input nem skálázódik át.
+- A [C hajtásmag](../firmware/pico_drive/src/drive_core.c) tartalmazza az X4 count
+  unwrap/élidő becslőt, páros acquisitiont, négygörbés FF/PI-t, anti-windupot,
+  irányváltási nulla szakaszt, lease/boot/session/epoch/sequence validációt és
+  közös kétkerék-tiltást. Natív build és független egyszerű motorplant-próba van;
+  nem állít teljes régi L11-szemantikai vagy fizikai PI-ekvivalenciát.
+  Új arm-epochban a sequence újraindulhat; visszalépő API-idő és az első,
+  még nem minősített sebességű minta fizikailag lehetetlen countugrása is tilt.
+- A [Pico 2 W mérőimage](../firmware/pico_drive/src/encoder_probe.c) a két PIO
+  X4-számlálót olvassa, eredeti MCU-idővel és boot-idvel. **Nincs ARM/GOAL vagy
+  PWM-kimeneti út**: GP4–GP7 végig LOW, a telemetria `motor_enabled=false`.
+  Ez véges FIFO-várakozással és 50 ms WDT-vel fordított diagnosztikai image,
+  nem a canonical USB hajtásprotokoll. Az előzetes Pico pinout GP0/1 és GP2/3;
+  a Pi GPIO23/24/25/16 bekötését nem nevezi át automatikusan.
+
+A Linux X4 owner konzervatívan hibának veszi az azonos időbélyegű két értesítést;
+a valós lgpio időfelbontás/értesítési sorrend még nincs motormentes méréssel
+igazolva. A teljes kimaradt A/B ciklus pusztán a fázissorrendből nem észlelhető.
+A Pico substep PIO-adaptációban **négyből három** illegális kétbites átmenet
+IRQ-t reteszel. A `11 → 00` átmenet a 31-es címen a FIFO-full ággal közös,
+így nem észlelhető; a telemetria ezt `transition_integrity=partial_3_of_4`
+mezővel jelzi. A `healthy=true` csak az észlelt hibák hiányát jelenti.
+A négy átmenet és a telt FIFO külön HIL-próbája, valamint az alias megszüntetése
+a motorvezérlés engedélyezési kapuja. A mérőimage nem bizonyít teljes
+quadrature-integritást, resetkori LOW-szintet vagy fizikai sebességpontosságot.
+
+Natív és Pico build, új egyedi `tmp/` céllal:
+
+```bash
+cmake -S firmware/pico_drive -B tmp/EGYEDI_PICO/native -DCMAKE_BUILD_TYPE=Debug
+cmake --build tmp/EGYEDI_PICO/native
+ctest --test-dir tmp/EGYEDI_PICO/native --output-on-failure
+python -m tools.pico_drive_config --output tmp/EGYEDI_PICO/config
+PICO_SDK_PATH=/abs/pico-sdk cmake -S firmware/pico_drive -B tmp/EGYEDI_PICO/arm -DR2B4_PICO_FIRMWARE=ON -DR2B4_CONFIG_DIR="$PWD/tmp/EGYEDI_PICO/config"
+cmake --build tmp/EGYEDI_PICO/arm
+```
+
+A Pico SDK/TinyUSB/picotool refeket a [build dependency fájl](../firmware/pico_drive/cmake/dependencies.cmake)
+rögzíti; a configure a helyi SDK/submodule refet ellenőrzi. A cross compiler
+`arm-none-eabi-gcc` és newlib telepített vagy külön kicsomagolt fejlesztői
+függőség; utóbbinál `PICO_TOOLCHAIN_PATH` adható meg. Wireless stack nem kell.
+Az első picotool-letöltés után cache-elt/buildelt tool használható offline.
+A parancsok csak fordítanak, nem töltenek firmware-t és nem nyitnak eszközt.
+
+Offline evidence ebben a munkában: `r test` 18 és `r test release` 28 sikeres;
+X4/config/encoder célzott packok **71**, a Simulator pack **25** sikeres teszttel;
+natív C contract és ASan/UBSan; tényleges
+RP2350/Pico 2 W ELF/UF2 fordítás. A korábbi ROS-smoke eredeti, 528 tickes
+MCAP-ja az új kóddal **MATCH**, `verify-result` PASS. Az eredeti forrás-MCAP
+nem változott. Ez a régi egységek/replay megőrzését bizonyítja, nem új fizikai
+X4-mérést. Artifactok: `tmp/pico_x4_20261129_8AgK/`.
+
+Egy szélesebb opcionális deep pack TTL-tesztje
+(`test_command_issue_follows_staging_and_publication_timing_cannot_refresh_ttl`)
+hibás: ugyanaz a hiba az érintetlen HEAD-ből kiemelt teszttel is reprodukálható.
+A teszt minden `O_CREAT` nyitást késleltet, a publikálás utáni lockfile-nyitást
+is; így a friss cél olvasásáig lejár. A command gateway forrása nem változott,
+ezt az elkülönült baseline-problémát ez a csomag nem javítja.
+
+**Következő konkrét munka:** P1 fennmaradó bináris framing/CRC/config/clock
+mapping és host USB owner; P2 ismert A/B jellel motormentes Pico HIL, majd
+P3 typed cél/feedback és L11/L12/composition integráció. A tényleges PWM-driver
+csak e határon kaphat canonical engedélyt. A jelenlegi motor-provider még a
+befagyasztott RP1 baseline; a Pico még nem hajtja a robotot. Flash, GPIO/
+soros hardvernyitás és fizikai mozgás ebben a munkában nem történt.

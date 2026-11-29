@@ -16,7 +16,7 @@
     "bal_b_pin": 24,
     "jobb_a_pin": 25,
     "jobb_b_pin": 16,
-    "count_mode": "X1_A_RISING",
+    "count_mode": "X4_BOTH_EDGES",
     "input_pull_up": false,
     "invert_bal": true,
     "invert_jobb": false

@@ -1,0 +1,12 @@
+Raspberry Pi pico-examples
+commit 0d62f75bafc2c8120d3276c3343d1a9195e909e9
+https://raw.githubusercontent.com/raspberrypi/pico-examples/0d62f75bafc2c8120d3276c3343d1a9195e909e9/pio/quadrature_encoder_substep/quadrature_encoder_substep.pio
+BSD-3-Clause; see LICENSE.pico-examples.
+Adaptation: invalid-transition JMP replaced by per-SM IRQ WAIT 0 REL.
+Known limitation: only three of four illegal two-bit transitions reach this
+IRQ. Pin state (B,A) 11 -> 00 dispatches to address 31, shared with the normal
+FIFO-full branch. It remains undetected. A full FIFO must not itself raise an
+encoder IRQ. Complete transition-integrity detection is a production-drive gate;
+the current firmware is a motor-disabled measurement image only.
+Initialization accepts the resolved pull-up policy before starting the SM.
+Official blocking helper removed; the probe uses its own bounded FIFO reader.

@@ -268,7 +268,7 @@ class Plant(DifferentialDriveExperiment):
         self.world, self.resolved, self.sender, self.receiver = world, resolved, sender, receiver
         self.relative_odometry = RelativeLidarOdometry(resolved.lidar.matcher)
         self.encoder_edges = {side: dict(pulse=0, timestamp=None, direction=0,
-            confirmed=0, pending_direction=0, pending_count=0) for side in ("left", "right")}
+            confirmed=0) for side in ("left", "right")}
         self.faults, self.delayed = set(), deque(maxlen=24)
         self.delay_s = 0.
         self.latest_lidar = ()
@@ -385,14 +385,11 @@ class Plant(DifferentialDriveExperiment):
             if delta:
                 direction = 1 if delta > 0 else -1
                 state["pulse"] = pulse
-                if state["pending_direction"] != direction:
-                    state["pending_direction"], state["pending_count"] = direction, 0
-                state["pending_count"] += abs(delta)
-                if state["pending_count"] >= getattr(config.encoder_counter, side).direction_change_confirm_edges:
-                    state["confirmed"] = direction
-                    state["direction"] = direction
-                    age_ns = round((distance-pulse*step)/speed*1e9) if speed else 0
-                    state["timestamp"] = self.now_ns-min(self.dt_ns, max(0, age_ns))
+                # X4 has no X1 direction-confirmation delay. Each actual
+                # signed count updates edge liveness, including reversal.
+                state["confirmed"] = state["direction"] = direction
+                age_ns = round((distance-pulse*step)/speed*1e9) if speed else 0
+                state["timestamp"] = self.now_ns-min(self.dt_ns, max(0, age_ns))
             values.update({f"{side}_last_accepted_edge_timestamp_ns": state["timestamp"],
                 f"{side}_last_accepted_edge_direction": state["direction"],
                 f"{side}_confirmed_direction": state["confirmed"],

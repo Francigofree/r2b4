@@ -822,6 +822,13 @@ def _migrate_legacy_resolved_config_snapshot(value: object) -> object:
             # immutable old captures instead of applying the new live tuning.
             migrated.setdefault("continuity_clearance_drop_tolerance_m", 1_000_000.0)
         kind = migrated.get("__type__")
+        if kind == "GpioCounterChannelConfig":
+            # Replay consumes recorded immutable counts/metres, never a GPIO
+            # driver. Retire X1 acquisition policy without rescaling history.
+            for key in ("a_debounce_micros", "direction_guard_micros",
+                        "direction_change_confirm_edges",
+                        "direction_change_confirm_window_micros"):
+                migrated.pop(key, None)
         if kind == "NavigationConfig":
             # These fields did not exist in historical resolved snapshots.
             # Disable the new soft envelope and collapse adaptive EXPLORE goals

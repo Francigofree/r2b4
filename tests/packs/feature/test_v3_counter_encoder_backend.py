@@ -42,35 +42,6 @@ def _sample_values(snapshot) -> dict[str, object]:
     return {field.key: field.value for field in snapshot.samples[0].values}
 
 
-def test_b_history_bracket_preserves_physical_a_direction_and_guard_boundaries():
-    from bisect import bisect_left
-    from collections import deque
-    from random import Random
-    from v3.adapters.gpio_counter import NativeGpioSignedCounterPair, _CounterState
-
-    random = Random(1811)
-    for size in (0, 1, 2, 32, 512):
-        stamps = sorted(random.sample(range(1_000, 100_000), size))
-        events = [(stamp, index % 2) for index, stamp in enumerate(stamps)]
-        state = _CounterState(initial_level_b=1, b_history=deque(events, maxlen=512))
-        queries = {0, 100_001, *random.sample(range(100_001), 100)}
-        queries.update(stamp + delta for stamp in stamps for delta in (-51, -50, -1, 0, 1, 50, 51))
-        for stamp in queries:
-            index = bisect_left(stamps, stamp)
-            for guard in (0, 1, 50):
-                previous = events[index-1] if index else None
-                following = events[index] if index < size else None
-                if following is not None and following[0] == stamp:
-                    expected = None, "B_AT_A_TIMESTAMP"
-                elif guard and previous is not None and stamp-previous[0] <= guard:
-                    expected = None, "B_UNSTABLE_BEFORE_A"
-                elif guard and following is not None and following[0]-stamp <= guard:
-                    expected = None, "B_UNSTABLE_AFTER_A"
-                else:
-                    expected = previous[1] if previous is not None else 1, "B_STABLE_AT_A"
-                assert NativeGpioSignedCounterPair._b_evidence_at_physical_a(state, stamp, guard) == expected
-
-
 def test_production_gpio_omits_raw_trace_without_changing_encoder_evidence(monkeypatch):
     from dataclasses import replace
     from rig import resolved_config
@@ -89,16 +60,12 @@ def test_production_gpio_omits_raw_trace_without_changing_encoder_evidence(monke
         readings = []
         try:
             for cycle in range(100):
-                base = 1_000_000_000 + cycle*1_000_000
-                for phase in range(3):
+                base = 1_000_000_000 + cycle * 1_000_000
+                for phase, (name, level) in enumerate((("pin_b", 1), ("pin_a", 1), ("pin_b", 0), ("pin_a", 0))):
+                    stamp = base + phase * 200_000
+                    clock[0] = stamp
                     for channel in (config.left, config.right):
-                        forward = channel.forward_b_level ^ int(channel.invert)
-                        stamp = base + (250_000+channel.a_debounce_micros*1_000
-                            if phase == 1 else phase*250_000)
-                        clock[0] = stamp
-                        gpio.emit(channel.pin_a if phase == 1 else channel.pin_b,
-                            1 if phase == 1 else forward if phase == 0 else 1-forward,
-                            stamp, chip=config.gpio_chip)
+                        gpio.emit(getattr(channel, name), level, stamp, chip=config.gpio_chip)
                 if cycle % 5 == 4:
                     readings.append(backend.read(TickContext(cycle, clock[0])))
             snapshot = pair.snapshot_pair(TickContext(100, clock[0]))
@@ -177,7 +144,7 @@ def test_signed_delta_uses_the_same_read_api_baseline_and_tick_time():
         source.read(TickContext(0, clock_ns[0]))
         channel = inputs.encoder_counter.left
         physical_ns = 1_020_000_000
-        event_ns = physical_ns + channel.a_debounce_micros * 1_000
+        event_ns = physical_ns
         clock_ns[0] = 1_070_000_000
         gpio.emit(channel.pin_a, 1, event_ns, chip=inputs.encoder_counter.gpio_chip)
         values = _sample_values(source.read(TickContext(1, clock_ns[0])))
@@ -369,7 +336,7 @@ def test_production_velocity_range_preserves_accuracy_and_small_pi_output_error(
         ) for pulse in range(1, int((times[-1] - times[0]) / period_ns) + 2))
         values = []
         for now_ns in times:
-            history = tuple(edge for edge in edges if edge.timestamp_ns <= now_ns)[-128:]
+            history = tuple(edge for edge in edges if edge.timestamp_ns <= now_ns)[-512:]
             values.append(SignedPulseCounterSnapshot(history[-1].pulse_count if history else 0,
                                                      edge_history=history, confirmed_direction=sign))
         snapshots[side] = tuple(values)
@@ -417,7 +384,7 @@ def test_velocity_repair_preserves_scalar_process_mailbox_observation_semantics(
     from v3.adapters.process_encoder_backend import ProcessEncoderBackend, _EncoderMailbox
 
     inputs = resolved_config().runtime.sensor_inputs.inputs
-    burst = tuple(SignedPulseEdge(1_015_000_000 + pulse * 250_000, pulse + 1) for pulse in range(5))
+    burst = tuple(SignedPulseEdge(1_015_000_000 + pulse * 50_000, pulse + 1) for pulse in range(5))
     qualified = burst + tuple(SignedPulseEdge(1_025_000_000 + pulse * 10_000_000, pulse + 6) for pulse in range(9))
     left = (_snapshot(0), _snapshot(5, edge_history=burst), _snapshot(14, edge_history=qualified))
     right = tuple(_snapshot(-value.pulse_count, edge_history=tuple(
@@ -475,84 +442,6 @@ def test_velocity_repair_preserves_scalar_process_mailbox_observation_semantics(
             assert held.samples == actual.samples
         finally:
             mailbox._lock.release()
-
-
-@pytest.mark.parametrize('phase_offset_ns', (-25_000, 0, 25_000))
-def test_quadrature_rejection_parts_preserve_physical_edges_and_scalar_transport(phase_offset_ns):
-    import multiprocessing
-    from dataclasses import replace
-    from v3.adapters.gpio_counter import (
-        GpioCounterChannelConfig, GpioCounterPairConfig, NativeGpioSignedCounterPair,
-    )
-    from v3.adapters.process_encoder_backend import _EncoderMailbox, _MAILBOX_BYTES
-    from v3_test_fixtures import FakeGpio
-
-    config = GpioCounterPairConfig(
-        GpioCounterChannelConfig(1, 2, direction_guard_micros=50, direction_change_confirm_edges=3),
-        GpioCounterChannelConfig(3, 4, direction_guard_micros=50, direction_change_confirm_edges=3),
-    )
-    gpio, clean_gpio = FakeGpio(), FakeGpio()
-    pair = NativeGpioSignedCounterPair(gpio, config)
-    clean = NativeGpioSignedCounterPair(clean_gpio, config)
-    backend = NativeCounterEncoderBackend(pair.left_counter, pair.right_counter, _config(),
-                                         snapshot_pair=pair.snapshot_pair)
-    clean_backend = NativeCounterEncoderBackend(clean.left_counter, clean.right_counter, _config(),
-                                               snapshot_pair=clean.snapshot_pair)
-    try:
-        baseline = TickContext(0, 990_000_000)
-        backend.read(baseline)
-        clean_backend.read(baseline)
-        for channel in (config.left, config.right):
-            # Both streams contain exactly the same three physical signed
-            # edges. Extra callbacks in one stream exercise the three passive
-            # rejection categories, including a rejected reversal candidate.
-            for timestamp in (1_000_000_000, 1_005_000_000, 1_006_000_000):
-                clean_gpio.emit(channel.pin_a, 1, timestamp, chip=0)
-            gpio.emit(channel.pin_a, 1, 1_000_000_000, chip=0)
-            gpio.emit(channel.pin_b, 0, 1_000_100_000, chip=0)  # Duplicate B level.
-            physical_a_ns = 1_001_000_000
-            # A's debounced callback can arrive after this B transition even
-            # when the physical A edge preceded it by less than the guard.
-            gpio.emit(channel.pin_b, 1, physical_a_ns + phase_offset_ns, chip=0)
-            gpio.emit(channel.pin_a, 1, physical_a_ns, chip=0)
-            gpio.emit(channel.pin_a, 1, 1_002_000_000, chip=0)
-            gpio.emit(channel.pin_a, 1, 1_003_000_000, chip=0)
-            gpio.emit(channel.pin_b, 0, 1_004_000_000, chip=0)
-            gpio.emit(channel.pin_a, 1, 1_005_000_000, chip=0)
-            gpio.emit(channel.pin_a, 1, 1_006_000_000, chip=0)
-
-        context = TickContext(1, 1_020_000_000)
-        original = clean.snapshot_pair(context)
-        observed = pair.snapshot_pair(context)
-        for actual, expected in ((observed.left, original.left), (observed.right, original.right)):
-            assert actual.edge_history == expected.edge_history
-            assert actual.pulse_count == expected.pulse_count == -3
-            assert actual.invalid_alerts == expected.invalid_alerts == 0
-            assert (actual.b_duplicate_rejections, actual.a_phase_rejections, actual.direction_rejections) == (1, 1, 2)
-            assert actual.quadrature_rejections == sum((
-                actual.b_duplicate_rejections, actual.a_phase_rejections, actual.direction_rejections)) == 4
-
-        reading = backend.read(context)
-        ideal = clean_backend.read(context)
-        assert replace(reading, diagnostics=None) == replace(ideal, diagnostics=None)
-        assert reading.diagnostics.raw_left_distance_m == ideal.diagnostics.raw_left_distance_m
-        assert reading.diagnostics.raw_right_distance_m == ideal.diagnostics.raw_right_distance_m
-        mailbox = _EncoderMailbox(multiprocessing.get_context('spawn'))
-        assert mailbox.publish(('reading', reading))
-        assert 0 < mailbox._size.value < _MAILBOX_BYTES
-        revision, message = mailbox.latest(0)
-        assert revision == 1 and message == ('reading', reading)
-        source = NativeEncoderSource(type('Reading', (), {'read': lambda self, _: message[1]})(),
-                                     NativeEncoderConfig('ENC', .5))
-        values = _sample_values(source.read(TickContext(11, 1_021_000_000)))
-        for side in ('left', 'right'):
-            assert [getattr(reading.diagnostics, f'{side}_{part}_rejections') for part in
-                    ('b_duplicate', 'a_phase', 'direction')] == [1, 1, 2]
-        assert all(isinstance(value, (str, int, float, bool, type(None))) for value in values.values())
-        assert 'edge_history' not in values
-    finally:
-        pair.close()
-        clean.close()
 
 
 def test_legacy_encoder_diagnostics_decode_without_rejection_parts():
