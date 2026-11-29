@@ -61,8 +61,7 @@ def _query(root: Path, value: Mapping[str, object]) -> object:
     args = _strict_args(value, allowed)
     evidence = args.pop("evidence", "latest")
     path = resolve_evidence(root, evidence)
-    # Verify the MCAP snapshot before source reading. Full source verification
-    # remains available through DIAG when that stronger scope is needed.
+    # Verify the original MCAP before reading; no exported index is trusted.
     capture = Capture.open(path)
     limit = args.get("limit", 20)
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:

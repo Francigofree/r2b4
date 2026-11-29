@@ -56,6 +56,9 @@ def test_direct_query_preserves_payload_bytes_fields_and_lineage(tmp_path):
     assert len(list(query(recording, start_ns=2**63, end_ns=2**63+1))) == 2
     assert list(query(recording, field='/points/999/2'))
     assert not list(query(recording, field='/points/9999/2'))
+    reopened = Capture.open(source)
+    assert [row.as_dict() for row in recording.iter_view("ticks")] == [row.as_dict() for row in reopened.iter_view("ticks")]
+    assert list(query(recording)) == list(query(reopened))
     assert source.read_bytes() == before
     assert set(tmp_path.iterdir()) == {source}
 
@@ -99,13 +102,11 @@ def test_missing_framing_unknown_records_and_malformed_message(tmp_path):
     assert any(row['reason']=='MALFORMED_RECORD' for row in integrity['issues'])
 
 
-@pytest.mark.parametrize('mutation', ['append', 'replace', 'payload'])
+@pytest.mark.parametrize('mutation', ['replace', 'payload'])
 def test_source_changes_invalidate_existing_locators(tmp_path, mutation):
     source = capture(tmp_path / 'input.mcap')
     recording = Capture.open(source)
-    if mutation == 'append':
-        with source.open('ab') as stream: stream.write(b'later')
-    elif mutation == 'replace':
+    if mutation == 'replace':
         replacement = capture(tmp_path / 'replacement.mcap')
         replacement.replace(source)
     else:
@@ -271,3 +272,41 @@ def test_compressed_chunk_lineage_and_decoder_failure(tmp_path):
         assert partial['scan_status'] == 'PARTIAL' and partial['messages'] == 1
         verify(source, source=source)
         assert any(row['reason']=='MALFORMED_RECORD' for row in Capture.open(source).integrity['issues'])
+
+
+def test_append_keeps_verified_prefix_and_does_not_add_later_messages(tmp_path):
+    source = capture(tmp_path / 'input.mcap')
+    recording = Capture.open(source)
+    original = list(query(recording))
+    size = source.stat().st_size
+    with source.open('ab') as stream:
+        stream.write(b'later bytes')
+    assert list(query(recording)) == original
+    checked = verify(recording, source=source)
+    assert checked['status'] == 'PASS' and checked['source_changed_since_snapshot']
+    assert checked['source_size_now'] > size
+    assert recording.summary['source']['snapshot_size'] == size
+    reopened = Capture.open(source)
+    assert reopened.summary['scan_status'] == 'PARTIAL'
+    assert reopened.summary['source']['snapshot_size'] > size
+
+
+def test_growth_during_scan_is_a_fixed_eof_snapshot(tmp_path, monkeypatch):
+    source = capture(tmp_path / 'input.mcap')
+    before = source.stat().st_size
+    real_content = Scanner.content
+    grown = False
+    def content(scanner, *args, **kwargs):
+        nonlocal grown
+        if not grown:
+            with source.open('ab') as stream:
+                stream.write(b'not in the starting snapshot')
+            grown = True
+        return real_content(scanner, *args, **kwargs)
+    monkeypatch.setattr(Scanner, 'content', content)
+    recording = Capture.open(source)
+    assert recording.summary['scan_status'] == 'COMPLETE'
+    assert recording.summary['source']['snapshot_size'] == before
+    assert recording.integrity['source_changed_since_snapshot']
+    assert recording.integrity['source_size_after_scan'] > before
+    assert recording.message_count() == len(list(query(recording))) == 5

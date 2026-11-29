@@ -106,7 +106,7 @@ def test_sampled_recorded_mcap_evi_is_context_not_counterfactual_inputs(tmp_path
     hub.close()
     capture = consumer.finish().path
     compiled = Capture.open(capture).inspect()
-    observed = tuner.read_recording(capture, tuner.PROJECT_ROOT, compiled["source"]["path"])
+    observed = tuner.read_recording(capture, tuner.PROJECT_ROOT)
     assert observed["replay"]["status"] == "NOT_ELIGIBLE_BEHAVIOR_LOG"
     assert observed["observed_diagnostics"]["verification"]["source_checked"]
     assert observed["capture_integrity"]["complete"] == "true"
@@ -118,7 +118,7 @@ def test_sampled_recorded_mcap_evi_is_context_not_counterfactual_inputs(tmp_path
     assert len(suite["train"]) == len(suite["holdout"]) == 1
     assert "no physical counterfactual" in lineage["scope"]
     original = capture.read_bytes()
-    assert tuner.main(["--capture", str(capture), "--evidence", str(compiled["source"]["path"]),
+    assert tuner.main(["--capture", str(capture),
         "--scenarios", str(path), "--variants", "1", "--budget-s", "120", "--output", str(tmp_path / "auto")]) == 0
     result = json.loads((tmp_path / "auto" / "autotune.json").read_text())
     assert result["source_recording"]["capture_sha256"] == observed["capture_sha256"]

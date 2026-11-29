@@ -15,7 +15,7 @@ Nem jár automatikus tuninggal, configtelepítéssel vagy új robotmozgással.
 ```
 
 A konkrét capture/output azonosítóit a tényleges fájlokra kell cserélni.
-A [olvasó](MCAP_EVIDENCE.md) az eredeti source-byte/mező lineage-et őrzi,
+Az [olvasó](MCAP_EVIDENCE.md) az eredeti source-byte/mező lineage-et őrzi,
 a [DIAG](DIAG.md) a rögzített döntési mechanizmust és mért kapcsolatot vizsgálja.
 A hiányos capture, a szoftverben elutasított terv és a fizikai elakadás nem ugyanaz.
 

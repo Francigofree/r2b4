@@ -54,8 +54,8 @@ class FrameMotion:
     """
 
     def __init__(self):
-        self.prmcap_checkous = None
-        self.prmcap_checkous_meta = None
+        self.previous = None
+        self.previous_meta = None
         self.observations = 0
         self.streak = 0
         self.max_changed_pixels = 0
@@ -68,17 +68,17 @@ class FrameMotion:
 
         current_meta = (metadata.owner_generation, metadata.calibration_id,
                         metadata.source_sequence, metadata.measurement_monotonic_ns)
-        if self.prmcap_checkous_meta is not None:
-            old_generation, old_calibration, old_seq, old_ns = self.prmcap_checkous_meta
+        if self.previous_meta is not None:
+            old_generation, old_calibration, old_seq, old_ns = self.previous_meta
             if (current_meta[0] != old_generation or current_meta[1] != old_calibration):
-                self.prmcap_checkous = None
+                self.previous = None
                 self.streak = 0
                 self.observations = 0
             elif current_meta[2] <= old_seq or current_meta[3] <= old_ns:
                 raise RuntimeError("DUPLICATE_OR_REORDERED_CAMERA_FRAME")
-        prev = self.prmcap_checkous
-        self.prmcap_checkous = frame
-        self.prmcap_checkous_meta = current_meta
+        prev = self.previous
+        self.previous = frame
+        self.previous_meta = current_meta
         self.observations += 1
         if prev is None:
             return False
@@ -130,11 +130,11 @@ def _valid_runtime(status, *, require_idle=True):
         raise RuntimeError("V3_NOT_READY")
     if require_idle and status.get("enabled") is True:
         raise RuntimeError("V3_MOTORS_NOT_IDLE")
-    health = {r.get("dmcap_checkce_id"): r.get("state")
+    health = {r.get("device_id"): r.get("state")
               for r in status.get("source_health", []) if isinstance(r, dict)}
-    for dmcap_checkce in ("WHEEL_ENCODERS", "BNO055_IMU", "RPLIDAR_C1"):
-        if health.get(dmcap_checkce) != "OK":
-            raise RuntimeError("V3_SENSOR_NOT_OK:" + dmcap_checkce)
+    for device in ("WHEEL_ENCODERS", "BNO055_IMU", "RPLIDAR_C1"):
+        if health.get(device) != "OK":
+            raise RuntimeError("V3_SENSOR_NOT_OK:" + device)
     safety = status.get("safety_decision")
     if safety == "FAULT":
         raise RuntimeError("V3_SAFETY_FAULT")
@@ -178,7 +178,7 @@ def _mcap_after_shutdown(capture_path, root):
 
     source = Path(capture_path).absolute()
     allowed = (Path(root).resolve() / "runtime" / "captures").resolve()
-    if not source.is_relative_to(allowed) or source.suffix != ".mcap" or not source.is_file():
+    if not source.resolve().is_relative_to(allowed) or source.suffix != ".mcap" or not source.is_file():
         raise RuntimeError("MCAP_CAPTURE_PATH_NOT_VALID")
     capture = Capture.open(source)
     return {"path": str(source), "scan_status": capture.summary["scan_status"],
@@ -278,7 +278,7 @@ async def run(robot):
                     asyncio.to_thread(_speak_synchronously, robot.root),
                     timeout=min(SPEECH_BUDGET_S, remaining),
                 )
-                # A report is mcap_checkdence, not a substitute for audio.
+                # A report is evidence, not a substitute for audio.
                 try:
                     await asyncio.wait_for(robot.call("hri.report", text=SPEECH), timeout=1.0)
                 except Exception:

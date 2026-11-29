@@ -53,11 +53,12 @@ a menetsort, leállít és nem próbálja újra.
 A mozgás, felügyelet és capture-életciklus kizárólag SDK-műveleteket használ.
 A health-szűrés a meglévő canonical kritikus eszközlistát fogyasztja.
 A részletes encoderadat az SDK-státuszból nem olvasható, ezért a **már
-leállított futás** kiértékelése a meglévő offline közvetlen MCAP-olvasó,
+leállított futás** kiértékelése a közvetlen offline MCAP-olvasó,
 ellenőrzött query és native Replayer API-kat használja. A captured config
 és kalibráció az authority; az elemzés nem nyit hardvert és nem ad commandot.
-Az evidence bundle, `result.json` és `replay.json` egyedi
-`/tmp/r2b4-slow-test-*` könyvtárban keletkezik; útvonala az eredményben szerepel.
+A `result.json` és `replay.json` egyedi projektbeli
+`tmp/r2b4-slow-test-*` könyvtárban keletkezik; útvonala az eredményben szerepel.
+Köztes evidence bundle nem készül.
 
 - `PASS`: teljes, ellenőrzött raw/replay capture; három megvalósult canonical
   mozgásreferencia (legalább 0,5 s szakaszonként) és

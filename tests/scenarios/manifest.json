@@ -33,8 +33,8 @@
       "contract": "Nav2 NAVIGATE and RoomCruise preserve canonical safety, expire stale velocity and replay without local mapping/planning."
     },
     {
-      "id": "tests/packs/deep/test_mcap_evidence.py::test_process_determinism_full_lidar_and_indexed_query",
-      "contract": "MCAP evidence preserves deterministic full-LiDAR data and indexed query lineage."
+      "id": "tests/packs/deep/test_mcap_evidence.py::test_direct_query_preserves_payload_bytes_fields_and_lineage",
+      "contract": "MCAP evidence preserves deterministic full-LiDAR bytes, direct query and normalized source lineage."
     },
     {
       "id": "tests/packs/feature/test_temporal_host_boundaries.py::test_turn_revocation_and_fresh_host_admission",

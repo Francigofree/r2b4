@@ -24,12 +24,14 @@ python3 -m tools.mcap --help
 A forrás elhagyásakor vagy `latest` esetén a CLI és a DIAG a
 `runtime/captures/*.mcap` legutóbb módosított valódi, nem symlink fájlját választja;
 azonos mtime esetén a fájlnév dönt. Aktív `.partial` fájl nincs az automatikus
-választásban. Sérült, már nem változó fájl explicit úttal vizsgálható.
+választásban. Sérült vagy növekvő fájl explicit úttal, az induláskor rögzített EOF-ig vizsgálható.
 
 Az agent/host felület: `mcap.summary/query/source_message`, `diag.list/run`,
 `replay.run`, `evidence.feedback`. Az `evidence` paraméter MCAP-fájlt jelent.
 A korábbi `evi.compile` és `r evi` megszűnt: a fordítási lépést el kell hagyni,
-a korábbi bundle-path helyett az eredeti MCAP útját kell megadni. Korábbi lokális
+a korábbi bundle-path helyett az eredeti MCAP útját kell megadni. A navigációs
+validáció és a tanulási live feedback egyetlen `capture`-ből is elvégezhető;
+az opcionális `evidence` másik MCAP esetén is hash-egyezést követel. Korábbi lokális
 artifactot a refaktor nem töröl és nem ír át. A megosztható önálló artifact maga az MCAP.
 
 ## Megőrzött funkciók és adatjelentés
@@ -59,9 +61,11 @@ futásnyi payloadlista. Az első megnyitás teljes scan; a nézetek később a l
 alapján olvasnak. A scan és az elemzés offline feladat, nem kerül a control islandre.
 
 A query forrássorrendű. A nézetek sorrendje `(log_time_ns, message_id, source_pointer)`;
-a fizikai mérési idő és a publish/log idő külön marad. A forrás stat identityje,
-teljes hash-e és az olvasott payload hash-e védi a lokátorokat: megváltozott fájlt
-újra kell nyitni, korábbi ellenőrzés nem vihető át rá.
+a fizikai mérési idő és a publish/log idő külön marad. A forrás file identityje,
+snapshot-prefix hash-e és az olvasott payload hash-e védi a lokátorokat. Hozzáfűzés
+megengedett, ha az eredeti prefix változatlan: a későbbi bájtok kimaradnak, a
+`source_changed_since_snapshot` és `source_size_now` jelzi a változást. Prefix
+módosítása, rövidülés vagy filecsere hibát ad; új teljes scope-hoz új megnyitás kell.
 
 A `scan_status=COMPLETE/PARTIAL` a strukturális feldolgozás állapota.
 A `verification.status=PASS` a rögzített MCAP snapshot és a biztonságosan olvasható

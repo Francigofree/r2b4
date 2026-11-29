@@ -28,7 +28,7 @@ CAMERA = {"camera_state": "ON", "measurement_monotonic_ns": 1_010_000_000,
 EVENT = {"kind": "qualified_presence", "sequence": 1, "event_id": "original-observer:1",
          "observer": "original-observer", "measurement_monotonic_ns": 1_020_000_000,
          "source_sequence": 37, "source_frame_sequence": 41, "owner_generation": "recorded-owner-7",
-         "revision": "detector-revision-2", "lineage": {"message_id": "original-evi-message-8"}}
+         "revision": "detector-revision-2", "lineage": {"message_id": "original-message-8"}}
 # These expectations are experiment data established before program generation.
 # They are supplied only to the independent trial owner, not to the skill SDK.
 EXPECTED_REPORTS = ["person frame:41"]

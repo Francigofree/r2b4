@@ -442,7 +442,8 @@ Capture/evidence hiány nem software divergence. Software divergence csak elegen
 ### 11.3 Explicit offline MCAP-olvasás
 
 A runtime és az operator lifecycle a capture finalizálásával lezárul. Nincs
-automatikus evidence-feldolgozás vagy supervisor. A developer explicit `r mcap`
+automatikus evidence-feldolgozás, supervisor vagy RobotInterface evidence capability.
+A developer explicit `r mcap`
 vagy `r diag` paranccsal dolgozik az eredeti MCAP-on a `tools/mcap` közös
 olvasóján keresztül. Production és canonical replay nem importálhatja ezt a csomagot.
 

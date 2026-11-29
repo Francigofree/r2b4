@@ -447,7 +447,7 @@ def build_learning_tools(project_root: Path, *, interface=None, event_sink=None)
             "capture": {"mode": "full", "tick_sample_hz": DEFAULT_CAPTURE_HZ, "learning_events": True,
                 "exact_replay": "Use a separate full 50 Hz capture when exact native replay is required."},
             "stop_policy": "Canonical STOP on completion, timeout, cancellation, safety/health/timing fault or process death; no automatic retry.",
-            "measurement": "Compile the original MCAP explicitly; run motion_performance; compare paired environments and preserved run/source identity.",
+            "measurement": "Inspect the original MCAP directly; run motion_performance; compare paired environments and preserved run/source identity.",
             "scope": "Reviewable canonical target experiment. Target displacement is not travelled path length or guaranteed physical displacement; steering, detours and stopping affect actual motion. The referenced original skill is not executed."}
         emit("learning_live_approval_requested", {key: result[key] for key in ("skill", "source_hash", "status", "approval_question", "proposal")})
         return result
@@ -463,6 +463,7 @@ def build_learning_tools(project_root: Path, *, interface=None, event_sink=None)
             raise ValueError("unknown learning.live_feedback arguments")
         if not isinstance(args.get("run_id"), str) or not args["run_id"] or not isinstance(args.get("source_hash"), str):
             raise ValueError("live feedback requires expected run_id and source_hash")
+        args.setdefault("evidence", args.get("capture"))
         feedback = collect_evidence_feedback(root, evidence=args["evidence"], capture=args["capture"],
             analyzers=("evidence_health", "safety", "motion_performance"), replay_result=args.get("replay_result"),
             binding={key: args[key] for key in ("run_id", "source_hash")})
@@ -630,7 +631,7 @@ def build_learning_tools(project_root: Path, *, interface=None, event_sink=None)
             {"name": "required saved skill", "parameters": "optional skill parameters", "steps": "required 1..4 canonical move_relative/turn_by steps",
              "max_duration_s": "optional total duration 1..30, default 20", "purpose": "optional measured learning question"}), live_plan),
         (AgentToolSpec("learning.live_feedback", "Measure an explicit original production capture through MCAP and motion_performance with expected skill run/source identity. Full details remain in feedback_path/SHA256 for learning.read. Simulation cannot satisfy live validation. Estimator evidence does not establish independent physical accuracy.", "READ",
-            {"evidence": "required MCAP path", "capture": "required original MCAP path", "run_id": "required expected skill run identity",
+            {"evidence": "optional matching MCAP path; defaults to capture", "capture": "required original MCAP path", "run_id": "required expected skill run identity",
              "source_hash": "required expected skill source hash", "replay_result": "optional canonical full-rate replay JSON",
              "conditions": "optional 0..8 independent {metric:group/key,maximum:number} predicates"}), live_feedback))
 

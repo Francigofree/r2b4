@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 def _fake_cli(monkeypatch, cli, *, tmp_path: Path):
     facts = SimpleNamespace(
-        path=tmp_path / "runtime" / "captures" / "run.evidence",
-        as_dict=lambda: {"path": "runtime/captures/run.evidence"},
+        path=tmp_path / "runtime" / "captures" / "run.mcap",
+        as_dict=lambda: {"path": "runtime/captures/run.mcap"},
     )
     context = SimpleNamespace(facts=facts)
 
@@ -22,7 +22,7 @@ def _fake_cli(monkeypatch, cli, *, tmp_path: Path):
             return {
                 "schema": "R2B4_DIAG_FULL_REPORT_V1",
                 "purpose": "DIAGNOSTIC_DATA_ONLY",
-                "source": "EVI_EVIDENCE_ONLY",
+                "source": "MCAP_EVIDENCE_ONLY",
                 "evidence": facts.as_dict(),
                 "analyzers": [],
                 "root_cause_inferred": False,
@@ -55,7 +55,7 @@ def test_persist_payload_atomically_writes_under_runtime_diag(tmp_path: Path):
         tmp_path,
         payload,
         mode="full",
-        evidence_path=tmp_path / "runtime" / "captures" / "sample.evidence",
+        evidence_path=tmp_path / "runtime" / "captures" / "sample.mcap",
     )
 
     assert path.parent == tmp_path / "runtime" / "diag"

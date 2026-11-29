@@ -172,7 +172,7 @@ def test_explore_search_full_mcap_checkpoint_replay_and_explicit_evidence(tmp_pa
     assert outside["status"] == "NOT_EXERCISED"
     assert outside["metrics"]["matched_requests"] == 0
     class ChangedCompletion:
-        manifest = bundle.manifest
+        summary = bundle.summary
 
         def has_view(self, name):
             return bundle.has_view(name)

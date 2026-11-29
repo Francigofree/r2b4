@@ -129,24 +129,24 @@ def read_recording(path, root, evidence=None):
                  "configuration_sha256": motion._digest(runtime.get("configuration", {})),
                  "captured_control_config_sha256": control_digest,
                  "metadata": metadata, "observed_diagnostics": None}
-    if evidence is not None:
-        from tools.diag.context import open_context
-        from tools.diag.registry import build_default_registry
-        from tools.mcap.verify import verify
-        context = open_context(Path(root), evidence)
-        bundle = context.bundle
-        if bundle.summary["source"].get("sha256") != digest:
-            raise ValueError("EVIDENCE_BLOCKED: MCAP and capture SHA256 differ")
-        verified = verify(bundle, source=path)
-        if verified["status"] != "PASS":
-            raise ValueError("EVIDENCE_BLOCKED: MCAP verification failed")
-        registry = build_default_registry()
-        recording["observed_diagnostics"] = {
-            "evidence": str(bundle.root), "reader_summary_sha256": bundle.summary["self_sha256"],
-            "verification": verified,
-            "reports": [registry.run(name, context).as_dict() for name in
-                        ("navigation", "navigation_root_cause", "motion_performance")],
-            "comparison_scope": "Recorded estimator/decision measurements; separate from synthetic plant truth scores."}
+    evidence = path if evidence is None else evidence
+    from tools.diag.context import open_context
+    from tools.diag.registry import build_default_registry
+    from tools.mcap.verify import verify
+    context = open_context(Path(root), evidence)
+    bundle = context.bundle
+    if bundle.summary["source"].get("sha256") != digest:
+        raise ValueError("EVIDENCE_BLOCKED: MCAP and capture SHA256 differ")
+    verified = verify(bundle, source=path)
+    if verified["status"] != "PASS":
+        raise ValueError("EVIDENCE_BLOCKED: MCAP verification failed")
+    registry = build_default_registry()
+    recording["observed_diagnostics"] = {
+        "evidence": str(bundle.root), "reader_summary_sha256": bundle.summary["self_sha256"],
+        "verification": verified,
+        "reports": [registry.run(name, context).as_dict() for name in
+                    ("navigation", "navigation_root_cause", "motion_performance")],
+        "comparison_scope": "Recorded estimator/decision measurements; separate from synthetic plant truth scores."}
     return recording
 
 
@@ -334,7 +334,7 @@ def parser():
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument("--project-root", type=Path, default=PROJECT_ROOT)
     result.add_argument("--capture", type=Path, required=True, help="original finalized recorded MCAP authority")
-    result.add_argument("--evidence", type=Path, help="MCAP capture; reads recorded DIAG metrics and lineage")
+    result.add_argument("--evidence", type=Path, help="optional matching MCAP; DIAG defaults to --capture")
     result.add_argument("--scenarios", type=Path, required=True, help=SUITE_SCHEMA + " JSON; source hash, train and holdout arrays")
     result.add_argument("--config", type=Path, help="explicit complete alternate vezerles.json; never written")
     result.add_argument("--variants", type=int, default=200, help="bounded search size [1,512]")

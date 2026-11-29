@@ -406,12 +406,13 @@ def _replay_coverage(bundle, resolved, skill, phases):
             "required_first_source_time_ns": first[1], "required_last_source_time_ns": last[1]}
 
 
-def evaluate_navigation_live(*, evidence, capture, replay_result=None, diag_results=None,
+def evaluate_navigation_live(*, capture, evidence=None, replay_result=None, diag_results=None,
                              skill_result=None, project_root=None):
     """Read explicit finalized artifacts under the canonical offline guard."""
     from v3.host_cli import hardware_guard
 
     root = Path(project_root or Path(__file__).resolve().parents[1]).resolve()
+    evidence = capture if evidence is None else evidence
     with hardware_guard(root):
         verification = verify(evidence, source=capture)
         bundle = Capture.open(evidence, verification="full")
@@ -487,7 +488,7 @@ def evaluate_navigation_live(*, evidence, capture, replay_result=None, diag_resu
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--evidence", required=True)
+    parser.add_argument("--evidence", help="optional matching MCAP; defaults to --capture")
     parser.add_argument("--capture", required=True)
     parser.add_argument("--replay-result")
     parser.add_argument("--diag-results")

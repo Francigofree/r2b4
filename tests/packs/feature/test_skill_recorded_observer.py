@@ -29,7 +29,7 @@ def scenario(*, complete=True, event_kind="qualified_presence", event_sequence=1
     event = {"kind": event_kind, "sequence": event_sequence, "event_id": "original-observer:1",
              "observer": "original-observer", "measurement_monotonic_ns": 1_020_000_000,
              "source_sequence": 37, "source_frame_sequence": 41, "owner_generation": "recorded-owner-7",
-             "revision": "detector-revision-2", "lineage": {"message_id": "original-evi-message-8"}}
+             "revision": "detector-revision-2", "lineage": {"message_id": "original-message-8"}}
     camera = {"camera_state": "ON", "measurement_monotonic_ns": 1_010_000_000,
               "owner_generation": "recorded-owner-7"}
     return {"kind": "semantic_trace", "resources": {"camera.status": [camera]},

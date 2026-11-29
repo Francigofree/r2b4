@@ -134,8 +134,7 @@ def test_evidence_completion_uses_each_owning_operation_parser(operation, monkey
     expected = {option for action in extended_parser(operation)._actions
                 for option in action.option_strings if option.startswith('--')}
     assert set(candidates) == expected
-    if True:
-        assert '--workers' not in candidates
+    assert '--workers' not in candidates
 
 
 def test_test_pack_completion_tracks_current_pack_directories(monkeypatch, offline_root):
@@ -247,3 +246,9 @@ def test_automatic_tuning_cannot_load_an_active_robot_runtime(monkeypatch, offli
     monkeypatch.setattr(OperatorController, 'status', lambda self: {'runtime_running': False})
     assert host_cli.tune(offline_root, ['auto', '--variants', '200']) == 0
     assert all('tools.tuners.r2b4_navigation_autotuner' in call for call in invoked)
+
+
+def test_removed_evi_fails_locally_without_llm(monkeypatch, offline_root, capsys):
+    monkeypatch.setattr(launcher_cli, '_auto_prompt', lambda *args: pytest.fail('removed command invoked LLM'))
+    assert launcher_cli.main(['evi', 'capture.mcap']) == 1
+    assert 'r mcap' in capsys.readouterr().err

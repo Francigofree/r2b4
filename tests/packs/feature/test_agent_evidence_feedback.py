@@ -174,8 +174,8 @@ def test_stale_mismatched_or_modified_evidence_never_qualifies_a_trial(tmp_path)
     recording = Capture.open(evidence)
     with captured.path.open("ab") as stream:
         stream.write(b"later")
-    with pytest.raises(CaptureError, match="changed"):
-        list(recording.iter_view("ticks"))
+    assert list(recording.iter_view("ticks"))
+    assert recording.integrity["source_changed_since_snapshot"]
     damaged = collect_evidence_feedback(ROOT, evidence=evidence)
     assert damaged["evidence"]["scan_status"] == "PARTIAL"
     assert damaged["capture"]["status"] == "EVIDENCE_BLOCKED"
@@ -258,6 +258,9 @@ def test_heavy_evidence_tools_use_canonical_resident_guard(tmp_path, monkeypatch
     monkeypatch.setattr(OperatorController, "status", lambda self: {"runtime_running": True})
     tools = _tools(tmp_path)
     requests = {
+        "mcap.summary": {"evidence": "trial.mcap"},
+        "mcap.query": {"evidence": "trial.mcap"},
+        "mcap.source_message": {"evidence": "trial.mcap", "message_id": "msg-000000000001"},
         "replay.run": {"capture": "trial.mcap", "output": "new.replay.json"},
         "evidence.feedback": {"evidence": "trial.evidence"},
     }

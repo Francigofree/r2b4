@@ -190,7 +190,7 @@ def test_real_mcap_evi_roundtrip_cannot_become_positive_live_evidence_without_na
         writer.finish()
     evidence = capture
     Capture.open(capture).inspect()
-    report = evaluate_navigation_live(evidence=evidence, capture=capture, skill_result={"phases": []}, project_root=tmp_path)
+    report = evaluate_navigation_live(capture=capture, skill_result={"phases": []}, project_root=tmp_path)
     assert report["status"] == "FAIL"
     assert report["features"]["capture_integrity"]["status"] == "FAIL"
     assert report["features"]["native_replay"]["status"] == "NOT_EXERCISED"

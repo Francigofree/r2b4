@@ -31,6 +31,19 @@ def _stat(info):
     return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
 
 
+def snapshot_sha256(path, size):
+    digest = hashlib.sha256()
+    remaining = size
+    with Path(path).open("rb") as stream:
+        while remaining:
+            block = stream.read(min(1 << 20, remaining))
+            if not block:
+                raise CaptureError("MCAP is shorter than the verified snapshot")
+            digest.update(block)
+            remaining -= len(block)
+    return digest.hexdigest()
+
+
 def decompress(raw, compression):
     if not compression:
         return raw
@@ -98,7 +111,8 @@ class Capture:
         try:
             self.integrity = Scanner(self.root, on_message=message).scan()
             self._identity = self.integrity["source_stat_before"]
-            self._check_source()
+            self._verified_stat = self._identity
+            self._check_source(verify_hash=True)
         except (OSError, ValueError, RuntimeError) as exc:
             raise CaptureError(str(exc)) from exc
         status = "COMPLETE" if self.integrity["source_integrity"] == "COMPLETE" else "PARTIAL"
@@ -106,7 +120,7 @@ class Capture:
             "schema": "R2B4_MCAP_SUMMARY", "scan_status": status,
             "source_integrity": self.integrity["source_integrity"],
             "source": {"path": str(self.root), "snapshot_size": self._identity[2],
-                       "sha256": self.integrity["source_snapshot_sha256"]},
+                       "sha256": self.integrity["source_snapshot_sha256"], "hash_scope": "snapshot_prefix"},
         }
         self.summary["self_sha256"] = hashlib.sha256(json.dumps(
             self.summary, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -124,21 +138,22 @@ class Capture:
         return self
 
     def _check_source(self, *, verify_hash=False):
-        if self.root.is_symlink() or _stat(self.root.stat()) != self._identity:
+        current = _stat(self.root.stat())
+        if self.root.is_symlink() or current[:2] != self._identity[:2] or current[2] < self._identity[2]:
             raise CaptureError("MCAP changed since the verified scan; reopen the capture")
-        if verify_hash:
-            digest = hashlib.sha256()
-            with self.root.open("rb") as stream:
-                for block in iter(lambda: stream.read(1 << 20), b""):
-                    digest.update(block)
-            if digest.hexdigest() != self.integrity["source_snapshot_sha256"]:
+        if verify_hash or current != self._verified_stat:
+            if snapshot_sha256(self.root, self._identity[2]) != self.integrity["source_snapshot_sha256"]:
                 raise CaptureError("MCAP changed since the verified scan; reopen the capture")
+            self._verified_stat = current
+        self.integrity["source_size_now"] = current[2]
+        self.integrity["source_changed_since_snapshot"] = current != self._identity
 
     def _sources(self, selected=None, *, messages=None):
         self._check_source(verify_hash=True)
         chunk_offset, records = None, None
         with self.root.open("rb") as stream:
-            if _stat(os.fstat(stream.fileno())) != self._identity:
+            opened = _stat(os.fstat(stream.fileno()))
+            if opened[:2] != self._identity[:2] or opened[2] < self._identity[2]:
                 raise CaptureError("MCAP changed before reading")
             for row, names in self._messages if messages is None else messages:
                 if selected is not None and not selected(row, names):
@@ -153,7 +168,7 @@ class Capture:
                         header = stream.read(9)
                         if len(header) != 9 or header[0] != CHUNK:
                             raise CaptureError("invalid chunk locator")
-                        body = stream.read(struct.unpack_from("<Q", header, 1)[0])
+                        body = stream.read(min(struct.unpack_from("<Q", header, 1)[0], self._identity[2] - offset - 9))
                         cursor = Cursor(body)
                         cursor.unpack("<QQQI")
                         compression = cursor.string()

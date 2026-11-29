@@ -15,7 +15,7 @@ POLL_S = 0.1
 READ_TIMEOUT_S = 0.5
 STATUS_MAX_AGE_NS = 999_000_000
 RUNNING = frozenset(("STARTING", "ACTIVE"))
-CRITICAL_DMCAPCES = frozenset(("WHEEL_ENCODERS", "BNO055_IMU", "RPLIDAR_C1"))
+CRITICAL_DEVICES = frozenset(("WHEEL_ENCODERS", "BNO055_IMU", "RPLIDAR_C1"))
 
 
 def _number(value, name, lo, hi):
@@ -54,7 +54,7 @@ def _check_status(status, *, generation=None, previous=None):
         raise RuntimeError("SAFETY_FAULT_OR_MISSING")
     health = {item.get("device_id"): item.get("state")
               for item in status.get("source_health", []) if isinstance(item, dict)}
-    if any(health.get(device) != "OK" for device in CRITICAL_DMCAPCES):
+    if any(health.get(device) != "OK" for device in CRITICAL_DEVICES):
         raise RuntimeError("CRITICAL_SOURCE_HEALTH:" + repr(health)[:220])
     quality = (status.get("estimate") or {}).get("localization_quality") or {}
     actual_generation = quality.get("generation")

@@ -242,9 +242,12 @@ def test_direct_mcap_analysis_replay_and_corruption_fail_closed(tmp_path):
         "kind":"differential_drive","behavior":"motion","duration_s":.12,"goal":{"x_m":.2,"y_m":0.}},replay=True)
     report=tmp_path/"report"
     report.mkdir()
-    result=analyze(trial["capture"],PROJECT_ROOT,report,compile_reports=False)
+    result=analyze(trial["capture"],PROJECT_ROOT,report)
     assert result["status"]=="PASS" and result["replay_eligible"]
     assert result["measurements"]["sample_count"]>0
+    assert set(result["reports"]) == {"navigation", "navigation_root_cause", "motion_performance"}
+    assert result["mcap"]["source"]["path"] == str(Path(trial["capture"]).resolve())
+    assert not (report / "evidence").exists()
     assert replay(trial["capture"],PROJECT_ROOT,report/"replay.json")["status"]=="MATCH"
     with pytest.raises(ValueError,match="SCENARIO_BLOCKED"):
         scenario_from_mcap(trial["capture"])

@@ -375,6 +375,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return 0
             args.append("--help")
         args = _normalize_er2_args(args)
+        if args[0] == "evi":
+            raise LauncherError("Az EVI megszűnt. Használat: r mcap inspect|verify|query CAPTURE.mcap, vagy r diag full CAPTURE.mcap")
         if args[0] in {"th", "testhub"}:
             raise LauncherError("A Test Hub megszűnt. Offline evidence: r mcap CAPTURE.mcap")
         if args[0] == "maplive":

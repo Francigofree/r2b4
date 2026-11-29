@@ -20,7 +20,7 @@ időpontja: **2026-11-25**.
 | Helyi kogníció | PublicRobotRuntime, BrainCore célok/feladatgráfok, behaviorök, szemantikus/térbeli memória, felügyelt Python-workerek | [LCE és agent](docs/PUBLIC_ROBOT_SYSTEM.md) |
 | Skill/SDK | Mentett Python-modulok, közös async SDK, observer/media sessionök, motormentes tanulási próbák | [SDK](docs/ROBOT_SDK_AND_SKILLS.md), [skillkönyvtár](robot_skills/README.md) |
 | Észlelés/interakció | Független, igényvezérelt kamera/detektor-owner, média, voice és opcionális modellprovider/ER2 | [Perception és voice](docs/PERCEPTION_AND_VOICE.md) |
-| Fejlesztési evidence | MCAP, direct MCAP reader, DIAG, natív replay, virtuális szenzoros ROS-szimulátor és célzott tesztkapuk | [Toolok](docs/TOOLS.md), [tesztek](docs/PYTEST_POLICY.md) |
+| Fejlesztési evidence | MCAP, közvetlen MCAP-olvasó, DIAG, natív replay, virtuális szenzoros ROS-szimulátor és célzott tesztkapuk | [Toolok](docs/TOOLS.md), [tesztek](docs/PYTEST_POLICY.md) |
 
 Az ember, agent és skill a közös RobotInterface/canonical CommandGateway útján
 kérhet V3 műveletet. A ROS navigáció időbélyegzett guidance-ot ad; a végső

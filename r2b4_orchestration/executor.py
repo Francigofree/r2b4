@@ -104,9 +104,9 @@ def execute_plan(plan: ExecutionPlan, *, project_root: str | Path) -> int:
             evidence.emit("ROUTE_EXECUTION_COMPLETE", plan, return_code=0)
             return 0
 
-        if plan.mode in {ExecutionMode.OBSERVATION, ExecutionMode.ER2_PRMCAPEW, ExecutionMode.ER2_STREAM}:
+        if plan.mode in {ExecutionMode.OBSERVATION, ExecutionMode.ER2_PREVIEW, ExecutionMode.ER2_STREAM}:
             from r2b4_er2.executor import run_er2_task
-            mode = "preview" if plan.mode in {ExecutionMode.OBSERVATION, ExecutionMode.ER2_PRMCAPEW} else "stream"
+            mode = "preview" if plan.mode in {ExecutionMode.OBSERVATION, ExecutionMode.ER2_PREVIEW} else "stream"
             result = run_er2_task(plan.text, project_root=root, mode=mode, camera=plan.camera, tools_enabled=plan.tools)
             if not result.text:
                 raise RuntimeError("ER2 returned no final text")

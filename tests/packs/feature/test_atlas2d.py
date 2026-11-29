@@ -223,12 +223,12 @@ def test_cli_verification_failure_creates_no_output(monkeypatch, tmp_path, capsy
     assert "bad hash" in capsys.readouterr().err
 
 
-def test_output_cannot_modify_sealed_bundle_through_parent_symlink(tmp_path):
+def test_output_cannot_modify_source_through_parent_symlink(tmp_path):
     bundle = Bundle(tmp_path, [_tick(0, 1_000_000_000)])
     bundle.root.mkdir()
     alias = tmp_path / "alias"
     alias.symlink_to(bundle.root, target_is_directory=True)
-    with pytest.raises(ValueError, match="outside the sealed"):
+    with pytest.raises(ValueError):
         atlas2d.render(bundle, alias / "new-view")
     assert not (bundle.root / "new-view").exists()
 
