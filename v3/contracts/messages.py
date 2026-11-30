@@ -6,6 +6,7 @@ from dataclasses import dataclass, fields, replace
 from enum import Enum
 
 from .localization import LocalizationQuality, LocalizationRequirement, Pose2D
+from .mcu import McuWheelMeasurement
 
 from .base import (
     ContractValidationError,
@@ -33,6 +34,24 @@ def _require_normalized(value: float, name: str) -> None:
 def _require_optional_token(value: str | None, name: str) -> None:
     if value is not None:
         require_token(value, name)
+
+
+def _validate_mcu_wheel(kind, sequence, captured_ns, measurement, values):
+    if measurement is None:
+        return
+    if not isinstance(measurement, McuWheelMeasurement):
+        raise ContractValidationError('mcu_wheel must be McuWheelMeasurement')
+    if (kind != 'wheel_velocity' or sequence != measurement.acquisition_sequence
+            or captured_ns != measurement.earliest_capture_ns):
+        raise ContractValidationError('MCU wheel evidence must retain its source identity/time')
+    fields = {item.key: item.value for item in values}
+    expected = dict(left_mps=measurement.left_speed_um_s / 1e6,
+        right_mps=measurement.right_speed_um_s / 1e6,
+        raw_left_pulse_count=measurement.left_count, raw_right_pulse_count=measurement.right_count,
+        raw_left_distance_m=measurement.left_count * measurement.left_step_pm / 1e12,
+        raw_right_distance_m=measurement.right_count * measurement.right_step_pm / 1e12)
+    if any(fields.get(key) != value for key, value in expected.items()):
+        raise ContractValidationError('MCU wheel values must match typed source evidence')
 
 
 class DeviceHealthState(str, Enum):
@@ -134,6 +153,7 @@ class DeviceSample:
     sequence: int
     captured_monotonic_ns: int
     values: tuple[DataField, ...]
+    mcu_wheel: McuWheelMeasurement | None = None
 
     def __post_init__(self) -> None:
         require_token(self.device_id, "DeviceSample.device_id")
@@ -141,6 +161,7 @@ class DeviceSample:
         require_nonnegative(self.sequence, "DeviceSample.sequence")
         require_nonnegative(self.captured_monotonic_ns, "DeviceSample.captured_monotonic_ns")
         require_data_fields(self.values, "DeviceSample.values")
+        _validate_mcu_wheel(self.kind, self.sequence, self.captured_monotonic_ns, self.mcu_wheel, self.values)
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,6 +197,7 @@ class Observation:
     source_sequence: int
     captured_monotonic_ns: int
     values: tuple[DataField, ...]
+    mcu_wheel: McuWheelMeasurement | None = None
 
     def __post_init__(self) -> None:
         require_token(self.kind, "Observation.kind")
@@ -183,6 +205,7 @@ class Observation:
         require_nonnegative(self.source_sequence, "Observation.source_sequence")
         require_nonnegative(self.captured_monotonic_ns, "Observation.captured_monotonic_ns")
         require_data_fields(self.values, "Observation.values")
+        _validate_mcu_wheel(self.kind, self.source_sequence, self.captured_monotonic_ns, self.mcu_wheel, self.values)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1140,8 +1163,11 @@ class WheelServoTarget:
     valid_until_ns: int
     motion_validity: MotionValidity
     velocity_transition_until_ns: int | None = None
+    arm_zero: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.arm_zero) is not bool or (self.arm_zero and (self.left_mps or self.right_mps)):
+            raise ContractValidationError('ARM permit must be a zero servo target')
         require_finite(self.left_mps, "WheelServoTarget.left_mps")
         require_finite(self.right_mps, "WheelServoTarget.right_mps")
         require_nonnegative(self.issued_monotonic_ns, "servo issued")

@@ -55,6 +55,7 @@ from v3.contracts import (
 from v3.engine import TickResult
 from v3.execution import CaptureRecord
 from v3.ports import CommandGateway
+from v3.pico_config import PicoDriveConfig
 from v3.runtime_performance import (
     RuntimeAffinityConfig,
 )
@@ -363,6 +364,7 @@ class NativeHardwareSensorOwner:
         open_imu_device: Callable[[NativeBno055DeviceConfig], Bno055SamplePort] | None = None,
         affinity_config: RuntimeAffinityConfig | None = None,
         runtime_edges=None,
+        encoder_source=None,
         monotonic_ns: Callable[[], int] = time.monotonic_ns,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -390,7 +392,7 @@ class NativeHardwareSensorOwner:
         person_detection_port: PersonDetectionPort | None = None
         person_evidence: AsyncPersonPhotoEvidenceRecorder | None = None
         inputs: NativeSensorInputOwner | None = None
-        encoder_source_override: ProcessEncoderSource | None = None
+        encoder_source_override = encoder_source
         pose_feedback = NativePoseFeedback(config.inputs.lidar_source.pose_frame_id, **({"capacity": runtime_edges.pose_history_capacity} if runtime_edges is not None else {}))
         try:
             if open_imu_device is not None:
@@ -405,7 +407,7 @@ class NativeHardwareSensorOwner:
 
             # CONTROL_PROCESS_STERILE_1: the concrete production lgpio owner,
             # callbacks and velocity backend live in a separate interpreter.
-            if getattr(counter_gpio_backend, "__name__", "") == "lgpio":
+            if encoder_source_override is None and getattr(counter_gpio_backend, "__name__", "") == "lgpio":
                 encoder_source_override = ProcessEncoderSource(
                     config.inputs.encoder_counter,
                     config.inputs.encoder_backend,
@@ -698,14 +700,28 @@ def run_native_hardware_bounded_physical_control(
     if _stop_value(stop_requested):
         return RUN_OK
 
-    owner = NativeHardwareSensorOwner(
-        counter_gpio_backend,
-        open_imu_bus,
-        open_lidar_port,
-        config.sensor_inputs,
-        monotonic_ns=monotonic_ns,
-        sleep=sleep,
-    )
+    pico_drive = None
+    if isinstance(config.composition.motor_output,PicoDriveConfig):
+        from v3.adapters.pico_drive_config import runtime_drive_config
+        from v3.adapters.pico_drive_process import PicoDriveProcess
+        pico_config=config.composition.motor_output
+        pico_drive=PicoDriveProcess(pico_config,config.sensor_inputs.inputs,
+            runtime_drive_config(config,revision=pico_config.config_revision,timing=pico_config.timing))
+        motor_gpio_backend=pico_drive
+    try:
+        owner = NativeHardwareSensorOwner(
+            counter_gpio_backend,
+            open_imu_bus,
+            open_lidar_port,
+            config.sensor_inputs,
+            monotonic_ns=monotonic_ns,
+            sleep=sleep,
+            encoder_source=pico_drive.encoder_source if pico_drive is not None else None,
+        )
+    except BaseException:
+        if pico_drive is not None:
+            pico_drive.close()
+        raise
     try:
         return run_owned_bounded_physical_control(
             owner.inputs,
@@ -717,7 +733,11 @@ def run_native_hardware_bounded_physical_control(
             tick_observer=owner.publish_tick_result,
         )
     finally:
-        owner.close()
+        try:
+            owner.close()
+        finally:
+            if pico_drive is not None:
+                pico_drive.close()
 
 
 def run_native_hardware_resident_control(
@@ -787,17 +807,31 @@ def run_native_hardware_resident_control(
         )
 
     affinity = affinity_config or RuntimeAffinityConfig(enabled=False)
-    owner = NativeHardwareSensorOwner(
-        counter_gpio_backend,
-        open_imu_bus,
-        open_lidar_port,
-        config.sensor_inputs,
-        runtime_edges=runtime_edges,
-        affinity_config=affinity_config,
-        open_imu_device=open_imu_device,
-        monotonic_ns=monotonic_ns,
-        sleep=sleep,
-    )
+    pico_drive = None
+    if isinstance(config.composition.motor_output,PicoDriveConfig):
+        from v3.adapters.pico_drive_config import runtime_drive_config
+        from v3.adapters.pico_drive_process import PicoDriveProcess
+        pico_config=config.composition.motor_output
+        pico_drive=PicoDriveProcess(pico_config,config.sensor_inputs.inputs,
+            runtime_drive_config(config,revision=pico_config.config_revision,timing=pico_config.timing))
+        motor_gpio_backend=pico_drive
+    try:
+        owner = NativeHardwareSensorOwner(
+            counter_gpio_backend,
+            open_imu_bus,
+            open_lidar_port,
+            config.sensor_inputs,
+            runtime_edges=runtime_edges,
+            affinity_config=affinity_config,
+            open_imu_device=open_imu_device,
+            monotonic_ns=monotonic_ns,
+            sleep=sleep,
+            encoder_source=pico_drive.encoder_source if pico_drive is not None else None,
+        )
+    except BaseException:
+        if pico_drive is not None:
+            pico_drive.close()
+        raise
     rollout_backend = None
     navigation_backend = None
     async_l6 = config.composition.live_control.control.async_l6
@@ -852,7 +886,11 @@ def run_native_hardware_resident_control(
                 if rollout_backend is not None:
                     rollout_backend.close()
         finally:
-            owner.close()
+            try:
+                owner.close()
+            finally:
+                if pico_drive is not None:
+                    pico_drive.close()
 
 
 __all__ = [

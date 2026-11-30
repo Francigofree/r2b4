@@ -2,14 +2,17 @@
 #define R2B4_DRIVE_CONTROL_LINK_H
 #include "drive_control_protocol.h"
 
-/* The single motor-disabled USB stream: one partial frame, one STOP ACK.
+/* The single bounded USB stream: one partial frame and one response slot.
+ * An explicit response replaces unsent telemetry or follows partial telemetry;
+ * STOP can replace a queued response. Host sends one normal outstanding request.
  * No I/O, allocation, retry or telemetry backlog. Used by the Pico adapter
  * and native stream tests so backpressure exercises the same code. */
 typedef struct {
     r2_control_protocol *endpoint;
     r2_wire_parser parser;
-    uint8_t tx[R2_WIRE_MAX], stop_ack[R2_WIRE_MAX];
-    size_t length, offset, stop_length;
+    uint8_t tx[R2_WIRE_MAX], pending_reply[R2_WIRE_MAX];
+    size_t length, offset, pending_length;
+    bool current_response;
     uint64_t next_publication_us;
     bool connected;
 } r2_control_link;

@@ -56,7 +56,13 @@ const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t langid) {
     if (index==0) { descriptor[0]=0x0304; descriptor[1]=0x0409; return descriptor; }
     switch (index) {
         case 1: text="Raspberry Pi"; break;
-        case 2: text="R2B4 Pico Probe"; break;
+        case 2:
+#ifdef R2B4_MOTOR_OUTPUT
+            text="R2B4 Pico Drive";
+#else
+            text="R2B4 Pico Probe";
+#endif
+            break;
         case 3: text=serial; break;
         default: return NULL;
     }

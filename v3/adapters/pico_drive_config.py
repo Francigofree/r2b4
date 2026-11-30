@@ -12,7 +12,9 @@ import struct
 import zlib
 
 from v3.adapters.pico_drive import Frame, Kind, ProtocolFault, _u64
-from v3.config import ResolvedRobotConfig
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from v3.config import ResolvedRobotConfig
 from v3.layers.l11_actuator_control import WHEEL_CURVE_NAMES
 
 MAX_BLOB = 2200
@@ -65,13 +67,18 @@ class DriveConfigBlob:
 def drive_config(resolved: ResolvedRobotConfig, *, revision: int,
                  timing: PicoTiming) -> DriveConfigBlob:
     """Resolve all four curves and physical settings from the existing snapshot."""
+    return runtime_drive_config(resolved.runtime,revision=revision,timing=timing)
+
+
+def runtime_drive_config(runtime, *, revision: int, timing: PicoTiming) -> DriveConfigBlob:
+    """Same closed runtime snapshot used at physical provider construction."""
     if type(revision) is not int or not 1 <= revision <= 0xffffffff:
         raise ValueError('revision must be positive uint32')
     if not isinstance(timing, PicoTiming):
         raise TypeError('explicit PicoTiming required')
-    composition = resolved.runtime.composition
+    composition = runtime.composition
     control, motor = composition.live_control.control, composition.motor_output
-    inputs = resolved.runtime.sensor_inputs.inputs
+    inputs = runtime.sensor_inputs.inputs
     channels = (inputs.encoder_counter.left, inputs.encoder_counter.right)
     encoder, pi = inputs.encoder_backend, control.wheel_pi
     if motor.left.pwm_decay_mode.value != 'brake' or motor.right.pwm_decay_mode.value != 'brake':

@@ -7,6 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 from v3.config import ConfigResolver
 from v3.adapters.pico_drive_config import PicoTiming, drive_config
+from v3.pico_config import PicoDriveConfig, encoder_identity
 
 
 def generate(project_root: Path, output: Path, *, drive_revision: int | None = None) -> Path:
@@ -22,8 +23,9 @@ def generate(project_root: Path, output: Path, *, drive_revision: int | None = N
         'pull_up': [channels.left.pull_up, channels.right.pull_up],
         'motor_output_authority': False,
     }
-    revision = hashlib.sha256(json.dumps(settings, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-    timing = PicoTiming()
+    revision = encoder_identity(inputs).hex()
+    provider = resolved.runtime.composition.motor_output
+    timing = provider.timing if isinstance(provider,PicoDriveConfig) else PicoTiming()
     # Initialization policy for the motor-disabled control image. It is never
     # an applied CONFIG: the endpoint still requires the host transaction.
     bootstrap = drive_config(resolved, revision=1, timing=timing)

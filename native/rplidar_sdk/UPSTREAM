@@ -1,0 +1,17 @@
+SLAMTEC rplidar_sdk
+https://github.com/Slamtec/rplidar_sdk
+Ref: 99478e5fb90de3b4a6db0080acacd373f8b36869
+Archive: https://codeload.github.com/Slamtec/rplidar_sdk/tar.gz/99478e5fb90de3b4a6db0080acacd373f8b36869
+Archive SHA256: 0484d68df785b69123f749328653b11228d89546930ad6ae0573053708676713
+
+External source tree, supplied explicitly through SLAMTEC_SDK_DIR.
+CMake verifies sdk.sha256 before compiling. No configure-time download.
+Only SDK sources are linked; GPL demo applications are excluded.
+SDK license: BSD-2-Clause. The upstream license is copied to the build output.
+No upstream source modifications.
+
+The Linux SDK uses CLOCK_MONOTONIC. Standard node time is host-estimated:
+handler_normalnode.cpp subtracts sample/filter/UART transmission delays from
+the host decode clock. Native timestamp support is false in this pinned driver.
+USB buffering/scheduling delay and internal lost-scan counts remain unbounded
+or unobservable here. These metadata do not establish a physical time bound.

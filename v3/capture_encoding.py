@@ -97,7 +97,7 @@ def _encode_value(value: object, compact_data_fields: bool) -> object:
 def _legacy_absent_field(value: object, name: str) -> bool:
     # Preserve historical duty encodings only for these additive optional
     # fields. Nondefault servo/validity data is always persisted and compared.
-    if name not in ("motion_validity", "wheel_servo", "servo_control", "motion_revoked"):
+    if name not in ("motion_validity", "wheel_servo", "servo_control", "motion_revoked", "mcu_wheel", "arm_zero", "require_mcu_feedback", "maximum_feedback_age_ns", "mcu_capture_us", "mcu_identity"):
         return False
     optional = {
         "ConstrainedMotion": ("motion_validity",),
@@ -105,11 +105,16 @@ def _legacy_absent_field(value: object, name: str) -> bool:
         "ActuatorRequest": ("wheel_servo",),
         "FinalActuation": ("wheel_servo",),
         "NativeControlCompositionConfig": ("servo_control",),
+        "DeviceSample": ("mcu_wheel",),
+        "Observation": ("mcu_wheel",),
+        "EncoderAnchor": ("mcu_capture_us", "mcu_identity"),
     }
     if name in optional.get(type(value).__name__, ()) and getattr(value, name) is None:
         return True
-    return (type(value).__name__ == "ActuatorRequest" and name == "motion_revoked"
-            and getattr(value, name) is False)
+    if type(value).__name__=='WheelServoConfig' and name=='maximum_feedback_age_ns' and getattr(value,name)==100_000_000:
+        return True
+    return (getattr(value,name) is False and (type(value).__name__,name) in (
+        ('ActuatorRequest','motion_revoked'),('WheelServoTarget','arm_zero'),('WheelServoConfig','require_mcu_feedback')))
 
 
 def _encoded_data_field(value: dict[str, object]) -> dict[str, object]:

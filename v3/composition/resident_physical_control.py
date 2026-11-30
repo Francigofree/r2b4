@@ -14,6 +14,7 @@ from v3.contracts import LifecycleState, TickContext
 from v3.engine import TickResult
 from v3.execution import CaptureRecord
 from v3.ports import CommandGateway, DeviceReader
+from v3.pico_config import PicoDriveConfig
 
 from .motor_output import NativeMotorOutputComposition
 from .resident_live_control import (
@@ -28,15 +29,19 @@ class ResidentPhysicalControlConfig:
     """Immutable resident live-control and physical-output pair."""
 
     live_control: ResidentLiveControlConfig
-    motor_output: GpioMotorFrameSinkConfig
+    motor_output: GpioMotorFrameSinkConfig | PicoDriveConfig
 
     def __post_init__(self) -> None:
         if not isinstance(self.live_control, ResidentLiveControlConfig):
             raise TypeError("live_control must be ResidentLiveControlConfig")
-        if not isinstance(self.motor_output, GpioMotorFrameSinkConfig):
-            raise TypeError("motor_output must be GpioMotorFrameSinkConfig")
-        if self.live_control.control.servo_control is not None:
+        if not isinstance(self.motor_output, (GpioMotorFrameSinkConfig, PicoDriveConfig)):
+            raise TypeError("motor_output must be GPIO or paired Pico configuration")
+        if isinstance(self.motor_output,GpioMotorFrameSinkConfig) and self.live_control.control.servo_control is not None:
             raise ValueError("GPIO physical composition cannot use Pico servo control")
+        if isinstance(self.motor_output,PicoDriveConfig) and (
+                self.live_control.control.servo_control is None
+                or not self.live_control.control.servo_control.require_mcu_feedback):
+            raise ValueError('Pico physical composition requires MCU feedback and servo control')
 
 
 class ResidentPhysicalControlComposition:
@@ -60,10 +65,13 @@ class ResidentPhysicalControlComposition:
     ) -> None:
         if not isinstance(config, ResidentPhysicalControlConfig):
             raise TypeError("config must be ResidentPhysicalControlConfig")
-        motor_output = NativeMotorOutputComposition(
-            gpio_backend,
-            config.motor_output,
-        )
+        if isinstance(config.motor_output,PicoDriveConfig):
+            from v3.adapters.pico_drive_process import PicoDriveProcess
+            if not isinstance(gpio_backend,PicoDriveProcess) or not gpio_backend.owns_source(encoder_source):
+                raise ValueError('Pico input and output must share one process owner')
+            motor_output = gpio_backend
+        else:
+            motor_output = NativeMotorOutputComposition(gpio_backend,config.motor_output)
         try:
             live_control = ResidentLiveControlComposition(
                 encoder_source,

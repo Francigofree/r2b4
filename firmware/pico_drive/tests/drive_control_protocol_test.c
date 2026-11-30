@@ -50,6 +50,34 @@ int main(void) {
     r2_put_u64(q.payload,456);
     assert(r2_control_handle(&e,&q,1000,1000,&reply));
     assert(r2_get_u32(reply.payload+76)==(R2_CAP_GRAY_MONITOR|R2_CAP_CONTROL_MODEL));
+    r2_control_feedback(&e,1,&reply);
+    assert(reply.length==156 && !r2_get_u64(reply.payload+148));
+    assert(!r2_get_u32(reply.payload+140) && !r2_get_u32(reply.payload+144));
+    assert(!(r2_get_u32(reply.payload+80)&R2_FB_MOTOR_ENABLED));
+    /* Acquisition reports real qualified edge intervals; receipt/publication
+     * cannot manufacture a new estimator window when no edge arrived. */
+    for (size_t i=0;i<2;++i) {
+        assert(r2_encoder_update(&e.drive.encoders[i],0,1000,0,.0001,1));
+        assert(r2_encoder_update(&e.drive.encoders[i],1,2000,1900,.0001,1));
+        assert(r2_encoder_update(&e.drive.encoders[i],2,3000,2900,.0001,1));
+        assert(r2_encoder_update(&e.drive.encoders[i],2,4000,2900,.0001,1));
+    }
+    r2_control_feedback(&e,2,&reply);
+    assert(r2_get_u64(reply.payload+100)==1900 && r2_get_u64(reply.payload+108)==2900);
+    assert(r2_get_u64(reply.payload+116)==1900 && r2_get_u64(reply.payload+124)==2900);
+    assert(r2_get_u32(reply.payload+132)>=100000);
+    assert(r2_get_u32(reply.payload+136)>=100000);
+    /* Only an explicitly attached motor image can report actual output. */
+    e.motor_capable=true; e.applied_output_ppm[0]=250000;
+    e.applied_output_ppm[1]=-250000; e.applied_output_us=4010; e.applied_sequence=10;
+    r2_control_feedback(&e,3,&reply);
+    assert(r2_get_u64(reply.payload+24)==10 && r2_get_u64(reply.payload+148)==4010);
+    assert(r2_get_u32(reply.payload+140)==250000);
+    assert(r2_get_u32(reply.payload+144)==(uint32_t)-250000);
+    assert(r2_get_u32(reply.payload+80)&R2_FB_MOTOR_ENABLED);
+    e.motor_capable=false;
+    r2_control_feedback(&e,4,&reply);
+    assert(!r2_get_u32(reply.payload+140) && !r2_get_u64(reply.payload+148));
     r2_wire_parser parser={0};
     for (size_t i=0;i<100000;++i) {
         (void)r2_wire_feed(&parser,(uint8_t)random32(),&q);
@@ -120,7 +148,7 @@ int main(void) {
         assert(r2_control_link_receive(&link,wire,64,now,now));
         r2_control_step(&e,raw,edge,now,true);
         r2_control_link_publish(&link,i,now); /* peer deliberately never reads */
-        assert(link.length<=R2_WIRE_MAX && link.stop_length<=R2_WIRE_MAX);
+        assert(link.length<=R2_WIRE_MAX && link.pending_length<=R2_WIRE_MAX);
         if (now>=6000) {
             assert(e.drive.state==R2_STOP_LATCHED && e.drive.fault==R2_LEASE_EXPIRED);
             assert(e.drive.output[0]==0 && e.drive.output[1]==0);

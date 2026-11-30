@@ -389,6 +389,8 @@ class EncoderAnchor:
     left_m: float
     right_m: float
     counter_generation: int = 0
+    mcu_capture_us: int | None = None
+    mcu_identity: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -748,11 +750,18 @@ class _PoseFilter:
             quality_floor = self._config.minimum_measurement_quality
             if wheel is not None and velocity_feedback_valid:
                 assert measured_velocity is not None
+                velocity_variance = self._config.velocity_measurement_variance / max(
+                    quality_floor, encoder_trust * speed_quality)
+                if wheel.mcu_wheel is not None:
+                    # The MCU publishes a conservative count/time bound, not
+                    # an exact GPIO edge fit. Preserve that uncertainty in R.
+                    m = wheel.mcu_wheel
+                    velocity_variance += (max(m.left_uncertainty_um_s,
+                                              m.right_uncertainty_um_s) / 1e6) ** 2
                 self._update_scalar(
                     self._VELOCITY,
                     measured_velocity,
-                    self._config.velocity_measurement_variance
-                    / max(quality_floor, encoder_trust * speed_quality),
+                    velocity_variance,
                     nis_max=self._config.velocity_nis_max,
                     update_type="VELOCITY",
                 )
@@ -814,6 +823,18 @@ class _PoseFilter:
         not an independent velocity or standstill measurement, even if an old
         producer assigned its zero placeholder full trust.
         """
+        mcu = wheel.mcu_wheel
+        if mcu is not None:
+            if not mcu.left_velocity_valid or not mcu.right_velocity_valid:
+                return False
+            # These are the actual MCU count/time estimator windows. A fresh
+            # acquisition or changed no-edge bound is not another window.
+            evidence = (mcu.left_window_end_us * 1000, mcu.right_window_end_us * 1000)
+            previous = self._last_velocity_evidence_ns
+            if previous is not None and any(now <= old for now, old in zip(evidence, previous)):
+                return False
+            self._last_velocity_evidence_ns = evidence
+            return True
         if "left_estimation_timebase" not in values and "right_estimation_timebase" not in values:
             if any(name in values for name in (
                 "raw_left_pulse_count", "raw_right_pulse_count",
@@ -837,6 +858,9 @@ class _PoseFilter:
 
     @staticmethod
     def _encoder_totals(wheel: Observation) -> tuple[float, float] | None:
+        if wheel.mcu_wheel is not None:
+            m = wheel.mcu_wheel
+            return m.left_count * m.left_step_pm / 1e12, m.right_count * m.right_step_pm / 1e12
         values = {item.key: item.value for item in wheel.values}
         keys = ("raw_left_distance_m", "raw_right_distance_m")
         if not any(key in values for key in keys):
@@ -852,7 +876,11 @@ class _PoseFilter:
         generation = next((field.value for field in wheel.values if field.key == "counter_generation"), 0)
         if type(generation) is not int or generation < 0:
             raise ValueError("wheel_velocity.counter_generation must be non-negative integer")
-        current = EncoderAnchor(wheel.source_device_id, wheel.captured_monotonic_ns, *totals, generation)
+        mcu = wheel.mcu_wheel
+        identity = (None if mcu is None else (mcu.boot_id, mcu.session_id,
+            mcu.config_revision, mcu.config_crc32, mcu.left_step_pm, mcu.right_step_pm))
+        current = EncoderAnchor(wheel.source_device_id, wheel.captured_monotonic_ns, *totals,
+            generation, None if mcu is None else mcu.capture_us, identity)
         previous = self._encoder_anchor
         if previous is not None and (
             current.source_id != previous.source_id or current.captured_ns <= previous.captured_ns
@@ -860,8 +888,13 @@ class _PoseFilter:
             raise ValueError("L3 cumulative encoder source/time changed")
         if previous is not None and current.counter_generation < previous.counter_generation:
             raise ValueError("L3 encoder generation moved backwards")
+        if previous is not None and previous.mcu_identity != current.mcu_identity:
+            if current.counter_generation <= previous.counter_generation:
+                raise ValueError('L3 MCU identity changed without a new encoder generation')
         if (previous is None or self._encoder_rebase_pending
                 or current.counter_generation != previous.counter_generation):
+            if previous is not None and current.counter_generation != previous.counter_generation:
+                self._last_velocity_evidence_ns = None
             # A new baseline cannot measure the abandoned interval. Preserve
             # its full uncertainty before discarding reconciliation history.
             self._position_covariance_jacobian(self._prediction_position_jacobian())
@@ -875,8 +908,13 @@ class _PoseFilter:
                 )]
             return True
         span_ns = current.captured_ns - previous.captured_ns
+        source_span_ns = span_ns
+        if current.mcu_capture_us is not None:
+            source_span_ns = (current.mcu_capture_us - previous.mcu_capture_us) * 1000
+            if source_span_ns <= 0:
+                raise ValueError('L3 MCU measurement clock moved backwards')
         distance = 0.5 * (current.left_m - previous.left_m + current.right_m - previous.right_m)
-        limit_m = self._config.max_abs_wheel_velocity_mps * span_ns / 1e9 + 1e-9
+        limit_m = self._config.max_abs_wheel_velocity_mps * source_span_ns / 1e9 + 1e-9
         left_delta_m = current.left_m - previous.left_m
         right_delta_m = current.right_m - previous.right_m
         if max(abs(left_delta_m), abs(right_delta_m)) > limit_m:

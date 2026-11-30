@@ -47,6 +47,8 @@ static void encoders(void) {
     assert(e.count==1 && !e.velocity_valid);
     assert(r2_encoder_update(&e,0,3000,2900,.0001,1));
     assert(e.count==2 && e.velocity_valid && fabs(e.speed_mps-.1)<1e-12);
+    assert(e.velocity_window_start_us==1900 && e.velocity_window_end_us==2900);
+    assert(fabs(e.speed_uncertainty_mps-.1)<1e-12);
     assert(r2_encoder_update(&e,1,4000,3900,.0001,1));
     assert(e.count==3);
     assert(r2_encoder_update(&e,0,5000,4900,.0001,1));

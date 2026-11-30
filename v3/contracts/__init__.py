@@ -1,6 +1,7 @@
 """Public immutable contract surface for the V3 architecture."""
 
 from .base import ContractValidationError, DataField, ScalarValue, TickContext
+from .mcu import McuWheelMeasurement
 from .messages import (
     AcquisitionFrame,
     ActuatorRequest,
@@ -48,6 +49,7 @@ from .messages import (
 )
 
 __all__ = [
+    "McuWheelMeasurement",
     "AcquisitionFrame",
     "ActuatorRequest",
     "AdmittedFrame",

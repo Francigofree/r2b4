@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from v3.adapters.gpio_motor import GpioMotorFrameSinkConfig, PwmGpioBackend
+from v3.pico_config import PicoDriveConfig
 from v3.adapters.live_encoder import NativeEncoderSource
 from v3.adapters.live_imu import NativeImuSource
 from v3.adapters.live_lidar import NativeLidarSource
@@ -24,15 +25,19 @@ class BoundedPhysicalControlConfig:
     """Immutable live-control and physical-output configuration pair."""
 
     live_control: BoundedLiveControlConfig
-    motor_output: GpioMotorFrameSinkConfig
+    motor_output: GpioMotorFrameSinkConfig | PicoDriveConfig
 
     def __post_init__(self) -> None:
         if not isinstance(self.live_control, BoundedLiveControlConfig):
             raise TypeError("live_control must be BoundedLiveControlConfig")
-        if not isinstance(self.motor_output, GpioMotorFrameSinkConfig):
-            raise TypeError("motor_output must be GpioMotorFrameSinkConfig")
-        if self.live_control.control.servo_control is not None:
+        if not isinstance(self.motor_output,(GpioMotorFrameSinkConfig,PicoDriveConfig)):
+            raise TypeError("motor_output must be GPIO or paired Pico configuration")
+        if isinstance(self.motor_output,GpioMotorFrameSinkConfig) and self.live_control.control.servo_control is not None:
             raise ValueError("GPIO physical composition cannot use Pico servo control")
+        if isinstance(self.motor_output,PicoDriveConfig) and (
+                self.live_control.control.servo_control is None
+                or not self.live_control.control.servo_control.require_mcu_feedback):
+            raise ValueError('Pico physical composition requires MCU feedback and servo control')
 
 
 class BoundedPhysicalControlComposition:
@@ -64,10 +69,13 @@ class BoundedPhysicalControlComposition:
         if not isinstance(config, BoundedPhysicalControlConfig):
             raise TypeError("config must be BoundedPhysicalControlConfig")
 
-        motor_output = NativeMotorOutputComposition(
-            gpio_backend,
-            config.motor_output,
-        )
+        if isinstance(config.motor_output,PicoDriveConfig):
+            from v3.adapters.pico_drive_process import PicoDriveProcess
+            if not isinstance(gpio_backend,PicoDriveProcess) or not gpio_backend.owns_source(encoder_source):
+                raise ValueError('Pico input and output must share one process owner')
+            motor_output = gpio_backend
+        else:
+            motor_output = NativeMotorOutputComposition(gpio_backend,config.motor_output)
         try:
             live_control = BoundedLiveControlComposition(
                 encoder_source,

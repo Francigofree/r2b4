@@ -2,8 +2,8 @@
 #define R2B4_DRIVE_CONTROL_PROTOCOL_H
 #include "drive_protocol.h"
 
-/* Motor-disabled control model: native or Pico acquisition/USB caller.
- * No physical writer; never advertises motor capability. */
+/* Shared control model: native or Pico acquisition/USB caller. Only the
+ * explicit PWM image sets motor_capable after its physical adapter starts. */
 #define R2_CONFIG_BLOB_MAX 2200
 #define R2_CONFIG_TRANSFER_US UINT64_C(1000000)
 enum { R2_CONFIG_BEGIN=1, R2_CONFIG_CHUNK=2, R2_CONFIG_APPLY=3, R2_CONFIG_CONFIRM=4 };
@@ -28,6 +28,9 @@ typedef struct {
     uint32_t stage_length, stage_used, stage_crc, stage_revision;
     uint64_t stage_id, stage_started_us, last_time_us, baseline_after_us;
     bool time_valid, baseline_pending;
+    bool motor_capable;
+    int32_t applied_output_ppm[2];
+    uint64_t applied_output_us, applied_sequence;
 } r2_control_protocol;
 bool r2_control_init(r2_control_protocol *endpoint, uint64_t boot,
     const uint8_t board[8], const uint8_t encoder_hash[32],
@@ -41,7 +44,9 @@ bool r2_control_handle(r2_control_protocol *endpoint, const r2_frame *request,
     uint64_t received_us, uint64_t reply_us, r2_frame *reply);
 void r2_control_step(r2_control_protocol *endpoint, const uint32_t raw[2],
     const uint64_t edge_us[2], uint64_t now_us, bool acquisition_ok);
-/* Same 88-byte measurement payload as probe; + revision/CRC/length (12 B).
- * MOTOR_ENABLED is always absent, even while the offline core computes PWM. */
+/* 100-byte legacy prefix plus per-wheel qualified edge windows (4*u64),
+ * conservative speed uncertainty (2*u32 um/s), actual adapter output
+ * (2*i32 ppm) and output-register commit MCU time (u64): 156 bytes. Model
+ * output is NOT physical output and therefore remains zero in the probe. */
 void r2_control_feedback(const r2_control_protocol *endpoint, uint64_t sequence, r2_frame *reply);
 #endif

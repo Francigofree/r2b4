@@ -73,8 +73,23 @@ class RplidarC1Config:
     reconnect_interval_s: float = 0.4
     command_settle_s: float = 0.5
     stop_join_timeout_s: float = 1.0
+    provider: str = "python_standard"
+    sdk_library_path: str | None = None
+    scan_mode: str = "Standard"
 
     def __post_init__(self) -> None:
+        if self.provider not in {"python_standard", "slamtec_sdk"}:
+            raise ValueError("provider must be python_standard or slamtec_sdk")
+        if self.scan_mode != "Standard":
+            raise ValueError("only the reviewed Standard scan mode is supported")
+        if self.sdk_library_path is not None and (
+            not isinstance(self.sdk_library_path, str) or not self.sdk_library_path.strip()
+        ):
+            raise ValueError("sdk_library_path must be a non-empty string or None")
+        if self.provider == "slamtec_sdk" and self.sdk_library_path is None:
+            raise ValueError("slamtec_sdk requires an explicit sdk_library_path")
+        if self.provider == "python_standard" and self.sdk_library_path is not None:
+            raise ValueError("python_standard cannot use an SDK library")
         if self.port is not None and (
             not isinstance(self.port, str) or not self.port.strip()
         ):
@@ -140,8 +155,29 @@ class RplidarScan:
     scan_end_monotonic_ns: int
     measurement_monotonic_ns: int
     points: tuple[RplidarPoint, ...]
+    time_source: str = "HOST_PACKET_RECEIPT"
+    timestamp_uncertainty_ns: int | None = None
+    sdk_first_sample_us: int | None = None
+    sample_duration_us: float | None = None
+    sdk_ref: str | None = None
+    generation: int = 0
 
     def __post_init__(self) -> None:
+        if self.time_source not in {"HOST_PACKET_RECEIPT", "SDK_HOST_ESTIMATE"}:
+            raise ValueError("unsupported scan time source")
+        for name in ("timestamp_uncertainty_ns", "sdk_first_sample_us"):
+            value = getattr(self, name)
+            if value is not None and (type(value) is not int or value < 0):
+                raise ValueError(f"{name} must be a non-negative integer or None")
+        if type(self.generation) is not int or self.generation < 0:
+            raise ValueError("generation must be non-negative integer")
+        if self.sample_duration_us is not None:
+            _positive_float(self.sample_duration_us, "sample_duration_us")
+        if self.time_source == "SDK_HOST_ESTIMATE" and (
+            self.sdk_first_sample_us is None or self.sample_duration_us is None
+            or self.sdk_ref != "99478e5fb90de3b4a6db0080acacd373f8b36869"
+        ):
+            raise ValueError("SDK scan requires pinned source and original first-sample estimate")
         _positive_int(self.revision, "revision")
         for value, name in (
             (self.captured_monotonic_ns, "captured_monotonic_ns"),

@@ -9,12 +9,18 @@ from v3.wheel_motion import WheelMotionLimits
 class WheelServoConfig:
     wheel_limits: WheelMotionLimits
     maximum_lease_ns: int
+    require_mcu_feedback: bool = False
+    maximum_feedback_age_ns: int = 100_000_000
 
     def __post_init__(self):
         if not isinstance(self.wheel_limits, WheelMotionLimits):
             raise TypeError('servo wheel limits must be typed')
         if type(self.maximum_lease_ns) is not int or not 1_000_000 <= self.maximum_lease_ns <= 1_000_000_000:
             raise ValueError('servo lease must be explicit, bounded nanoseconds')
+        if type(self.require_mcu_feedback) is not bool:
+            raise TypeError('require_mcu_feedback must be bool')
+        if type(self.maximum_feedback_age_ns) is not int or not 1_000_000 <= self.maximum_feedback_age_ns <= 250_000_000:
+            raise ValueError('servo feedback age must be explicitly bounded')
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,5 +66,19 @@ class WheelServoController:
             expiry = min(expiry, transition)
         if expiry <= now:
             return ActuatorRequest(wheels.context, 0., 0., motion_revoked=True)
-        target = WheelServoTarget(wheels.left_mps, wheels.right_mps, now, expiry, validity, transition)
+        arm_zero = False
+        if self._config.require_mcu_feedback:
+            measurements = [x.mcu_wheel for x in frame.accepted if x.mcu_wheel is not None]
+            if len(measurements) != 1:
+                return ActuatorRequest(wheels.context,0.,0.,motion_revoked=True)
+            feedback = measurements[0]
+            if not 0 <= now-feedback.earliest_capture_ns <= self._config.maximum_feedback_age_ns:
+                return ActuatorRequest(wheels.context,0.,0.,motion_revoked=True)
+            # Only an ordinary host-requested STOP is recoverable through a
+            # fresh canonical zero permit. Device/timing/lease faults stay shut.
+            arm_zero = feedback.state == 0 or (feedback.state == 3 and feedback.fault == 1)
+            if not arm_zero and (feedback.state not in (1,2) or not feedback.config_confirmed):
+                return ActuatorRequest(wheels.context,0.,0.,motion_revoked=True)
+        target = WheelServoTarget(0. if arm_zero else wheels.left_mps,
+            0. if arm_zero else wheels.right_mps,now,expiry,validity,transition,arm_zero)
         return ActuatorRequest(wheels.context, None, None, wheel_servo=target)

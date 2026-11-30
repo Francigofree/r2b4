@@ -14,6 +14,9 @@ typedef struct {
     uint64_t sample_us, edge_us;
     int direction;
     double speed_mps;
+    uint64_t velocity_window_start_us, velocity_window_end_us;
+    double speed_uncertainty_mps;
+    double window_speed_mps;
 } r2_encoder;
 
 /* raw is the un-interpolated X4 PIO count. The first sample is a zero
@@ -68,7 +71,8 @@ bool r2_drive_goal_accept(r2_drive *drive, const r2_drive_goal *goal, uint64_t n
 void r2_drive_stop(r2_drive *drive, r2_drive_fault reason);
 bool r2_drive_clear_stop(r2_drive *drive, uint64_t boot_id, uint64_t epoch);
 /* One paired acquisition and safety cycle. No allocation, I/O or wall clock.
- * This core has no physical writer. The current Pico probe always holds LOW. */
+ * This core has no physical writer. The Pico adapter separately commits a
+ * paired PWM plan after this safety step; the probe image always holds LOW. */
 void r2_drive_step(r2_drive *drive, const uint32_t raw[2],
                    const uint64_t edge_us[2], uint64_t now_us, bool acquisition_ok);
 #endif

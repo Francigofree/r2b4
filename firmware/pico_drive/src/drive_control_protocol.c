@@ -191,6 +191,10 @@ static uint32_t configure(r2_control_protocol *e, const r2_frame *q, uint64_t no
         e->drive.encoders[i]=encoders[i]; /* continuous boot-local X4 position */
         e->drive.encoders[i].speed_mps=0; e->drive.encoders[i].velocity_valid=false;
         e->drive.encoders[i].direction=0; e->drive.encoders[i].edge_us=0;
+        e->drive.encoders[i].velocity_window_start_us=0;
+        e->drive.encoders[i].velocity_window_end_us=0;
+        e->drive.encoders[i].speed_uncertainty_mps=0;
+        e->drive.encoders[i].window_speed_mps=0;
     }
     e->configured=true; e->session_configured=true;
     e->applied_crc=e->stage_crc; e->applied_length=e->stage_length;
@@ -213,7 +217,8 @@ bool r2_control_handle(r2_control_protocol *e, const r2_frame *q,
         if (!r2_probe_handle(&e->probe,q,received,sent,r)) return false;
         if (!check_time(e,received) || sent<received) return false;
         (void)check_time(e,sent);
-        r2_put_u32(r->payload+76,R2_CAP_GRAY_MONITOR|R2_CAP_CONTROL_MODEL);
+        r2_put_u32(r->payload+76,(uint32_t)(R2_CAP_GRAY_MONITOR|R2_CAP_CONTROL_MODEL)
+            | (e->motor_capable ? (uint32_t)R2_CAP_MOTOR:0));
         return true;
     }
     if (!identity(e,q)) return false;
@@ -289,15 +294,36 @@ void r2_control_step(r2_control_protocol *e, const uint32_t raw[2],
 }
 void r2_control_feedback(const r2_control_protocol *e, uint64_t sequence, r2_frame *r) {
     r2_probe_feedback(&e->probe,e->drive.encoders,sequence,e->drive.acquisition_valid,r);
-    r->length=100;
-    r2_put_u64(r->payload+24,e->drive.sequence);
+    r->length=156;
+    r2_put_u64(r->payload+24,e->motor_capable ? e->applied_sequence:e->drive.sequence);
     r->payload[84]=(uint8_t)e->drive.state;
     /* Acquisition health and a latched command/control fault are independent.
      * A later healthy sample can justify explicit CLEAR, never implicit ARM. */
     uint32_t flags=r2_get_u32(r->payload+80)&~(uint32_t)R2_FB_HEALTHY;
     if (e->drive.acquisition_valid && e->drive.encoders[0].initialized
             && e->drive.encoders[1].initialized) flags|=R2_FB_HEALTHY;
+    if (e->motor_capable && (e->applied_output_ppm[0] || e->applied_output_ppm[1]))
+        flags|=R2_FB_MOTOR_ENABLED;
     r2_put_u32(r->payload+80,flags);
     r2_put_u32(r->payload+88,e->configured ? e->drive.config.revision : 0);
     r2_put_u32(r->payload+92,e->applied_crc); r2_put_u32(r->payload+96,e->applied_length);
+    for (size_t i=0;i<2;++i) {
+        const r2_encoder *encoder=&e->drive.encoders[i];
+        /* Original qualified edge-window speed, not the local PI's later
+         * no-edge age bound. Publication is not a new velocity measurement. */
+        bool qualified=encoder->velocity_valid && isfinite(encoder->window_speed_mps)
+            && fabs(encoder->window_speed_mps)*1e6<=INT32_MAX;
+        int32_t speed=qualified ? (int32_t)llround(encoder->window_speed_mps*1e6):0;
+        if (!qualified) flags&=~(uint32_t)(i ? R2_FB_RIGHT_VELOCITY:R2_FB_LEFT_VELOCITY);
+        r2_put_u32(r->payload+72+4*i,(uint32_t)speed);
+        r2_put_u64(r->payload+100+16*i,encoder->velocity_window_start_us);
+        r2_put_u64(r->payload+108+16*i,encoder->velocity_window_end_us);
+        double uncertainty=ceil(encoder->speed_uncertainty_mps*1e6);
+        uint32_t bounded=isfinite(uncertainty) && uncertainty>=0 && uncertainty<UINT32_MAX
+            ? (uint32_t)uncertainty:UINT32_MAX;
+        r2_put_u32(r->payload+132+4*i,bounded);
+        r2_put_u32(r->payload+140+4*i,e->motor_capable ? (uint32_t)e->applied_output_ppm[i]:0);
+    }
+    r2_put_u32(r->payload+80,flags);
+    r2_put_u64(r->payload+148,e->motor_capable ? e->applied_output_us:0);
 }

@@ -30,7 +30,11 @@ bool r2_encoder_update(r2_encoder *e, uint32_t raw, uint64_t now,
         double speed = qualified ? (double)delta * step * 1e6 / (double)(edge - e->edge_us) : 0;
         if (!isfinite(speed)) return false;
         e->velocity_valid = qualified;
+        e->velocity_window_start_us=qualified ? e->edge_us:0;
+        e->velocity_window_end_us=qualified ? edge:0;
+        e->speed_uncertainty_mps=qualified ? step*1e6/(double)(edge-e->edge_us):0;
         e->speed_mps = speed;
+        e->window_speed_mps=speed;
         e->direction = direction;
         e->edge_us = edge;
         e->count += delta;
@@ -39,6 +43,7 @@ bool r2_encoder_update(r2_encoder *e, uint32_t raw, uint64_t now,
          * until the next transition bounds the old speed as the wheel slows. */
         double bound = step * 1e6 / (double)(now - e->edge_us);
         e->speed_mps = e->direction * fmin(fabs(e->speed_mps), bound);
+        e->speed_uncertainty_mps=fmax(e->speed_uncertainty_mps,bound);
     }
     e->raw = raw;
     e->sample_us = now;

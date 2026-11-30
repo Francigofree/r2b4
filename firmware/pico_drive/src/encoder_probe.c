@@ -1,6 +1,6 @@
-/* Motor-disabled hardware evidence image, not the production drive provider.
- * Pins follow the preliminary Pico pinout in PICO2W_HAJTAS_INTEGRACIOS_TERV.md.
- * ARM/GOAL exercise the model only; no PWM setup or positive motor-write exists. */
+/* Shared bounded acquisition/USB loop. Default image is motor disabled.
+ * The separately named explicit R2B4_MOTOR_OUTPUT image attaches the physical
+ * PWM adapter; no runtime command can enable that capability in the probe. */
 #include <string.h>
 #include "pico/stdlib.h"
 #include "pico/rand.h"
@@ -13,13 +13,21 @@
 #include "pico_drive_bootstrap.h"
 #include "quadrature_encoder_substep.pio.h"
 #include "encoder_gray_monitor.pio.h"
+#ifdef R2B4_MOTOR_OUTPUT
+#include "pico_motor.h"
+static r2_motor_output motor;
+#endif
 
 #if PICO_PIO_VERSION == 0
 #error "The companion monitor requires RP2350 cross-PIO synchronous start"
 #endif
 
 static void motor_low(void) {
+#ifdef R2B4_MOTOR_OUTPUT
+    r2_pico_motor_low();
+#else
     for (uint pin=4; pin<8; ++pin) gpio_put(pin, false);
+#endif
 }
 
 static r2_control_protocol endpoint;
@@ -27,16 +35,31 @@ static r2_control_link link;
 unsigned r2_usb_event_budget;
 
 static void usb_service(uint64_t sequence, uint64_t now) {
-    /* <=4 SDK events and <=64 RX/TX bytes per completed LOW safety cycle.
+    /* <=4 SDK events and <=64 RX/TX bytes per completed safety cycle.
      * See usb_task_budget.h. No drain loop, printf or blocking FIFO call. */
     r2_usb_event_budget=4;
     tud_task_ext(0,false);
     r2_control_link_connect(&link,tud_cdc_connected());
-    if (!link.connected) return;
+    if (!link.connected) {
+#ifdef R2B4_MOTOR_OUTPUT
+        (void)r2_pico_motor_apply(&motor,&endpoint,time_us_64());
+#endif
+        return;
+    }
     uint8_t rx[64];
     uint32_t received=tud_cdc_read(rx,sizeof(rx));
     uint64_t received_us=time_us_64();
     (void)r2_control_link_receive(&link,rx,received,received_us,time_us_64());
+#ifdef R2B4_MOTOR_OUTPUT
+    /* STOP cannot wait for telemetry TX or the next servo tick. Positive
+     * commands wait for a new paired acquisition/safety step. */
+    uint64_t evaluated=time_us_64();
+    if ((endpoint.drive.state==R2_ACTIVE || endpoint.drive.state==R2_ARMED_ZERO)
+            && evaluated>=endpoint.drive.deadline_us)
+        r2_control_fault(&endpoint,R2_LEASE_EXPIRED);
+    if (endpoint.drive.state!=R2_ACTIVE)
+        (void)r2_pico_motor_apply(&motor,&endpoint,evaluated);
+#endif
     r2_control_link_publish(&link,sequence,now);
     const uint8_t *data;
     size_t count=r2_control_link_tx(&link,&data);
@@ -115,6 +138,10 @@ int main(void) {
     initialized=initialized && r2_control_init(&endpoint,boot,board.id,config_hash,&bootstrap);
     for (uint i=0; i<2 && initialized; ++i)
         initialized=endpoint.probe.metres_per_count_pm[i]==r2b4_step_pm[i];
+#ifdef R2B4_MOTOR_OUTPUT
+    initialized=initialized && r2_pico_motor_init(&motor,&bootstrap,time_us_64());
+    endpoint.motor_capable=initialized;
+#endif
     if (!initialized) {
         /* Invalid build artifact cannot start USB/control or release LOW. */
         while (true) { motor_low(); tight_loop_contents(); }
@@ -123,11 +150,14 @@ int main(void) {
     watchdog_enable(50, false);
     deadline=time_us_64();
     while (true) {
+#ifndef R2B4_MOTOR_OUTPUT
         motor_low();
+#endif
         uint64_t now=time_us_64();
         if (now < deadline) { tight_loop_contents(); continue; }
         if (now-deadline > 1000) {
             r2_control_fault(&endpoint,R2_TIMING_FAULT);
+            motor_low();
         }
         uint32_t raw[2] = {0};
         uint64_t edge[2] = {0};
@@ -137,13 +167,31 @@ int main(void) {
             && !pio_interrupt_get(pio1,0) && !pio_interrupt_get(pio1,1);
         uint64_t captured=time_us_64();
         r2_control_step(&endpoint,raw,edge,captured,healthy);
+#ifdef R2B4_MOTOR_OUTPUT
+        /* CONFIG is legal only while disarmed. Reconfigure behind paired
+         * LOW before ARM can produce a positive safety-cycle output. */
+        bool completed=true;
+        if (!r2_motor_settings_match(&motor,&endpoint.settings)) {
+            completed=endpoint.drive.state==R2_DISARMED
+                && r2_pico_motor_init(&motor,&endpoint.settings,captured);
+            if (!completed) r2_control_fault(&endpoint,R2_INVALID_GOAL);
+        }
+        completed=r2_pico_motor_apply(&motor,&endpoint,captured) && completed;
+        if (!completed) { motor_low(); r2_control_fault(&endpoint,R2_TIMING_FAULT); }
+#endif
         usb_service(sequence,captured);
+#ifndef R2B4_MOTOR_OUTPUT
         motor_low();
         /* A completed LOW safety cycle may feed even in a latched fault.
          * Communication cannot feed an independently stalled acquisition. */
         watchdog_update();
+#else
+        /* USB never feeds the watchdog. A completed healthy active cycle or
+         * proven LOW latched-fault cycle may feed; a failed writer may not. */
+        if (completed) watchdog_update();
+#endif
         if (sequence<UINT64_MAX) ++sequence;
-        else { r2_control_fault(&endpoint,R2_TIMING_FAULT); }
+        else { r2_control_fault(&endpoint,R2_TIMING_FAULT); motor_low(); }
         deadline += 1000;
         if (deadline <= captured) deadline=captured+1000;
     }

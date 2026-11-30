@@ -1,0 +1,120 @@
+"""Full V3 MCU input/servo permission path and deterministic offline replay."""
+from dataclasses import replace
+import json
+
+import pytest
+
+from rig import ROOT
+from test_nav2_control_integration import _config, _inputs, _guidance
+from test_pico_encoder_boundary import encoder_config, feedback
+from v3.adapters.pico_encoder import PicoEncoderSource
+from v3.capture import CaptureSink, payload_sha256
+from v3.composition.full_fake import OfflineMotorSink
+from v3.composition.native_control import NativeControlComposition
+from v3.contracts import DataField, SafetyDecision
+from v3.execution import ExecutionRecord
+from v3.layers.l11_servo_control import WheelServoConfig
+from v3.replay import replay_capture
+
+
+def measurement(tick, *, state=1, fault=0, confirmed=True, baseline=True, epoch=4):
+    # Nav2 fixture ticks close at1s+20ms*tick; acquisition precedes them by2ms.
+    o = feedback(tick, state=state, fault=fault, arm_epoch=epoch)
+    f = o.feedback
+    f = replace(f, **{name:getattr(f,name)-2000 for name in (
+        'capture_us','left_edge_us','right_edge_us','left_window_start_us',
+        'left_window_end_us','right_window_start_us','right_window_end_us')})
+    return replace(o, feedback=f, receipt_ns=o.receipt_ns-2_000_000,
+        earliest_capture_ns=o.earliest_capture_ns-2_000_000,
+        latest_capture_ns=o.latest_capture_ns-2_000_000,
+        config_confirmed=confirmed, post_commit_baseline=baseline)
+
+
+def inputs_from_source(cfg,tick,guidance,src,*,obstacle=False):
+    inputs=_inputs(cfg,tick,guidance,obstacle=obstacle)
+    snapshot=src.read(inputs.context)
+    samples=tuple(s for s in inputs.raw_devices.samples if s.kind!='wheel_velocity')+snapshot.samples
+    health=tuple(snapshot.health if h.device_id==src.device_id else h for h in inputs.raw_devices.device_health)
+    return replace(inputs,raw_devices=replace(inputs.raw_devices,samples=samples,device_health=health))
+
+
+@pytest.mark.parametrize('scenario',('startup_stop_clear_arm','lease_fault','feedback_loss','duplicate_feedback'))
+def test_full_native_mcu_feedback_zero_permit_count_lineage_checkpoint_and_replay(tmp_path,scenario):
+    cfg=_config()
+    cfg=replace(cfg,servo_control=WheelServoConfig(cfg.operational_constraints.wheel_limits,
+        100_000_000,require_mcu_feedback=True))
+    cache=[measurement(0,state=0,epoch=2)]
+    src=PicoEncoderSource(replace(encoder_config(),device_id='WHEEL_ENCODERS'),lambda now:cache[0])
+    writer=OfflineMotorSink()
+    control=NativeControlComposition(writer,cfg)
+    sink=CaptureSink('pico-full-native-feedback',configuration={'production_control':cfg})
+    guidance=restored=None
+    moving=0
+    arm_permits=0
+    last_feedback=None
+    try:
+        for tick in range(13):
+            if tick==0: cache[0]=measurement(tick,state=0,epoch=2)
+            elif tick==1: cache[0]=measurement(tick,state=3,fault=1,confirmed=False,baseline=False,epoch=3)
+            elif tick==2: cache[0]=measurement(tick,state=0,confirmed=False,baseline=False)
+            elif tick==3: cache[0]=measurement(tick,state=0,baseline=False)
+            elif tick==8: cache[0]=measurement(tick,state=3,fault=1,confirmed=False,baseline=False,epoch=5)
+            else: cache[0]=measurement(tick,epoch=5 if tick>=8 else 4)
+            if scenario=='lease_fault' and tick>=6:
+                cache[0]=measurement(tick,state=3,fault=2,confirmed=False,baseline=False,epoch=5)
+            elif scenario=='feedback_loss' and tick>=6:
+                cache[0]=None
+            elif scenario=='duplicate_feedback' and tick>=6:
+                cache[0]=last_feedback
+            if cache[0] is not None: last_feedback=cache[0]
+            inputs=control.close_inputs(inputs_from_source(cfg,tick,guidance,src,obstacle=tick==7))
+            result=control.run_tick(inputs)
+            if restored is not None:
+                assert restored.run_tick(inputs)==result
+            layers={row.layer:row.output for row in result.trace.layers}
+            final=result.final_actuation
+            assert result.trace.fault_layer is None
+            if tick==0:
+                guidance=_guidance(control._navigation.pending_navigation_request)
+            wheel=[o for o in layers['L2'].accepted if o.kind=='wheel_velocity']
+            if wheel:
+                m=wheel[0].mcu_wheel
+                assert m is not None and m.capture_us*1000!=inputs.context.monotonic_ns
+                assert m.earliest_capture_ns==wheel[0].captured_monotonic_ns
+                assert layers['L3'].localization_quality.generation==0  # Permission epoch is not a count reset.
+            if tick in (1,2,3) and final.enabled:
+                target=final.wheel_servo
+                assert target.arm_zero and target.left_mps==target.right_mps==0.
+                arm_permits+=1
+            if final.enabled and final.wheel_servo is not None:
+                target=final.wheel_servo
+                moving+=bool(target.left_mps or target.right_mps)
+                assert target.motion_validity==layers['L8'].motion_validity==layers['L9'].motion_validity==layers['L10'].motion_validity
+                assert target.valid_until_ns<=target.motion_validity.valid_until_ns
+            if tick==7 or tick>=10 or (scenario!='startup_stop_clear_arm' and tick>=6):
+                assert not final.enabled
+                assert final.wheel_servo is None
+                assert final.left_output==final.right_output==0.
+            sink.write(ExecutionRecord(inputs,result))
+            if tick==5:
+                restored=NativeControlComposition(OfflineMotorSink(),cfg)
+                restored.restore(control.checkpoint())
+        assert moving>0 and arm_permits>0 and len(writer.writes)==13
+    finally:
+        control.close()
+        if restored is not None: restored.close()
+        src.close()
+    capture=sink.finalize('PASS',tmp_path/(scenario+'.json'))
+    replay=replay_capture(capture,project_root=ROOT)
+    assert replay['status']=='MATCH',replay['diagnostics']
+    assert replay['determinism']['repeated_trace_match']
+    # Captured typed MCU identity/time is part of replay evidence. Altering
+    # expected provenance cannot be masked by the current owner or clock.
+    payload=json.loads(capture.read_text())
+    row=next(t for t in payload['ticks'] if any(o.get('mcu_wheel') for o in t['expected']['layers']['L2']['accepted']))
+    m=next(o['mcu_wheel'] for o in row['expected']['layers']['L2']['accepted'] if o.get('mcu_wheel'))
+    m['mapping_revision']+=1
+    payload['capture_sha256']=payload_sha256(payload)
+    bad=tmp_path/(scenario+'-altered-lineage.json')
+    bad.write_text(json.dumps(payload))
+    assert replay_capture(bad,project_root=ROOT)['status']!='MATCH'

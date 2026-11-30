@@ -183,6 +183,7 @@ class InputAdmission:
                     source_sequence=sample.sequence,
                     captured_monotonic_ns=sample.captured_monotonic_ns,
                     values=sample.values,
+                    mcu_wheel=sample.mcu_wheel,
                 )
             )
 
@@ -205,6 +206,7 @@ def admit(frame: AcquisitionFrame) -> AdmittedFrame:
             source_sequence=sample.sequence,
             captured_monotonic_ns=sample.captured_monotonic_ns,
             values=sample.values,
+            mcu_wheel=sample.mcu_wheel,
         )
         for sample in frame.samples
     )

@@ -174,8 +174,8 @@ class FinalSafetyGate:
             command = self._stop(context, SafetyDecision.FAULT, "ACTUATOR_MODE_MISMATCH")
         elif request.wheel_servo is not None and wheel_setpoint is not None and (
                 wheel_setpoint.context != context or wheel_setpoint.motion_revoked
-                or (wheel_setpoint.left_mps, wheel_setpoint.right_mps)
-                   != (request.wheel_servo.left_mps, request.wheel_servo.right_mps)
+                or (not request.wheel_servo.arm_zero and (wheel_setpoint.left_mps, wheel_setpoint.right_mps)
+                   != (request.wheel_servo.left_mps, request.wheel_servo.right_mps))
                 or wheel_setpoint.motion_validity != request.wheel_servo.motion_validity
                 or wheel_setpoint.velocity_transition_until_ns != request.wheel_servo.velocity_transition_until_ns):
             self._fault_latched = True

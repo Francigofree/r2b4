@@ -38,6 +38,9 @@ from v3.runtime_performance import RuntimeAffinityConfig
 from v3.config_hardware import NativeSensorPolicyConfig, POSE_FRAME_ID, _encoder_runtime_config, _motor_channel, _sensor_hardware_config
 from v3.adapters.latest_lidar import SLAM_CONTRACT_ID, SLAM_CONFIDENCE_MODEL, SLAM_TRANSPORT
 from v3.composition.runtime_config import ResidentPhysicalRuntimeConfig
+from v3.pico_config import PicoDriveConfig
+from v3.adapters.pico_drive_config import PicoTiming
+from v3.layers.l11_servo_control import WheelServoConfig
 
 
 def _keys(value: object, expected: set[str], path: str) -> dict:
@@ -385,7 +388,7 @@ class ConfigResolver:
     @staticmethod
     def from_documents(hardware: dict, physics: dict, speed_map: dict, control: dict) -> ResolvedRobotConfig:
         h, p, c = hardware, physics, control
-        _keys(h, {"motorok", "encoderek", "lidar", "imu", "gpio_chip", "camera", "person_detection"}, "hardver")
+        _keys(h, {"motorok", "encoderek", "lidar", "imu", "gpio_chip", "camera", "person_detection"} | ({"drive"} if "drive" in h else set()), "hardver")
         _keys(h["motorok"], {"bal_oldal", "jobb_oldal"}, "hardver.motorok")
         for side in ("bal_oldal", "jobb_oldal"):
             _keys(h["motorok"][side], {"gpio_in1", "gpio_in2", "invert"}, f"hardver.motorok.{side}")
@@ -395,7 +398,9 @@ class ConfigResolver:
         _keys(h["imu"]["bno055"], {"bus", "address", "use_external_crystal"}, "hardver.imu.bno055")
         calibration_names = {"imu_heading_clockwise_positive", "imu_yaw_rate_axis", "imu_yaw_rate_clockwise_positive", "imu_yaw_offset_rad"}
         _keys(p, {"nyomtav_szelesseg_m", "encoder_impulzus_per_fordulat", "lepes_hossz_m", "lepes_hossz_bal_szorzo", "lepes_hossz_jobb_szorzo", "footprint_length_m", "footprint_width_m", "footprint_center_x_m", "lidar_x_offset_m", "lidar_y_offset_m", "encoder_forward_b_level", "imu_axis_order", "imu_axis_sign"} | calibration_names, "fizika")
-        _keys(c, {"behavior", "layers", "local_perception", "sensor_policy", "motor", "encoder", "imu", "lidar_driver", "lidar_pose", "lidar_runtime", "runtime_affinity", "runtime"}, "vezerles")
+        _keys(c, {"behavior", "layers", "local_perception", "sensor_policy", "motor", "encoder", "imu", "lidar_driver", "lidar_pose", "lidar_runtime", "runtime_affinity", "runtime"} | ({"drive"} if "drive" in c else set()), "vezerles")
+        if ("drive" in h) != ("drive" in c):
+            raise ValueError('Pico hardware and drive policy must be selected together')
         _keys(c["behavior"], {"roomcruise", "followperson"}, "behavior")
         roomcruise = _typed(RoomCruiseConfig, c["behavior"]["roomcruise"], "behavior.roomcruise")
         followperson = _typed(FollowPersonConfig, c["behavior"]["followperson"], "behavior.followperson")
@@ -514,16 +519,36 @@ class ConfigResolver:
         _keys(c["encoder"], {"edge_history_capacity", "diagnostic_event_capacity"}, "encoder")
         _keys(c["imu"], {"operation_mode", "startup_timeout_ns", "startup_poll_interval_ns"}, "imu")
         encoder = _encoder_runtime_config(h, p, gpio_chip=h["gpio_chip"], policy=c["encoder"])
-        motor_output = GpioMotorFrameSinkConfig(_motor_channel(h["motorok"],"bal_oldal",motor["pwm_decay_mode"]),
-            _motor_channel(h["motorok"],"jobb_oldal",motor["pwm_decay_mode"]),h["gpio_chip"],motor["pwm_frequency_hz"],motor.get("pwm_backend", "lgpio"))
+        if "drive" in h:
+            hardware_drive = _keys(h["drive"], {"provider", "port", "board_id_hex"}, "hardver.drive")
+            drive_policy = _keys(c["drive"], {"provider", "timing", "config_revision", "maximum_feedback_age_ns", "ready_timeout_s", "stop_timeout_s", "poll_interval_s"}, "drive")
+            if hardware_drive['provider'] != 'pico2w' or drive_policy['provider'] != 'pico2w' or motor['pwm_backend'] != 'pico2w':
+                raise ValueError('Pico encoder/motor providers and PWM backend must be selected together')
+            motor_output = PicoDriveConfig(hardware_drive['port'], hardware_drive['board_id_hex'],
+                encoder.counter_gpio.pins,
+                _motor_channel(h['motorok'],'bal_oldal',motor['pwm_decay_mode']),
+                _motor_channel(h['motorok'],'jobb_oldal',motor['pwm_decay_mode']),
+                motor['pwm_frequency_hz'], _typed(PicoTiming,drive_policy['timing'],'drive.timing'),
+                *(_typed(kind,drive_policy[name],f'drive.{name}') for name,kind in
+                  (('config_revision',int),('maximum_feedback_age_ns',int),('ready_timeout_s',float),('stop_timeout_s',float),('poll_interval_s',float))))
+            resolved_control = replace(resolved_control, servo_control=WheelServoConfig(
+                resolved_control.operational_constraints.wheel_limits,
+                motor_output.timing.maximum_lease_us*1000, require_mcu_feedback=True,
+                maximum_feedback_age_ns=motor_output.maximum_feedback_age_ns))
+        else:
+            motor_output = GpioMotorFrameSinkConfig(_motor_channel(h["motorok"],"bal_oldal",motor["pwm_decay_mode"]),
+                _motor_channel(h["motorok"],"jobb_oldal",motor["pwm_decay_mode"]),h["gpio_chip"],motor["pwm_frequency_hz"],motor.get("pwm_backend", "lgpio"))
         if set(motor_output.pins) & set(encoder.counter_gpio.pins):
             raise ValueError("motor and encoder GPIO pins must be unique")
         sensors = _sensor_hardware_config(h, encoder, policy, navigation, p, c["imu"], resolved_control.lidar_safety.minimum_clearance_m)
         lidar_extrinsics = {name: p[name] for name in ("lidar_x_offset_m", "lidar_y_offset_m")}
         _keys(c["lidar_pose"], {f.name for f in fields(LidarMatcherConfig)} - lidar_extrinsics.keys(), "lidar_pose")
         pose = _typed(LidarMatcherConfig, {**c["lidar_pose"], **lidar_extrinsics}, "lidar_pose")
-        _keys(c["lidar_driver"], {f.name for f in fields(RplidarC1Config)} - {"port", "baudrate", "minimum_distance_m", "maximum_distance_m"}, "lidar_driver")
-        driver = _typed(RplidarC1Config, {**c["lidar_driver"], **h["lidar"], "minimum_distance_m":pose.min_valid_distance_m, "maximum_distance_m":pose.max_valid_distance_m}, "lidar_driver")
+        # Historical four-file configurations selected the Python driver before
+        # provider fields existed. New SDK selection is explicit and strict.
+        driver_values={"provider":"python_standard","sdk_library_path":None,"scan_mode":"Standard",**c["lidar_driver"]}
+        _keys(driver_values, {f.name for f in fields(RplidarC1Config)} - {"port", "baudrate", "minimum_distance_m", "maximum_distance_m"}, "lidar_driver")
+        driver = _typed(RplidarC1Config, {**driver_values, **h["lidar"], "minimum_distance_m":pose.min_valid_distance_m, "maximum_distance_m":pose.max_valid_distance_m}, "lidar_driver")
         lr = _keys(c["lidar_runtime"], {"matcher_process_start_method", "matcher_process_ready_timeout_s", "matcher_stop_timeout_s", "latest_scan_queue_size", "latest_result_queue_size", "matcher_max_input_age_s", "driver_poll_hz", "global_backend"}, "lidar_runtime")
         hz = _typed(float,lr["driver_poll_hz"],"lidar_runtime.driver_poll_hz")
         if hz <= 0:

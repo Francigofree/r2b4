@@ -22,6 +22,7 @@ from v3.contracts import FinalActuation
 
 _ACK = struct.Struct('<QQQIIIIIIQBBBB')
 _CONFIG = struct.Struct('<III')
+_MEASUREMENT = struct.Struct('<QQQQIIiiQ')
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +30,16 @@ class ControlFeedback(Feedback):
     config_revision: int
     config_crc32: int
     config_length: int
+    left_window_start_us: int = 0
+    left_window_end_us: int = 0
+    right_window_start_us: int = 0
+    right_window_end_us: int = 0
+    left_uncertainty_um_s: int = 0
+    right_uncertainty_um_s: int = 0
+    left_output_ppm: int = 0
+    right_output_ppm: int = 0
+    output_applied_us: int = 0
+    measurement_metadata: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +49,8 @@ class ControlObservation:
     earliest_capture_ns: int
     latest_capture_ns: int
     mapping_revision: int
+    config_confirmed: bool = False
+    post_commit_baseline: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -284,18 +297,31 @@ class PicoControlSession(PicoProbeSession):
             self._fail(str(error))
 
     def _feedback(self, frame: Frame, receipt_ns: int):
-        if len(frame.payload) != 100:
+        if len(frame.payload) not in (100, 156):
             self._fail('control feedback length')
         *values, reserved = _FEEDBACK.unpack(frame.payload[:88])
-        fb = ControlFeedback(frame.sequence, *values, *_CONFIG.unpack(frame.payload[88:]))
-        if (reserved or not fb.arm_epoch or fb.flags & ~15 or not fb.flags & GRAY_MONITOR
+        extension = (() if len(frame.payload) == 100
+                     else (*_MEASUREMENT.unpack(frame.payload[100:]), True))
+        fb = ControlFeedback(frame.sequence, *values, *_CONFIG.unpack(frame.payload[88:100]), *extension)
+        allowed_flags = 31 if self.EXPECTED_CAPABILITIES & 1 else 15
+        if (reserved or not fb.arm_epoch or fb.flags & ~allowed_flags or not fb.flags & GRAY_MONITOR
                 or fb.state not in (0, 1, 2, 3) or not 0 <= fb.fault <= 7
                 or (fb.state != 3 and fb.fault) or (fb.state == 3 and not fb.fault)
                 or max(fb.left_edge_us, fb.right_edge_us) > fb.capture_us
                 or (fb.flags & HEALTHY and not fb.capture_us)
                 or (fb.config_revision == 0 and (fb.config_crc32 or fb.config_length))
                 or (fb.config_revision and not 124 <= fb.config_length <= 2200)):
-            self._fail('invalid motor-disabled control feedback')
+            self._fail('invalid control feedback')
+        if fb.flags & 16 and fb.state not in (1,2):
+            self._fail('motor enabled outside armed state')
+        if fb.measurement_metadata:
+            if max(abs(fb.left_output_ppm), abs(fb.right_output_ppm)) > 1_000_000:
+                self._fail('invalid applied output evidence')
+            for side, bit in (('left', 2), ('right', 4)):
+                start, end = (getattr(fb, f'{side}_window_{part}_us') for part in ('start', 'end'))
+                if (not 0 <= start <= end <= getattr(fb, f'{side}_edge_us')
+                        or (fb.flags & bit and not 0 < start < end)):
+                    self._fail('invalid MCU velocity measurement window')
         if fb.arm_epoch < self.epoch:
             return
         if self.pending and self.pending.frame.kind == Kind.STOP and fb.state in (1, 2):
@@ -388,7 +414,9 @@ class PicoControlSession(PicoProbeSession):
         if self.observation:
             old = self.observation
             self.observation = ControlObservation(old.feedback, old.receipt_ns,
-                old.earliest_capture_ns, old.latest_capture_ns, old.mapping_revision)
+                old.earliest_capture_ns, old.latest_capture_ns, old.mapping_revision,
+                self.config_confirmed,
+                self.config_confirmed and old.earliest_capture_ns > self._baseline_after_ns)
 
     def latest(self, now_ns: int) -> ControlObservation | None:
         result = super().latest(now_ns)
