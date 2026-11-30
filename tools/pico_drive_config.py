@@ -1,13 +1,15 @@
-"""Generate the motor-disabled Pico encoder probe's config; no device I/O."""
+"""Generate Pico encoder settings and optional offline drive CONFIG; no device I/O."""
 from __future__ import annotations
 import argparse
 import hashlib
 import json
+from dataclasses import asdict
 from pathlib import Path
 from v3.config import ConfigResolver
+from v3.adapters.pico_drive_config import PicoTiming, drive_config
 
 
-def generate(project_root: Path, output: Path) -> Path:
+def generate(project_root: Path, output: Path, *, drive_revision: int | None = None) -> Path:
     resolved = ConfigResolver.for_project(project_root).resolve()
     inputs = resolved.runtime.sensor_inputs.inputs
     encoder = inputs.encoder_backend
@@ -21,6 +23,8 @@ def generate(project_root: Path, output: Path) -> Path:
         'motor_output_authority': False,
     }
     revision = hashlib.sha256(json.dumps(settings, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    timing = PicoTiming()
+    drive = None if drive_revision is None else drive_config(resolved, revision=drive_revision, timing=timing)
     output.mkdir(parents=True, exist_ok=True)
     target = output / 'pico_encoder_config.h'
     target.write_text(
@@ -33,6 +37,14 @@ def generate(project_root: Path, output: Path) -> Path:
         f'static const int r2b4_encoder_polarity[2] = {{{settings["polarity"][0]}, {settings["polarity"][1]}}};\n'
         f'static const bool r2b4_encoder_pull_up[2] = {{{str(settings["pull_up"][0]).lower()}, {str(settings["pull_up"][1]).lower()}}};\n'
         '#endif\n', encoding='utf-8')
+    if drive is not None:
+        (output / 'pico_drive_config.bin').write_bytes(drive.data)
+        (output / 'pico_drive_config.json').write_text(json.dumps({
+            'schema': 'DRC1', 'revision': drive.revision, 'crc32': drive.crc32,
+            'sha256': drive.sha256, 'length': len(drive.data),
+            'timing_us': asdict(timing), 'authority': 'OFFLINE_CONTROL_MODEL',
+            'motor_output_authority': False,
+        }, sort_keys=True, indent=2)+'\n', encoding='utf-8')
     return target
 
 
@@ -40,8 +52,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project-root', type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--drive-revision', type=int,
+                        help='also generate the DRC1 offline model blob at this positive revision')
     args = parser.parse_args()
-    print(generate(args.project_root, args.output))
+    print(generate(args.project_root, args.output, drive_revision=args.drive_revision))
     return 0
 
 

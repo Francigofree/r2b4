@@ -21,7 +21,7 @@ saját parser/source tartozik. A diagnosztikai név nem garantál motormentessé
 | Skill tanulás/próba | [learning_cli](../r2b4_orchestration/learning_cli.py) | [skillfejlesztés](SKILL_DEVELOPMENT.md) |
 | Tesztek | [test_runner](../v3/test_runner.py) | [pytest policy](PYTEST_POLICY.md) |
 | Speed Map plan/run/generate | [wheel_speed_calibration](../tools/wheel_speed_calibration.py) | [sebesség/PWM](SPEED_PATH_AND_RP1_PWM.md) |
-| Pico X4 config és offline build | [pico_drive_config](../tools/pico_drive_config.py), [CMake](../firmware/pico_drive/CMakeLists.txt), [codec/session](../v3/adapters/pico_drive.py) | [Bináris motorletiltott mérőút és PIO-modell](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#23-bináris-pico-mérőút-és-szinkron-gray-monitor) |
+| Pico X4 config és offline build | [pico_drive_config](../tools/pico_drive_config.py), [CMake](../firmware/pico_drive/CMakeLists.txt), [codec/session](../v3/adapters/pico_drive.py), [teljes CONFIG](../v3/adapters/pico_drive_config.py) | [Motorletiltott mérőút, PIO és atomi CONFIG/controlmodell](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#23-bináris-pico-mérőút-és-szinkron-gray-monitor); `--drive-revision` csak offline artifactot generál |
 
 ## Térkép, evidence és vizuális export
 

@@ -45,7 +45,7 @@ bool r2_encoder_update(r2_encoder *e, uint32_t raw, uint64_t now,
     return true;
 }
 
-static bool valid_config(const r2_drive_config *c) {
+bool r2_drive_config_valid(const r2_drive_config *c) {
     if (!c || !c->revision || !isfinite(c->kp) || c->kp < 0
             || !isfinite(c->ki) || c->ki < 0 || !isfinite(c->integral_limit)
             || c->integral_limit < 0 || !isfinite(c->output_limit)
@@ -81,7 +81,7 @@ bool r2_drive_init(r2_drive *d, const r2_drive_config *c, uint64_t boot) {
     memset(d, 0, sizeof(*d));
     d->state = R2_STOP_LATCHED;
     d->fault = R2_INVALID_GOAL;
-    if (!boot || !valid_config(c)) return false;
+    if (!boot || !r2_drive_config_valid(c)) return false;
     d->config = *c;
     d->boot_id = boot;
     d->arm_epoch = 1;
@@ -94,7 +94,9 @@ void r2_drive_stop(r2_drive *d, r2_drive_fault reason) {
     if (!d) return;
     if (d->state != R2_STOP_LATCHED && d->arm_epoch != UINT64_MAX) ++d->arm_epoch;
     d->state = R2_STOP_LATCHED;
-    if (d->fault == R2_FAULT_NONE) d->fault = reason;
+    /* A requested STOP cannot hide the first later acquisition/timing fault. */
+    if (d->fault == R2_FAULT_NONE || (d->fault == R2_STOP_REQUESTED && reason != R2_STOP_REQUESTED))
+        d->fault = reason;
     d->have_goal = false;
     d->deadline_us = 0;
     for (size_t i=0; i<2; ++i) {

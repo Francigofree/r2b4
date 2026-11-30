@@ -2,11 +2,13 @@
 
 **Státusz:** megvalósítás folyamatban, frissítve 2026-11-30. Az X4-only
 encoderút és natív hajtásmag mellé bináris motorletiltott Pico kommunikáció,
-host session/időillesztés és szinkron Gray-monitor készült. A teljes
+host session/időillesztés és szinkron Gray-monitor készült. A teljes hajtás-CONFIG
+és a C vezérlőprotokoll már offline, közös tesztben fut a szabályozómaggal. A
 Pico motor-provider/USB-integráció még nincs bekötve; L11/L12 production
 ownershipje egyelőre változatlan. Az X1 portolása kikerült a tervből.
 A végrehajtási sorrend a 12., a LiDAR a 18., az elfogadás a 20., a konkrét
-megvalósítás/validáció és build a 22–23. fejezetben található. Nincs új roadmap.
+megvalósítás/validáció és build a 22–23. fejezetben található; a legfrissebb
+CONFIG-mérföldkő a 23.5. pont. Nincs új roadmap.
 
 
 A meglévő Pi 5 mellé **egyetlen Raspberry Pi Pico 2 W** kerül, amely mindkét kerék encoderét, sebességbecslését, feed-forward/PI szabályozását és PWM-kimenetét kezeli. A mérés–szabályozás–PWM belső hurok saját MCU-időalapon, Linux-szolgáltatás nélkül működik. A Pi 5 megtartja a navigációt, a mozgáskorlátokat, a lifecycle-t és a felső szintű mozgásengedélyezést. Fizikai hajtás csak a hostengedély és a Pico helyi engedélyének együttes fennállásával lehet.
@@ -145,8 +147,9 @@ nélkül még nem minősített. A teljes kétkerék-snapshot atomi.
 
 A prototípusban a Pico algoritmusmag count/élidő alapú becslése és dt-alapú
 FF/PI-je natívan tesztelhető. A négy kalibrációs görbe és a polarity/geometria
-átvételekor egyetlen ConfigResolver maradjon a production authority; aktív
-hajtásparaméterezés/USB CONFIG még a következő csomag. A jelenlegi motorletiltott
+átvételekor egyetlen ConfigResolver maradjon a production authority; a teljes
+CONFIG-transzfer már natívan tesztelt, a fizikai USB-képbe kötése még hátravan.
+A jelenlegi motorletiltott
 image csak az encoder-skálát/polaritást kapja generált fejlécben. Nincs X1
 összehasonlító port. A meglévő speed map új PWM-mel való fizikai érvényessége
 és a helyi szabályozó hangolása továbbra is külön mérés.
@@ -822,7 +825,7 @@ A teszt minden `O_CREAT` nyitást késleltet, a publikálás utáni lockfile-nyi
 is; így a friss cél olvasásáig lejár. A command gateway forrása nem változott,
 ezt az elkülönült baseline-problémát ez a csomag nem javítja.
 
-**Következő konkrét munka:** P1 fennmaradó bináris framing/CRC/config/clock
+**A mérföldkő idején következő munka** (friss eredmények: 23. és 23.5. pont): P1 fennmaradó bináris framing/CRC/config/clock
 mapping és host USB owner; P2 ismert A/B jellel motormentes Pico HIL, majd
 P3 typed cél/feedback és L11/L12/composition integráció. A tényleges PWM-driver
 csak e határon kaphat canonical engedélyt. A jelenlegi motor-provider még a
@@ -852,7 +855,7 @@ hibás COBS/CRC/verzió/típus/hossz/sequence nem módosít sessiont vagy időil
 | TIME_SYNC | Kérés 24 byte: boot/session és host-TX ns; válasz 40 byte: ugyanez + MCU-RX/TX µs. Csak az egyetlen pending kérés pontos sequence/session/echo egyezésével fogadható el. |
 | STOP / ACK | STOP 16 byte boot/session. ACK 32 byte: boot/session/epoch u64, eredmény és eredeti típus u32. STOP reteszelt és idempotens; duplikáció nem lépteti újra az epochot. |
 | FEEDBACK | 88 byte: boot/session/capture/applied-sequence/epoch u64; két i64 count; két u64 valódi utolsó élidő; két i32 µm/s; u32 flags; u8 state/fault, u16 reserved. Nincs interpolált count vagy hamis friss nullamérés. |
-| CONFIG / ARM_ZERO / GOAL / CLEAR_STOP | A motorletiltott endpoint kizárólag `COMMAND_DISABLED=1` ACK-ot ad. Nincs PWM-setup, pozitív GPIO-írás vagy a C hajtásmag ARM/GOAL függvényének hívása. A teljes paramétertranszfer a következő csomag. |
+| CONFIG / ARM_ZERO / GOAL / CLEAR_STOP | A motorletiltott USB endpoint kizárólag `COMMAND_DISABLED=1` ACK-ot ad. Nincs PWM-setup, pozitív GPIO-írás vagy a C hajtásmag ARM/GOAL függvényének hívása. Az offline controlmodell eltérő capabilityvel már teljes CONFIG-ot és szabályozást tesztel: 23.5. pont. |
 
 A header sequence **két explicit tartományban** él: kérés/válasz esetén a
 host-request azonosítója, FEEDBACK esetén a booton belüli MCU acquisition
@@ -964,11 +967,76 @@ A production L1–L12 input/output és aktív config nem változott, ezért a 22
 fejezet 528 tickes MCAP MATCH-e korábbi baseline evidence; erre a nem bekötött
 transportcsomagra nem állítunk új live vagy teljes Pico replay-bizonyítékot.
 
-**Következő konkrét P1/P3 munka:** teljes, disarmed CONFIG-transzfer és
-alkalmazott revision/ACK a négy görbéhez; firmware control endpoint és typed
+**Következő konkrét P1/P3 munka:** a 23.5. pont natív CONFIG/control végpontjának
+motorletiltott USB-integrációja és host sessionkezelése; typed
 servo-cél/feedback contract; canonical L11/L12/composition választás és külön
 USB owner processz a meglévő mailbox/capture infrastruktúrán. Aktiválási kapu:
 igazolt clock-drift/inputjel/reset-LOW/USB-jitter, majd külön engedéllyel fizikai
 hajtásmérés. P2 motormentes HIL párhuzamosan előkészíthető; a LiDAR P4 csak a
 Pico-integráció kapuja után következik. Új service, logger vagy replay-rendszer
 nem jött létre.
+
+### 23.5 Atomi teljes CONFIG és natív controlmodell — 2026-11-30
+
+A [CONFIG codec](../v3/adapters/pico_drive_config.py) ugyanabból a feloldott
+snapshotból épít **DRC1** blobot, amelyből ma a production runtime indul.
+A négy görbe sorrendje LF/LR/RF/RR; a gépi kerékmaximum **0,582 m/s**, nem
+a test 0,45 m/s lineáris korlátja. A host L9/mission korlátozása később is
+megmarad. A blob a C mag összes jelenlegi paraméterét, a nyomtávot,
+encoder-skálát/polaritást/pullt, PWM-frekvenciát/brake módot és motor-invertet
+tartalmazza. Startup/maintenance metadata nem külön szabályozóút: a C mag a
+kalibráció pontjait használja, minimuma 0,15 m/s; a PWM új hardveren érvényes
+kalibrációját ez nem bizonyítja.
+
+Az explicit `PicoTiming` jelenleg **offline mérnöki policy**: servo 1000 µs,
+sample-gap 3000 µs, command-lease legfeljebb 100000 µs, missing-edge 150000 µs,
+irányváltási nulla szakasz 2000 µs. Nem örökli a Linux 250/500 ms-os
+watchdogjait, és nem válik rejtve aktív robotbeállítássá. Production provider
+bevezetésekor ezt a policyt is a canonical resolved/capture snapshotba kell
+zárni és HIL-lel igazolni; új kézzel karbantartott configfájl nincs.
+
+```bash
+python -m tools.pico_drive_config --output tmp/EGYEDI_PICO/config --drive-revision 7
+./r test tests/packs/feature/test_pico_drive_config.py
+```
+
+A generátor a korábbi encoder-header mellé opcionális `.bin` és provenance
+`.json` artifactot ír. A pozitív u32 revisiont a hívó adja meg; booton belül
+nem csökkenhet. A jelenlegi blob **652 byte**, 32 pont/görbe esetén 2188 byte,
+fix stagingkapacitás 2200 byte. Az explicit little-endian IEEE-754 binary64
+nem C struct dump; a C decoder ellenőrzi az ábrázolást, minden scalar
+érvényességét, négy görbe hosszát/monotonitását/fedését, enumokat és policyt.
+A vevő a **teljes blob CRC32-jét** ellenőrzi; a SHA256 hostoldali provenance,
+nem MCU-n ellenőrzött hash és nem kommunikációs hitelesítés. A meglévő
+COBS/CRC codec és C hajtásmag újrafelhasználása nem hoz új függőséget.
+
+Az [I/O-mentes C controlmodell](../firmware/pico_drive/src/drive_control_protocol.c)
+ugyanazt a framinget használja, külön **CONTROL_MODEL=4** capabilityvel;
+`MOTOR=1` nincs. A jelenlegi `PicoProbeSession` ezt nem fogadja mérőfirmware-ként.
+A modell nincs az `encoder_probe.c` hívási útján és nem production provider.
+A Pico build lefordítja a forrást; a linker a nem hívott controlmodellt elhagyja
+a mérőképből. A PWM/pull/invert metaadat validálása nem fizikai alkalmazás-ACK.
+
+| Művelet | Végrehajtás és elfogadási feltétel |
+| --- | --- |
+| CONFIG BEGIN/CHUNK/APPLY | Boot/session/epoch prefix; BEGIN transaction-id=request-sequence, teljes hossz/CRC/revision. CHUNK pontos következő offsettel, legfeljebb 192 adatbyte; sem duplikált, sem átfedő vagy hiányos chunk nem alkalmazható. Az 1 s timeout az eredeti BEGIN-től számít, új chunk nem hosszabbítja. Csak DISARMED állapotban. |
+| APPLY | CRC és teljes szemantikai validálás után egy commit. Az image által használt encoder-skála/polaritás/pull nem változtatható CONFIG-gal. A signed boot-local count megmarad, velocity qualification és integrátor törlődik, epoch nő. Kizárólag a commitnál **később készült** friss páros mérés adhat baseline-t. Hibás apply nem módosítja az aktív configot/countot. |
+| Modell ACK | 60 byte: boot/session/epoch; result/request-type; alkalmazott revision/CRC/hossz; staged progress/transaction; state/fault/baseline-ready és nulla reserved byte. Az APPLY ACK baseline-ready=false. Hostoldalon egyetlen pending kérés; rossz vagy elveszett ACK terminális, automatikus retry/ARM nincs. |
+| STOP / CLEAR_STOP / CONFIRM | STOP idempotensen nulláz és megszakítja a staginget; az aktív config megmarad, session-approval elvész. CLEAR csak friss egészséges acquisition után, új epochhal és új baseline-követelménnyel. A disarmed CONFIG CONFIRM az elvárt revision/CRC/hosszt igazolja újra, újrafeltöltés nélkül; önmagában nem ARM. Disconnect ugyancsak STOP, sessioncsere után nincs folytatott cél. |
+| ARM_ZERO / GOAL | Prefix mellett config revision/CRC és eredeti MCU issued/expires. ARM nulla párral, friss baseline után; saját határideje sem számolható újra vételi időből. GOAL két signed i32 µm/s célt ad együtt a meglévő C magnak; hibás kerékcél mindkét oldalt tiltja. A safety step bejövő forgalom nélkül vagy hibás/stale frame-ek mellett is önállóan lejáratja a célt. Státuszforgalom nem frissíti a lease-t. |
+| Modell FEEDBACK | A korábbi 88 byte mellé revision/CRC/hossz: összesen 100 byte. Eredeti páros capture-time, applied-goal sequence és state/fault; a MOTOR_ENABLED flag mindig hiányzik. |
+
+Konkrét generációs sor: APPLY `1→2`, STOP `2→3`, explicit CLEAR `3→4`,
+CONFIRM után friss mérés és külön ARM szükséges. Az epoch nem körbeforgó
+számláló; u64 maximumon nincs további engedélyezés. Késői/dupla APPLY nem
+okoz második commitot. Ez natív protokoll- és állapotgép-bizonyíték, nem a
+canonical L12 motorengedélyének vagy az USB hardvernek az igazolása.
+
+Új validáció: 73 C/Python CONFIG/control eset; korábbi protocol/X4 packkal
+együtt **156 sikeres** teszt. Normál gate **18**, release **28** sikeres. Natív CTest 3/3;
+ASan/UBSan alatt 50000 blobmutáció, 100000 parser-zajbyte és 20000
+szemantikai request. Új RP2350/Pico 2 W build a már pinnelt SDK/TinyUSB/tool
+cache-ből, hálózat nélkül. Artifact: `tmp/pico_config_20261130_uism/`.
+Fizikai eszköznyitás, flash és mozgás nem történt. A production config és
+decision-input változatlan, ezért új MCAP replay vagy live/Pico-integrációs
+evidence nincs; a 22. fejezet 528 tickes MATCH-e továbbra is korábbi baseline.

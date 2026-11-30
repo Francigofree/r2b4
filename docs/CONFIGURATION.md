@@ -40,8 +40,11 @@ motor-output nélkül készült, a live motorút egyelőre a fenti RP1 baseline.
 A 2026-11-30-i [bináris Pico mérőút](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#23-bináris-pico-mérőút-és-szinkron-gray-monitor)
 a feloldott encoder-konfiguráció SHA256-ját és picométer/count skáláját is
 publikálja. A két counter mellé szinkron PIO Gray-monitor került. Ez továbbra
-is motorletiltott firmware; a teljes drive CONFIG és a production provider-váltás
-még nincs bekötve, új aktív configfájl vagy implicit backend-váltás nincs.
+is motorletiltott firmware. A [teljes drive CONFIG](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#235-atomi-teljes-config-és-natív-controlmodell--2026-11-30)
+már natívan tesztelt, explicit `--drive-revision` mellett generálható a négy
+görbével, PI-vel, hardverparaméterekkel és offline MCU-időpolicyval. Atomi
+revision/CRC/hossz ACK tartozik hozzá. A fizikai USB-kép és production provider
+bekötése még hátravan; új aktív configfájl vagy implicit backend-váltás nincs.
 
 ## Fizikai referencia
 

@@ -59,6 +59,7 @@ typedef struct {
     int last_direction[2];
 } r2_drive;
 
+bool r2_drive_config_valid(const r2_drive_config *config);
 bool r2_drive_init(r2_drive *drive, const r2_drive_config *config, uint64_t boot_id);
 bool r2_drive_arm(r2_drive *drive, uint64_t boot_id, uint64_t session_id,
                   uint64_t arm_epoch, uint32_t config_revision, uint64_t now_us);
