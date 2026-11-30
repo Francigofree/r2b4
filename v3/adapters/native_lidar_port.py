@@ -396,6 +396,15 @@ def _sector_summary(scan: RplidarScan,
             "rear_observation_count": len(sectors["rear"]),
             "left_observation_count": len(sectors["left"]),
             "right_observation_count": len(sectors["right"]),
+            **({
+                "time_source": scan.time_source,
+                "timestamp_uncertainty_ns": scan.timestamp_uncertainty_ns,
+                "sdk_first_sample_us": scan.sdk_first_sample_us,
+                "sample_duration_us": scan.sample_duration_us,
+                "sdk_ref": scan.sdk_ref,
+                "scan_generation": scan.generation,
+                "measurement_timing_valid": scan.timestamp_uncertainty_ns is not None,
+            } if scan.time_source == 'SDK_HOST_ESTIMATE' else {}),
         }
     )  # type: ignore[return-value]
 
@@ -591,6 +600,8 @@ class NativeLidarPort:
             if snapshot is None or snapshot.raw_scan_id == after_revision:
                 return None
         health = self._physical_health()
+        if snapshot.summary.get('measurement_timing_valid',True) is False:
+            health='ERROR'
         observed_monotonic_ns = self._checked_clock()
         return replace(
             snapshot,
@@ -623,6 +634,11 @@ class NativeLidarPort:
                 ),
                 "driver_connected": bool(driver_status.get("connected", False)),
                 "driver_error": str(driver_status.get("last_error") or "")[:192],
+                **{name:driver_status[name] for name in (
+                    'sdk_ref','sdk_abi_version','sdk_adaptation','time_source',
+                    'timestamp_uncertainty_ns','native_timestamp_support','loss_accounting',
+                    'model','firmware_version','hardware_version','serial_number',
+                    'scan_mode','scan_mode_id','sample_duration_us','generation') if name in driver_status},
                 "health": health,
                 "raw_scan_revision": (
                     self._raw_snapshot.raw_scan_id
@@ -694,6 +710,17 @@ class NativeLidarPort:
                     else 0
                 )
             if scan.revision > observed_revision:
+                summary=dict(_sector_summary(scan,self._config))
+                if scan.time_source=='SDK_HOST_ESTIMATE':
+                    status=self._driver.get_runtime_status()
+                    summary.update({name:status[name] for name in ('sdk_abi_version','sdk_adaptation') if name in status})
+                    # Full supported-mode evidence stays on the raw sidecar
+                    # path; the control projection drops this mapping.
+                    summary['driver_metadata']=_freeze({name:status[name] for name in (
+                        'model','firmware_version','hardware_version','serial_number',
+                        'health_status','supported_modes','scan_mode','scan_mode_id',
+                        'sdk_ref','sdk_abi_version','sdk_adaptation','native_timestamp_support',
+                        'loss_accounting') if name in status})
                 snapshot = NativeRawLidarSnapshot(
                     raw_scan_id=scan.revision,
                     raw_scan_timestamp=(
@@ -702,12 +729,20 @@ class NativeLidarPort:
                     scan_start_monotonic_ns=scan.scan_start_monotonic_ns,
                     scan_end_monotonic_ns=scan.scan_end_monotonic_ns,
                     measurement_monotonic_ns=scan.measurement_monotonic_ns,
-                    health="OK",
+                    health=("ERROR" if scan.time_source=='SDK_HOST_ESTIMATE'
+                            and scan.timestamp_uncertainty_ns is None else "OK"),
                     raw_scan=scan.points,
-                    summary=_sector_summary(scan, self._config),
+                    summary=_freeze(summary),
                 )
                 with self._lock:
                     self._raw_snapshot = snapshot
+            if scan.time_source=='SDK_HOST_ESTIMATE' and scan.timestamp_uncertainty_ns is None:
+                # The SDK timestamp is an estimate without an established
+                # acquisition-delay bound. Preserve raw evidence, but neither
+                # safety nor SLAM may treat it as a timed observation.
+                self._last_queued_scan_revision=scan.revision
+                self._last_matcher_reason='SCAN_TIME_UNBOUNDED'
+                return
             pose_reference = self._pose_provider(scan.measurement_monotonic_ns)
             if pose_reference is None:
                 self._last_matcher_reason = "POSE_REFERENCE_UNAVAILABLE"
@@ -973,11 +1008,16 @@ def open_native_lidar_port(
 ) -> NativeLidarPort:
     """Create and start the production native owner or fail closed."""
 
+    if config.driver.provider=='slamtec_sdk':
+        from .slamtec_lidar import SlamtecRplidarC1
+        driver=SlamtecRplidarC1(config.driver,source_sequence_base=source_sequence_base)
+    else:
+        driver=NativeRplidarC1(config.driver,serial_factory=serial_factory,
+            source_sequence_base=source_sequence_base)
     port = NativeLidarPort(
         config,
         pose_provider,
-        driver=NativeRplidarC1(config.driver, serial_factory=serial_factory,
-                               source_sequence_base=source_sequence_base),
+        driver=driver,
         matcher_cpus=matcher_cpus,
         strict_affinity=strict_affinity,
         source_sequence_base=source_sequence_base,

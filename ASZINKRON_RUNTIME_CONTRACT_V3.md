@@ -123,7 +123,11 @@ engedélyén és abszolút lejáratán belül. Nem új command- vagy navigation-
 A helyi átvétel és a későbbi fizikai alkalmazás/STOP-visszaigazolás külön
 határ. MCU feedback eredeti capture-idővel, clock-mappinggel és healthtel
 kizárólag a tick előtti input closure-on át léphet be. A motorletiltott
-offline controlmodell önmagában nem production USB-processz vagy provider.
+offline controlmodell önmagában nem fizikai elfogadás. A Pico-provider egyetlen
+USB-processze adja a lezárt, immutable mérési snapshotot és fogadja az L12
+finalt; a control interpreterben nincs serial I/O, MCU PI vagy új becslő.
+A külön restrictive STOP-csatorna a régi pending célt/generációt visszavonja.
+Ownerhalál vagy elavult snapshot nem tarthat fenn cached readiness-t.
 
 Ha egy jelenlegi layer számítása a robot fejlődésével túl nagyra nő, nem a layer authorityt kell kiköltöztetni. A drága, authority-free pure computation kerül edge workerbe, majd typed completionként tér vissza a closure-höz.
 

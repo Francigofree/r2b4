@@ -1,7 +1,6 @@
 """Generate Pico encoder settings and optional offline drive CONFIG; no device I/O."""
 from __future__ import annotations
 import argparse
-import hashlib
 import json
 from dataclasses import asdict
 from pathlib import Path

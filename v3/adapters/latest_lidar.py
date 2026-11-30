@@ -298,8 +298,12 @@ class NativeLatestLidarBackend:
             return _nonnegative_int(summary.get(name), name)
 
         point_count = count("raw_safety_valid_point_count")
+        source_timing_valid=summary.get('measurement_timing_valid',True)
+        if type(source_timing_valid) is not bool:
+            raise ValueError('raw scan measurement_timing_valid must be bool')
         timing_valid = bool(
             physical_runtime_valid
+            and source_timing_valid
             and captured_ns >= 0
             and captured_ns - observed_ns <= self._config.maximum_future_skew_ns
         )

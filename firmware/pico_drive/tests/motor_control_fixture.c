@@ -37,6 +37,12 @@ bool r2_control_fixture_motor(bool enabled) {
     endpoint.motor_capable=enabled;
     return !enabled || r2_motor_init(&output,&endpoint.settings,150000000,endpoint.last_time_us);
 }
+bool r2_control_fixture_identity(const uint8_t board[8], const uint8_t hash[32]) {
+    if (!board || !hash || endpoint.drive.state!=R2_DISARMED || endpoint.probe.session_id) return false;
+    memcpy(endpoint.probe.board_id,board,8);
+    memcpy(endpoint.probe.config_sha256,hash,32);
+    return true;
+}
 size_t r2_control_fixture_feed(const uint8_t *in, size_t length,
     uint64_t now, uint64_t evaluated, uint8_t *out) {
     size_t written=r2_model_fixture_feed(in,length,now,evaluated,out);

@@ -16,6 +16,7 @@ import time
 from .rplidar_c1 import RplidarC1Config, RplidarPoint, RplidarScan
 
 SDK_REF = "99478e5fb90de3b4a6db0080acacd373f8b36869"
+SDK_ADAPTATION = "standard-angle-guard-v1"
 MAX_NODES = 8192
 
 
@@ -73,6 +74,7 @@ class SdkScan:
     time_source: str = "SDK_HOST_ESTIMATE"
     timestamp_uncertainty_ns: int | None = None
     sdk_ref: str = SDK_REF
+    sdk_adaptation: str = SDK_ADAPTATION
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,13 +178,19 @@ class SdkConnection:
 class SlamtecLidarLibrary:
     def __init__(self, path: str | Path):
         # Explicit path: no implicit dlopen search, compilation, network or device discovery.
-        self.path = Path(path).resolve(strict=True)
+        candidate = Path(path)
+        if not candidate.is_absolute():
+            candidate = Path(__file__).resolve().parents[2] / candidate
+        self.path = candidate.resolve(strict=True)
         self._lib = ctypes.CDLL(str(self.path))
         lib, pointer, u32 = self._lib, ctypes.c_void_p, ctypes.c_uint32
         lib.r2_lidar_abi_version.argtypes, lib.r2_lidar_abi_version.restype = [], u32
         lib.r2_lidar_sdk_ref.argtypes, lib.r2_lidar_sdk_ref.restype = [], ctypes.c_char_p
-        if lib.r2_lidar_abi_version() != 1 or lib.r2_lidar_sdk_ref().decode("ascii") != SDK_REF:
+        if lib.r2_lidar_abi_version() != 2 or lib.r2_lidar_sdk_ref().decode("ascii") != SDK_REF:
             raise SdkLidarError("unsupported SLAMTEC bridge ABI or SDK ref")
+        lib.r2_lidar_adaptation_ref.argtypes, lib.r2_lidar_adaptation_ref.restype = [], ctypes.c_char_p
+        if lib.r2_lidar_adaptation_ref().decode("ascii") != SDK_ADAPTATION:
+            raise SdkLidarError("unsupported SLAMTEC SDK adaptation")
         lib.r2_lidar_open.argtypes = [ctypes.c_char_p, u32, u32, ctypes.POINTER(pointer)]
         lib.r2_lidar_fixture_open.argtypes = [ctypes.POINTER(pointer)]
         lib.r2_lidar_fixture_feed.argtypes = [pointer, pointer, ctypes.c_size_t]
@@ -237,6 +245,7 @@ class SlamtecRplidarC1:
         self._running = False
         self._last_scan_ns = 0
         self._started_ns = 0
+        self._last_sdk_first_us: int | None = None
 
     def start(self) -> bool:
         with self._lock:
@@ -265,6 +274,7 @@ class SlamtecRplidarC1:
             self._generation += 1
             self._latest = None
             self._last_scan_ns = 0
+            self._last_sdk_first_us = None
             self._started_ns = time.monotonic_ns()
             self._last_error = ""
             info = connection.info
@@ -314,6 +324,7 @@ class SlamtecRplidarC1:
                     max(0, now - self._last_scan_ns) / 1e9,
                 "stream_seen": bool(self._last_scan_ns), "last_error": self._last_error,
                 "generation": self._generation, "sdk_ref": SDK_REF,
+                "sdk_abi_version": 2, "sdk_adaptation": SDK_ADAPTATION,
                 "time_source": "SDK_HOST_ESTIMATE", "timestamp_uncertainty_ns": None,
                 "native_timestamp_support": False,
                 "point_timing_basis": "UNAVAILABLE",
@@ -328,6 +339,9 @@ class SlamtecRplidarC1:
         start = scan.first_sample_sdk_us * 1000
         end = scan.received_monotonic_ns
         with self._lock:
+            if self._last_sdk_first_us is not None and scan.first_sample_sdk_us < self._last_sdk_first_us:
+                raise SdkLidarError("SDK scan clock moved backwards; generation requires revalidation")
+            self._last_sdk_first_us = scan.first_sample_sdk_us
             self._revision += 1
             self._latest = RplidarScan(self._revision, end, start, end,
                 start + (end - start) // 2, points, time_source=scan.time_source,
@@ -370,5 +384,5 @@ class SlamtecRplidarC1:
                 self._running = False
 
 
-__all__ = ["SDK_REF", "MAX_NODES", "SdkLidarError", "SdkCapacityError", "SdkNode",
+__all__ = ["SDK_REF", "SDK_ADAPTATION", "MAX_NODES", "SdkLidarError", "SdkCapacityError", "SdkNode",
            "SdkScan", "SdkMode", "SdkInfo", "SdkConnection", "SlamtecLidarLibrary", "SlamtecRplidarC1"]

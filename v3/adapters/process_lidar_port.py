@@ -269,7 +269,7 @@ def _wire_control_raw(
         snapshot.measurement_monotonic_ns,
         snapshot.health,
         tuple((p.angle_deg, p.distance_m, p.quality) for p in bounded),
-        _plain(snapshot.summary),
+        _plain({key:value for key,value in snapshot.summary.items() if key!='driver_metadata'}),
         snapshot.observed_monotonic_ns,
     )
 
@@ -540,6 +540,11 @@ def _lidar_owner_process_main(
         if raw is None or not slam_enabled:
             return raw, False
         from dataclasses import replace
+        if raw.summary.get('measurement_timing_valid',True) is False:
+            deskew_reason='SCAN_TIME_UNBOUNDED'
+            return replace(raw,raw_scan=(),summary=MappingProxyType({
+                **raw.summary,'rotation_deskew':deskew_reason,
+                'local_geometry_pending':True,'deskew_time_basis':'UNAVAILABLE'})),False
         points, deskew_reason = rotation_deskew_points(
             raw.raw_scan, scan_start_ns=raw.scan_start_monotonic_ns,
             scan_end_ns=raw.scan_end_monotonic_ns,
@@ -568,7 +573,9 @@ def _lidar_owner_process_main(
         })), pending
 
     def publish_slam_scan(raw, now_ns):
-        if slam_session_id and raw is not None and not raw.summary.get("local_geometry_pending", False):
+        if (slam_session_id and raw is not None
+                and raw.summary.get('measurement_timing_valid',True) is True
+                and not raw.summary.get("local_geometry_pending", False)):
             sent = slam_sender.publish_scan(
                 raw, now_ns=now_ns, session_id=slam_session_id, source_pid=os.getpid(),
                 minimum_range_m=config.driver.minimum_distance_m,
@@ -653,11 +660,14 @@ def _lidar_owner_process_main(
     try:
         if worker_cpus is not None:
             apply_process_cpuset(worker_cpus, role="lidar-owner-process", strict=strict_affinity)
-        import serial
+        serial_factory=None
+        if config.driver.provider=='python_standard':
+            import serial
+            serial_factory=serial.Serial
 
         pose_history = _SharedPoseHistory(process_config.pose_history_capacity, pose_lock, pose_sequence, pose_times, pose_values, process_config.pose_lock_timeout_s)
         port = open_native_lidar_port(
-            config, pose_history.lookup, serial.Serial,
+            config, pose_history.lookup, serial_factory,
             matcher_cpus=matcher_cpus, strict_affinity=strict_affinity,
             source_sequence_base=source_sequence_base,
         )

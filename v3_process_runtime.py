@@ -813,7 +813,11 @@ def main(argv: list[str] | None = None) -> int:
             else None
         )
 
-        import lgpio
+        from v3.pico_config import PicoDriveConfig
+        gpio_backend=None
+        if not isinstance(runtime_config.composition.motor_output,PicoDriveConfig):
+            import lgpio
+            gpio_backend=lgpio
         import smbus2
 
         if runtime_config.sensor_inputs is None:
@@ -836,10 +840,10 @@ def main(argv: list[str] | None = None) -> int:
         )
 
         report = run_v3_resident_process(
-            lgpio,
+            gpio_backend,
             smbus2.SMBus,
             open_lidar,
-            lgpio,
+            gpio_backend,
             command_gateway,
             runtime_config,
             status_publisher,

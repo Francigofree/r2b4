@@ -6,8 +6,10 @@ can request the CLEAR/CONFIRM/ARM sequence; technical CONFIG never enables PWM.
 from __future__ import annotations
 
 import multiprocessing as mp
+import fcntl
 import os
 import stat
+import struct
 import termios
 import time
 
@@ -44,6 +46,7 @@ class PicoFinalPump:
         self._stop_pending=False
         self._configured_once=False
         self._last_issue=-1
+        self._clear_from=None
 
     def submit(self, command: FinalActuation, stop_generation: int):
         if not isinstance(command,FinalActuation):
@@ -66,6 +69,7 @@ class PicoFinalPump:
             self._stop_generation=generation
             self._command=None
             self._stop_pending=True
+            self._clear_from=None
 
     def poll(self, now_ns):
         s=self.owner.session
@@ -76,6 +80,13 @@ class PicoFinalPump:
         now_ns=self.owner.clock()
         if not s.hello or s.pending or s.pending_sync or s.pending_hello:
             return observation
+        if (not self._configured_once and observation is not None and s.state==3
+                and s.device_fault==1 and (observation.feedback.config_revision,
+                observation.feedback.config_crc32,observation.feedback.config_length)
+                == (self.config.revision,self.config.crc32,len(self.config.data))):
+            # A cleanly stopped MCU retains its applied configuration. This
+            # permits read-only startup, never an implicit CLEAR or ARM.
+            self._configured_once=True
         # CONFIG is initialization in DISARMED, never a motion permission.
         if not self._configured_once and s.state==0:
             if not s.config_confirmed:
@@ -92,11 +103,24 @@ class PicoFinalPump:
             return observation
         if observation is None:
             return observation
+        permit=target.mcu_permit
+        if self.owner.session.EXPECTED_CAPABILITIES & 1:
+            if permit is None:
+                raise ProtocolFault('motor final requires the closed MCU generation')
+            if ((permit.boot_id,permit.session_id,permit.config_revision,permit.config_crc32)
+                    != (s.hello.boot_id,s.session_id,self.config.revision,self.config.crc32)):
+                raise ProtocolFault('final MCU identity/configuration changed')
+            expected_epoch=permit.arm_epoch
+            if target.arm_zero and self._clear_from==permit.arm_epoch:
+                expected_epoch+=1
+            if expected_epoch != s.epoch:
+                raise ProtocolFault('final MCU permission generation changed')
         if target.arm_zero:
             if s.state==3:
                 if s.device_fault != 1:
                     raise ProtocolFault('latched MCU fault requires explicit recovery outside this session')
                 s.clear_request(now_ns)
+                self._clear_from=s.epoch
             elif s.state==0:
                 if not s.config_confirmed:
                     s.confirm_request(self.config,now_ns)
@@ -116,9 +140,10 @@ def open_pico_transport(config: PicoDriveConfig):
     try:
         if not stat.S_ISCHR(os.fstat(fd).st_mode):
             raise OSError('Pico endpoint is not a character device')
+        fcntl.ioctl(fd,termios.TIOCEXCL)
         attrs=termios.tcgetattr(fd)
         attrs[0]=attrs[1]=attrs[3]=0
-        attrs[2]=termios.CLOCAL|termios.CREAD|termios.CS8
+        attrs[2]=termios.CLOCAL|termios.CREAD|termios.CS8|termios.HUPCL
         attrs[4]=attrs[5]=termios.B115200  # USB CDC framing; not the servo clock.
         attrs[6][termios.VMIN]=attrs[6][termios.VTIME]=0
         termios.tcsetattr(fd,termios.TCSANOW,attrs)
@@ -147,8 +172,19 @@ def _pico_process_main(config,identity,blob,encoder_settings,results,commands,
                 if generation==stop_generation.value:
                     pump.submit(command,generation)
             observation=pump.poll(now)
+            if encoder_config is None and session.state==3 and session.device_fault not in (0,1):
+                raise ProtocolFault(f'MCU startup fault {session.device_fault}; explicit recovery required')
             if encoder_config is None and session.config_confirmed and observation is not None and observation.post_commit_baseline:
                 encoder_config=PicoEncoderConfig.from_session('WHEEL_ENCODERS',session,
+                    maximum_age_ns=config.maximum_feedback_age_ns,**encoder_settings)
+            elif (encoder_config is None and observation is not None and session.state==3
+                    and session.device_fault==1 and observation.feedback.measurement_metadata):
+                f,h=observation.feedback,session.hello
+                if (f.config_revision,f.config_crc32,f.config_length)!=(blob.revision,blob.crc32,len(blob.data)):
+                    raise ProtocolFault('stopped MCU CONFIG differs; explicit disarmed CONFIG required')
+                encoder_config=PicoEncoderConfig('WHEEL_ENCODERS',h.board_id,h.config_sha256,
+                    h.boot_id,h.session_id,blob.revision,blob.crc32,len(blob.data),
+                    h.left_step_pm,h.right_step_pm,struct.unpack_from('<d',blob.data,88)[0],
                     maximum_age_ns=config.maximum_feedback_age_ns,**encoder_settings)
             if encoder_config is not None:
                 results.publish(('feedback',encoder_config,observation))
@@ -250,6 +286,8 @@ class PicoDriveProcess:
             return
         if command.wheel_servo is None:
             raise ValueError('Pico output cannot accept normalized duty')
+        if command.wheel_servo.mcu_permit is None:
+            raise ValueError('Pico output requires the original MCU permission generation')
         if not self._commands.publish((self._stop_generation.value,command)):
             self._stop_generation.value+=1
             raise OSError('Pico final handoff busy')

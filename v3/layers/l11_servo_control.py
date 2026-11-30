@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 from v3.contracts import ActuatorRequest, AdmittedFrame, WheelServoTarget, WheelVelocitySetpoint
+from v3.contracts.mcu import McuActuatorPermit
 from v3.wheel_motion import WheelMotionLimits
 
 
@@ -67,6 +68,7 @@ class WheelServoController:
         if expiry <= now:
             return ActuatorRequest(wheels.context, 0., 0., motion_revoked=True)
         arm_zero = False
+        permit = None
         if self._config.require_mcu_feedback:
             measurements = [x.mcu_wheel for x in frame.accepted if x.mcu_wheel is not None]
             if len(measurements) != 1:
@@ -79,6 +81,8 @@ class WheelServoController:
             arm_zero = feedback.state == 0 or (feedback.state == 3 and feedback.fault == 1)
             if not arm_zero and (feedback.state not in (1,2) or not feedback.config_confirmed):
                 return ActuatorRequest(wheels.context,0.,0.,motion_revoked=True)
+            permit=McuActuatorPermit(feedback.boot_id,feedback.session_id,feedback.arm_epoch,
+                feedback.config_revision,feedback.config_crc32)
         target = WheelServoTarget(0. if arm_zero else wheels.left_mps,
-            0. if arm_zero else wheels.right_mps,now,expiry,validity,transition,arm_zero)
+            0. if arm_zero else wheels.right_mps,now,expiry,validity,transition,arm_zero,permit)
         return ActuatorRequest(wheels.context, None, None, wheel_servo=target)

@@ -97,7 +97,7 @@ def _encode_value(value: object, compact_data_fields: bool) -> object:
 def _legacy_absent_field(value: object, name: str) -> bool:
     # Preserve historical duty encodings only for these additive optional
     # fields. Nondefault servo/validity data is always persisted and compared.
-    if name not in ("motion_validity", "wheel_servo", "servo_control", "motion_revoked", "mcu_wheel", "arm_zero", "require_mcu_feedback", "maximum_feedback_age_ns", "mcu_capture_us", "mcu_identity"):
+    if name not in ("motion_validity", "wheel_servo", "servo_control", "motion_revoked", "mcu_wheel", "arm_zero", "require_mcu_feedback", "maximum_feedback_age_ns", "mcu_capture_us", "mcu_identity", "mcu_permit"):
         return False
     optional = {
         "ConstrainedMotion": ("motion_validity",),
@@ -108,6 +108,7 @@ def _legacy_absent_field(value: object, name: str) -> bool:
         "DeviceSample": ("mcu_wheel",),
         "Observation": ("mcu_wheel",),
         "EncoderAnchor": ("mcu_capture_us", "mcu_identity"),
+        "WheelServoTarget": ("mcu_permit",),
     }
     if name in optional.get(type(value).__name__, ()) and getattr(value, name) is None:
         return True
@@ -264,6 +265,7 @@ def _compact_admitted_frame(output: object, inputs: object, *,
         if (
             observation.captured_monotonic_ns != sample.captured_monotonic_ns
             or observation.values != sample.values
+            or observation.mcu_wheel != sample.mcu_wheel
         ):
             return None
         accepted_indices.append(index)

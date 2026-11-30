@@ -158,7 +158,7 @@ def test_atomic_ack_requires_new_measurement_and_explicit_arm(device):
     assert device.lib.r2_control_fixture_output(0) > 0
     assert device.lib.r2_control_fixture_output(1) < 0
     feedback = device.feedback()
-    assert len(feedback.payload) == 100
+    assert len(feedback.payload) == 156
     assert struct.unpack_from('<Q', feedback.payload, 24)[0] == sequence
     assert struct.unpack_from('<III', feedback.payload, 88) == (7, device.config.crc32, 652)
     assert struct.unpack_from('<I', feedback.payload, 80)[0] & 16 == 0
@@ -183,7 +183,7 @@ def test_bad_blob_with_valid_crc_cannot_modify_active_config(device, offset, fmt
 def test_host_cannot_reconfigure_running_encoder(device, offset, fmt, value):
     with pytest.raises(ProtocolFault):
         device.transfer(mutate(device.config, offset, '<'+fmt, value))
-    assert device.feedback().payload[88:] == bytes(12)
+    assert device.feedback().payload[88:100] == bytes(12)
 
 
 @pytest.mark.parametrize('failure', ('wrong_offset','duplicate_chunk','missing_chunk','wrong_crc','timeout','stop'))
@@ -211,7 +211,7 @@ def test_incomplete_or_invalid_transaction_never_applies(device, failure):
                 q = t.request(); t.accept(device.send(q.kind, q.payload, sequence=q.sequence))
     else:
         assert ACK.unpack(response.payload)[3] != 0
-    assert device.feedback().payload[88:] == bytes(12)
+    assert device.feedback().payload[88:100] == bytes(12)
 
 
 def test_stop_disconnect_confirm_preserve_config_but_never_rearm(device):
@@ -427,4 +427,4 @@ def test_config_transfer_cannot_cross_timeout_between_receive_and_evaluation(dev
     device.now += 999800
     reply = device.send(q.kind,q.payload,sequence=q.sequence,evaluation_delay=200)
     with pytest.raises(ProtocolFault): t.accept(reply)
-    assert device.feedback().payload[88:] == bytes(12)
+    assert device.feedback().payload[88:100] == bytes(12)

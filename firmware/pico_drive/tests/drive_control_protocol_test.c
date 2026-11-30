@@ -29,11 +29,68 @@ static uint32_t random32(void) {
     state^=state<<13; state^=state>>17; state^=state<<5;
     return state;
 }
+static void response_behind_telemetry(const r2_drive_settings *settings, uint8_t request_type,
+    bool partial, bool supersede_stop) {
+    static r2_control_protocol endpoint;
+    const uint8_t board[8]={1}, hash[32]={2};
+    assert(r2_control_init(&endpoint,123,board,hash,settings));
+    endpoint.probe.session_id=456;
+    uint32_t raw[2]={0}; uint64_t edge[2]={0};
+    r2_control_step(&endpoint,raw,edge,1000,true);
+    r2_control_link stream;
+    r2_control_link_init(&stream,&endpoint);
+    r2_control_link_connect(&stream,true);
+    r2_control_link_publish(&stream,1,1000);
+    assert(stream.length>64 && !stream.current_response);
+    r2_wire_parser decoded={0};
+    r2_frame response;
+    const uint8_t *data;
+    if (partial) {
+        assert(r2_control_link_tx(&stream,&data)==64);
+        for (size_t i=0;i<64;++i) assert(!r2_wire_feed(&decoded,data[i],&response));
+        assert(r2_control_link_consume(&stream,64));
+    }
+    r2_frame request={.type=request_type,.sequence=2,.length=request_type==R2_TIME_SYNC ? 24:40};
+    r2_put_u64(request.payload,123); r2_put_u64(request.payload+8,456);
+    r2_put_u64(request.payload+16,endpoint.drive.arm_epoch);
+    if (request_type==R2_CONFIG) r2_put_u32(request.payload+24,R2_CONFIG_CONFIRM);
+    uint8_t wire[R2_WIRE_MAX];
+    size_t size=r2_wire_encode(&request,wire);
+    assert(size<=64 && r2_control_link_receive(&stream,wire,size,1001,1001));
+    assert(partial ? stream.pending_length>0:stream.current_response);
+    if (supersede_stop) {
+        request=(r2_frame){.type=R2_STOP,.sequence=3,.length=16};
+        r2_put_u64(request.payload,123); r2_put_u64(request.payload+8,456);
+        size=r2_wire_encode(&request,wire);
+        assert(r2_control_link_receive(&stream,wire,size,1002,1002));
+        assert(endpoint.drive.state==R2_STOP_LATCHED);
+    }
+    unsigned frames=0;
+    for (unsigned turn=0;turn<6;++turn) {
+        size=r2_control_link_tx(&stream,&data);
+        assert(size<=64 && stream.length<=R2_WIRE_MAX && stream.pending_length<=R2_WIRE_MAX);
+        for (size_t i=0;i<size;++i) if (r2_wire_feed(&decoded,data[i],&response)) {
+            if (partial && !frames) assert(response.type==R2_FEEDBACK);
+            else {
+                assert(response.sequence==(supersede_stop ? 3:2));
+                assert(response.type==(supersede_stop || request_type==R2_CONFIG ? R2_ACK:R2_TIME_SYNC));
+                if (supersede_stop) assert(r2_get_u32(response.payload+28)==R2_STOP);
+            }
+            ++frames;
+        }
+        assert(r2_control_link_consume(&stream,size));
+    }
+    assert(frames==(partial ? 2:1));
+}
 int main(void) {
     uint8_t original[R2_CONFIG_BLOB_MAX], data[R2_CONFIG_BLOB_MAX];
     size_t length=blob(original);
     r2_drive_settings settings;
     assert(r2_settings_decode(original,length,&settings));
+    response_behind_telemetry(&settings,R2_TIME_SYNC,true,false);
+    response_behind_telemetry(&settings,R2_CONFIG,true,false);
+    response_behind_telemetry(&settings,R2_TIME_SYNC,false,false);
+    response_behind_telemetry(&settings,R2_TIME_SYNC,true,true);
     for (size_t size=0;size<length;++size) assert(!r2_settings_decode(original,size,&settings));
     assert(!r2_settings_decode(original,length+1,&settings));
     for (size_t i=0;i<50000;++i) {

@@ -1,17 +1,18 @@
 """Pinned native SDK, real in-memory IChannel. No physical device is opened."""
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 import os
 from pathlib import Path
 import shutil
 import struct
 import subprocess
 import time
+from types import SimpleNamespace
 
 import pytest
 
 from v3.adapters.rplidar_c1 import RplidarC1Config, decode_standard_packet
 from v3.adapters.slamtec_lidar import (
-    SDK_REF, MAX_NODES, SdkCapacityError, SdkLidarError,
+    SDK_REF, SDK_ADAPTATION, MAX_NODES, SdkCapacityError, SdkLidarError,
     SlamtecLidarLibrary, SlamtecRplidarC1,
 )
 
@@ -69,6 +70,7 @@ def test_real_sdk_channel_standard_semantics_original_order_invalid_returns_and_
         assert scan.first_sample_sdk_us * 1000 <= scan.received_monotonic_ns <= time.monotonic_ns()
         assert scan.time_source == "SDK_HOST_ESTIMATE"
         assert scan.timestamp_uncertainty_ns is None and scan.sdk_ref == SDK_REF
+        assert scan.sdk_adaptation == SDK_ADAPTATION
         assert scan.scan_mode == "Standard" and scan.sample_duration_us == 200
         assert scan.model == 0x41 and scan.health_status == 0
         assert len(scan.serial_number) == 16
@@ -118,6 +120,50 @@ def test_caller_capacity_never_returns_truncated_scan(sdk_library):
             fixture.poll(timeout_ms=200, capacity=2)
 
 
+@pytest.mark.parametrize("angle", [360, 360 + 1/64, 511 + 63/64])
+@pytest.mark.parametrize("malformed_start", [False, True])
+def test_impossible_wire_angle_discards_whole_scan_and_resynchronizes(sdk_library, angle, malformed_start):
+    with sdk_library.fixture() as fixture:
+        # A partial scan already contains a plausible obstacle/free return.
+        # Neither it nor a wrapped HQ point may become a fresh complete scan.
+        damaged = (packet(0, 2, start=True) + packet(45, 3) +
+                   packet(angle, 4, start=malformed_start) + packet(90, 5))
+        fixture.feed(damaged)
+        assert fixture.poll(timeout_ms=10) is None
+        fixture.feed(packet(0, 6, start=True))
+        assert fixture.poll(timeout_ms=10) is None
+        fixture.feed(packet(120, 7) + packet(0, 8, start=True))
+        recovered = fixture.poll(timeout_ms=200)
+        assert [node.distance_q2_mm for node in recovered.nodes] == [24000, 28000]
+        assert recovered.nodes[0].flags & 1
+        assert recovered.sdk_adaptation == "standard-angle-guard-v1"
+
+
+def test_largest_valid_wire_angle_is_preserved(sdk_library):
+    with sdk_library.fixture() as fixture:
+        fixture.feed(scan_bytes([(0, 1, 21), (359 + 63/64, 2, 22)]))
+        scan = fixture.poll(timeout_ms=200)
+        assert len(scan.nodes) == 2
+        assert abs(scan.nodes[1].angle_q14 * 90 / 16384 - (359 + 63/64)) <= 1/64
+
+
+@pytest.mark.parametrize("abi,adaptation", [(1, SDK_ADAPTATION), (2, "unreviewed")])
+def test_loader_rejects_old_or_unreviewed_native_angle_behavior(tmp_path, monkeypatch, abi, adaptation):
+    class Function:
+        def __init__(self, value):
+            self.value = value
+        def __call__(self):
+            return self.value
+    native = SimpleNamespace(r2_lidar_abi_version=Function(abi),
+        r2_lidar_sdk_ref=Function(SDK_REF.encode()),
+        r2_lidar_adaptation_ref=Function(adaptation.encode()))
+    monkeypatch.setattr("v3.adapters.slamtec_lidar.ctypes.CDLL", lambda _path: native)
+    native_path = tmp_path / "unsupported.so"
+    native_path.write_bytes(b"mock library; never dlopen")
+    with pytest.raises(SdkLidarError, match="unsupported SLAMTEC"):
+        SlamtecLidarLibrary(native_path)
+
+
 def test_driver_preserves_unknown_timing_and_all_returns_through_native_port_interface(sdk_library):
     # Replace only the physical opener with the SDK in-memory channel. The SDK
     # driver, conversion thread, snapshot, stop and metadata remain production.
@@ -160,6 +206,27 @@ def test_sdk_device_identity_validation_occurs_before_native_open(sdk_library):
             sdk_library.open(path, 460800, timeout_ms=100)
     with pytest.raises(ValueError, match="baudrate"):
         sdk_library.open("/dev/serial/by-id/fixture", 115200, timeout_ms=100)
+
+
+def test_library_relative_path_is_independent_of_runtime_working_directory(sdk_library, monkeypatch, tmp_path):
+    root = Path(__file__).resolve().parents[3]
+    relative = os.path.relpath(sdk_library.path, root)
+    monkeypatch.chdir(tmp_path)
+    loaded = SlamtecLidarLibrary(relative)
+    assert loaded.path == sdk_library.path
+
+
+def test_backward_sdk_scan_clock_is_rejected_without_replacing_last_snapshot(sdk_library):
+    with sdk_library.fixture() as fixture:
+        fixture.feed(scan_bytes([(0, 1, 20), (90, 2, 20)]))
+        scan = fixture.poll(timeout_ms=200)
+    config = RplidarC1Config(provider="slamtec_sdk", sdk_library_path=str(sdk_library.path))
+    driver = SlamtecRplidarC1(config, library=sdk_library)
+    driver._accept(scan)
+    previous = driver.get_latest_scan()
+    with pytest.raises(SdkLidarError, match="backwards"):
+        driver._accept(replace(scan, first_sample_sdk_us=scan.first_sample_sdk_us - 1))
+    assert driver.get_latest_scan() is previous
 
 
 @pytest.mark.parametrize("changes", [dict(provider="other"), dict(provider="slamtec_sdk"),

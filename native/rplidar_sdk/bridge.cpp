@@ -3,12 +3,12 @@
 #include "sl_lidar.h"
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <memory>
 #include <new>
 #include <stdexcept>
+#include <time.h>
 #include <vector>
 
 namespace {
@@ -23,8 +23,11 @@ struct Owner {
     std::array<sl_lidar_response_measurement_node_hq_t, R2_LIDAR_MAX_NODES> nodes{};
 };
 uint64_t now_ns() {
-    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count());
+    timespec stamp{};
+    if (clock_gettime(CLOCK_MONOTONIC, &stamp) != 0 || stamp.tv_sec < 0 || stamp.tv_nsec < 0)
+        throw std::runtime_error("CLOCK_MONOTONIC unavailable");
+    return static_cast<uint64_t>(stamp.tv_sec) * 1'000'000'000 +
+           static_cast<uint64_t>(stamp.tv_nsec);
 }
 bool initialize(Owner &owner, uint32_t timeout) {
     auto result = sl::createLidarDriver();
@@ -63,8 +66,9 @@ bool initialize(Owner &owner, uint32_t timeout) {
 }
 }
 extern "C" {
-uint32_t r2_lidar_abi_version(void) { return 1; }
+uint32_t r2_lidar_abi_version(void) { return 2; }
 const char *r2_lidar_sdk_ref(void) { return SDK_REF; }
+const char *r2_lidar_adaptation_ref(void) { return "standard-angle-guard-v1"; }
 int r2_lidar_open(const char *port, uint32_t baudrate, uint32_t timeout, void **handle) {
     if (!handle) return R2_LIDAR_ERROR;
     *handle = nullptr;

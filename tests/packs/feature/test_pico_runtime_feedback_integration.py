@@ -11,7 +11,7 @@ from v3.adapters.pico_encoder import PicoEncoderSource
 from v3.capture import CaptureSink, payload_sha256
 from v3.composition.full_fake import OfflineMotorSink
 from v3.composition.native_control import NativeControlComposition
-from v3.contracts import DataField, SafetyDecision
+from v3.contracts import LifecycleState
 from v3.execution import ExecutionRecord
 from v3.layers.l11_servo_control import WheelServoConfig
 from v3.replay import replay_capture
@@ -91,6 +91,9 @@ def test_full_native_mcu_feedback_zero_permit_count_lineage_checkpoint_and_repla
                 moving+=bool(target.left_mps or target.right_mps)
                 assert target.motion_validity==layers['L8'].motion_validity==layers['L9'].motion_validity==layers['L10'].motion_validity
                 assert target.valid_until_ns<=target.motion_validity.valid_until_ns
+                m=wheel[0].mcu_wheel
+                permit=target.mcu_permit
+                assert (permit.boot_id,permit.session_id,permit.arm_epoch,permit.config_revision,permit.config_crc32)==(m.boot_id,m.session_id,m.arm_epoch,m.config_revision,m.config_crc32)
             if tick==7 or tick>=10 or (scenario!='startup_stop_clear_arm' and tick>=6):
                 assert not final.enabled
                 assert final.wheel_servo is None
@@ -111,10 +114,58 @@ def test_full_native_mcu_feedback_zero_permit_count_lineage_checkpoint_and_repla
     # Captured typed MCU identity/time is part of replay evidence. Altering
     # expected provenance cannot be masked by the current owner or clock.
     payload=json.loads(capture.read_text())
-    row=next(t for t in payload['ticks'] if any(o.get('mcu_wheel') for o in t['expected']['layers']['L2']['accepted']))
-    m=next(o['mcu_wheel'] for o in row['expected']['layers']['L2']['accepted'] if o.get('mcu_wheel'))
-    m['mapping_revision']+=1
+    row=next(t for t in payload['ticks'] if t['expected']['layers']['L11'].get('wheel_servo'))
+    row['expected']['layers']['L11']['wheel_servo']['mcu_permit']['arm_epoch']+=1
     payload['capture_sha256']=payload_sha256(payload)
     bad=tmp_path/(scenario+'-altered-lineage.json')
     bad.write_text(json.dumps(payload))
     assert replay_capture(bad,project_root=ROOT)['status']!='MATCH'
+
+
+@pytest.mark.parametrize('lifecycle',(LifecycleState.IDLE,LifecycleState.BOOTING,LifecycleState.ACTIVE))
+def test_canonical_zero_arm_permit_requires_l12_active_lifecycle(lifecycle):
+    cfg=_config()
+    cfg=replace(cfg,servo_control=WheelServoConfig(cfg.operational_constraints.wheel_limits,
+        100_000_000,require_mcu_feedback=True))
+    cache=[measurement(0,state=0)]
+    src=PicoEncoderSource(replace(encoder_config(),device_id='WHEEL_ENCODERS'),lambda now:cache[0])
+    control=NativeControlComposition(OfflineMotorSink(),cfg)
+    try:
+        control.run_tick(inputs_from_source(cfg,0,None,src))
+        guidance=_guidance(control._navigation.pending_navigation_request)
+        cache[0]=measurement(1,state=3,fault=1,confirmed=False,baseline=False,epoch=5)
+        inputs=replace(inputs_from_source(cfg,1,guidance,src),lifecycle=lifecycle)
+        result=control.run_tick(inputs)
+        layers={row.layer:row.output for row in result.trace.layers}
+        request=layers['L11'].wheel_servo
+        assert request.arm_zero and request.left_mps==request.right_mps==0.
+        if lifecycle is LifecycleState.ACTIVE:
+            assert result.final_actuation.enabled
+            assert result.final_actuation.wheel_servo.arm_zero
+        else:
+            assert not result.final_actuation.enabled
+            assert result.final_actuation.wheel_servo is None
+    finally:
+        control.close()
+        src.close()
+
+
+def test_l11_independently_rejects_mcu_measurement_older_than_servo_budget():
+    cfg=_config()
+    cfg=replace(cfg,servo_control=WheelServoConfig(cfg.operational_constraints.wheel_limits,
+        100_000_000,require_mcu_feedback=True,maximum_feedback_age_ns=1_000_000))
+    cache=[measurement(0)]
+    src=PicoEncoderSource(replace(encoder_config(),device_id='WHEEL_ENCODERS'),lambda now:cache[0])
+    control=NativeControlComposition(OfflineMotorSink(),cfg)
+    try:
+        control.run_tick(inputs_from_source(cfg,0,None,src))
+        guidance=_guidance(control._navigation.pending_navigation_request)
+        cache[0]=measurement(1)
+        result=control.run_tick(inputs_from_source(cfg,1,guidance,src))
+        layers={row.layer:row.output for row in result.trace.layers}
+        assert any(o.mcu_wheel is not None for o in layers['L2'].accepted)
+        assert layers['L11'].motion_revoked
+        assert not result.final_actuation.enabled and result.final_actuation.wheel_servo is None
+    finally:
+        control.close()
+        src.close()

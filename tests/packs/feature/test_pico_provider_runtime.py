@@ -105,7 +105,9 @@ def test_technical_config_never_arms_and_zero_final_is_one_arm_identity(pair):
     pump.submit(final(p),0); cycle(p,pump,12)
     assert s.state==2 and p.lib.r2_control_fixture_output(0)>0
     cycle(p,pump,55)
-    assert s.state==3 and s.device_fault==2
+    assert p.lib.r2_control_fixture_output(0)==0
+    cycle(p,pump,20)
+    assert s.state==3 and s.device_fault==2, (s.state,s.pending,s.feedback,s.observation)
     cycle(p,pump,5)
     assert s.state==3  # Telemetry is not a recovery permission.
 
@@ -113,7 +115,6 @@ def test_technical_config_never_arms_and_zero_final_is_one_arm_identity(pair):
 def test_stop_dominates_old_positive_work_and_clear_needs_new_zero_permit(pair):
     p=pair; pump,s,stream=setup_pump(p)
     cycle(p,pump,70)
-    old=final(p)
     pump.restrict(1)
     # Previous-generation commands cannot enter through the process boundary;
     # the pump independently discards work on a new restrictive generation.
@@ -121,11 +122,11 @@ def test_stop_dominates_old_positive_work_and_clear_needs_new_zero_permit(pair):
     assert s.state==3 and not s.config_confirmed
     cycle(p,pump,8)
     assert s.state==3
-    pump.submit(final(p,arm=True),1)
-    for _ in range(35):
+    pump.submit(final(p,arm=True,lease=100_000_000),1)
+    for _ in range(65):
         cycle(p,pump)
         if s.state==1 and s.pending is None: break
-    assert s.state==1 and s.config_confirmed
+    assert s.state==1 and s.config_confirmed, (s.state,s.config_confirmed,s.pending,s.pending_sync,s.feedback,s.observation,pump._command,s._baseline_after_ns)
     assert p.lib.r2_control_fixture_output(0)==p.lib.r2_control_fixture_output(1)==0
     pump.submit(final(p),1); cycle(p,pump,10)
     assert s.state==2
@@ -139,3 +140,178 @@ def test_expired_zero_permit_never_arms(pair):
     pump.submit(final(p,arm=True,offset=-60_000_000),0)
     cycle(p,pump,10)
     assert s.state==3 and not s._armed_epoch
+
+
+# This process fixture compiles the real C core, USB link and output policy.
+# It contains no hardware driver or serial fd; the transport is memory only.
+@pytest.fixture(scope='module')
+def motor_library(tmp_path_factory):
+    import shutil, subprocess
+    cc=shutil.which('cc')
+    if cc is None: pytest.skip('native C compiler required')
+    directory=ROOT/'firmware/pico_drive'
+    target=tmp_path_factory.mktemp('pico_motor_process')/'fixture.so'
+    subprocess.run([cc,'-std=c11','-shared','-fPIC','-Wall','-Wextra','-Werror',
+        '-I',str(directory/'include'),'-I',str(directory/'vendor/cobs'),
+        *(str(directory/name) for name in ('src/drive_core.c','src/drive_motor.c','src/drive_protocol.c',
+          'src/drive_control_protocol.c','src/drive_control_link.c','vendor/cobs/cobs.c','tests/motor_control_fixture.c')),
+        '-lm','-o',str(target)],check=True,capture_output=True,text=True)
+    return str(target)
+
+
+class MemoryMotorTransport:
+    def __init__(self,library,blob,identity):
+        import ctypes
+        self.ctypes=ctypes
+        self.lib=ctypes.CDLL(library)
+        ptr,size,u64=ctypes.c_void_p,ctypes.c_size_t,ctypes.c_uint64
+        lib=self.lib
+        lib.r2_control_fixture_reset.argtypes=[ptr,size]
+        lib.r2_control_fixture_reset.restype=ctypes.c_bool
+        lib.r2_control_fixture_identity.argtypes=[ptr,ptr]
+        lib.r2_control_fixture_motor.argtypes=[ctypes.c_bool]
+        lib.r2_control_fixture_motor.restype=ctypes.c_bool
+        lib.r2_control_fixture_step.argtypes=[ctypes.c_uint32,ctypes.c_uint32,u64,ctypes.c_bool]
+        lib.r2_control_fixture_link_feed.argtypes=[ptr,size,u64,u64]
+        lib.r2_control_fixture_link_feed.restype=ctypes.c_bool
+        lib.r2_control_fixture_link_tx.argtypes=[ptr]
+        lib.r2_control_fixture_link_tx.restype=size
+        lib.r2_control_fixture_link_publish.argtypes=[u64,u64]
+        assert lib.r2_control_fixture_reset(blob.data,len(blob.data))
+        lib.r2_control_fixture_identity(b'12345678',identity)
+        assert lib.r2_control_fixture_motor(True)
+        self.sequence=0
+    def write(self,data):
+        import time
+        now=time.monotonic_ns()//1000
+        assert self.lib.r2_control_fixture_link_feed(data,len(data),now,now)
+        return len(data)
+    def read(self,size):
+        import time
+        now=time.monotonic_ns()//1000
+        self.lib.r2_control_fixture_step(0,0,now,True)
+        self.sequence+=1
+        self.lib.r2_control_fixture_link_publish(self.sequence,now)
+        out=self.ctypes.create_string_buffer(64)
+        length=self.lib.r2_control_fixture_link_tx(out)
+        return out.raw[:length]
+    def close(self): self.lib.r2_control_fixture_disconnect()
+
+
+class MemoryMotorFactory:
+    def __init__(self,library,blob,identity):
+        self.library,self.blob,self.identity=library,blob,identity
+    def __call__(self,config):
+        return MemoryMotorTransport(self.library,self.blob,self.identity)
+
+
+def wait_for(predicate,timeout=2.):
+    import time
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        value=predicate()
+        if value: return value
+        time.sleep(.002)
+    raise AssertionError('bounded memory process state did not arrive')
+
+
+def test_real_spawn_owner_pairs_cached_measurement_with_canonical_final_and_fails_closed(motor_library):
+    import time
+    from v3.contracts import McuActuatorPermit
+    from v3.adapters.pico_drive_process import PicoDriveProcess
+    h,p,s,c=pico_documents()
+    # The model's acquisition is driven by the host test scheduler; this is a
+    # software process test, not a claim about a 1 kHz physical acquisition.
+    c['drive']['timing']['maximum_sample_gap_us']=100_000
+    cfg=ConfigResolver.from_documents(h,p,s,c)
+    inputs=cfg.runtime.sensor_inputs.inputs
+    provider=cfg.runtime.composition.motor_output
+    blob=drive_config(cfg,revision=provider.config_revision,timing=provider.timing)
+    process=PicoDriveProcess(provider,inputs,blob,
+        transport_factory=MemoryMotorFactory(motor_library,blob,encoder_identity(inputs)))
+    source=process.encoder_source
+    try:
+        assert process.owns_source(source) and not process.owns_source(object())
+        snapshot=source.read(TickContext(0,time.monotonic_ns()))
+        assert snapshot.samples[0].mcu_wheel.state==0
+        assert snapshot.samples[0].mcu_wheel.config_confirmed
+        assert process._process.pid != __import__('os').getpid()
+        now=time.monotonic_ns()
+        validity=MotionValidity(TickContext(1,now),now+100_000_000,'R2B4_ODOM_LOCAL','VELOCITY')
+        observation=process.latest_observation(now)
+        fb=observation.feedback
+        permit=McuActuatorPermit(fb.boot_id,fb.session_id,fb.arm_epoch,fb.config_revision,fb.config_crc32)
+        target=WheelServoTarget(0.,0.,now,now+100_000_000,validity,arm_zero=True,mcu_permit=permit)
+        process.write(FinalActuation(TickContext(1,now),None,None,True,SafetyDecision.ALLOW,'CLEAR',wheel_servo=target))
+        def armed():
+            o=process.latest_observation(time.monotonic_ns())
+            return o if o and o.feedback.state==1 else None
+        wait_for(armed)
+        now=time.monotonic_ns()
+        validity=MotionValidity(TickContext(2,now),now+100_000_000,'R2B4_ODOM_LOCAL','VELOCITY')
+        observation=process.latest_observation(now)
+        fb=observation.feedback
+        permit=McuActuatorPermit(fb.boot_id,fb.session_id,fb.arm_epoch,fb.config_revision,fb.config_crc32)
+        target=WheelServoTarget(.2,.2,now,now+100_000_000,validity,mcu_permit=permit)
+        process.write(FinalActuation(TickContext(2,now),None,None,True,SafetyDecision.ALLOW,'CLEAR',wheel_servo=target))
+        def moving():
+            o=process.latest_observation(time.monotonic_ns())
+            return o if o and o.feedback.state==2 and o.feedback.left_output_ppm else None
+        applied=wait_for(moving)
+        assert applied.feedback.right_output_ppm and applied.feedback.flags&16
+        assert applied.feedback.output_applied_us
+        now=time.monotonic_ns()
+        process.write(FinalActuation(TickContext(3,now),0.,0.,False,SafetyDecision.STOP,'STOP','TEST_STOP'))
+        def stopped():
+            o=process.latest_observation(time.monotonic_ns())
+            return o if o and o.feedback.state==3 else None
+        halted=wait_for(stopped)
+        assert halted.feedback.left_output_ppm==halted.feedback.right_output_ppm==0
+        # A dead owner cannot supply cached freshness or accept another final.
+        process._process.terminate(); process._process.join(1.)
+        assert process.latest_observation(time.monotonic_ns()) is None
+        with pytest.raises(OSError):
+            process.write(FinalActuation(TickContext(4,time.monotonic_ns()),0.,0.,False,SafetyDecision.STOP,'STOP','TEST_STOP'))
+    finally:
+        process.close()
+    assert process.closed and not process._process.is_alive()
+
+
+def test_pico_fd_setup_is_exclusive_nonblocking_and_drops_dtr_on_last_close(monkeypatch):
+    import stat
+    from types import SimpleNamespace
+    import v3.adapters.pico_drive_process as module
+    provider=ConfigResolver.from_documents(*pico_documents()).runtime.composition.motor_output
+    opened=[]; settings=[]; ioctls=[]
+    monkeypatch.setattr(module.os,'open',lambda *args:opened.append(args) or 41)
+    monkeypatch.setattr(module.os,'fstat',lambda fd:SimpleNamespace(st_mode=stat.S_IFCHR))
+    monkeypatch.setattr(module.fcntl,'ioctl',lambda *args:ioctls.append(args))
+    monkeypatch.setattr(module.termios,'tcgetattr',lambda fd:[0,0,0,0,0,0,[0]*32])
+    monkeypatch.setattr(module.termios,'tcsetattr',lambda *args:settings.append(args))
+    monkeypatch.setattr(module,'FdTransport',lambda fd:('nonblocking-transport',fd))
+    assert module.open_pico_transport(provider)==('nonblocking-transport',41)
+    assert opened[0][0]==provider.port
+    assert opened[0][1]&module.os.O_NONBLOCK
+    assert ioctls==[(41,module.termios.TIOCEXCL)]
+    attrs=settings[0][2]
+    assert attrs[2]&module.termios.HUPCL
+    assert attrs[6][module.termios.VMIN]==attrs[6][module.termios.VTIME]==0
+
+
+@pytest.mark.parametrize('bad',('not_character','exclusive','attributes'))
+def test_pico_fd_setup_failure_closes_once_without_retry(monkeypatch,bad):
+    import stat
+    from types import SimpleNamespace
+    import v3.adapters.pico_drive_process as module
+    provider=ConfigResolver.from_documents(*pico_documents()).runtime.composition.motor_output
+    opened=[]; closed=[]
+    monkeypatch.setattr(module.os,'open',lambda *args:opened.append(args) or 41)
+    monkeypatch.setattr(module.os,'close',lambda fd:closed.append(fd))
+    monkeypatch.setattr(module.os,'fstat',lambda fd:SimpleNamespace(st_mode=stat.S_IFREG if bad=='not_character' else stat.S_IFCHR))
+    def ioctl(*args):
+        if bad=='exclusive': raise OSError('exclusive failure')
+    monkeypatch.setattr(module.fcntl,'ioctl',ioctl)
+    def attrs(fd): raise OSError('attributes failure')
+    monkeypatch.setattr(module.termios,'tcgetattr',attrs)
+    with pytest.raises(OSError): module.open_pico_transport(provider)
+    assert len(opened)==1 and closed==[41]

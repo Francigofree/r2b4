@@ -5,6 +5,24 @@ from .base import ContractValidationError, require_nonnegative
 
 
 @dataclass(frozen=True, slots=True)
+class McuActuatorPermit:
+    """The closed measurement's exact actuator generation, never receipt-renewed."""
+    boot_id: int
+    session_id: int
+    arm_epoch: int
+    config_revision: int
+    config_crc32: int
+
+    def __post_init__(self):
+        for name in ('boot_id','session_id','arm_epoch','config_revision','config_crc32'):
+            value=getattr(self,name)
+            require_nonnegative(value,name)
+            maximum=(1<<32)-1 if name in ('config_revision','config_crc32') else (1<<64)-1
+            if value > maximum or (name!='config_crc32' and not value):
+                raise ContractValidationError('invalid MCU actuator generation')
+
+
+@dataclass(frozen=True, slots=True)
 class McuWheelMeasurement:
     board_id: str
     encoder_config_sha256: str

@@ -8,7 +8,15 @@ External source tree, supplied explicitly through SLAMTEC_SDK_DIR.
 CMake verifies sdk.sha256 before compiling. No configure-time download.
 Only SDK sources are linked; GPL demo applications are excluded.
 SDK license: BSD-2-Clause. The upstream license is copied to the build output.
-No upstream source modifications.
+The upstream source tree is not modified. The build copies only
+sdk/src/dataunpacker/unpacker/handler_normalnode.cpp and applies
+standard_angle_guard.patch with zero fuzz. Adaptation: standard-angle-guard-v1,
+required bridge ABI: 2. Invalid Standard wire angles >=360 degrees reset the
+in-progress SDK scan before HQ angle conversion; the SDK then waits for a new
+valid start node. No packet decoder is reimplemented. The installed provenance
+includes this patch and the unchanged upstream license.
+Adapted handler SHA256:
+229cd1d8c18aecf1464aecc7b43c373040e0caadc4ca0dea3bcbf32ec8a7a4d4
 
 The Linux SDK uses CLOCK_MONOTONIC. Standard node time is host-estimated:
 handler_normalnode.cpp subtracts sample/filter/UART transmission delays from

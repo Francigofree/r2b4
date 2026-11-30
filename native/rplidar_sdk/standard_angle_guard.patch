@@ -1,0 +1,16 @@
+--- a/sdk/src/dataunpacker/unpacker/handler_normalnode.cpp
++++ b/sdk/src/dataunpacker/unpacker/handler_normalnode.cpp
+@@ -122,6 +122,13 @@
+             node->angle_q6_checkbit = le16_to_cpu(node->angle_q6_checkbit);
+             node->distance_q2 = le16_to_cpu(node->distance_q2);
+ #endif
++            // R2B4: reject impossible wire angles before the 16-bit HQ conversion.
++            // Reset the whole in-progress scan; subsequent nodes are discarded
++            // by the SDK ScanDataHolder until the next valid scan-start node.
++            if ((node->angle_q6_checkbit >> RPLIDAR_RESP_MEASUREMENT_ANGLE_SHIFT) >= 360u * 64u) {
++                engine->publishNewScanReset();
++                continue;
++            }
+             //cast node to rplidar_response_measurement_node_hq_t
+             rplidar_response_measurement_node_hq_t hqNode;
+             hqNode.angle_z_q14 = (((node->angle_q6_checkbit) >> RPLIDAR_RESP_MEASUREMENT_ANGLE_SHIFT) << 8) / 90;  //transfer to q14 Z-angle

@@ -6,7 +6,7 @@ from dataclasses import dataclass, fields, replace
 from enum import Enum
 
 from .localization import LocalizationQuality, LocalizationRequirement, Pose2D
-from .mcu import McuWheelMeasurement
+from .mcu import McuActuatorPermit, McuWheelMeasurement
 
 from .base import (
     ContractValidationError,
@@ -1164,8 +1164,11 @@ class WheelServoTarget:
     motion_validity: MotionValidity
     velocity_transition_until_ns: int | None = None
     arm_zero: bool = False
+    mcu_permit: McuActuatorPermit | None = None
 
     def __post_init__(self) -> None:
+        if self.mcu_permit is not None and not isinstance(self.mcu_permit,McuActuatorPermit):
+            raise ContractValidationError('MCU actuator permit must be typed')
         if type(self.arm_zero) is not bool or (self.arm_zero and (self.left_mps or self.right_mps)):
             raise ContractValidationError('ARM permit must be a zero servo target')
         require_finite(self.left_mps, "WheelServoTarget.left_mps")

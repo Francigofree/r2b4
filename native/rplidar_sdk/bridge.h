@@ -45,6 +45,7 @@ typedef struct {
 
 R2_LIDAR_API uint32_t r2_lidar_abi_version(void);
 R2_LIDAR_API const char *r2_lidar_sdk_ref(void);
+R2_LIDAR_API const char *r2_lidar_adaptation_ref(void);
 /* Only open() touches a physical device. Object construction/loading does not.
  * SDK command timeouts are finite; startup/stop wall-clock limits are enforced
  * by the existing process owner. Never call this from the control island. */

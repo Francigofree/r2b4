@@ -286,10 +286,23 @@ servo-handoff sikere helyi átvétel, nem fizikai alkalmazás vagy STOP-ACK;
 alkalmazott sequence/output/fault külön eredeti mérési idejű input evidence.
 Az MCU hurok ismételt PWM-frissítése nem új hostoldali mozgási döntés.
 
-A jelenlegi servo composition offline választható; a motorletiltott C modell
-nem fizikai provider. A meglévő GPIO/RP1 physical composition servo móddal
-nem kombinálható. Production Pico-módhoz közös, strict encoder-/motor-provider,
-lezárt MCU-idő/health/readiness, külön USB owner és fizikai elfogadás kell.
+A strict Pico-provider együtt választja az encoder- és motorportot, egyetlen
+USB owner-processszel; a GPIO/RP1 writerrel nem kombinálható. A lezárt
+`McuWheelMeasurement` az eredeti boot/config/count/clock lineage-et hordozza.
+ARM-epoch változása nem encoder-reset. L3 MCU módban a countot és az eredeti,
+minősített sebességablakot fogyasztja, hostoldali második becslő nélkül.
+
+A DISARMED vagy szabályosan STOP-olt MCU egészséges mérési readiness-t adhat;
+ez önmagában nem hajtásengedély. L11 ilyenkor zéró `arm_zero` célt adhat,
+amely csak ACTIVE lifecycle és L12 ALLOW után válhat ARM-kéréssé. A
+`McuActuatorPermit` az inputban lezárt boot/session/arm-epoch/config azonosságot
+őrzi; az owner azt aktuális receiptből nem cserélheti le. CLEAR→CONFIRM→ARM
+csak e permitből, korrelált állapotátmenettel haladhat. Valódi MCU-fault,
+lejárt cél vagy ownerhiba után nincs automatikus retry/reconnect/rearm.
+
+A motorletiltott modell és az explicit PWM-image külön capability. A provider
+szoftveres bekötése, natív tesztje és firmware-buildje nem fizikai elfogadás;
+az aktív repository-konfiguráció egyelőre a korábbi RP1 út.
 
 ## 7. Szenzoradat és capability-függetlenség
 
