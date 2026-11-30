@@ -43,8 +43,12 @@ publikálja. A két counter mellé szinkron PIO Gray-monitor került. Ez tovább
 is motorletiltott firmware. A [teljes drive CONFIG](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#235-atomi-teljes-config-és-natív-controlmodell--2026-11-30)
 már natívan tesztelt, explicit `--drive-revision` mellett generálható a négy
 görbével, PI-vel, hardverparaméterekkel és offline MCU-időpolicyval. Atomi
-revision/CRC/hossz ACK tartozik hozzá. A fizikai USB-kép és production provider
-bekötése még hátravan; új aktív configfájl vagy implicit backend-váltás nincs.
+revision/CRC/hossz ACK tartozik hozzá. A motorletiltott USB/control-képbe már
+be van kötve; a production provider még hátravan. A
+[typed servo-output](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#237-typed-servo-cél-eredeti-authority-és-teljes-v3-replay--2026-11-30)
+egyelőre explicit offline composition-opció. A resolver nem fogad
+`layers.servo_control` kapcsolót, a GPIO physical composition configja
+elutasítja a servo módot. Új aktív configfájl vagy implicit backend-váltás nincs.
 
 ## Fizikai referencia
 

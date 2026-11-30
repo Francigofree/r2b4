@@ -140,6 +140,8 @@ def plan_final_actuation(
         raise TypeError("right_config must be MotorChannelPhysicalConfig")
     if not isinstance(command, FinalActuation):
         raise TypeError("command must be FinalActuation")
+    if command.wheel_servo is not None:
+        raise ValueError("duty writer cannot accept a wheel servo target")
     pins = (
         left_config.in1,
         left_config.in2,

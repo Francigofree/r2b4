@@ -18,6 +18,7 @@ from v3.adapters.pico_drive import (
     WireParser, _FEEDBACK, _u64, encode_frame,
 )
 from v3.adapters.pico_drive_config import ConfigTransfer, DriveConfigBlob
+from v3.contracts import FinalActuation
 
 _ACK = struct.Struct('<QQQIIIIIIQBBBB')
 _CONFIG = struct.Struct('<III')
@@ -214,25 +215,49 @@ class PicoControlSession(PicoProbeSession):
                              now_ns, expires_ns=expires_ns)
 
     def goal_request(self, left_mps: float, right_mps: float, *, issued_ns: int,
-                     expires_ns: int, now_ns: int) -> Frame:
+                     expires_ns: int, now_ns: int, transition_until_ns: int | None = None) -> Frame:
         self._idle(now_ns)
         if self.state not in (1, 2) or self.latest(now_ns) is None:
             raise ProtocolFault('GOAL requires an armed, fresh session')
         body = self._timed_body(issued_ns, expires_ns, now_ns)
         maximum, minimum = struct.unpack_from('<2d', self.config.data, 72)
+        transition = b''
+        if transition_until_ns is not None:
+            _u64(transition_until_ns, 'original transition expiry', positive=True)
+            if expires_ns > transition_until_ns:
+                raise MappingUnavailable('goal cannot extend original transition')
+            transition = struct.pack('<Q', self.clock.deadline_us(transition_until_ns, now_ns=now_ns))
         speeds = []
         for speed in (left_mps, right_mps):
             if (isinstance(speed, bool) or not isinstance(speed, (int, float))
                     or not math.isfinite(speed) or abs(speed) > maximum
-                    or (speed and abs(speed) < minimum)):
+                    or (speed and abs(speed) < minimum and not transition)):
                 raise ValueError('wheel target outside CONFIG envelope')
             value = math.trunc(speed*1_000_000)  # Never increase magnitude by rounding.
-            if abs(value) > 0x7fffffff or (value and abs(value)/1_000_000 < minimum):
+            if abs(value) > 0x7fffffff or (value and abs(value)/1_000_000 < minimum and not transition):
                 raise ValueError('quantized wheel target outside CONFIG envelope')
             speeds.append(value)
-        frame = self._command(Kind.GOAL, body+struct.pack('<ii', *speeds), now_ns, expires_ns=expires_ns)
+        frame = self._command(Kind.GOAL, body+struct.pack('<ii', *speeds)+transition,
+                              now_ns, expires_ns=expires_ns)
         self._last_goal_sequence = frame.sequence
         return frame
+
+    def final_request(self, command: FinalActuation, *, now_ns: int) -> Frame:
+        """Translate a canonical final decision, retaining its original times.
+
+        Owner-side operation only, after the bounded L12 handoff. Does not ARM
+        or select motion. The current endpoint remains motor-disabled.
+        """
+        if not isinstance(command, FinalActuation):
+            raise TypeError('final command must be FinalActuation')
+        if not command.enabled:
+            return self.stop_request(now_ns)
+        target = command.wheel_servo
+        if target is None:
+            raise ProtocolFault('Pico servo endpoint cannot accept normalized duty')
+        return self.goal_request(target.left_mps, target.right_mps,
+            issued_ns=target.issued_monotonic_ns, expires_ns=target.valid_until_ns,
+            transition_until_ns=target.velocity_transition_until_ns, now_ns=now_ns)
 
     def ingest(self, frame: Frame, receipt_ns: int):
         self._now(receipt_ns)

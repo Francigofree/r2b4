@@ -76,6 +76,7 @@ def _encode_value(value: object, compact_data_fields: bool) -> object:
             **{
                 field.name: _encode_value(getattr(value, field.name), compact_data_fields)
                 for field in fields(value)
+                if not _legacy_absent_field(value, field.name)
             },
         }
         return _encoded_data_field(encoded) if compact_data_fields else encoded
@@ -91,6 +92,24 @@ def _encode_value(value: object, compact_data_fields: bool) -> object:
     if isinstance(value, (tuple, list)):
         return [_encode_value(item, compact_data_fields) for item in value]
     raise CaptureEncodingError(f"cannot serialize capture value {type(value).__name__}")
+
+
+def _legacy_absent_field(value: object, name: str) -> bool:
+    # Preserve historical duty encodings only for these additive optional
+    # fields. Nondefault servo/validity data is always persisted and compared.
+    if name not in ("motion_validity", "wheel_servo", "servo_control", "motion_revoked"):
+        return False
+    optional = {
+        "ConstrainedMotion": ("motion_validity",),
+        "WheelVelocitySetpoint": ("motion_validity",),
+        "ActuatorRequest": ("wheel_servo",),
+        "FinalActuation": ("wheel_servo",),
+        "NativeControlCompositionConfig": ("servo_control",),
+    }
+    if name in optional.get(type(value).__name__, ()) and getattr(value, name) is None:
+        return True
+    return (type(value).__name__ == "ActuatorRequest" and name == "motion_revoked"
+            and getattr(value, name) is False)
 
 
 def _encoded_data_field(value: dict[str, object]) -> dict[str, object]:

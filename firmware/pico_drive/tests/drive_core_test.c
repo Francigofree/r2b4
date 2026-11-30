@@ -179,9 +179,28 @@ static void closed_loop(void) {
     r2_drive_stop(&d,R2_STOP_REQUESTED);
     assert(d.output[0]==0 && d.output[1]==0 && d.integral[0]==0);
 }
+static void bounded_subfloor(void) {
+    r2_drive d=armed();
+    r2_drive_goal g=goal(&d,1000000,1,.02);
+    assert(!r2_drive_goal_accept(&d,&g,1000000));
+    assert(d.state==R2_STOP_LATCHED && d.output[0]==0 && d.output[1]==0);
+    d=armed();
+    g=goal(&d,1000000,1,.02);
+    g.transition_until_us=g.expires_us=1005000;
+    assert(r2_drive_goal_accept(&d,&g,1000000));
+    for (uint64_t now=1001000;now<=1005000;now+=1000) {
+        step(&d,now,0,0);
+        if (now<1005000) assert(d.output[0]>0 && d.output[1]>0);
+        else assert(d.state==R2_STOP_LATCHED && d.output[0]==0 && d.output[1]==0);
+    }
+    d=armed(); g=goal(&d,1000000,1,.02);
+    g.transition_until_us=g.expires_us-1;
+    assert(!r2_drive_goal_accept(&d,&g,1000000));
+    assert(d.output[0]==0 && d.output[1]==0);
+}
 int main(void) {
     encoders(); leases_and_epoch(); clock_order_and_first_delta();
-    faults_and_pairing(); closed_loop();
+    faults_and_pairing(); closed_loop(); bounded_subfloor();
     r2_drive d;
     r2_drive_config c=config(); c.curves[0].count=33;
     assert(!r2_drive_init(&d,&c,123));

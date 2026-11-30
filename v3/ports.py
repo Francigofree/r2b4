@@ -22,10 +22,10 @@ class CommandGateway(Protocol):
 
 
 class MotorWriter(Protocol):
-    """Atomic physical motor write owned exclusively by the L12 final stage."""
+    """Sole L12 final port: atomic duty application or bounded servo handoff."""
 
     def write(self, command: FinalActuation) -> None:
-        """Apply exactly one final command or raise on write failure."""
+        """Accept one final command or raise; servo acceptance is not physical ACK."""
 
 
 __all__ = ["CommandGateway", "DeviceReader", "MotorWriter"]

@@ -1304,6 +1304,18 @@ def _expanded_expected_layers(
     mission = expanded.get("L5")
     if isinstance(mission, Mapping) and mission.get("__type__") == "MissionIntent" and "target_track_id" not in mission:
         expanded["L5"] = {**mission, "target_track_id": None}
+    # Pre-servo duty captures recorded the original validity at L8 only.
+    # Derive the additive forward fields from that recorded value, never from
+    # current execution or clock. A servo capture must record its own fields.
+    actuator = expanded.get("L11")
+    motion = expanded.get("L8")
+    if (isinstance(actuator, Mapping) and actuator.get("__type__") == "ActuatorRequest"
+            and actuator.get("wheel_servo") is None and isinstance(motion, Mapping)
+            and motion.get("motion_validity") is not None):
+        for layer in ("L9", "L10"):
+            old = expanded.get(layer)
+            if isinstance(old, Mapping) and "motion_validity" not in old:
+                expanded[layer] = {**old, "motion_validity": copy.deepcopy(motion["motion_validity"])}
     inputs = tick.get("inputs")
     if not isinstance(inputs, Mapping):
         return expanded

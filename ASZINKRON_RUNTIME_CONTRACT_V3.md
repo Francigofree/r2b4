@@ -115,6 +115,16 @@ Itt csak olyan munka maradhat, amely:
 
 A motor output **szándékosan közvetlen control capability**; nem kell csak az aszinkronitás kedvéért külön motor-processzbe tenni.
 
+Typed MCU kerékszervónál az L12 final portja bounded, nem blokkoló célátvétel
+lehet. USB-keretezés, eszköz-I/O és technikai session külön edge ownerben
+marad; nem futhat az L12 interpreterében. A fizikai helyi FF/PI/PWM hurok
+konkrét kivétel a hostoldali L11 wheel-loop elhelyezése alól, az L12 eredeti
+engedélyén és abszolút lejáratán belül. Nem új command- vagy navigation-owner.
+A helyi átvétel és a későbbi fizikai alkalmazás/STOP-visszaigazolás külön
+határ. MCU feedback eredeti capture-idővel, clock-mappinggel és healthtel
+kizárólag a tick előtti input closure-on át léphet be. A motorletiltott
+offline controlmodell önmagában nem production USB-processz vagy provider.
+
 Ha egy jelenlegi layer számítása a robot fejlődésével túl nagyra nő, nem a layer authorityt kell kiköltöztetni. A drága, authority-free pure computation kerül edge workerbe, majd typed completionként tér vissza a closure-höz.
 
 ## 2. Oldalélek és fejlődési szabály

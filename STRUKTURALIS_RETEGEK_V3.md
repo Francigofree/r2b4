@@ -186,7 +186,7 @@ A numbered L0–L12 réteg **authority-, ownership- és typed contract-határ, n
 | L8 Motion Realization | guidance → pillanatnyi kinematikai cél | `MotionIntent` |
 | L9 Operational Constraints | motion/platform/gyorsulás/lokalizáció korlátozás | `ConstrainedMotion` |
 | L10 Chassis Control | chassis-kinematika | `WheelVelocitySetpoint` |
-| L11 Actuator Control | wheel-loop, feed-forward, calibration map | `ActuatorRequest` |
+| L11 Actuator Control | duty módban wheel-loop/FF/kalibráció; servo módban eredeti authority és kerékcél validáció, a helyi MCU-hurok nélkül | `ActuatorRequest` |
 | L12 Safety & Final | safety latch, final döntés, egyetlen normál writer | `FinalActuation` |
 | Composition/runtime root | tick, production lifecycle state, config snapshot, wiring, input closure és az explicit engedélyezett delayed-feedback zárása | `TickResult` / completed execution record |
 
@@ -266,6 +266,30 @@ Kötelező viselkedés:
 * STOP/FAULT logikai final outputja nulla.
 
 STOP/FAULT hardveroldalon fizikailag inaktív, igazolható állapotot jelent. `DeviceHealth` és a szenzor által megfigyelt veszély külön fogalom. Általános `ActuationReceipt` rendszer nem szükséges; valódi hardware feedback egyszerű typed L0/L1 adat.
+
+### 6.1 Typed kerékszervó-határ
+
+A `WheelServoTarget` m/s célpár a normalized-duty változattal kölcsönösen
+kizáró `ActuatorRequest`/`FinalActuation` payload. M/s nem kerülhet normalized
+vagy output mezőbe; a duty writer a servo-változatot elutasítja. A kiválasztást
+a composition lezárt konfigurációja határozza meg. Az eredeti `MotionValidity`
+L8→L9→L10→L11→L12 úton megmarad; a cél lease-e ezt és a már engedélyezett
+véges átmenet abszolút határát csak szűkítheti. Revocation nem PI-lassítás,
+hanem tiltó final döntés. L12 a servo sebességcéljából vizsgálja a LiDAR
+irányait és lefedettségét; üres duty mező nem kerüli meg a safetyt.
+
+Servo módban a helyi MCU lehet az encoder-becslés, FF/PI és PWM egyetlen
+ownere; ugyanarra a kerékre hostoldali második PI/FF nem futhat. Az MCU
+kizárólag az L12 engedélyén belül szabályozhat, helyi védelme csak szűkíthet.
+L12 továbbra is tickenként legfeljebb egy final port-hívást birtokol. A bounded
+servo-handoff sikere helyi átvétel, nem fizikai alkalmazás vagy STOP-ACK;
+alkalmazott sequence/output/fault külön eredeti mérési idejű input evidence.
+Az MCU hurok ismételt PWM-frissítése nem új hostoldali mozgási döntés.
+
+A jelenlegi servo composition offline választható; a motorletiltott C modell
+nem fizikai provider. A meglévő GPIO/RP1 physical composition servo móddal
+nem kombinálható. Production Pico-módhoz közös, strict encoder-/motor-provider,
+lezárt MCU-idő/health/readiness, külön USB owner és fizikai elfogadás kell.
 
 ## 7. Szenzoradat és capability-függetlenség
 

@@ -487,7 +487,10 @@ class ConfigResolver:
         }
         layers["lidar_safety"] = {**layers["lidar_safety"], "device_id":"RPLIDAR_C1", "maximum_sample_age_ns":policy.lidar_maximum_measurement_age_ns,
                                   "clearance_basis": "BODY_OUTLINE"}
-        derived = {"speed_map", "chassis_control", "critical_device_ids"}
+        # Servo output is an explicit offline composition option until the
+        # paired Pico input/output provider and lifecycle are wired. A layer
+        # setting alone must not switch physical owners.
+        derived = {"speed_map", "chassis_control", "critical_device_ids", "servo_control"}
         hints = get_type_hints(NativeControlCompositionConfig)
         _keys(layers, {f.name for f in fields(NativeControlCompositionConfig)} - derived, "layers")
         typed_layers = {name: _typed(hints[name], value, f"layers.{name}") for name, value in layers.items()}

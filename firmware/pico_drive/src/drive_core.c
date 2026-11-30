@@ -151,10 +151,17 @@ bool r2_drive_goal_accept(r2_drive *d, const r2_drive_goal *g, uint64_t now) {
     if (g->issued_us > now || g->expires_us <= now
             || g->expires_us <= g->issued_us
             || g->expires_us - g->issued_us > d->config.maximum_lease_us) return false;
+    if (g->transition_until_us && (now>=g->transition_until_us
+            || g->expires_us>g->transition_until_us)) {
+        r2_drive_stop(d,R2_INVALID_GOAL);
+        return false;
+    }
     for (size_t i=0; i<2; ++i) {
         double speed = g->speed_mps[i];
+        bool subfloor=speed && fabs(speed)<d->config.minimum_speed_mps;
         if (!isfinite(speed) || fabs(speed) > d->config.maximum_speed_mps
-                || (speed && fabs(speed) < d->config.minimum_speed_mps)) {
+                || (subfloor && (!g->transition_until_us || now>=g->transition_until_us
+                    || g->expires_us>g->transition_until_us))) {
             r2_drive_stop(d, R2_INVALID_GOAL);
             return false;
         }

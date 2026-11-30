@@ -246,7 +246,8 @@ bool r2_control_handle(r2_control_protocol *e, const r2_frame *q,
             e->baseline_pending=true; e->baseline_after_us=sent;
         }
         /* Explicit CONFIG CONFIRM may restore approval without retransmission. */
-    } else if ((q->type==R2_ARM_ZERO && q->length==48) || (q->type==R2_GOAL && q->length==56)) {
+    } else if ((q->type==R2_ARM_ZERO && q->length==48)
+            || (q->type==R2_GOAL && (q->length==56 || q->length==64))) {
         if (!e->configured || !e->session_configured || e->stage_id
                 || r2_get_u32(q->payload+24)!=e->drive.config.revision
                 || r2_get_u32(q->payload+28)!=e->applied_crc) result=R2_CONTROL_STATE;
@@ -262,6 +263,7 @@ bool r2_control_handle(r2_control_protocol *e, const r2_frame *q,
                 .arm_epoch=e->drive.arm_epoch,.sequence=q->sequence,
                 .config_revision=e->drive.config.revision,.issued_us=r2_get_u64(q->payload+32),
                 .expires_us=r2_get_u64(q->payload+40)};
+            if (q->length==64) goal.transition_until_us=r2_get_u64(q->payload+56);
             for (size_t i=0; i<2; ++i) {
                 uint32_t bits=r2_get_u32(q->payload+48+4*i);
                 int64_t signed_speed=bits<UINT32_C(0x80000000) ? (int64_t)bits : (int64_t)bits-INT64_C(0x100000000);

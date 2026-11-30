@@ -43,6 +43,7 @@ from .messages import (
     VelocitySource,
     Waypoint,
     WheelVelocitySetpoint,
+    WheelServoTarget,
     WorldSnapshot,
 )
 
@@ -92,6 +93,7 @@ __all__ = [
     "VelocitySource",
     "Waypoint",
     "WheelVelocitySetpoint",
+    "WheelServoTarget",
     "WorldSnapshot",
 ]
 

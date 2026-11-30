@@ -46,6 +46,7 @@ typedef struct {
     uint64_t boot_id, session_id, arm_epoch, sequence, issued_us, expires_us;
     uint32_t config_revision;
     double speed_mps[2];
+    uint64_t transition_until_us; /* zero: steady target, no sub-floor permit */
 } r2_drive_goal;
 typedef struct {
     r2_drive_config config;

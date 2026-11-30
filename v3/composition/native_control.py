@@ -65,6 +65,7 @@ from v3.layers.l11_actuator_control import (
     WheelPiConfig,
     WheelSpeedMap,
 )
+from v3.layers.l11_servo_control import WheelServoConfig, WheelServoController, WheelServoStateCheckpoint
 from v3.layers.l12_safety_final import (
     FinalSafetyGate,
     FinalSafetyStateCheckpoint,
@@ -156,8 +157,14 @@ class NativeControlCompositionConfig:
     wheel_pi: WheelPiConfig
     lidar_safety: LidarSafetyConfig | None
     critical_device_ids: frozenset[str] | None
+    servo_control: WheelServoConfig | None = None
 
     def __post_init__(self) -> None:
+        if self.servo_control is not None:
+            if not isinstance(self.servo_control, WheelServoConfig):
+                raise TypeError("servo_control must be WheelServoConfig or None")
+            if self.servo_control.wheel_limits != self.operational_constraints.wheel_limits:
+                raise ValueError("servo must share the canonical wheel limits")
         expected_types = (
             ("speed_map", self.speed_map, WheelSpeedMap),
             ("admission", self.admission, AdmissionConfig),
@@ -234,7 +241,7 @@ class NativeControlStateCheckpoint:
     mission: MissionStateCheckpoint
     navigation: NavigationStateCheckpoint
     operational_constraints: OperationalConstraintsStateCheckpoint
-    actuator_control: WheelActuatorStateCheckpoint
+    actuator_control: WheelActuatorStateCheckpoint | WheelServoStateCheckpoint
     final_safety: FinalSafetyStateCheckpoint
     motion_realization: MotionRealizationStateCheckpoint = MotionRealizationStateCheckpoint()
     motion_selection: MotionSelectionStateCheckpoint = MotionSelectionStateCheckpoint()
@@ -313,14 +320,13 @@ class NativeControlComposition:
         operational_constraints = OperationalConstraintLayer(
             config.operational_constraints
         )
-        actuator_control = WheelActuatorController(
-            config.speed_map,
-            config.wheel_pi,
-        )
+        actuator_control = (WheelActuatorController(config.speed_map, config.wheel_pi)
+                            if config.servo_control is None else WheelServoController(config.servo_control))
         final_safety = FinalSafetyGate(
             motor_writer,
             config.lidar_safety,
             critical_device_ids=config.critical_device_ids,
+            servo_targets=config.servo_control is not None,
         )
         self._admission = admission
         self._navigation_backend = navigation_backend

@@ -35,6 +35,8 @@ class ResidentPhysicalControlConfig:
             raise TypeError("live_control must be ResidentLiveControlConfig")
         if not isinstance(self.motor_output, GpioMotorFrameSinkConfig):
             raise TypeError("motor_output must be GpioMotorFrameSinkConfig")
+        if self.live_control.control.servo_control is not None:
+            raise ValueError("GPIO physical composition cannot use Pico servo control")
 
 
 class ResidentPhysicalControlComposition:

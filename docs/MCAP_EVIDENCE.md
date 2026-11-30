@@ -104,6 +104,15 @@ A DIAG producer forráslenyomata a közös MCAP-olvasó teljes csomagját is lef
 
 ## Natív replay és bizonyítási határ
 
+A typed kerékszervó m/s célja, eredeti `MotionValidity`-je és lease-e a
+canonical capture codec része. A duty/servo payload egysége nem cserélhető fel.
+Régi duty capture-ben a hiányzó új L9/L10 validity-mező kizárólag az ugyanott
+rögzített L8 `motion_validity` értékéből bővül ki; aktuális futásból vagy
+faliórából nem pótolható. A korábbi default duty alak változatlan, az eredeti
+MCAP/count/skála nem íródik át. Servo capture hiányzó authority-mezője nem
+használhatja ezt a duty-kompatibilitást. MATCH a lezárt hostdöntést bizonyítja,
+nem a teljes MCU-hurok vagy a fizikai hajtás reprodukcióját.
+
 ```bash
 python -m v3.replay inspect CAPTURE.mcap
 python -m v3.replay replay CAPTURE.mcap --project-root . --output tmp/EGYEDI_REPLAY.json

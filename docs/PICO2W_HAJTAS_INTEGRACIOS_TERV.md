@@ -5,11 +5,13 @@ encoderút és natív hajtásmag mellé bináris motorletiltott Pico kommunikác
 host session/időillesztés és szinkron Gray-monitor készült. A teljes hajtás-CONFIG,
 a C szabályozómag és a motorletiltott USB-kép már közös végponton fut;
 elkészült az explicit host CONFIG/STOP/CLEAR/CONFIRM/ARM/GOAL session is.
-A Pico production motor-provider még nincs bekötve; L11/L12 production
-ownershipje egyelőre változatlan. Az X1 portolása kikerült a tervből.
+Az offline V3 compositionben már választható typed servo-cél, eredeti
+L8→L12 motion-validityvel, host PI nélkül, L12 safetyvel és exact replayjel.
+A Pico production input/output provider és USB owner-processz még nincs
+bekötve; az aktív fizikai konfiguráció továbbra is RP1. Az X1 portolása kikerült a tervből.
 A végrehajtási sorrend a 12., a LiDAR a 18., az elfogadás a 20., a konkrét
 megvalósítás/validáció és build a 22–23. fejezetben található; a legfrissebb
-CONFIG/USB/session-mérföldkő a 23.6. pont. Nincs új roadmap.
+servo/output-contract mérföldkő a 23.7. pont. Nincs új roadmap.
 
 **Aktuális végrehajtási mód: kizárólag OFFLINE.** Külön felhasználói engedélyig
 nincs hardverteszt, eszköznyitás, firmware-feltöltés vagy motoraktiválás.
@@ -93,14 +95,18 @@ A helyi védelem az L12 engedélyét csak szűkítheti. Nem választhat missiont
 
 ## 4 Szükséges V3 contractmódosítás
 
-A jelenlegi [rétegcontract](../STRUKTURALIS_RETEGEK_V3.md) L11-hez rendeli a wheel-loopot, L12-höz a közvetlen fizikai írót; az [async contract](../ASZINKRON_RUNTIME_CONTRACT_V3.md) ezt a control island részének tekinti. Az önálló Pico-hurok ehhez célzott kivételt és új aktuátorhatárt igényel. A megvalósításkor a két contractot az érintett source-szal együtt kell módosítani.
+A [rétegcontract](../STRUKTURALIS_RETEGEK_V3.md) és az
+[async contract](../ASZINKRON_RUNTIME_CONTRACT_V3.md) a 23.7. pont source-változásával
+együtt már tartalmazza az önálló MCU-hurok célzott kivételét és a typed
+aktuátorhatárt. Az alábbi 1–6. pont offline megvalósult; a production
+input/output bekötés, az MCU mérési időalapja és a LiDAR-időszemantika még nyitott.
 
 1. **L11 Pico módban** typed keréksebességcélt, korlátokat és az eredeti mozgásengedély időbeli határát validálja. Az actuator-owned PI- és mérési állapot a Picón van.
 2. **L12** továbbra is egyetlen final döntést hoz és tickenként legfeljebb egy összetartozó célpárt ad az egyetlen normál kimeneti portnak. A Pico a már engedélyezett célhoz több helyi PWM-frissítést végezhet.
 3. **A writer sikeres visszatérése** Pico módban a bounded helyi parancsátvételt jelenti, nem fizikai alkalmazási visszaigazolást. Az alkalmazott parancssorszám, output és fault a későbbi typed feedback része. Remote STOP esetén a fizikai tiltásnak külön, mért határideje van.
-4. **Új, konkrét `WheelServoTarget` payload** szükséges az `ActuatorRequest`/`FinalActuation` sebességcél-változatához. A régi normalized-duty változattal kölcsönösen kizáró legyen; m/s érték nem kerülhet `left_normalized` vagy `left_output` mezőbe. Az egységet és módot a típus hordozza.
-5. **A motion-validity határát** a meglévő L8→L9→L10→L11→L12 úton kell megőrizni. A jelenlegi `WheelVelocitySetpoint` önmagában nem tartalmaz teljes source-validityt. A driver nem találhat ki új lejáratot egy korábban lejárt objective vagy uncertainty-átmenet helyett.
-6. **L12 LiDAR mozgásvizsgálata** az új sebességcélból dolgozzon. Jelenleg `_lidar_stop()` a normalized request nullaságán is ágazik: nullával kitöltött régi mezővel nem szabad megkerülni a safety ellenőrzést.
+4. **Konkrét `WheelServoTarget` payload** tartozik az `ActuatorRequest`/`FinalActuation` sebességcél-változatához. A régi normalized-duty változattal kölcsönösen kizáró; m/s érték nem kerülhet `left_normalized` vagy `left_output` mezőbe. Az egységet és módot a típus hordozza.
+5. **A motion-validity határa** a meglévő L8→L9→L10→L11→L12 úton megmarad. A `WheelVelocitySetpoint` az eredeti teljes source-validityt tartalmazza. A driver nem találhat ki új lejáratot egy korábban lejárt objective vagy uncertainty-átmenet helyett.
+6. **L12 LiDAR mozgásvizsgálata** az új sebességcélból dolgozik. A normalized mezők servo módban `None` értékűek; a sebességből vizsgált irány/coverage és bármely nem nulla cél safety ellenőrzése nem kerülhető meg. A kapott wheel-setpoint és a servo-cél kontextusának, sebességének, validityjének, átmenetének és revocationjének egyeznie kell.
 7. **L3 és a hostoldali readiness** az eredeti MCU-mérésből, a lezárt clock-mappingből és healthből dolgozzon. A `GPIO_EDGE_HISTORY`-ra épülő jelenlegi validációhoz konkrét MCU-időalap-változat és teszt kell; egy `count + last_edge_age` pár nem teljes élhistória.
 8. **LiDAR safety idő/coverage:** P5-ben a releváns sugarak konzervatív korát és irányonkénti lefedettségét kell átadni L12-nek. A mostani scan-midpoint alapú freshness helyett ez valódi időszemantikai változás; a contract, sample-típus és régi capture-verzió kezelése együtt változzon.
 
@@ -154,7 +160,7 @@ nélkül még nem minősített. A teljes kétkerék-snapshot atomi.
 A prototípusban a Pico algoritmusmag count/élidő alapú becslése és dt-alapú
 FF/PI-je natívan tesztelhető. A négy kalibrációs görbe és a polarity/geometria
 átvételekor egyetlen ConfigResolver maradjon a production authority; a teljes
-CONFIG-transzfer már natívan tesztelt, a fizikai USB-képbe kötése még hátravan.
+CONFIG-transzfer már a 23.6. pont motorletiltott USB-képébe is be van kötve.
 A 23.6. pont motorletiltott image-e generált inicializáló CONFIG-blobot is kap;
 ez nem alkalmazott CONFIG, hostjóváhagyást továbbra is külön igényel. Nincs X1
 összehasonlító port. A meglévő speed map új PWM-mel való fizikai érvényessége
@@ -1121,10 +1127,83 @@ vagy fizikai LOW-garanciák. Artifactok: `tmp/pico_session_20261130_78HL/`.
 Hardvernyitás, firmware-feltöltés és mozgás nem történt. Új teljes V3 MCAP
 replay vagy live evidence nincs; a korábbi 528 tickes MATCH baseline marad.
 
-**Következő offline P3 munka:** eredeti source-validity továbbvezetése az
-L8→L12 úton; kölcsönösen kizáró typed servo-cél/duty payload és MCU feedback;
-L11/L12/L3, capture/replay és strict provider/config/composition integráció;
-USB owner külön processzben a meglévő mailbox/capture határokon. A két
-architektúracontract csak e tényleges source-változással együtt módosuljon.
-P2/P3 fizikai kapu nyitott, külön engedélyt igényel; nem előfeltétele a
-hátralévő P3–P6 offline fejlesztésnek. P4/P5/P6 nem tekinthető késznek.
+A következő output-contract lépés megvalósítását és a fennmaradó P3 munkát
+a 23.7. pont részletezi.
+
+### 23.7 Typed servo-cél, eredeti authority és teljes V3 replay — 2026-11-30
+
+A [WheelServoTarget](../v3/contracts/messages.py) az eredeti `MotionValidity`,
+az összetartozó m/s pár, az eredeti abszolút átmeneti határ és egy véges helyi
+lease typed hordozója. A validity már az L8→L9→L10 úton megmarad, STOP esetén
+is; új tick-context nem cseréli le a forrásét és nem hosszabbítja meg a cél
+lejáratát. Az `ActuatorRequest` és `FinalActuation` servo-változatában a duty
+mezők `None` értékűek; vegyes egységű payload érvénytelen.
+
+Az új [stateless L11](../v3/layers/l11_servo_control.py) az offline
+`NativeControlCompositionConfig.servo_control` explicit opciója. A canonical
+kerékkorlátokat használja; nincs második host PI, FF vagy encoder-becslő.
+A lease az eredeti authority, az explicit maximális idő és az eredeti
+transition határ minimuma. Lejárt/visszavont vagy időben nem határolt subfloor
+cél tiltott finalt ad; a szabályos nulla kerék nem subfloor.
+
+Az [L12](../v3/layers/l12_safety_final.py) továbbra is egyetlen final döntést
+és egyetlen normál writer-hívást végez. Servo módban a tényleges m/s párból
+vizsgál LiDAR-freshnesst, irányt és coverage-et; a duty-epsilon nem nyomhat el
+kis sebességű mozgást. A wheel-setpoint teljes authority-metadata eltérése,
+illetve a duty/servo mód téves párosítása latchelt FAULT. A writer hibája után
+nincs második, kerülő írás. A két normatív architektúracontract és a
+`MotorWriter` port e source-változással együtt frissült: bounded handoff
+elfogadása továbbra sem fizikai alkalmazás-ACK.
+
+A [host final→GOAL fordítás](../v3/adapters/pico_drive_control.py) megőrzi az
+eredeti issue/expiry/transition időket, a meglévő konzervatív clock-mappinggel
+és reakciótartalékkal képez MCU-határokat. Tiltott final explicit STOP, ARM
+sosem automatikus. A C endpoint a régi 56 byte-os GOAL mellett 64 byte-os
+változatot fogad, amelynek utolsó u64 mezője az MCU-időre illesztett transition
+határ. Nem nulla, minimum alatti kerékcél csak véges, még élő átmenetben és
+azon belüli lejárattal fogadható el; hibás subfloor cél mindkét kimenetet
+tiltja aktív korábbi cél után is, applied-sequence előreléptetése nélkül.
+A lease lejárata önállóan nulláz. A motorletiltott capability továbbra is 6.
+
+A strict JSON resolver nem enged `layers.servo_control` kapcsolót, és a bounded,
+illetve resident GPIO physical composition már a config létrehozásakor
+elutasítja a servo módot. A duty PWM-planner ugyancsak elutasítja a servo
+payloadot. Ez megakadályozza az új cél és a régi fizikai writer véletlen
+párosítását; új aktív provider vagy implicit backend-váltás nincs.
+
+A capture tárolja az új authorityt, servo payloadot és stateless checkpointot.
+A régi duty capture L9/L10 mezőinek bővítése kizárólag a **rögzített L8**
+validityből történik; nincs aktuális végrehajtásból vagy időből pótlás.
+Servo capture-re ez a migráció nem alkalmazható: hiányzó authority vagy
+megváltoztatott source-expiry replay-divergenciát okoz.
+
+Offline validáció:
+
+- Az új servo pack **33** eset; a wire/CONFIG/session és Nav2 integrációval
+  együtt **235 sikeres** teszt. A teljes V3 duty/servo lánc mozgást, LiDAR
+  STOP-ot, elavult guidance miatti tiltást, checkpoint-restore azonosságot és
+  ismételt exact replay MATCH-et vizsgál. Valódi C maggal is fut a
+  L12→host GOAL→modell kimenet→eredeti transition/lease lejárat út.
+- Normál gate **18**, release **28** sikeres. Natív CTest **3/3**,
+  ASan/UBSan **3/3**; bounded subfloor és hibás cél mindkét kerékre tesztelve.
+- Az eredeti `tmp/infra_refactor_20261129_ros_smoke/simulation/run/capture.mcap`
+  új natív replayje **528 tick MATCH**, ismételt trace egyezéssel és
+  `verify-result` PASS-szal. Ez duty/ROS-szimulációs kompatibilitási evidence;
+  az új servo lánc evidence-e szintetikus, nem fizikai mérés.
+- Új RP2350/Pico 2 W ELF/UF2 fordult a pinnelt SDK/TinyUSB/picotool alapján.
+  A hiányzó korábbi compiler-cache csomagjai azonos verziójú, SHA256-ellenőrzött
+  Debian csomagokból, helyi `tmp/` toolchainként álltak helyre; letöltés történt,
+  rendszertelepítés és új runtime-függőség nem. A linkerben a control/goal/link
+  út jelen van, PWM-szimbólum nincs. Text 47432, BSS 15356 byte; stack-report:
+  main 192, receive 576, wire-decode 560, control-handle 200, goal-accept 80 byte.
+
+Artifactok és ellenőrzési manifest: `tmp/pico_servo_20261130_pBS4/`.
+Eszköznyitás, firmware-feltöltés, motoraktiválás és új live evidence nincs.
+Az ELF/UF2 és a stack-report nem fizikai LOW-, WCET- vagy watermark-bizonyíték.
+
+**Fennmaradó offline P3 munka:** typed MCU feedback és boot/config/clock lineage
+a lezárt input closure-ban; L3 MCU-időalap és readiness; együtt választott strict
+Pico input/output provider; külön USB owner-processz a meglévő bounded mailbox
+és capture határokon; helyi PWM/irányváltás és watchdog production adaptere.
+P2/P3 fizikai kapu továbbra is külön engedélyt igényel, és nem blokkolja a
+hátralévő P3–P6 offline munkát. P4/P5/P6 még nem kész.

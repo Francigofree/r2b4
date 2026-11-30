@@ -75,6 +75,7 @@ class FinalSafetyGate:
         writer: MotorWriter,
         lidar: LidarSafetyConfig | None = None,
         critical_device_ids: frozenset[str] | None = None,
+        *, servo_targets: bool = False,
     ) -> None:
         if lidar is not None and not isinstance(lidar, LidarSafetyConfig):
             raise TypeError("lidar must be LidarSafetyConfig or None")
@@ -88,6 +89,9 @@ class FinalSafetyGate:
                 for device_id in critical_device_ids
             ):
                 raise ValueError("critical_device_ids must contain non-empty strings")
+        if type(servo_targets) is not bool:
+            raise TypeError("servo_targets must be bool")
+        self._servo_targets = servo_targets
         self._writer = writer
         self._lidar = lidar
         self._critical_device_ids = critical_device_ids
@@ -163,6 +167,19 @@ class FinalSafetyGate:
         elif request.context != context:
             self._fault_latched = True
             command = self._stop(context, SafetyDecision.FAULT, "REQUEST_CONTEXT_MISMATCH")
+        elif request.motion_revoked:
+            command = self._stop(context, SafetyDecision.STOP, "ACTUATION_REVOKED")
+        elif (request.wheel_servo is not None) != self._servo_targets:
+            self._fault_latched = True
+            command = self._stop(context, SafetyDecision.FAULT, "ACTUATOR_MODE_MISMATCH")
+        elif request.wheel_servo is not None and wheel_setpoint is not None and (
+                wheel_setpoint.context != context or wheel_setpoint.motion_revoked
+                or (wheel_setpoint.left_mps, wheel_setpoint.right_mps)
+                   != (request.wheel_servo.left_mps, request.wheel_servo.right_mps)
+                or wheel_setpoint.motion_validity != request.wheel_servo.motion_validity
+                or wheel_setpoint.velocity_transition_until_ns != request.wheel_servo.velocity_transition_until_ns):
+            self._fault_latched = True
+            command = self._stop(context, SafetyDecision.FAULT, "SERVO_SETPOINT_MISMATCH")
         else:
             lidar_stop = self._lidar_stop(
                 context,
@@ -183,6 +200,7 @@ class FinalSafetyGate:
                     enabled=True,
                     safety_decision=SafetyDecision.ALLOW,
                     latch_state="CLEAR",
+                    wheel_servo=request.wheel_servo,
                 )
 
         try:
@@ -203,10 +221,11 @@ class FinalSafetyGate:
         wheel_setpoint: WheelVelocitySetpoint | None,
     ) -> tuple[SafetyDecision, str] | None:
         config = self._lidar
-        if config is None or (
-            abs(request.left_normalized) <= config.movement_epsilon
-            and abs(request.right_normalized) <= config.movement_epsilon
-        ):
+        servo = request.wheel_servo
+        left = request.left_normalized if servo is None else servo.left_mps
+        right = request.right_normalized if servo is None else servo.right_mps
+        epsilon = 0.0 if servo is not None else (config.movement_epsilon if config else 0.0)
+        if config is None or (abs(left) <= epsilon and abs(right) <= epsilon):
             return None
         matches = tuple(
             sample
@@ -237,7 +256,12 @@ class FinalSafetyGate:
                 raise ValueError("invalid scan lineage")
             if age_ns > config.maximum_sample_age_ns:
                 return SafetyDecision.STOP, "LIDAR_SAFETY_STALE"
-            if wheel_setpoint is not None:
+            if servo is not None:
+                left_motion, right_motion = servo.left_mps, servo.right_mps
+                if wheel_setpoint is not None and (wheel_setpoint.context != context
+                        or (wheel_setpoint.left_mps, wheel_setpoint.right_mps) != (left_motion, right_motion)):
+                    raise ValueError("servo and wheel context mismatch")
+            elif wheel_setpoint is not None:
                 if wheel_setpoint.context != context:
                     raise ValueError("wheel setpoint context mismatch")
                 left_motion = wheel_setpoint.left_mps
@@ -246,19 +270,19 @@ class FinalSafetyGate:
                 left_motion = request.left_normalized
                 right_motion = request.right_normalized
             required: list[str] = []
-            if left_motion > config.movement_epsilon or right_motion > config.movement_epsilon:
+            if left_motion > epsilon or right_motion > epsilon:
                 required.append("front")
-            if left_motion < -config.movement_epsilon or right_motion < -config.movement_epsilon:
+            if left_motion < -epsilon or right_motion < -epsilon:
                 required.append("rear")
             yaw_component = right_motion - left_motion
             if (config.clearance_basis == "BODY_OUTLINE"
-                    and abs(yaw_component) > config.movement_epsilon):
+                    and abs(yaw_component) > epsilon):
                 # An axle-offset rectangle sweeps corners on both sides and
                 # at both ends during any turn, including forward arcs.
                 required.extend(("front", "rear", "left", "right"))
-            elif yaw_component > config.movement_epsilon:
+            elif yaw_component > epsilon:
                 required.append("left")
-            elif yaw_component < -config.movement_epsilon:
+            elif yaw_component < -epsilon:
                 required.append("right")
             for sector in dict.fromkeys(required):
                 count = fields[f"{sector}_observation_count"]

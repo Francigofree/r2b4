@@ -205,6 +205,7 @@ class OperationalConstraintLayer:
             previous_velocity=VelocityTarget(previous_v, previous_omega) if transition else None,
             previous_context=self._last_context if transition else None,
             velocity_transition_until_ns=transition_until,
+            motion_validity=motion.motion_validity,
         )
         self._remember(motion.context, allowed_v_mps, allowed_omega_rad_s)
         return result
@@ -233,6 +234,7 @@ class OperationalConstraintLayer:
             allowed_omega_rad_s=0.0,
             active_constraints=codes,
             motion_revoked=True,
+            motion_validity=motion.motion_validity,
         )
 
     def _remember(self, context: TickContext, v_mps: float, omega_rad_s: float) -> None:
@@ -250,6 +252,7 @@ def constrain_stop(motion: MotionIntent, estimate: RobotEstimate) -> Constrained
         allowed_omega_rad_s=0.0,
         active_constraints=(),
         motion_revoked=True,
+        motion_validity=motion.motion_validity,
     )
 
 

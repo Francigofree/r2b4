@@ -1056,8 +1056,11 @@ class ConstrainedMotion:
     previous_context: TickContext | None = None
     velocity_transition_until_ns: int | None = None
     motion_revoked: bool = False
+    motion_validity: MotionValidity | None = None
 
     def __post_init__(self) -> None:
+        if self.motion_validity is not None and not isinstance(self.motion_validity, MotionValidity):
+            raise ContractValidationError("motion validity must be typed")
         if type(self.motion_revoked) is not bool or (self.motion_revoked and (
                 self.allowed_v_mps != 0.0 or self.allowed_omega_rad_s != 0.0)):
             raise ContractValidationError("revoked motion must be zero")
@@ -1112,8 +1115,11 @@ class WheelVelocitySetpoint:
     right_mps: float
     velocity_transition_until_ns: int | None = None
     motion_revoked: bool = False
+    motion_validity: MotionValidity | None = None
 
     def __post_init__(self) -> None:
+        if self.motion_validity is not None and not isinstance(self.motion_validity, MotionValidity):
+            raise ContractValidationError("motion validity must be typed")
         if type(self.motion_revoked) is not bool or (self.motion_revoked and (
                 self.left_mps != 0.0 or self.right_mps != 0.0)):
             raise ContractValidationError("revoked wheel motion must be zero")
@@ -1126,30 +1132,77 @@ class WheelVelocitySetpoint:
 
 
 @dataclass(frozen=True, slots=True)
-class ActuatorRequest:
-    context: TickContext
-    left_normalized: float
-    right_normalized: float
-    saturated: bool = False
+class WheelServoTarget:
+    """Paired m/s target; original source authority and finite local lease."""
+    left_mps: float
+    right_mps: float
+    issued_monotonic_ns: int
+    valid_until_ns: int
+    motion_validity: MotionValidity
+    velocity_transition_until_ns: int | None = None
 
     def __post_init__(self) -> None:
-        _require_normalized(self.left_normalized, "ActuatorRequest.left_normalized")
-        _require_normalized(self.right_normalized, "ActuatorRequest.right_normalized")
+        require_finite(self.left_mps, "WheelServoTarget.left_mps")
+        require_finite(self.right_mps, "WheelServoTarget.right_mps")
+        require_nonnegative(self.issued_monotonic_ns, "servo issued")
+        require_nonnegative(self.valid_until_ns, "servo expiry")
+        if not isinstance(self.motion_validity, MotionValidity):
+            raise ContractValidationError("servo requires original MotionValidity")
+        if not (self.motion_validity.source_context.monotonic_ns <= self.issued_monotonic_ns
+                < self.valid_until_ns <= self.motion_validity.valid_until_ns):
+            raise ContractValidationError("servo lease cannot extend original authority")
+        if self.velocity_transition_until_ns is not None:
+            require_nonnegative(self.velocity_transition_until_ns, "servo transition expiry")
+            if self.valid_until_ns > self.velocity_transition_until_ns:
+                raise ContractValidationError("servo lease cannot extend transition")
+
+
+@dataclass(frozen=True, slots=True)
+class ActuatorRequest:
+    context: TickContext
+    left_normalized: float | None
+    right_normalized: float | None
+    saturated: bool = False
+    wheel_servo: WheelServoTarget | None = None
+    motion_revoked: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.motion_revoked) is not bool:
+            raise ContractValidationError("actuator motion_revoked must be bool")
+        if self.wheel_servo is None:
+            _require_normalized(self.left_normalized, "ActuatorRequest.left_normalized")
+            _require_normalized(self.right_normalized, "ActuatorRequest.right_normalized")
+        elif (not isinstance(self.wheel_servo, WheelServoTarget)
+              or self.left_normalized is not None or self.right_normalized is not None
+              or self.motion_revoked or self.saturated
+              or self.wheel_servo.issued_monotonic_ns != self.context.monotonic_ns
+              or not self.wheel_servo.motion_validity.usable_at(self.context)):
+            raise ContractValidationError("servo request excludes duty and requires current authority")
+        if self.motion_revoked and (self.left_normalized != 0 or self.right_normalized != 0):
+            raise ContractValidationError("revoked actuation must be zero")
 
 
 @dataclass(frozen=True, slots=True)
 class FinalActuation:
     context: TickContext
-    left_output: float
-    right_output: float
+    left_output: float | None
+    right_output: float | None
     enabled: bool
     safety_decision: SafetyDecision
     latch_state: str
     reason: str | None = None
+    wheel_servo: WheelServoTarget | None = None
 
     def __post_init__(self) -> None:
-        _require_normalized(self.left_output, "FinalActuation.left_output")
-        _require_normalized(self.right_output, "FinalActuation.right_output")
+        if self.wheel_servo is None:
+            _require_normalized(self.left_output, "FinalActuation.left_output")
+            _require_normalized(self.right_output, "FinalActuation.right_output")
+        elif (not isinstance(self.wheel_servo, WheelServoTarget)
+              or self.left_output is not None or self.right_output is not None
+              or not self.enabled
+              or self.wheel_servo.issued_monotonic_ns != self.context.monotonic_ns
+              or not self.wheel_servo.motion_validity.usable_at(self.context)):
+            raise ContractValidationError("servo final excludes duty and requires current authority")
         require_token(self.latch_state, "FinalActuation.latch_state")
         _require_optional_token(self.reason, "FinalActuation.reason")
         if self.enabled != (self.safety_decision is SafetyDecision.ALLOW):
@@ -1198,5 +1251,6 @@ __all__ = [
     "Waypoint",
     "VelocityTarget",
     "WheelVelocitySetpoint",
+    "WheelServoTarget",
     "WorldSnapshot",
 ]

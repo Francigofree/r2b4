@@ -54,5 +54,6 @@ A régi PLAN/korszerűsítés/javítás fájlnevek többnyire rövid átvezetők
 korábbi hivatkozások célhoz érjenek. Az aktuális rendszerleírás nincs bennük
 megismételve. A 2026-11-29-i [fizikai refaktorterv](PICO2W_HAJTAS_INTEGRACIOS_TERV.md)
 egyetlen Pico 2 W → LiDAR-adatút → közös AMR-elfogadás sorrendet tervez;
-RP1-fejlesztési ág nincs. Ez jövőbeli implementációs terv, nem megvalósult
-production működés vagy módosított normatív contract.
+RP1-fejlesztési ág nincs. A tervben külön szerepelnek az elkészült offline
+mérföldkövek és a nyitott production/fizikai kapuk. A typed servo-határ
+aktuális authorityja a két gyökércontract; offline működése nem fizikai elfogadás.
