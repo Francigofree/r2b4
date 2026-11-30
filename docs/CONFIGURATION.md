@@ -37,6 +37,12 @@ a resolver elutasít. Régi capture replayje a rögzített méter/countot őrzi.
 Pico-motor-provider még nincs bekötve; az új [mérőfirmware és build](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#22-első-megvalósítási-mérföldkő--x4-és-pico-alapok)
 motor-output nélkül készült, a live motorút egyelőre a fenti RP1 baseline.
 
+A 2026-11-30-i [bináris Pico mérőút](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#23-bináris-pico-mérőút-és-szinkron-gray-monitor)
+a feloldott encoder-konfiguráció SHA256-ját és picométer/count skáláját is
+publikálja. A két counter mellé szinkron PIO Gray-monitor került. Ez továbbra
+is motorletiltott firmware; a teljes drive CONFIG és a production provider-váltás
+még nincs bekötve, új aktív configfájl vagy implicit backend-váltás nincs.
+
 ## Fizikai referencia
 
 A forrás a Raspberry Pi/DRV8871 differenciális platformot, RPLIDAR C1-et,

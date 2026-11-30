@@ -25,9 +25,11 @@ def generate(project_root: Path, output: Path) -> Path:
     target = output / 'pico_encoder_config.h'
     target.write_text(
         '/* Generated from ConfigResolver. Measurement image: motor output disabled. */\n'
-        '#ifndef R2B4_PICO_ENCODER_CONFIG_H\n#define R2B4_PICO_ENCODER_CONFIG_H\n#include <stdbool.h>\n'
+        '#ifndef R2B4_PICO_ENCODER_CONFIG_H\n#define R2B4_PICO_ENCODER_CONFIG_H\n#include <stdbool.h>\n#include <stdint.h>\n'
         f'#define R2B4_CONFIG_SHA256 "{revision}"\n'
+        '#define R2B4_CONFIG_SHA256_BYTES {'+', '.join(f'0x{b:02x}' for b in bytes.fromhex(revision))+'}\n'
         f'static const double r2b4_metres_per_count[2] = {{{settings["metres_per_count"][0]:.17g}, {settings["metres_per_count"][1]:.17g}}};\n'
+        f'static const uint64_t r2b4_step_pm[2] = {{{round(settings["metres_per_count"][0]*1e12)}, {round(settings["metres_per_count"][1]*1e12)}}};\n'
         f'static const int r2b4_encoder_polarity[2] = {{{settings["polarity"][0]}, {settings["polarity"][1]}}};\n'
         f'static const bool r2b4_encoder_pull_up[2] = {{{str(settings["pull_up"][0]).lower()}, {str(settings["pull_up"][1]).lower()}}};\n'
         '#endif\n', encoding='utf-8')

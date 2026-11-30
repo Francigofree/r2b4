@@ -1,11 +1,12 @@
 # R2B4 fizikai vezérlés — Pico 2 W, LiDAR és AMR refaktorterv
 
-**Státusz:** a refaktor megkezdődött, 2026-11-29. Az első mérföldkő az X4-only
-encoderút, natív Pico hajtásmag és motorletiltott Pico mérőfirmware. A teljes
+**Státusz:** megvalósítás folyamatban, frissítve 2026-11-30. Az X4-only
+encoderút és natív hajtásmag mellé bináris motorletiltott Pico kommunikáció,
+host session/időillesztés és szinkron Gray-monitor készült. A teljes
 Pico motor-provider/USB-integráció még nincs bekötve; L11/L12 production
 ownershipje egyelőre változatlan. Az X1 portolása kikerült a tervből.
 A végrehajtási sorrend a 12., a LiDAR a 18., az elfogadás a 20., a konkrét
-megvalósítás/validáció és build a 22. fejezetben található. Nincs új roadmap.
+megvalósítás/validáció és build a 22–23. fejezetben található. Nincs új roadmap.
 
 
 A meglévő Pi 5 mellé **egyetlen Raspberry Pi Pico 2 W** kerül, amely mindkét kerék encoderét, sebességbecslését, feed-forward/PI szabályozását és PWM-kimenetét kezeli. A mérés–szabályozás–PWM belső hurok saját MCU-időalapon, Linux-szolgáltatás nélkül működik. A Pi 5 megtartja a navigációt, a mozgáskorlátokat, a lifecycle-t és a felső szintű mozgásengedélyezést. Fizikai hajtás csak a hostengedély és a Pico helyi engedélyének együttes fennállásával lehet.
@@ -124,10 +125,14 @@ A firmware kis, platformfüggetlen C algoritmusmagból és Pico-specifikus PIO/D
 ### 6.1 X4 acquisition, X1 port nélkül
 
 A hivatalos Pico substep PIO program adja a nyers X4 countot és az utolsó
-átmenet korát. Az átvett 32 utasításos mérőprogramban négyből három illegális
-kétbites ugrás kerékenkénti IRQ-latchbe fut; a negyedik a FIFO-full ággal közös,
-így nem észlelhető. A teljes hibadetektálás motorengedélyezési kapu, lásd a
-22. fejezetet. A C adapter véges FIFO-timeoutot alkalmaz.
+átmenet korát. Az átvett számlálóprogram három illegális kétbites ugrást
+IRQ-ba vezet; a negyedik a FIFO-full ággal közös. Ezt a PIO1 companion monitor
+fedi le: a két számláló és két monitor az RP2350 több PIO-blokkra kiterjedő
+szinkron indításával azonos, 13 ciklusos mintavételi fázisban fut. Minden
+mintavételezett kétbites ugrás IRQ-t reteszel, normál FIFO-full nem hiba.
+A C adapter mindkét PIO IRQ-ját és véges FIFO-timeoutot vizsgál.
+A 23. fejezet megkülönbözteti az offline digitális bizonyítást a fizikai
+bemeneti szinkronizálás és jelalak még nyitott HIL-kapujától.
 A változtatás és licenc a [vendor eredetjelölésben](../firmware/pico_drive/vendor/UPSTREAM)
 szerepel. Nem vesszük át a példa motor-tesztprogramját vagy blokkoló FIFO-helperét.
 
@@ -746,6 +751,9 @@ de fizikai AMR-release nem jelenthető ki nélkülük.
 
 **2026-11-29, megvalósítva; nem teljes Pico production-integráció.**
 
+Ez az első csomag állapota; a mérőimage kommunikációját és a PIO-korlát
+kezelését a **2026-11-30-i 23. fejezet** aktualizálja.
+
 - A jelenlegi [GPIO encoder owner](../v3/adapters/gpio_counter.py) X4-only:
   mindkét A/B él, Gray-fázissorrend, azonnali signed irányváltás, nyers bounce
   esetén helyes nettó count. Hibás/dupla/nem monoton értesítés a counter healtht
@@ -773,10 +781,10 @@ de fizikai AMR-release nem jelenthető ki nélkülük.
 A Linux X4 owner konzervatívan hibának veszi az azonos időbélyegű két értesítést;
 a valós lgpio időfelbontás/értesítési sorrend még nincs motormentes méréssel
 igazolva. A teljes kimaradt A/B ciklus pusztán a fázissorrendből nem észlelhető.
-A Pico substep PIO-adaptációban **négyből három** illegális kétbites átmenet
+A kezdeti Pico substep PIO-adaptációban **négyből három** illegális kétbites átmenet
 IRQ-t reteszel. A `11 → 00` átmenet a 31-es címen a FIFO-full ággal közös,
 így nem észlelhető; a telemetria ezt `transition_integrity=partial_3_of_4`
-mezővel jelzi. A `healthy=true` csak az észlelt hibák hiányát jelenti.
+mezővel jelezte. Ezt az NDJSON image-et a 23. fejezet bináris image-e váltja.
 A négy átmenet és a telt FIFO külön HIL-próbája, valamint az alias megszüntetése
 a motorvezérlés engedélyezési kapuja. A mérőimage nem bizonyít teljes
 quadrature-integritást, resetkori LOW-szintet vagy fizikai sebességpontosságot.
@@ -820,3 +828,147 @@ P3 typed cél/feedback és L11/L12/composition integráció. A tényleges PWM-dr
 csak e határon kaphat canonical engedélyt. A jelenlegi motor-provider még a
 befagyasztott RP1 baseline; a Pico még nem hajtja a robotot. Flash, GPIO/
 soros hardvernyitás és fizikai mozgás ebben a munkában nem történt.
+
+## 23 Bináris Pico mérőút és szinkron Gray-monitor
+
+**2026-11-30, megvalósított offline/Pico-build mérföldkő.** A production
+motor-provider továbbra is a befagyasztott RP1 baseline. A firmware GP4–GP7-en
+csak LOW értéket állít; a C/Python protokoll nem nyit canonical motorutat.
+
+### 23.1 Megvalósított wire és USB adapter
+
+A [C protokoll](../firmware/pico_drive/include/drive_protocol.h) és
+[Python codec/session/owner](../v3/adapters/pico_drive.py) ugyanazt a kísérleti
+v1 wire formátumot használja. Minden integer little-endian, nincs C struct dump.
+A 16 byte fejléc: `R2` magic, u8 verzió, u8 típus, u16 payloadhossz,
+u16 reserved=0, u64 sequence. Ezt payload és CRC-32/ISO-HDLC követi, majd
+COBS és nulla delimitálás. Payload maximum 232, raw maximum 252, teljes wire
+maximum **254 byte**. Túlméretes csomagnál a parser a következő nulláig eldob;
+hibás COBS/CRC/verzió/típus/hossz/sequence nem módosít sessiont vagy időillesztést.
+
+| Üzenet | Megvalósított payload és szerep |
+| --- | --- |
+| HELLO | Kérés 8 byte host-session; válasz 80 byte: boot/session u64, board-id 8 byte, encoder-config SHA256 32 byte, két u64 picométer/count, firmware ABI u32, capabilities u32. A SHA az encoder-konfigurációé, nem teljes drive CONFIG-ACK. |
+| TIME_SYNC | Kérés 24 byte: boot/session és host-TX ns; válasz 40 byte: ugyanez + MCU-RX/TX µs. Csak az egyetlen pending kérés pontos sequence/session/echo egyezésével fogadható el. |
+| STOP / ACK | STOP 16 byte boot/session. ACK 32 byte: boot/session/epoch u64, eredmény és eredeti típus u32. STOP reteszelt és idempotens; duplikáció nem lépteti újra az epochot. |
+| FEEDBACK | 88 byte: boot/session/capture/applied-sequence/epoch u64; két i64 count; két u64 valódi utolsó élidő; két i32 µm/s; u32 flags; u8 state/fault, u16 reserved. Nincs interpolált count vagy hamis friss nullamérés. |
+| CONFIG / ARM_ZERO / GOAL / CLEAR_STOP | A motorletiltott endpoint kizárólag `COMMAND_DISABLED=1` ACK-ot ad. Nincs PWM-setup, pozitív GPIO-írás vagy a C hajtásmag ARM/GOAL függvényének hívása. A teljes paramétertranszfer a következő csomag. |
+
+A header sequence **két explicit tartományban** él: kérés/válasz esetén a
+host-request azonosítója, FEEDBACK esetén a booton belüli MCU acquisition
+sorszáma. Az ACK nem globális telemetry-sequence. Nincs u64 wrap; telítődés
+után a host új explicit sessiont igényel. A HELLO capabilities `GRAY_MONITOR=2`,
+`MOTOR=1` bitje nincs beállítva. FEEDBACK flags: health=1, bal/jobb velocity-valid
+=2/4, Gray-monitor=8; motor-enabled=16 sosem állítható. Health és sebességvaliditás
+külön fogalom; az első count még nem mért, minősített sebesség.
+
+A [TinyUSB CDC adapter](../firmware/pico_drive/src/encoder_probe.c) SDK stdio,
+debugszöveg és USB-reset interface nélkül működik. A descriptor SDK Pico CDC
+VID/PID-t és a flashből származó egyedi board sorozatszámot használ; VID/PID vagy
+`ttyACM` név önmagában nem identitás. A host a HELLO board-id/config hash/capability
+egyezését is ellenőrzi. USB-bontás csak a kapcsolat sessionjét törli, a latchelt
+STOP/acquisition faultot nem. Nincs automatikus rearm vagy reconnect.
+
+Egy safety ciklusban legfeljebb **4 TinyUSB queue event, 64 RX és 64 TX byte**
+dolgozható fel. A TinyUSB `tud_task_ext(0, false)` önmagában teljes queue-drain:
+az IRQ újratöltheti a véges queue-t. A szűk
+[queue-budget adapter](../firmware/pico_drive/src/usb_task_budget.h) kizárólag
+a rögzített SDK `device/usbd.c` fordításába kerül forced include-ként; az eredeti
+event-handlerek és upstream forrás változatlanok. A tényleges compile command és
+objektum bekötése ellenőrzött. Ez eseményszám-korlát, **nem WCET- vagy 1 ms-os
+hardveres timing-bizonyíték**; a callback- és USB IRQ-terhelés HIL-mérendő.
+Egy részleges TX-frame maradhat függőben; nincs növekvő telemetria-backlog.
+A Release compiler stack-reportban a főág 984, a wire decode 560 byte,
+együttes parser-hívási útja kb. 1580 byte az IRQ-k előtt. Ezért a firmware
+explicit 4 KiB stacket kap; a tényleges IRQ-nesting/watermark továbbra is HIL-kapu.
+
+Újrafelhasználás: a [cmcqueen COBS C](https://github.com/cmcqueen/cobs-c/tree/b83b9217a49263954da5fcaec294551bd17f1a36)
+és [pure Python](https://github.com/cmcqueen/cobs-python/tree/56f7499b3c962ae35c6366641102034a792ea84b)
+implementációi módosítás nélkül, MIT licenccel, rögzített eredetjelöléssel kerültek
+be. Nincs új pip/runtime csomag. A keretezés alapja a
+[Cheshire–Baker COBS algoritmus](https://www.stuartcheshire.org/papers/COBSforToN/),
+a CRC egyezési referenciája a [stdlib zlib](https://docs.python.org/3/library/zlib.html#zlib.crc32).
+A USB descriptor a rögzített SDK MIT forrásának szűk adaptációja.
+
+### 23.2 Host idő és bounded I/O owner
+
+A TIME_SYNC offsetintervallumot ad, szimmetrikus késleltetés feltételezése nélkül.
+A több megfigyelés drift szerint bővített metszete, a µs kvantálás és a jövőbeli
+lejárati horizont együtt számít. A prototípus korlátja 1 s mapping-age,
+2 ms maximális intervallumszélesség és **feltételezett 100 ppm relatív drift**.
+Utóbbi a két oszcillátort és a host CLOCK_MONOTONIC frekvenciaszabályozását is
+érinti; jelenleg nem mért garancia. Production előtt a clock-választás és ez a
+korlát igazolandó. A `deadline_us` a korábbi MCU-határt használja, alapból
+1200 µs reakciótartalékkal; már létrehozott keretet új mapping nem ír át.
+
+A `ProbeObservation` csak friss, healthy feedbackből és elfogadható mappingből
+záródik. MCU capture-time és host receipt külön mező; a konzervatív legkorábbi
+host measurement-idő rögzül, és későbbi sync nem írja át. A 100 ms korhatárt
+minden `latest()` újraszámolja, új csomag nélkül is. STOP-ACK az előző epoch
+cache-elt observationjét is visszavonja; késői régi epoch/sequence nem éleszti újra.
+Boot-, mérési idő-, epoch- vagy hostóra-regresszió explicit hibát eredményez.
+
+A `PicoProbeOwner` a már azonosított, konfigurált **nonblocking fd-t átvevő**
+`FdTransport`tal vagy teszttransporttal fut. Nem keres/nyit hardvert és nincs
+production composition-be bekötve; a későbbi USB owner processz magja.
+RX/TX budget 64 byte/poll. Egy félkész frame és egy STOP latch fér el;
+STOP a még el nem kezdett státuszkérést felülírja, megkezdett frame-et befejez.
+A host-TX bélyeg az első írás előtt, RX az utolsó válaszbyte olvasása után készül.
+100 ms TX és 500 ms válasz-timeout van; csorgó haladás sem indítja újra a TX órát.
+Hibakor close és terminal session, önálló retry/recovery nélkül. Ezt a pumpot
+nem szabad a control interpreterben futtatni.
+
+### 23.3 A negyedik illegális Gray-átmenet lefedése
+
+A számláló 31-es címének FIFO-aliasát nem írjuk át hibára. A külön
+[PIO1 monitor](../firmware/pico_drive/src/encoder_gray_monitor.pio) FIFO nélkül,
+ugyanazzal a 16 állapotátmenettel dolgozik. PIO0 SM0/1 a két counter, PIO1 SM0/1
+a két monitor; összesen **4 SM, 2×32 utasítás**, egy Pico 2 W. Nincs második MCU,
+RTOS vagy további natív dependency. A counter PC9, a monitor PC8 címen indul,
+azonos kezdeti GPIO-mintából. Az SDK RP2350
+[`pio_enable_sm_multi_mask_in_sync`](https://github.com/raspberrypi/pico-sdk/blob/079c6f39023649b154152db30f1d781e884879bc/src/rp2_common/hardware_pio/include/hardware/pio.h)
+egy hívással indítja a négy SM-et. Mindkettő első IN-je a relatív 5. ciklusban
+van, szabályos állapotoknál a következő minták 13 ciklusonként következnek.
+
+A monitor mind a négy mintavételezett kétbites ugrás után 4 PIO-ciklussal
+IRQ-t reteszel, a counter normál FIFO-full ága egészséges marad. A host nem
+polled GPIO-ból próbál hiányzó élt pótolni. A snapshot elején/végén és a teljes
+kétkerék-pár lezárásakor is mindkét blokk IRQ-ja számít; fault/timeout után nincs
+IRQ-clear vagy automatikus source recovery. A legutóbbi jó count és annak
+eredeti capture ideje marad diagnosztika, healthy jelzés nélkül.
+
+Az összeszerelt opkódokon futó kis [tesztmodell](../tests/packs/feature/test_pico_encoder_pio.py)
+49 esetben igazolja a dispatchot, countot, ciklusszámot és fázisegyezést:
+16 átmenet három FIFO-drain viselkedéssel, majd ismételt bounce/irányváltás.
+Ez **nem** bizonyítja a két PIO bemeneti szinkronizátorának fizikai apertúráját,
+metastabilitást, legrövidebb garantált állapotidőt vagy a kimaradt teljes ciklus
+észlelését. A jelgenerátoros/analizátoros P2 kapu ezekre továbbra is kötelező.
+
+### 23.4 Validáció és következő munka
+
+A 22. fejezet buildparancsai érvényesek; natív buildhez már elegendő a C compiler,
+C++/ASM csak a Pico SDK buildben kell. A PIO-modellhez opcionális SDK tool:
+
+```bash
+R2B4_PIOASM=/abs/pioasm ./r test tests/packs/feature/test_pico_encoder_pio.py
+./r test tests/packs/feature/test_pico_drive_protocol.py
+```
+
+Ebben a csomagban: 55 wire/session/clock/fd-owner teszt, 49 assembled-PIO
+modellteszt, 28 korábbi X4/konfigurációs teszt; natív CTest 2/2, új protokoll
+ASan/UBSan és 100 000 zajbyte; valódi RP2350/Pico 2 W ELF/UF2 build.
+Mandatory gate **18**, release **28** sikeres. A source/build/dependency hash-ek:
+`tmp/pico_transport_20261130_xZIh/`. Socketpair + natív C endpoint szoftveres
+interop történt; USB/GPIO hardvernyitás, flash és fizikai mozgás nem történt.
+A production L1–L12 input/output és aktív config nem változott, ezért a 22.
+fejezet 528 tickes MCAP MATCH-e korábbi baseline evidence; erre a nem bekötött
+transportcsomagra nem állítunk új live vagy teljes Pico replay-bizonyítékot.
+
+**Következő konkrét P1/P3 munka:** teljes, disarmed CONFIG-transzfer és
+alkalmazott revision/ACK a négy görbéhez; firmware control endpoint és typed
+servo-cél/feedback contract; canonical L11/L12/composition választás és külön
+USB owner processz a meglévő mailbox/capture infrastruktúrán. Aktiválási kapu:
+igazolt clock-drift/inputjel/reset-LOW/USB-jitter, majd külön engedéllyel fizikai
+hajtásmérés. P2 motormentes HIL párhuzamosan előkészíthető; a LiDAR P4 csak a
+Pico-integráció kapuja után következik. Új service, logger vagy replay-rendszer
+nem jött létre.

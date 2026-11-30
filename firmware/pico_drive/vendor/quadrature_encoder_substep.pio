@@ -78,7 +78,7 @@ increment_cont:
 invalid:
 	; R2B4: latch a per-SM IRQ on three of four illegal transitions.
 	; Pin state 11 -> 00 shares address 31 with the normal FIFO-full path
-	; and is NOT detected. This program is for the motor-disabled probe only.
+	; and is NOT detected here. The synchronized PIO1 Gray monitor covers it.
 	; Never clear this IRQ during an armed session. Explicit reinitialization only.
 	IRQ WAIT 0 REL
 	; this jump table starts at address 16 and is accessed by the
@@ -129,9 +129,10 @@ invalid:
 
 // initialize the PIO state and the substep_state_t structure that keeps track
 // of the encoder state
-static inline void quadrature_encoder_substep_program_init(PIO pio, uint sm, uint pin_A, bool pull_up)
+static inline void quadrature_encoder_substep_program_init(PIO pio, uint sm, uint pin_A, bool pull_up, uint pin_state)
 {
-	uint pin_state, position, ints;
+	uint position = 0;
+	pin_state &= 3;
 	pio_gpio_init(pio, pin_A);
 	pio_gpio_init(pio, pin_A + 1);
 
@@ -150,19 +151,15 @@ static inline void quadrature_encoder_substep_program_init(PIO pio, uint sm, uin
 	// always run at sysclk, to have the maximum possible time resolution
 	sm_config_set_clkdiv(&c, 1.0);
 
-	pio_sm_init(pio, sm, 0, &c);
+	// Start at the common loop phase, skipping the incidental startup push.
+	// Caller starts counters and monitors together using RP2350 multi-PIO sync.
+	pio_sm_init(pio, sm, quadrature_encoder_substep_wrap_target, &c);
 
 	// set up status to be rx_fifo < 1
 	pio->sm[sm].execctrl = ((pio->sm[sm].execctrl & 0xFFFFFF80) | 0x12);
 
-	// init the state machine according to the current phase. Since we are
-	// setting the state running PIO instructions from C state, the encoder may
-	// step during this initialization. This should not be a problem though,
-	// because as long as it is just one step, the state machine will update
-	// correctly when it starts. We disable interrupts anyway, to be safe
-	ints = save_and_disable_interrupts();
-
-	pin_state = (gpio_get_all() >> pin_A) & 3;
+	// Both state machines receive the SAME caller-sampled initial phase.
+	pio_sm_exec(pio, sm, pio_encode_set(pio_x, 0));
 
 	// to setup the state machine, we need to set the lower 2 bits of OSR to be
 	// the negated pin state
@@ -180,9 +177,7 @@ static inline void quadrature_encoder_substep_program_init(PIO pio, uint sm, uin
 	} 
 	pio_sm_exec(pio, sm, pio_encode_set(pio_y, position));
 
-	pio_sm_set_enabled(pio, sm, true);
-	
-	restore_interrupts(ints);
+	// Remain disabled until the caller's cross-PIO synchronous enable.
 }
 
 // R2B4 uses a bounded, fault-aware FIFO reader in encoder_probe.c.

@@ -1,0 +1,54 @@
+; RP2350 companion to Raspberry Pi's quadrature_encoder_substep.
+; Same 13-cycle sampling phase, no FIFO. All four illegal two-bit jumps latch
+; an IRQ. Counter FIFO-full path at address31 is therefore not a blind spot.
+.program encoder_gray_monitor
+.origin 0
+    out isr, 2
+    in pins, 2
+    mov osr, ~isr
+    mov pc, osr
+invalid:
+    irq wait 0 rel
+    jmp invalid
+    nop
+    nop
+; Startup offset matches counter starting at PC9: first IN at cycle index5.
+start:
+    nop
+    nop
+    nop
+    jmp 0
+    nop
+    nop
+    nop
+    nop
+; Dispatch: 16 + old_pin_state*4 + (3-new_pin_state).
+    jmp invalid
+    jmp 0 [8]
+    jmp 0 [8]
+    jmp 0 [8]
+    jmp 0 [8]
+    jmp invalid
+    jmp 0 [8]
+    jmp 0 [8]
+    jmp 0 [8]
+    jmp 0 [8]
+    jmp invalid
+    jmp 0 [8]
+    jmp 0 [8]
+    jmp 0 [8]
+    jmp 0 [8]
+    jmp invalid
+
+% c-sdk {
+static inline void encoder_gray_monitor_init(PIO pio, uint sm, uint pin_a, uint phase) {
+    pio_sm_config c=encoder_gray_monitor_program_get_default_config(0);
+    sm_config_set_in_pins(&c,pin_a);
+    sm_config_set_in_shift(&c,false,false,32);
+    sm_config_set_out_shift(&c,true,false,32);
+    sm_config_set_clkdiv(&c,1.0f);
+    pio_sm_init(pio,sm,8,&c);
+    pio_sm_exec(pio,sm,pio_encode_set(pio_y,(~phase)&31u));
+    pio_sm_exec(pio,sm,pio_encode_mov(pio_osr,pio_y));
+}
+%}

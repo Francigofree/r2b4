@@ -7,6 +7,11 @@ Known limitation: only three of four illegal two-bit transitions reach this
 IRQ. Pin state (B,A) 11 -> 00 dispatches to address 31, shared with the normal
 FIFO-full branch. It remains undetected. A full FIFO must not itself raise an
 encoder IRQ. Complete transition-integrity detection is a production-drive gate;
-the current firmware is a motor-disabled measurement image only.
+the counter alone is not complete. The current firmware adds a separate PIO1
+encoder_gray_monitor, sampled in phase via RP2350 cross-PIO synchronous enable.
+Both PIO IRQs gate acquisition. This covers all four sampled illegal jumps;
+physical sampling aperture/minimum dwell and missed whole cycles need HIL.
 Initialization accepts the resolved pull-up policy before starting the SM.
 Official blocking helper removed; the probe uses its own bounded FIFO reader.
+Initialization now accepts the caller's common initial phase, initializes X=0,
+starts at PC9 and remains disabled for simultaneous start with monitor PC8.
