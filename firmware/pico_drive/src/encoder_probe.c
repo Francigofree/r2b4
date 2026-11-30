@@ -1,6 +1,6 @@
 /* Motor-disabled hardware evidence image, not the production drive provider.
  * Pins follow the preliminary Pico pinout in PICO2W_HAJTAS_INTEGRACIOS_TERV.md.
- * ARM/GOAL are rejected; no PWM setup or positive motor-write exists. */
+ * ARM/GOAL exercise the model only; no PWM setup or positive motor-write exists. */
 #include <string.h>
 #include "pico/stdlib.h"
 #include "pico/rand.h"
@@ -8,8 +8,9 @@
 #include "tusb.h"
 #include "hardware/pio.h"
 #include "hardware/watchdog.h"
-#include "drive_protocol.h"
+#include "drive_control_link.h"
 #include "pico_encoder_config.h"
+#include "pico_drive_bootstrap.h"
 #include "quadrature_encoder_substep.pio.h"
 #include "encoder_gray_monitor.pio.h"
 
@@ -21,57 +22,29 @@ static void motor_low(void) {
     for (uint pin=4; pin<8; ++pin) gpio_put(pin, false);
 }
 
-static r2_wire_parser parser;
-static uint8_t tx[R2_WIRE_MAX];
-static size_t tx_length, tx_offset;
-static bool was_connected;
-static uint64_t next_publication;
+static r2_control_protocol endpoint;
+static r2_control_link link;
 unsigned r2_usb_event_budget;
 
-static void usb_service(r2_probe_protocol *probe, const r2_encoder encoders[2],
-    uint64_t sequence, uint64_t captured, bool healthy) {
-    /* Zero timeout AND <=4 SDK events. A finite queue alone would not bound
-     * a drain loop that IRQs can keep refilling. See usb_task_budget.h.
-     * RX/TX each <=64 bytes per completed safety cycle. */
+static void usb_service(uint64_t sequence, uint64_t now) {
+    /* <=4 SDK events and <=64 RX/TX bytes per completed LOW safety cycle.
+     * See usb_task_budget.h. No drain loop, printf or blocking FIFO call. */
     r2_usb_event_budget=4;
     tud_task_ext(0,false);
-    bool connected=tud_cdc_connected();
-    if (connected!=was_connected) {
-        r2_probe_disconnect(probe);
-        parser=(r2_wire_parser){0};
-        tx_length=tx_offset=0; next_publication=0;
-        was_connected=connected;
-    }
-    if (!connected) return;
+    r2_control_link_connect(&link,tud_cdc_connected());
+    if (!link.connected) return;
     uint8_t rx[64];
     uint32_t received=tud_cdc_read(rx,sizeof(rx));
-    for (uint32_t i=0; i<received; ++i) {
-        r2_frame request, reply;
-        if (!r2_wire_feed(&parser,rx[i],&request)) continue;
-        uint64_t received_us=time_us_64();
-        /* A STOP always latches, even if its ACK cannot be queued. Other
-         * requests wait for a reply slot and cannot fill an unbounded queue. */
-        if (tx_length && request.type!=R2_STOP) continue;
-        if (r2_probe_handle(probe,&request,received_us,time_us_64(),&reply) && !tx_length) {
-            tx_length=r2_wire_encode(&reply,tx); tx_offset=0;
-        }
-    }
-    if (!tx_length && probe->session_id && captured>=next_publication) {
-        r2_frame reply;
-        r2_probe_feedback(probe,encoders,sequence,healthy,&reply);
-        tx_length=r2_wire_encode(&reply,tx); tx_offset=0;
-        next_publication=captured+20000;
-    }
-    if (tx_length) {
-        uint32_t count=(uint32_t)(tx_length-tx_offset);
-        uint32_t available=tud_cdc_write_available();
-        if (count>available) count=available;
-        if (count>64) count=64;
-        if (count) {
-            tx_offset+=tud_cdc_write(tx+tx_offset,count);
-            (void)tud_cdc_write_flush();
-        }
-        if (tx_offset==tx_length) tx_length=tx_offset=0;
+    uint64_t received_us=time_us_64();
+    (void)r2_control_link_receive(&link,rx,received,received_us,time_us_64());
+    r2_control_link_publish(&link,sequence,now);
+    const uint8_t *data;
+    size_t count=r2_control_link_tx(&link,&data);
+    uint32_t available=tud_cdc_write_available();
+    if (count>available) count=available;
+    if (count) {
+        (void)r2_control_link_consume(&link,tud_cdc_write(data,(uint32_t)count));
+        (void)tud_cdc_write_flush();
     }
 }
 
@@ -132,10 +105,21 @@ int main(void) {
     pico_unique_board_id_t board;
     pico_get_unique_board_id(&board);
     static const uint8_t config_hash[32]=R2B4_CONFIG_SHA256_BYTES;
-    r2_probe_protocol probe;
-    r2_probe_init(&probe,boot,board.id,config_hash,r2b4_step_pm);
-    r2_encoder encoders[2] = {0};
-    bool fault=false;
+    static r2_drive_settings bootstrap;
+    bool initialized=r2_settings_decode(r2b4_drive_bootstrap,sizeof(r2b4_drive_bootstrap),&bootstrap);
+    for (uint i=0; i<2 && initialized; ++i) {
+        initialized=bootstrap.drive.metres_per_count[i]==r2b4_metres_per_count[i]
+            && bootstrap.drive.polarity[i]==r2b4_encoder_polarity[i]
+            && bootstrap.pull_up[i]==r2b4_encoder_pull_up[i];
+    }
+    initialized=initialized && r2_control_init(&endpoint,boot,board.id,config_hash,&bootstrap);
+    for (uint i=0; i<2 && initialized; ++i)
+        initialized=endpoint.probe.metres_per_count_pm[i]==r2b4_step_pm[i];
+    if (!initialized) {
+        /* Invalid build artifact cannot start USB/control or release LOW. */
+        while (true) { motor_low(); tight_loop_contents(); }
+    }
+    r2_control_link_init(&link,&endpoint);
     watchdog_enable(50, false);
     deadline=time_us_64();
     while (true) {
@@ -143,7 +127,7 @@ int main(void) {
         uint64_t now=time_us_64();
         if (now < deadline) { tight_loop_contents(); continue; }
         if (now-deadline > 1000) {
-            fault=true; r2_probe_fault(&probe,R2_TIMING_FAULT);
+            r2_control_fault(&endpoint,R2_TIMING_FAULT);
         }
         uint32_t raw[2] = {0};
         uint64_t edge[2] = {0};
@@ -152,19 +136,14 @@ int main(void) {
         healthy = healthy && !pio_interrupt_get(pio,0) && !pio_interrupt_get(pio,1)
             && !pio_interrupt_get(pio1,0) && !pio_interrupt_get(pio1,1);
         uint64_t captured=time_us_64();
-        r2_encoder paired[2] = {encoders[0], encoders[1]};
-        for (uint i=0; i<2 && healthy; ++i)
-            healthy = r2_encoder_update(&paired[i], raw[i], captured, edge[i],
-                r2b4_metres_per_count[i], r2b4_encoder_polarity[i]);
-        if (healthy) { encoders[0]=paired[0]; encoders[1]=paired[1]; }
-        else { fault=true; r2_probe_fault(&probe,R2_ACQUISITION_FAULT); }
-        usb_service(&probe,encoders,sequence,captured,!fault);
+        r2_control_step(&endpoint,raw,edge,captured,healthy);
+        usb_service(sequence,captured);
         motor_low();
         /* A completed LOW safety cycle may feed even in a latched fault.
          * Communication cannot feed an independently stalled acquisition. */
         watchdog_update();
         if (sequence<UINT64_MAX) ++sequence;
-        else { fault=true; r2_probe_fault(&probe,R2_TIMING_FAULT); }
+        else { r2_control_fault(&endpoint,R2_TIMING_FAULT); }
         deadline += 1000;
         if (deadline <= captured) deadline=captured+1000;
     }

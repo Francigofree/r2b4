@@ -24,6 +24,9 @@ def generate(project_root: Path, output: Path, *, drive_revision: int | None = N
     }
     revision = hashlib.sha256(json.dumps(settings, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     timing = PicoTiming()
+    # Initialization policy for the motor-disabled control image. It is never
+    # an applied CONFIG: the endpoint still requires the host transaction.
+    bootstrap = drive_config(resolved, revision=1, timing=timing)
     drive = None if drive_revision is None else drive_config(resolved, revision=drive_revision, timing=timing)
     output.mkdir(parents=True, exist_ok=True)
     target = output / 'pico_encoder_config.h'
@@ -37,6 +40,12 @@ def generate(project_root: Path, output: Path, *, drive_revision: int | None = N
         f'static const int r2b4_encoder_polarity[2] = {{{settings["polarity"][0]}, {settings["polarity"][1]}}};\n'
         f'static const bool r2b4_encoder_pull_up[2] = {{{str(settings["pull_up"][0]).lower()}, {str(settings["pull_up"][1]).lower()}}};\n'
         '#endif\n', encoding='utf-8')
+    (output / 'pico_drive_bootstrap.h').write_text(
+        '/* Generated initialization policy; no CONFIG approval or motor authority. */\n'
+        '#ifndef R2B4_PICO_DRIVE_BOOTSTRAP_H\n#define R2B4_PICO_DRIVE_BOOTSTRAP_H\n'
+        '#include <stdint.h>\nstatic const uint8_t r2b4_drive_bootstrap[] = {\n'
+        + ',\n'.join(','.join(f'0x{b:02x}' for b in bootstrap.data[i:i+16])
+                    for i in range(0, len(bootstrap.data), 16)) + '\n};\n#endif\n', encoding='utf-8')
     if drive is not None:
         (output / 'pico_drive_config.bin').write_bytes(drive.data)
         (output / 'pico_drive_config.json').write_text(json.dumps({

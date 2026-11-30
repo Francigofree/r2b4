@@ -108,6 +108,9 @@ void r2_control_disconnect(r2_control_protocol *e) {
     stop(e,R2_STOP_REQUESTED);
     r2_probe_disconnect(&e->probe);
 }
+void r2_control_fault(r2_control_protocol *e, r2_drive_fault reason) {
+    if (e) stop(e,reason);
+}
 static void ack(const r2_control_protocol *e, const r2_frame *q, uint32_t result, r2_frame *r) {
     *r=(r2_frame){.type=R2_ACK,.sequence=q->sequence,.length=60};
     r2_put_u64(r->payload,e->probe.boot_id); r2_put_u64(r->payload+8,e->probe.session_id);
@@ -287,6 +290,12 @@ void r2_control_feedback(const r2_control_protocol *e, uint64_t sequence, r2_fra
     r->length=100;
     r2_put_u64(r->payload+24,e->drive.sequence);
     r->payload[84]=(uint8_t)e->drive.state;
+    /* Acquisition health and a latched command/control fault are independent.
+     * A later healthy sample can justify explicit CLEAR, never implicit ARM. */
+    uint32_t flags=r2_get_u32(r->payload+80)&~(uint32_t)R2_FB_HEALTHY;
+    if (e->drive.acquisition_valid && e->drive.encoders[0].initialized
+            && e->drive.encoders[1].initialized) flags|=R2_FB_HEALTHY;
+    r2_put_u32(r->payload+80,flags);
     r2_put_u32(r->payload+88,e->configured ? e->drive.config.revision : 0);
     r2_put_u32(r->payload+92,e->applied_crc); r2_put_u32(r->payload+96,e->applied_length);
 }

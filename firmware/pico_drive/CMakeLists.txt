@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.18)
-option(R2B4_PICO_FIRMWARE "Build motor-disabled Pico 2 W encoder probe" OFF)
+option(R2B4_PICO_FIRMWARE "Build motor-disabled Pico 2 W control probe" OFF)
 if(R2B4_PICO_FIRMWARE)
     set(PICO_BOARD pico2_w CACHE STRING "Pico board")
     if(NOT DEFINED ENV{PICO_SDK_PATH})
@@ -23,13 +23,16 @@ target_compile_options(r2b4_drive_core PRIVATE -Wall -Wextra -Werror -Wconversio
 target_link_libraries(r2b4_drive_core PUBLIC m)
 add_library(r2b4_cobs STATIC vendor/cobs/cobs.c)
 target_include_directories(r2b4_cobs PUBLIC vendor/cobs)
-add_library(r2b4_drive_protocol STATIC src/drive_protocol.c src/drive_control_protocol.c)
+add_library(r2b4_drive_protocol STATIC src/drive_protocol.c src/drive_control_protocol.c src/drive_control_link.c)
 target_include_directories(r2b4_drive_protocol PUBLIC include)
 target_compile_options(r2b4_drive_protocol PRIVATE -Wall -Wextra -Werror -Wconversion -Wshadow)
 target_link_libraries(r2b4_drive_protocol PUBLIC r2b4_drive_core PRIVATE r2b4_cobs)
 if(R2B4_PICO_FIRMWARE)
     if(NOT EXISTS "${R2B4_CONFIG_DIR}/pico_encoder_config.h")
         message(FATAL_ERROR "Generate pico_encoder_config.h with tools.pico_drive_config")
+    endif()
+    if(NOT EXISTS "${R2B4_CONFIG_DIR}/pico_drive_bootstrap.h")
+        message(FATAL_ERROR "Regenerate Pico settings with tools.pico_drive_config")
     endif()
     add_executable(r2b4_pico_encoder_probe src/encoder_probe.c src/usb_descriptors.c)
     set_source_files_properties(src/encoder_probe.c PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror")
@@ -39,7 +42,8 @@ if(R2B4_PICO_FIRMWARE)
     set_property(SOURCE "$ENV{PICO_SDK_PATH}/lib/tinyusb/src/device/usbd.c" APPEND PROPERTY
         COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/src/usb_task_budget.h")
     target_link_libraries(r2b4_pico_encoder_probe PRIVATE r2b4_drive_protocol pico_stdlib hardware_pio hardware_watchdog pico_rand pico_unique_id tinyusb_device)
-    # Release stack audit: main 984 + wire decode 560 + callees, before IRQs.
+    # Release audit: main 192 + link RX 576 + decode 560 + small callees,
+    # before IRQs. The control model and staging buffers are static.
     # Reserve one complete RP2350 scratch bank; default 2 KiB has little margin.
     target_compile_definitions(r2b4_pico_encoder_probe PRIVATE PICO_STACK_SIZE=4096)
     pico_enable_stdio_usb(r2b4_pico_encoder_probe 0)

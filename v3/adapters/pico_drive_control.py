@@ -1,0 +1,451 @@
+"""Motor-disabled CONFIG/control session and bounded stream owner.
+
+The exact CONTROL_MODEL capability is required. This adapter cannot connect a
+motor-enabled firmware and is not a production V3 command ingress/provider.
+The caller supplies original decision/deadline times; no automatic ARM, retry,
+reconnect, fault clearing, device discovery or opening occurs here.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+import struct
+import time
+
+from v3.adapters.pico_drive import (
+    ClockInterval, Feedback, Frame, GRAY_MONITOR, HEALTHY, Kind,
+    MappingUnavailable, NonblockingTransport, PicoProbeSession, ProtocolFault,
+    WireParser, _FEEDBACK, _u64, encode_frame,
+)
+from v3.adapters.pico_drive_config import ConfigTransfer, DriveConfigBlob
+
+_ACK = struct.Struct('<QQQIIIIIIQBBBB')
+_CONFIG = struct.Struct('<III')
+
+
+@dataclass(frozen=True, slots=True)
+class ControlFeedback(Feedback):
+    config_revision: int
+    config_crc32: int
+    config_length: int
+
+
+@dataclass(frozen=True, slots=True)
+class ControlObservation:
+    feedback: ControlFeedback
+    receipt_ns: int
+    earliest_capture_ns: int
+    latest_capture_ns: int
+    mapping_revision: int
+
+
+@dataclass(frozen=True, slots=True)
+class ControlAck:
+    boot_id: int
+    session_id: int
+    arm_epoch: int
+    result: int
+    request_kind: int
+    revision: int
+    crc32: int
+    length: int
+    staged_bytes: int
+    transaction_id: int
+    state: int
+    fault: int
+    baseline_ready: int
+    reserved: int
+
+
+@dataclass(frozen=True, slots=True)
+class _Pending:
+    frame: Frame
+    since_ns: int
+    epoch: int
+    state: int | None
+    expires_ns: int | None = None
+
+
+class PicoControlSession(PicoProbeSession):
+    """One explicit session against a motor-disabled control endpoint.
+
+    One request is outstanding, except restrictive STOP may supersede it. An
+    ACK confirms model acceptance, never physical application. Fresh feedback
+    after APPLY/CLEAR is required even when an ACK reports baseline readiness.
+    """
+    EXPECTED_CAPABILITIES = 6  # GRAY_MONITOR | CONTROL_MODEL; MOTOR is absent.
+
+    def __init__(self, board_id: bytes, config_sha256: bytes, *, session_id: int | None = None,
+                 clock: ClockInterval | None = None):
+        super().__init__(board_id, config_sha256, session_id=session_id, clock=clock)
+        self.pending: _Pending | None = None
+        self.transfer: ConfigTransfer | None = None
+        self.config: DriveConfigBlob | None = None
+        self.config_confirmed = False
+        self.epoch = 0
+        self.state: int | None = None
+        self.device_fault = 0
+        self.last_ack: ControlAck | None = None
+        self._transfer_since_ns = 0
+        self._baseline_after_ns = 0
+        self._last_goal_sequence = 0
+        self._armed_epoch = 0
+        self._lease_expires_ns = 0
+
+    def _fail(self, reason: str):
+        self.pending = None
+        if self.transfer is not None:
+            self.transfer.abort(reason)
+        self.config_confirmed = False
+        self.last_ack = None
+        super()._fail(reason)
+
+    def _idle(self, now_ns: int):
+        self._now(now_ns)
+        if self.pending or self.pending_hello or self.pending_sync:
+            raise ProtocolFault('request already pending')
+
+    def hello_request(self, now_ns: int) -> Frame:
+        self._idle(now_ns)
+        return super().hello_request(now_ns)
+
+    def sync_request(self, now_ns: int) -> Frame:
+        self._idle(now_ns)
+        if self.transfer and not self.transfer.applied:
+            raise ProtocolFault('CONFIG transaction owns request sequence')
+        return super().sync_request(now_ns)
+
+    def check_timeout(self, now_ns: int):
+        self._now(now_ns)
+        starts = [p[1] for p in (self.pending_hello, self.pending_sync) if p is not None]
+        if self.pending:
+            starts.append(self.pending.since_ns)
+            if self.pending.expires_ns is not None and now_ns >= self.pending.expires_ns:
+                self._fail('original command expired before ACK')
+        if any(now_ns-start >= 500_000_000 for start in starts):
+            self._fail('request response timeout')
+        if self.transfer and not self.transfer.applied and now_ns-self._transfer_since_ns >= 1_000_000_000:
+            self._fail('CONFIG total transfer timeout')
+
+    def _prefix(self) -> bytes:
+        if not self.epoch:
+            raise ProtocolFault('current feedback/epoch required')
+        return self._identity()+struct.pack('<Q', self.epoch)
+
+    def _command(self, kind: Kind, body: bytes, now_ns: int, *, expires_ns: int | None = None) -> Frame:
+        self._idle(now_ns)
+        frame = self._request(kind, body, now_ns)
+        self.pending = _Pending(frame, now_ns, self.epoch, self.state, expires_ns)
+        return frame
+
+    def config_request(self, config: DriveConfigBlob, now_ns: int) -> Frame:
+        self._idle(now_ns)
+        if self.state != 0:
+            raise ProtocolFault('CONFIG requires DISARMED feedback')
+        if self.sequence >= (1 << 64)-1:
+            self._fail('sequence exhausted; new session required')
+        self._prefix()
+        if self.transfer is None or self.transfer.applied is not None:
+            self.transfer = ConfigTransfer(config, boot_id=self.hello.boot_id,
+                session_id=self.session_id, arm_epoch=self.epoch, first_sequence=self.sequence+1)
+            self.config = config
+            self.config_confirmed = False
+            self._transfer_since_ns = now_ns
+        elif config != self.config:
+            raise ProtocolFault('CONFIG transaction cannot change blob')
+        self.check_timeout(now_ns)
+        frame = self.transfer.request()
+        if frame.sequence != self.sequence+1:
+            self._fail('CONFIG request sequence discontinuity')
+        self.sequence = frame.sequence
+        self.pending = _Pending(frame, now_ns, self.epoch, self.state)
+        return frame
+
+    def stop_request(self, now_ns: int) -> Frame:
+        self._now(now_ns)
+        if self.pending and self.pending.frame.kind == Kind.STOP:
+            raise ProtocolFault('STOP already pending')
+        if self.transfer:
+            self.transfer.abort('explicit STOP')
+            self.transfer = None
+        self.pending = self.pending_sync = None
+        self.config_confirmed = False
+        self._armed_epoch = 0
+        self.observation = None
+        return self._command(Kind.STOP, self._identity(), now_ns)
+
+    def clear_request(self, now_ns: int) -> Frame:
+        self._idle(now_ns)
+        if self.state != 3 or self.latest(now_ns) is None:
+            raise ProtocolFault('CLEAR requires fresh healthy stopped acquisition')
+        return self._command(Kind.CLEAR_STOP, self._prefix(), now_ns)
+
+    def confirm_request(self, config: DriveConfigBlob, now_ns: int) -> Frame:
+        self._idle(now_ns)
+        if self.state != 0:
+            raise ProtocolFault('CONFIRM requires DISARMED state')
+        body = self._prefix()+struct.pack('<4I', 4, config.revision, config.crc32, len(config.data))
+        self.config = config
+        self.config_confirmed = False
+        return self._command(Kind.CONFIG, body, now_ns)
+
+    def _timed_body(self, issued_ns: int, expires_ns: int, now_ns: int) -> bytes:
+        if not self.config or not self.config_confirmed:
+            raise ProtocolFault('acknowledged CONFIG required')
+        _u64(issued_ns, 'original decision'); _u64(expires_ns, 'original expiry')
+        maximum_lease_us = struct.unpack_from('<I', self.config.data, 104)[0]
+        if issued_ns > now_ns or expires_ns <= issued_ns or expires_ns-issued_ns > maximum_lease_us*1000:
+            raise MappingUnavailable('invalid original decision/lease')
+        lower, _ = self.clock.bounds(issued_ns, now_ns=now_ns)
+        issued_us = (issued_ns+lower)//1000
+        expires_us = self.clock.deadline_us(expires_ns, now_ns=now_ns)
+        if not 0 <= issued_us < expires_us or expires_us-issued_us > maximum_lease_us:
+            raise MappingUnavailable('mapped lease outside CONFIG bounds')
+        return self._prefix()+struct.pack('<IIQQ', self.config.revision, self.config.crc32,
+                                         issued_us, expires_us)
+
+    def arm_request(self, *, issued_ns: int, expires_ns: int, now_ns: int) -> Frame:
+        self._idle(now_ns)
+        observation = self.latest(now_ns)
+        if (self.state != 0 or observation is None
+                or observation.earliest_capture_ns <= self._baseline_after_ns):
+            raise ProtocolFault('ARM requires a new post-commit healthy baseline')
+        return self._command(Kind.ARM_ZERO, self._timed_body(issued_ns, expires_ns, now_ns),
+                             now_ns, expires_ns=expires_ns)
+
+    def goal_request(self, left_mps: float, right_mps: float, *, issued_ns: int,
+                     expires_ns: int, now_ns: int) -> Frame:
+        self._idle(now_ns)
+        if self.state not in (1, 2) or self.latest(now_ns) is None:
+            raise ProtocolFault('GOAL requires an armed, fresh session')
+        body = self._timed_body(issued_ns, expires_ns, now_ns)
+        maximum, minimum = struct.unpack_from('<2d', self.config.data, 72)
+        speeds = []
+        for speed in (left_mps, right_mps):
+            if (isinstance(speed, bool) or not isinstance(speed, (int, float))
+                    or not math.isfinite(speed) or abs(speed) > maximum
+                    or (speed and abs(speed) < minimum)):
+                raise ValueError('wheel target outside CONFIG envelope')
+            value = math.trunc(speed*1_000_000)  # Never increase magnitude by rounding.
+            if abs(value) > 0x7fffffff or (value and abs(value)/1_000_000 < minimum):
+                raise ValueError('quantized wheel target outside CONFIG envelope')
+            speeds.append(value)
+        frame = self._command(Kind.GOAL, body+struct.pack('<ii', *speeds), now_ns, expires_ns=expires_ns)
+        self._last_goal_sequence = frame.sequence
+        return frame
+
+    def ingest(self, frame: Frame, receipt_ns: int):
+        self._now(receipt_ns)
+        self.check_timeout(receipt_ns)
+        if frame.kind in (Kind.HELLO, Kind.TIME_SYNC):
+            return super().ingest(frame, receipt_ns)
+        if self.hello is None:
+            return
+        try:
+            if len(frame.payload) < 16:
+                self._fail('short control identity')
+            boot, session = struct.unpack_from('<QQ', frame.payload)
+            if session != self.session_id:
+                return
+            if boot != self.hello.boot_id:
+                self._fail('MCU boot changed; explicit new session required')
+            if frame.kind == Kind.FEEDBACK:
+                self._feedback(frame, receipt_ns)
+            elif frame.kind == Kind.ACK:
+                self._ack(frame, receipt_ns)
+        except (struct.error, ProtocolFault) as error:
+            if self.fault:
+                raise
+            self._fail(str(error))
+
+    def _feedback(self, frame: Frame, receipt_ns: int):
+        if len(frame.payload) != 100:
+            self._fail('control feedback length')
+        *values, reserved = _FEEDBACK.unpack(frame.payload[:88])
+        fb = ControlFeedback(frame.sequence, *values, *_CONFIG.unpack(frame.payload[88:]))
+        if (reserved or not fb.arm_epoch or fb.flags & ~15 or not fb.flags & GRAY_MONITOR
+                or fb.state not in (0, 1, 2, 3) or not 0 <= fb.fault <= 7
+                or (fb.state != 3 and fb.fault) or (fb.state == 3 and not fb.fault)
+                or max(fb.left_edge_us, fb.right_edge_us) > fb.capture_us
+                or (fb.flags & HEALTHY and not fb.capture_us)
+                or (fb.state in (1, 2) and (self._armed_epoch != fb.arm_epoch
+                    or not self.config_confirmed or fb.applied_sequence > self._last_goal_sequence))
+                or (fb.config_revision == 0 and (fb.config_crc32 or fb.config_length))
+                or (fb.config_revision and not 124 <= fb.config_length <= 2200)):
+            self._fail('invalid motor-disabled control feedback')
+        if fb.arm_epoch < self.epoch:
+            return
+        previous = self.feedback
+        if previous is not None:
+            if fb.sequence <= previous.sequence:
+                return
+            if fb.capture_us < previous.capture_us or fb.arm_epoch < previous.arm_epoch:
+                self._fail('MCU measurement/epoch regression')
+            if (fb.arm_epoch == previous.arm_epoch and fb.state in (1, 2)
+                    and previous.state in (1, 2) and fb.applied_sequence < previous.applied_sequence):
+                self._fail('applied sequence regression')
+        if self.config_confirmed and (fb.config_revision, fb.config_crc32, fb.config_length) != self._expected_config():
+            self._fail('applied CONFIG changed')
+        if fb.arm_epoch > self.epoch or fb.state == 3:
+            self.config_confirmed = False
+            self._armed_epoch = 0
+        self.epoch, self.state, self.device_fault = fb.arm_epoch, fb.state, fb.fault
+        self.feedback, self.receipt_ns = fb, receipt_ns
+        self.observation = None
+        self._close_observation(receipt_ns)
+
+    def _expected_config(self) -> tuple[int, int, int]:
+        if self.config is None:
+            raise ProtocolFault('expected CONFIG missing')
+        return self.config.revision, self.config.crc32, len(self.config.data)
+
+    def _ack(self, frame: Frame, receipt_ns: int):
+        pending = self.pending
+        if pending is None or frame.sequence != pending.frame.sequence:
+            return  # Includes the ACK superseded by a restrictive STOP.
+        ack = ControlAck(*_ACK.unpack(frame.payload))
+        if (ack.result or ack.request_kind != pending.frame.kind or ack.reserved
+                or ack.baseline_ready not in (0, 1) or not ack.arm_epoch
+                or ack.arm_epoch < self.epoch):
+            self._fail('control ACK rejected or invalid')
+        kind = pending.frame.kind
+        if kind == Kind.CONFIG and self.transfer is not None and self.transfer.pending is not None:
+            applied = self.transfer.accept(frame)
+            if applied:
+                self.config_confirmed = True
+                self._baseline_after_ns = receipt_ns
+        else:
+            if ack.staged_bytes or ack.transaction_id:
+                self._fail('unexpected CONFIG staging in ACK')
+            expected_epoch = pending.epoch
+            if kind == Kind.STOP:
+                expected_epoch += int(pending.state != 3)
+                if ack.arm_epoch < expected_epoch or ack.state != 3 or not 1 <= ack.fault <= 7:
+                    self._fail('STOP not acknowledged')
+                self.stopped_epoch = ack.arm_epoch
+            else:
+                if kind == Kind.CLEAR_STOP:
+                    expected_epoch += 1
+                expected_state = {Kind.CLEAR_STOP: 0, Kind.CONFIG: 0, Kind.ARM_ZERO: 1, Kind.GOAL: 2}[kind]
+                if ack.arm_epoch != expected_epoch or ack.state != expected_state or ack.fault:
+                    self._fail('control ACK state/epoch mismatch')
+                if kind in (Kind.CONFIG, Kind.ARM_ZERO, Kind.GOAL):
+                    if (ack.revision, ack.crc32, ack.length) != self._expected_config():
+                        self._fail('control ACK CONFIG mismatch')
+                if kind == Kind.CLEAR_STOP:
+                    if ack.baseline_ready:
+                        self._fail('CLEAR ACK cannot have a post-clear baseline')
+                    self._baseline_after_ns = receipt_ns
+                elif kind == Kind.CONFIG:
+                    self.config_confirmed = True
+                elif kind == Kind.ARM_ZERO:
+                    self._armed_epoch = ack.arm_epoch
+                    self._last_goal_sequence = 0
+                if kind in (Kind.ARM_ZERO, Kind.GOAL):
+                    self._lease_expires_ns = pending.expires_ns
+        self.epoch, self.state, self.device_fault = ack.arm_epoch, ack.state, ack.fault
+        self.last_ack = ack
+        self.pending = None
+        if self.observation and self.observation.feedback.arm_epoch < self.epoch:
+            self.observation = None
+
+    def _close_observation(self, now_ns: int):
+        super()._close_observation(now_ns)
+        if self.observation:
+            old = self.observation
+            self.observation = ControlObservation(old.feedback, old.receipt_ns,
+                old.earliest_capture_ns, old.latest_capture_ns, old.mapping_revision)
+
+    def latest(self, now_ns: int) -> ControlObservation | None:
+        result = super().latest(now_ns)
+        if (result is None or result.feedback.arm_epoch != self.epoch
+                or (self.state in (1, 2) and now_ns >= self._lease_expires_ns)
+                or (self.pending and self.pending.frame.kind == Kind.STOP)):
+            return None
+        return result
+
+
+class PicoControlOwner:
+    """A 64-byte/poll pump for an already supplied nonblocking transport.
+
+    The session creates explicit commands; this pump sends each once. Only
+    HELLO/TIME_SYNC are automatic. STOP replaces unsent work and follows any
+    partial frame. Run outside the control interpreter; no production wiring.
+    """
+    def __init__(self, transport: NonblockingTransport, session: PicoControlSession,
+                 *, monotonic_ns=time.monotonic_ns):
+        self.transport, self.session, self.clock = transport, session, monotonic_ns
+        self.parser = WireParser()
+        self._tx, self._offset, self._tx_since = b'', 0, 0
+        self._started = self._closed = self._stop_requested = False
+        self._sent_sequence = self._next_sync = 0
+
+    def request_stop(self):
+        self._stop_requested = True
+
+    def poll(self) -> ControlObservation | None:
+        if self._closed:
+            raise ProtocolFault('owner closed')
+        try:
+            now = self.clock()
+            self.session.check_timeout(now)
+            if self._stop_requested and self.session.hello:
+                if not (self.session.pending and self.session.pending.frame.kind == Kind.STOP):
+                    self.session.stop_request(now)
+                self._stop_requested = False
+                if not self._offset and (self.session.pending.frame.sequence > self._sent_sequence):
+                    self._tx = b''
+            if (self._tx and not self._offset and self.session.pending
+                    and self.session.pending.frame.kind == Kind.STOP
+                    and self.session.pending.frame.sequence > self._sent_sequence):
+                self._tx = b''
+            if self._tx and now-self._tx_since >= 100_000_000:
+                raise ProtocolFault('TX backpressure timeout')
+            if not self._tx:
+                frame = None
+                if not self._started:
+                    frame = self.session.hello_request(now)
+                    self._started = True
+                elif self.session.pending:
+                    candidate = self.session.pending.frame
+                    if candidate.sequence > self._sent_sequence:
+                        frame = candidate
+                elif (self.session.hello and self.session.pending_sync is None and now >= self._next_sync
+                      and not (self.session.transfer and not self.session.transfer.applied)):
+                    frame = self.session.sync_request(now)
+                    self._next_sync = now+250_000_000
+                if frame:
+                    self._tx, self._offset, self._tx_since = encode_frame(frame), 0, now
+                    self._sent_sequence = frame.sequence
+            if self._tx:
+                part = self._tx[self._offset:self._offset+64]
+                written = self.transport.write(part)
+                if type(written) is not int or not 0 <= written <= len(part):
+                    raise ProtocolFault('invalid nonblocking write result')
+                self._offset += written
+                if self._offset == len(self._tx):
+                    self._tx, self._offset = b'', 0
+            data = self.transport.read(64)
+            if type(data) is not bytes or len(data) > 64:
+                raise ProtocolFault('invalid bounded read result')
+            received = self.clock()
+            for frame in self.parser.feed(data):
+                self.session.ingest(frame, received)
+            return self.session.latest(received)
+        except (OSError, ValueError) as error:
+            self.session.fault = str(error)
+            self.close()
+            raise
+
+    def close(self):
+        if not self._closed:
+            self._closed = True
+            self._tx = b''
+            if self.session.transfer:
+                self.session.transfer.abort('owner closed')
+            self.session.pending = None
+            self.session.pending_hello = self.session.pending_sync = self.session.pending_stop = None
+            self.session.config_confirmed = False
+            self.session.hello = self.session.feedback = self.session.observation = None
+            self.session.fault = self.session.fault or 'owner closed'
+            self.transport.close()

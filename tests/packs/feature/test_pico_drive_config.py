@@ -30,7 +30,7 @@ def native(tmp_path_factory):
     subprocess.run([cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-Wconversion', '-Wshadow',
         '-shared', '-fPIC', '-I', str(root/'include'), '-I', str(root/'vendor/cobs'),
         *(str(root/name) for name in ('src/drive_core.c', 'src/drive_protocol.c',
-          'src/drive_control_protocol.c', 'vendor/cobs/cobs.c', 'tests/control_fixture.c')),
+          'src/drive_control_protocol.c', 'src/drive_control_link.c', 'vendor/cobs/cobs.c', 'tests/control_fixture.c')),
         '-lm', '-o', str(target)], check=True, capture_output=True, text=True)
     lib = ctypes.CDLL(str(target))
     ptr, size, u64 = ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint64

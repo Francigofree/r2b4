@@ -241,6 +241,7 @@ class ProbeObservation:
 
 class PicoProbeSession:
     """One explicit handshake. Identity/clock faults require a new owner."""
+    EXPECTED_CAPABILITIES = 2
     def __init__(self, board_id: bytes, config_sha256: bytes, *, session_id: int | None = None,
                  clock: ClockInterval | None = None):
         if type(board_id) is not bytes or len(board_id) != 8 or not any(board_id):
@@ -326,7 +327,8 @@ class PicoProbeSession:
                     return  # Old connection's response is never a handshake.
                 if (not hello.boot_id or hello.board_id != self.board_id
                         or hello.config_sha256 != self.config_sha256 or hello.firmware_abi != 1
-                        or hello.capabilities != 2 or not hello.left_step_pm or not hello.right_step_pm):
+                        or hello.capabilities != self.EXPECTED_CAPABILITIES
+                        or not hello.left_step_pm or not hello.right_step_pm):
                     self._fail('HELLO identity/config/capability mismatch')
                 self.hello, self.pending_hello = hello, None
                 return

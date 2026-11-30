@@ -1,4 +1,4 @@
-#include "drive_control_protocol.h"
+#include "drive_control_link.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -65,6 +65,68 @@ int main(void) {
         assert(e.drive.output[0]==0 && e.drive.output[1]==0);
         assert(!e.configured);
     }
-    puts("control config/decoder/noise: PASS");
+    /* The real USB link must latch STOP behind partial TX and keep servicing
+     * safety under RX noise, even when the peer never drains telemetry. */
+    assert(r2_control_init(&e,123,board,hash,&settings));
+    r2_control_link link;
+    r2_control_link_init(&link,&e);
+    r2_control_link_connect(&link,true);
+    q=(r2_frame){.type=R2_HELLO,.sequence=1,.length=8};
+    r2_put_u64(q.payload,456);
+    uint8_t wire[R2_WIRE_MAX];
+    size_t wire_length=r2_wire_encode(&q,wire);
+    assert(r2_control_link_receive(&link,wire,wire_length,1000,1000));
+    const uint8_t *tx;
+    size_t available=r2_control_link_tx(&link,&tx);
+    assert(available==64);
+    parser=(r2_wire_parser){0};
+    for (size_t i=0;i<available;++i) assert(!r2_wire_feed(&parser,tx[i],&reply));
+    assert(r2_control_link_consume(&link,available));
+    q=(r2_frame){.type=R2_STOP,.sequence=2,.length=16};
+    r2_put_u64(q.payload,123); r2_put_u64(q.payload+8,456);
+    wire_length=r2_wire_encode(&q,wire);
+    assert(r2_control_link_receive(&link,wire,wire_length,1001,1001));
+    assert(e.drive.state==R2_STOP_LATCHED);
+    unsigned frames=0;
+    for (unsigned turn=0;turn<4;++turn) {
+        available=r2_control_link_tx(&link,&tx);
+        assert(available<=64);
+        for (size_t i=0;i<available;++i) {
+            if (r2_wire_feed(&parser,tx[i],&reply)) {
+                assert(reply.type==(frames==0 ? R2_HELLO:R2_ACK));
+                if (frames==1) assert(reply.sequence==2);
+                ++frames;
+            }
+        }
+        assert(r2_control_link_consume(&link,available));
+    }
+    assert(frames==2);
+    r2_control_link_connect(&link,false);
+    assert(!e.probe.session_id && e.drive.state==R2_STOP_LATCHED);
+    assert(r2_control_link_tx(&link,&tx)==0);
+
+    assert(r2_control_init(&e,123,board,hash,&settings));
+    r2_control_link_init(&link,&e); r2_control_link_connect(&link,true);
+    e.probe.session_id=456;
+    uint32_t raw[2]={0}; uint64_t edge[2]={0};
+    r2_control_step(&e,raw,edge,1000,true);
+    assert(r2_drive_arm(&e.drive,123,456,1,7,1000));
+    r2_drive_goal goal={.boot_id=123,.session_id=456,.arm_epoch=1,.sequence=1,
+        .issued_us=1000,.expires_us=6000,.config_revision=7,.speed_mps={.2,.2}};
+    assert(r2_drive_goal_accept(&e.drive,&goal,1000));
+    for (uint64_t i=1;i<=20000;++i) {
+        for (size_t j=0;j<64;++j) wire[j]=(uint8_t)random32();
+        uint64_t now=1000+i*1000;
+        assert(r2_control_link_receive(&link,wire,64,now,now));
+        r2_control_step(&e,raw,edge,now,true);
+        r2_control_link_publish(&link,i,now); /* peer deliberately never reads */
+        assert(link.length<=R2_WIRE_MAX && link.stop_length<=R2_WIRE_MAX);
+        if (now>=6000) {
+            assert(e.drive.state==R2_STOP_LATCHED && e.drive.fault==R2_LEASE_EXPIRED);
+            assert(e.drive.output[0]==0 && e.drive.output[1]==0);
+        }
+    }
+    assert(!r2_control_link_receive(&link,wire,65,20001000,20001000));
+    puts("control config/decoder/link/flood: PASS");
     return 0;
 }

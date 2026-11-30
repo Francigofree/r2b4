@@ -2,8 +2,8 @@
 #define R2B4_DRIVE_CONTROL_PROTOCOL_H
 #include "drive_protocol.h"
 
-/* Offline control model only: no writer, USB device or production caller.
- * Reuses the wire codec and handshake; never advertises motor capability. */
+/* Motor-disabled control model: native or Pico acquisition/USB caller.
+ * No physical writer; never advertises motor capability. */
 #define R2_CONFIG_BLOB_MAX 2200
 #define R2_CONFIG_TRANSFER_US UINT64_C(1000000)
 enum { R2_CONFIG_BEGIN=1, R2_CONFIG_CHUNK=2, R2_CONFIG_APPLY=3, R2_CONFIG_CONFIRM=4 };
@@ -33,6 +33,7 @@ bool r2_control_init(r2_control_protocol *endpoint, uint64_t boot,
     const uint8_t board[8], const uint8_t encoder_hash[32],
     const r2_drive_settings *hardware);
 void r2_control_disconnect(r2_control_protocol *endpoint);
+void r2_control_fault(r2_control_protocol *endpoint, r2_drive_fault reason);
 /* reply_us is the caller's operation-evaluation time; positive operations
  * are checked at this later time, not at an earlier queued receive time.
  * The subsequent safety step must recheck leases before any future writer. */
