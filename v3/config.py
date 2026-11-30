@@ -6,7 +6,7 @@ No component receives paths or permission to reopen these documents.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import asdict, dataclass, fields, is_dataclass, replace
 from enum import Enum
 import hashlib
 import json
@@ -28,7 +28,7 @@ from v3.composition.native_control import NativeControlCompositionConfig, V3Navi
 from v3.composition.resident_live_control import ResidentLiveControlConfig
 from v3.composition.resident_physical_control import ResidentPhysicalControlConfig
 from v3.config_types import CommandIngressPolicy, EncoderProcessConfig, FollowPersonConfig, ImuProcessConfig, LidarProcessConfig, PlannerProcessConfig, RoomCruiseConfig
-from v3.contracts import ExplorePreferences
+from v3.contracts import ExplorePreferences, LidarCoveragePolicy
 from v3.device_health_policy import PRODUCTION_CRITICAL_DEVICE_IDS
 from v3.layers.l10_chassis_control import ChassisControlConfig
 from v3.layers.l11_actuator_control import WheelSpeedMap
@@ -225,6 +225,8 @@ class ResolvedRobotConfig:
         if (control.lidar_safety.clearance_basis != "BODY_OUTLINE"
                 or self.lidar.safety_body_bounds_m != expected_bounds):
             raise ValueError("LiDAR body clearance geometry mismatch")
+        if control.lidar_safety.directional_policy != self.lidar.directional_policy:
+            raise ValueError("LiDAR directional safety producer/consumer policy mismatch")
         if control.lidar_safety.maximum_sample_age_ns != sensors.inputs.lidar_source.maximum_measurement_age_ns:
             raise ValueError("LiDAR safety/source freshness mismatch")
         if self.lidar.maximum_result_age_ns != sensors.inputs.lidar_backend.maximum_result_age_ns:
@@ -425,7 +427,7 @@ class ConfigResolver:
                 "person_camera_horizontal_fov_rad",
                 "person_camera_yaw_offset_rad",
             },
-            "lidar_safety": {"device_id", "maximum_sample_age_ns", "clearance_basis"},
+            "lidar_safety": {"device_id", "maximum_sample_age_ns", "clearance_basis", "directional_policy"},
         }.items():
             layer_type = get_type_hints(NativeControlCompositionConfig)[section]
             if get_origin(layer_type) in (Union, types.UnionType):
@@ -491,7 +493,9 @@ class ConfigResolver:
             ),
         }
         layers["lidar_safety"] = {**layers["lidar_safety"], "device_id":"RPLIDAR_C1", "maximum_sample_age_ns":policy.lidar_maximum_measurement_age_ns,
-                                  "clearance_basis": "BODY_OUTLINE"}
+                                  "clearance_basis": "BODY_OUTLINE",
+                                  "directional_policy": (asdict(LidarCoveragePolicy())
+                                      if c["lidar_driver"].get("provider") == "slamtec_sdk" else None)}
         # Servo output is an explicit offline composition option until the
         # paired Pico input/output provider and lifecycle are wired. A layer
         # setting alone must not switch physical owners.
@@ -561,6 +565,7 @@ class ConfigResolver:
             matcher_start_method=lr["matcher_process_start_method"], input_queue_capacity=lr["latest_scan_queue_size"], result_queue_capacity=lr["latest_result_queue_size"],
             global_backend=lr["global_backend"],
             global_pose_max_age_ns=resolved_control.admission.global_pose_max_age_ns,
+            directional_policy=resolved_control.lidar_safety.directional_policy,
             safety_body_bounds_m=(p["footprint_center_x_m"] - p["footprint_length_m"]/2,
                                   p["footprint_center_x_m"] + p["footprint_length_m"]/2,
                                   -p["footprint_width_m"]/2, p["footprint_width_m"]/2))

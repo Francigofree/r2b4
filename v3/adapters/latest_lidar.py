@@ -372,6 +372,7 @@ class NativeLatestLidarBackend:
             local_points_available=not geometry_pending,
             runtime_error=runtime_error,
             clearance_basis=summary.get("clearance_basis", "LIDAR_ORIGIN"),
+            safety_evidence=summary.get("lidar_safety_evidence"),
         )
 
     def read(self, context: TickContext) -> LidarHealthReading:

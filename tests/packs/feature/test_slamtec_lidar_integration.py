@@ -117,6 +117,8 @@ def test_four_file_config_capture_replay_roundtrip_selects_one_sdk_owner(tmp_pat
     files[0].write_text(json.dumps(hardware))
     files[3].write_text(json.dumps(control))
     resolved = ConfigResolver(*files).resolve()
+    policy = resolved.runtime.composition.live_control.control.lidar_safety.directional_policy
+    assert policy is not None and policy == resolved.lidar.directional_policy
     closed = _decode_production_value(json.loads(json.dumps(encode_value(resolved))),
         ResolvedRobotConfig, "capture.resolved_robot_config")
     assert closed == resolved
@@ -167,7 +169,7 @@ def test_raw_timing_error_survives_runtime_health_refresh_without_matcher_submis
     assert port.get_raw_scan_snapshot(after_revision=raw.raw_scan_id) is None
 
 
-def test_sdk_provenance_survives_full_raw_capture_but_control_metadata_is_scalar_and_bounded():
+def test_sdk_provenance_survives_full_raw_capture_but_control_metadata_is_bounded():
     port, _, scan = _native_owner()
     raw = port.get_raw_scan_snapshot()
     full = _wire_raw(raw)
@@ -186,7 +188,10 @@ def test_sdk_provenance_survives_full_raw_capture_but_control_metadata_is_scalar
         assert metadata["supported_modes"][0] == MODES[0]
     compact = _wire_control_raw(raw, minimum_range_m=.08, maximum_range_m=6., maximum_points=2)
     assert len(compact[6]) <= 2 and "driver_metadata" not in compact[7]
-    assert all(value is None or isinstance(value, (str, bool, int, float)) for value in compact[7].values())
+    evidence = compact[7]["lidar_safety_evidence"]
+    assert len(evidence.sectors) == 4 and evidence == raw.summary["lidar_safety_evidence"]
+    assert all(value is None or isinstance(value, (str, bool, int, float))
+               for key, value in compact[7].items() if key != "lidar_safety_evidence")
     for key in ("sdk_ref", "sdk_abi_version", "sdk_adaptation", "scan_generation",
                 "measurement_timing_valid", "time_source", "sdk_first_sample_us"):
         assert compact[7][key] == raw.summary[key]

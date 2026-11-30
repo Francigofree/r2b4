@@ -7,6 +7,7 @@ from enum import Enum
 
 from .localization import LocalizationQuality, LocalizationRequirement, Pose2D
 from .mcu import McuActuatorPermit, McuWheelMeasurement
+from .lidar import LidarSafetyEvidence
 
 from .base import (
     ContractValidationError,
@@ -52,6 +53,23 @@ def _validate_mcu_wheel(kind, sequence, captured_ns, measurement, values):
         raw_right_distance_m=measurement.right_count * measurement.right_step_pm / 1e12)
     if any(fields.get(key) != value for key, value in expected.items()):
         raise ContractValidationError('MCU wheel values must match typed source evidence')
+
+
+def _validate_lidar_safety(kind, sequence, captured_ns, evidence, values):
+    if evidence is None:
+        return
+    if not isinstance(evidence, LidarSafetyEvidence):
+        raise ContractValidationError("lidar_safety must be LidarSafetyEvidence")
+    if (kind != "lidar_safety_clearance" or sequence != evidence.source_sequence
+            or captured_ns != evidence.scan_start_ns + (evidence.scan_end_ns - evidence.scan_start_ns) // 2):
+        raise ContractValidationError("LiDAR safety must retain original scan identity/time")
+    fields = {item.key: item.value for item in values}
+    if fields.get("clearance_basis", "LIDAR_ORIGIN") != evidence.clearance_basis:
+        raise ContractValidationError("LiDAR safety basis mismatch")
+    for sector in evidence.sectors:
+        if (fields.get(f"{sector.direction}_clearance_m") != sector.clearance_m
+                or fields.get(f"{sector.direction}_observation_count") != sector.valid_sample_count):
+            raise ContractValidationError("LiDAR safety values must match typed evidence")
 
 
 class DeviceHealthState(str, Enum):
@@ -154,6 +172,7 @@ class DeviceSample:
     captured_monotonic_ns: int
     values: tuple[DataField, ...]
     mcu_wheel: McuWheelMeasurement | None = None
+    lidar_safety: LidarSafetyEvidence | None = None
 
     def __post_init__(self) -> None:
         require_token(self.device_id, "DeviceSample.device_id")
@@ -162,6 +181,7 @@ class DeviceSample:
         require_nonnegative(self.captured_monotonic_ns, "DeviceSample.captured_monotonic_ns")
         require_data_fields(self.values, "DeviceSample.values")
         _validate_mcu_wheel(self.kind, self.sequence, self.captured_monotonic_ns, self.mcu_wheel, self.values)
+        _validate_lidar_safety(self.kind, self.sequence, self.captured_monotonic_ns, self.lidar_safety, self.values)
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,6 +218,7 @@ class Observation:
     captured_monotonic_ns: int
     values: tuple[DataField, ...]
     mcu_wheel: McuWheelMeasurement | None = None
+    lidar_safety: LidarSafetyEvidence | None = None
 
     def __post_init__(self) -> None:
         require_token(self.kind, "Observation.kind")
@@ -206,6 +227,7 @@ class Observation:
         require_nonnegative(self.captured_monotonic_ns, "Observation.captured_monotonic_ns")
         require_data_fields(self.values, "Observation.values")
         _validate_mcu_wheel(self.kind, self.source_sequence, self.captured_monotonic_ns, self.mcu_wheel, self.values)
+        _validate_lidar_safety(self.kind, self.source_sequence, self.captured_monotonic_ns, self.lidar_safety, self.values)
 
 
 @dataclass(frozen=True, slots=True)

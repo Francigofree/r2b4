@@ -2,6 +2,7 @@
 
 from .base import ContractValidationError, DataField, ScalarValue, TickContext
 from .mcu import McuActuatorPermit, McuWheelMeasurement
+from .lidar import LidarCoveragePolicy, LidarSafetyEvidence, LidarSectorEvidence
 from .messages import (
     AcquisitionFrame,
     ActuatorRequest,
@@ -49,6 +50,9 @@ from .messages import (
 )
 
 __all__ = [
+    "LidarCoveragePolicy",
+    "LidarSafetyEvidence",
+    "LidarSectorEvidence",
     "McuWheelMeasurement",
     "McuActuatorPermit",
     "AcquisitionFrame",

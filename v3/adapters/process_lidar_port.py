@@ -239,7 +239,7 @@ def _wire_raw(snapshot: NativeRawLidarSnapshot | None) -> object | None:
         snapshot.scan_end_monotonic_ns,
         snapshot.measurement_monotonic_ns,
         snapshot.health,
-        tuple((p.angle_deg, p.distance_m, p.quality, p.received_monotonic_ns)
+        tuple((p.angle_deg, p.distance_m, p.quality, p.received_monotonic_ns, p.measurement_monotonic_ns)
               for p in snapshot.raw_scan),
         _plain(snapshot.summary),
         snapshot.observed_monotonic_ns,
@@ -297,7 +297,8 @@ def _unwire_raw(value: object | None) -> NativeRawLidarSnapshot | None:
         health=str(health),
         raw_scan=tuple(
             RplidarPoint(float(point[0]), float(point[1]), int(point[2]),
-                         None if len(point) == 3 or point[3] is None else int(point[3]))
+                         None if len(point) == 3 or point[3] is None else int(point[3]),
+                         None if len(point) < 5 or point[4] is None else int(point[4]))
             for point in points
         ),
         summary=dict(summary),

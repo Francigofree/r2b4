@@ -1359,6 +1359,7 @@ def _expanded_expected_layers(
                     "captured_monotonic_ns": sample.get("captured_monotonic_ns"),
                     "values": copy.deepcopy(sample.get("values")),
                     **({"mcu_wheel": copy.deepcopy(sample["mcu_wheel"])} if "mcu_wheel" in sample else {}),
+                    **({"lidar_safety": copy.deepcopy(sample["lidar_safety"])} if "lidar_safety" in sample else {}),
                 }
             )
         expanded[layer] = {

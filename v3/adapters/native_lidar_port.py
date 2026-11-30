@@ -16,6 +16,8 @@ from typing import Any, Protocol
 
 from v3.runtime_performance import CpuSet, normalize_cpus, temporary_current_affinity
 from v3.lidar_config import LidarMatcherConfig
+from v3.contracts.lidar import LidarCoveragePolicy
+from v3.lidar_safety import directional_safety_evidence
 from v3.lidar_matcher_process import matcher_process_main, put_latest
 from .live_lidar import LidarRelativeMotionReading
 
@@ -108,8 +110,11 @@ class NativeLidarPortConfig:
     global_backend: str = "native"
     safety_body_bounds_m: tuple[float, float, float, float] | None = None
     global_pose_max_age_ns: int | None = None
+    directional_policy: LidarCoveragePolicy | None = None
 
     def __post_init__(self) -> None:
+        if self.directional_policy is not None and not isinstance(self.directional_policy, LidarCoveragePolicy):
+            raise ValueError("directional_policy must be LidarCoveragePolicy or None")
         if self.global_pose_max_age_ns is not None:
             _positive_int(self.global_pose_max_age_ns, "global_pose_max_age_ns")
         if not isinstance(self.driver, RplidarC1Config):
@@ -321,6 +326,39 @@ class NativeMatcherResult:
 
 def _sector_summary(scan: RplidarScan,
                     config: NativeLidarPortConfig | None = None) -> Mapping[str, object]:
+    if scan.time_source != "HOST_PACKET_RECEIPT" or (config is not None and config.directional_policy is not None):
+        if config is None:
+            raise ValueError("directional safety requires resolved geometry/range configuration")
+        evidence = directional_safety_evidence(scan, config)
+        valid = tuple(p for p in scan.points if p.quality >= evidence.policy.minimum_quality
+            and config.driver.minimum_distance_m <= p.distance_m <= config.driver.maximum_distance_m)
+        # One geometry reduction at acquisition; compact, raw and L12 share it.
+        return _freeze({
+            "safety_contract": evidence.contract,
+            "clearance_basis": evidence.clearance_basis,
+            "raw_scan_id": scan.revision,
+            "raw_scan_timestamp": scan.captured_monotonic_ns / 1e9,
+            "scan_start_monotonic_ns": scan.scan_start_monotonic_ns,
+            "scan_end_monotonic_ns": scan.scan_end_monotonic_ns,
+            "measurement_monotonic_ns": scan.measurement_monotonic_ns,
+            "raw_safety_raw_scan_id": scan.revision,
+            "raw_safety_raw_scan_timestamp": scan.captured_monotonic_ns / 1e9,
+            "raw_safety_scan_point_count": len(scan.points),
+            "raw_safety_valid_point_count": len(valid),
+            "minimum_clearance_m": min((s.clearance_m for s in evidence.sectors if s.valid_sample_count), default=0.),
+            "minimum_range_m": min((p.distance_m for p in valid), default=0.),
+            **{f"{s.direction}_clearance_m": s.clearance_m for s in evidence.sectors},
+            **{f"{s.direction}_observation_count": s.valid_sample_count for s in evidence.sectors},
+            "lidar_safety_evidence": evidence,
+            "time_source": scan.time_source,
+            "timestamp_uncertainty_ns": scan.timestamp_uncertainty_ns,
+            "sdk_first_sample_us": scan.sdk_first_sample_us,
+            "sample_duration_us": scan.sample_duration_us,
+            "sdk_ref": scan.sdk_ref,
+            "scan_generation": scan.generation,
+            "measurement_timing_valid": (scan.time_source != "HOST_PACKET_RECEIPT"
+                                         and scan.timestamp_uncertainty_ns is not None),
+        })
     sectors: dict[str, list[RplidarPoint]] = {
         "front": [],
         "rear": [],
@@ -396,15 +434,6 @@ def _sector_summary(scan: RplidarScan,
             "rear_observation_count": len(sectors["rear"]),
             "left_observation_count": len(sectors["left"]),
             "right_observation_count": len(sectors["right"]),
-            **({
-                "time_source": scan.time_source,
-                "timestamp_uncertainty_ns": scan.timestamp_uncertainty_ns,
-                "sdk_first_sample_us": scan.sdk_first_sample_us,
-                "sample_duration_us": scan.sample_duration_us,
-                "sdk_ref": scan.sdk_ref,
-                "scan_generation": scan.generation,
-                "measurement_timing_valid": scan.timestamp_uncertainty_ns is not None,
-            } if scan.time_source == 'SDK_HOST_ESTIMATE' else {}),
         }
     )  # type: ignore[return-value]
 
@@ -729,14 +758,14 @@ class NativeLidarPort:
                     scan_start_monotonic_ns=scan.scan_start_monotonic_ns,
                     scan_end_monotonic_ns=scan.scan_end_monotonic_ns,
                     measurement_monotonic_ns=scan.measurement_monotonic_ns,
-                    health=("ERROR" if scan.time_source=='SDK_HOST_ESTIMATE'
+                    health=("ERROR" if scan.time_source!='HOST_PACKET_RECEIPT'
                             and scan.timestamp_uncertainty_ns is None else "OK"),
                     raw_scan=scan.points,
                     summary=_freeze(summary),
                 )
                 with self._lock:
                     self._raw_snapshot = snapshot
-            if scan.time_source=='SDK_HOST_ESTIMATE' and scan.timestamp_uncertainty_ns is None:
+            if scan.time_source!='HOST_PACKET_RECEIPT' and scan.timestamp_uncertainty_ns is None:
                 # The SDK timestamp is an estimate without an established
                 # acquisition-delay bound. Preserve raw evidence, but neither
                 # safety nor SLAM may treat it as a timed observation.

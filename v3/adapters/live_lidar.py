@@ -8,6 +8,7 @@ from typing import Protocol
 
 from v3.async_capability import SensorUnavailable, TransportSemantics, latest_state_snapshot
 from v3.lidar_geometry import lidar_point_xy
+from v3.contracts.lidar import LidarSafetyEvidence
 
 from v3.contracts import (
     DataField,
@@ -285,8 +286,11 @@ class LidarScanReading:
     local_points_available: bool = True
     clearance_basis: str = "LIDAR_ORIGIN"
     runtime_error: str | None = None
+    safety_evidence: LidarSafetyEvidence | None = None
 
     def __post_init__(self) -> None:
+        if self.safety_evidence is not None and not isinstance(self.safety_evidence, LidarSafetyEvidence):
+            raise ValueError("safety_evidence must be LidarSafetyEvidence or None")
         _nonnegative_integer(self.revision, "revision")
         if self.runtime_error is not None and (
                 not isinstance(self.runtime_error, str) or not 0 < len(self.runtime_error) <= 192):
@@ -563,6 +567,7 @@ class NativeLidarSource:
                     kind="lidar_safety_clearance",
                     sequence=scan.revision,
                     captured_monotonic_ns=scan.measurement_monotonic_ns,
+                    lidar_safety=scan.safety_evidence,
                     values=(
                         DataField("age_ns", scan.measurement_age_ns),
                         DataField("clearance_basis", scan.clearance_basis),

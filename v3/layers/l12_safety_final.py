@@ -17,6 +17,7 @@ from v3.contracts import (
     WheelVelocitySetpoint,
 )
 from v3.device_health_policy import critical_device_health_view
+from v3.contracts.lidar import LidarCoveragePolicy
 from v3.ports import MotorWriter
 
 
@@ -37,8 +38,13 @@ class LidarSafetyConfig:
     maximum_sample_age_ns: int
     movement_epsilon: float
     clearance_basis: str = "LIDAR_ORIGIN"
+    # None preserves historical captures and the frozen Python-driver baseline.
+    # SDK production resolves this explicitly; missing typed evidence then stops.
+    directional_policy: LidarCoveragePolicy | None = None
 
     def __post_init__(self) -> None:
+        if self.directional_policy is not None and not isinstance(self.directional_policy, LidarCoveragePolicy):
+            raise ValueError("directional_policy must be LidarCoveragePolicy or None")
         if not isinstance(self.device_id, str) or not self.device_id.strip():
             raise ValueError("device_id must be a non-empty string")
         if self.clearance_basis not in {"LIDAR_ORIGIN", "BODY_OUTLINE"}:
@@ -254,7 +260,16 @@ class FinalSafetyGate:
                 raise ValueError("invalid declared age")
             if sample.sequence <= 0:
                 raise ValueError("invalid scan lineage")
-            if age_ns > config.maximum_sample_age_ns:
+            evidence = sample.lidar_safety
+            if evidence is None and config.directional_policy is not None:
+                return SafetyDecision.STOP, "LIDAR_SAFETY_EVIDENCE_MISSING"
+            if evidence is not None:
+                if (evidence.clearance_basis != config.clearance_basis
+                        or (config.directional_policy is not None and evidence.policy != config.directional_policy)):
+                    raise ValueError("directional safety policy/basis mismatch")
+                if evidence.scan_end_ns > context.monotonic_ns:
+                    return SafetyDecision.STOP, "LIDAR_SAFETY_TIME_INVALID"
+            elif age_ns > config.maximum_sample_age_ns:
                 return SafetyDecision.STOP, "LIDAR_SAFETY_STALE"
             if servo is not None:
                 left_motion, right_motion = servo.left_mps, servo.right_mps
@@ -285,6 +300,18 @@ class FinalSafetyGate:
             elif yaw_component < -epsilon:
                 required.append("right")
             for sector in dict.fromkeys(required):
+                if evidence is not None:
+                    directional = next(s for s in evidence.sectors if s.direction == sector)
+                    oldest = evidence.oldest_possible_ns(directional)
+                    if oldest is None:
+                        return SafetyDecision.STOP, "LIDAR_SAFETY_TIME_UNBOUNDED"
+                    if context.monotonic_ns - oldest > config.maximum_sample_age_ns:
+                        return SafetyDecision.STOP, "LIDAR_SAFETY_STALE"
+                    policy = config.directional_policy or LidarCoveragePolicy()
+                    if (evidence.policy != policy
+                            or directional.valid_sample_count < policy.minimum_valid_samples
+                            or directional.maximum_angular_gap_deg > policy.maximum_angular_gap_deg):
+                        return SafetyDecision.STOP, "LIDAR_SAFETY_COVERAGE_INSUFFICIENT"
                 count = fields[f"{sector}_observation_count"]
                 clearance = fields[f"{sector}_clearance_m"]
                 if not isinstance(count, int) or isinstance(count, bool) or count <= 0:

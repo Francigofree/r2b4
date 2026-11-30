@@ -97,7 +97,7 @@ def _encode_value(value: object, compact_data_fields: bool) -> object:
 def _legacy_absent_field(value: object, name: str) -> bool:
     # Preserve historical duty encodings only for these additive optional
     # fields. Nondefault servo/validity data is always persisted and compared.
-    if name not in ("motion_validity", "wheel_servo", "servo_control", "motion_revoked", "mcu_wheel", "arm_zero", "require_mcu_feedback", "maximum_feedback_age_ns", "mcu_capture_us", "mcu_identity", "mcu_permit"):
+    if name not in ("motion_validity", "wheel_servo", "servo_control", "motion_revoked", "mcu_wheel", "arm_zero", "require_mcu_feedback", "maximum_feedback_age_ns", "mcu_capture_us", "mcu_identity", "mcu_permit", "lidar_safety", "directional_policy"):
         return False
     optional = {
         "ConstrainedMotion": ("motion_validity",),
@@ -105,8 +105,10 @@ def _legacy_absent_field(value: object, name: str) -> bool:
         "ActuatorRequest": ("wheel_servo",),
         "FinalActuation": ("wheel_servo",),
         "NativeControlCompositionConfig": ("servo_control",),
-        "DeviceSample": ("mcu_wheel",),
-        "Observation": ("mcu_wheel",),
+        "DeviceSample": ("mcu_wheel", "lidar_safety"),
+        "Observation": ("mcu_wheel", "lidar_safety"),
+        "LidarSafetyConfig": ("directional_policy",),
+        "NativeLidarPortConfig": ("directional_policy",),
         "EncoderAnchor": ("mcu_capture_us", "mcu_identity"),
         "WheelServoTarget": ("mcu_permit",),
     }
@@ -266,6 +268,7 @@ def _compact_admitted_frame(output: object, inputs: object, *,
             observation.captured_monotonic_ns != sample.captured_monotonic_ns
             or observation.values != sample.values
             or observation.mcu_wheel != sample.mcu_wheel
+            or observation.lidar_safety != sample.lidar_safety
         ):
             return None
         accepted_indices.append(index)
@@ -316,6 +319,7 @@ def encode_raw_lidar_snapshot(snapshot: object, point_limit: int) -> dict[str, o
     selected_points = points[:point_limit]
     compact_points: list[list[float | int]] = []
     point_receipt_times: list[int | None] = []
+    point_measurement_times: list[int | None] = []
     for point in selected_points:
         angle_deg = getattr(point, "angle_deg", None)
         distance_m = getattr(point, "distance_m", None)
@@ -337,6 +341,10 @@ def encode_raw_lidar_snapshot(snapshot: object, point_limit: int) -> dict[str, o
                 or not scan_start_ns <= received <= scan_end_ns):
             raise CaptureEncodingError("raw lidar point receipt timestamp is outside the scan")
         point_receipt_times.append(received)
+        measured = getattr(point, "measurement_monotonic_ns", None)
+        if measured is not None and (type(measured) is not int or not scan_start_ns <= measured <= scan_end_ns):
+            raise CaptureEncodingError("raw lidar point measurement timestamp is outside the scan")
+        point_measurement_times.append(measured)
 
     return {
         "revision": revision,
@@ -350,6 +358,7 @@ def encode_raw_lidar_snapshot(snapshot: object, point_limit: int) -> dict[str, o
         "point_encoding": "ANGLE_DEG_DISTANCE_M_QUALITY",
         "points": compact_points,
         "point_received_monotonic_ns": point_receipt_times,
+        "point_measurement_monotonic_ns": point_measurement_times,
         "summary": encode_value(summary),
     }
 

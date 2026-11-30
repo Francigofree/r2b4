@@ -184,6 +184,7 @@ class InputAdmission:
                     captured_monotonic_ns=sample.captured_monotonic_ns,
                     values=sample.values,
                     mcu_wheel=sample.mcu_wheel,
+                    lidar_safety=sample.lidar_safety,
                 )
             )
 
@@ -207,6 +208,7 @@ def admit(frame: AcquisitionFrame) -> AdmittedFrame:
             captured_monotonic_ns=sample.captured_monotonic_ns,
             values=sample.values,
             mcu_wheel=sample.mcu_wheel,
+            lidar_safety=sample.lidar_safety,
         )
         for sample in frame.samples
     )

@@ -119,6 +119,9 @@ class RplidarPoint:
     # Host packet receipt, not a hardware acquisition clock. Retained only at
     # the LiDAR edge for bounded scan-motion compensation and raw evidence.
     received_monotonic_ns: int | None = None
+    # Qualified measurement-domain time, independent of host packet receipt.
+    # SDK Standard currently cannot provide a bounded per-ray timestamp.
+    measurement_monotonic_ns: int | None = None
 
     def __post_init__(self) -> None:
         angle = _positive_float(self.angle_deg + 360.0, "angle_deg") - 360.0
@@ -139,6 +142,10 @@ class RplidarPoint:
             type(self.received_monotonic_ns) is not int or self.received_monotonic_ns < 0
         ):
             raise ValueError("received_monotonic_ns must be a non-negative integer")
+        if self.measurement_monotonic_ns is not None and (
+            type(self.measurement_monotonic_ns) is not int or self.measurement_monotonic_ns < 0
+        ):
+            raise ValueError("measurement_monotonic_ns must be a non-negative integer")
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,7 +170,7 @@ class RplidarScan:
     generation: int = 0
 
     def __post_init__(self) -> None:
-        if self.time_source not in {"HOST_PACKET_RECEIPT", "SDK_HOST_ESTIMATE"}:
+        if self.time_source not in {"HOST_PACKET_RECEIPT", "SDK_HOST_ESTIMATE", "MEASUREMENT_MONOTONIC"}:
             raise ValueError("unsupported scan time source")
         for name in ("timestamp_uncertainty_ns", "sdk_first_sample_us"):
             value = getattr(self, name)
@@ -204,6 +211,11 @@ class RplidarScan:
             not isinstance(point, RplidarPoint) for point in self.points
         ):
             raise ValueError("points must be a tuple of RplidarPoint")
+        times = tuple(p.measurement_monotonic_ns for p in self.points
+                      if p.measurement_monotonic_ns is not None)
+        if (any(not self.scan_start_monotonic_ns <= t <= self.scan_end_monotonic_ns for t in times)
+                or any(b < a for a, b in zip(times, times[1:]))):
+            raise ValueError("measurement times must preserve original acquisition order and bounds")
 
 
 @dataclass(frozen=True, slots=True)
