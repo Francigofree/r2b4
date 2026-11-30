@@ -268,12 +268,14 @@ class PicoControlSession(PicoProbeSession):
                 or (fb.state != 3 and fb.fault) or (fb.state == 3 and not fb.fault)
                 or max(fb.left_edge_us, fb.right_edge_us) > fb.capture_us
                 or (fb.flags & HEALTHY and not fb.capture_us)
-                or (fb.state in (1, 2) and (self._armed_epoch != fb.arm_epoch
-                    or not self.config_confirmed or fb.applied_sequence > self._last_goal_sequence))
                 or (fb.config_revision == 0 and (fb.config_crc32 or fb.config_length))
                 or (fb.config_revision and not 124 <= fb.config_length <= 2200)):
             self._fail('invalid motor-disabled control feedback')
         if fb.arm_epoch < self.epoch:
+            return
+        if self.pending and self.pending.frame.kind == Kind.STOP and fb.state in (1, 2):
+            # A partial telemetry frame must finish before STOP's ACK. It may
+            # describe the previously armed model even after local revocation.
             return
         previous = self.feedback
         if previous is not None:
@@ -284,6 +286,13 @@ class PicoControlSession(PicoProbeSession):
             if (fb.arm_epoch == previous.arm_epoch and fb.state in (1, 2)
                     and previous.state in (1, 2) and fb.applied_sequence < previous.applied_sequence):
                 self._fail('applied sequence regression')
+        arm_pending = (self.pending is not None and self.pending.frame.kind == Kind.ARM_ZERO
+                       and self.pending.epoch == fb.arm_epoch and fb.state == 1
+                       and fb.applied_sequence == 0)
+        if fb.state in (1, 2) and (not self.config_confirmed
+                or (self._armed_epoch != fb.arm_epoch and not arm_pending)
+                or fb.applied_sequence > self._last_goal_sequence):
+            self._fail('unexpected armed control feedback')
         if self.config_confirmed and (fb.config_revision, fb.config_crc32, fb.config_length) != self._expected_config():
             self._fail('applied CONFIG changed')
         if fb.arm_epoch > self.epoch or fb.state == 3:

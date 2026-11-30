@@ -435,3 +435,36 @@ def test_control_session_requires_exact_motor_disabled_model_capability(capabili
     with pytest.raises(ProtocolFault,match='capability'):
         s.ingest(Frame(Kind.HELLO,q.sequence,payload),1_001_000)
     assert s.hello is None and s.fault
+
+
+def test_stop_tolerates_partial_pre_stop_active_telemetry_before_its_ack(pair):
+    p, s = pair, pair.session
+    p.configure(); p.exchange(p.timed()); p.exchange(p.timed(Kind.GOAL)); p.step()
+    stream, parser = Stream(p), WireParser()
+    p.lib.r2_control_fixture_link_publish(10,p.now//1000)
+    assert parser.feed(stream.read(64)) == ()
+    stream.write(encode_frame(s.stop_request(p.now)))
+    frames = []
+    for _ in range(4): frames.extend(parser.feed(stream.read(64)))
+    assert [f.kind for f in frames] == [Kind.FEEDBACK,Kind.ACK]
+    assert frames[0].payload[84] == 2  # A genuine pre-STOP ACTIVE snapshot.
+    s.ingest(frames[0],p.now)
+    assert not s.fault and s.observation is None
+    s.ingest(frames[1],p.now)
+    s.ingest(replace(frames[0],sequence=11),p.now)  # Old epoch after ACK too.
+    assert not s.fault and s.state == 3 and not s.config_confirmed
+
+
+def test_arm_feedback_before_ack_cannot_skip_ack_correlation(pair):
+    p, s = pair, pair.session
+    p.configure()
+    q = p.timed()
+    out, wire = ctypes.create_string_buffer(254), encode_frame(q)
+    length = p.lib.r2_control_fixture_feed(wire,len(wire),p.now//1000,p.now//1000,out)
+    reply = decode_frame(out.raw[:length])
+    p.step()
+    assert s.pending is not None
+    with pytest.raises(ProtocolFault,match='pending'):
+        p.timed(Kind.GOAL)
+    s.ingest(reply,p.now)
+    assert s.state == 1 and s.pending is None and not s.fault

@@ -2,13 +2,19 @@
 
 **Státusz:** megvalósítás folyamatban, frissítve 2026-11-30. Az X4-only
 encoderút és natív hajtásmag mellé bináris motorletiltott Pico kommunikáció,
-host session/időillesztés és szinkron Gray-monitor készült. A teljes hajtás-CONFIG
-és a C vezérlőprotokoll már offline, közös tesztben fut a szabályozómaggal. A
-Pico motor-provider/USB-integráció még nincs bekötve; L11/L12 production
+host session/időillesztés és szinkron Gray-monitor készült. A teljes hajtás-CONFIG,
+a C szabályozómag és a motorletiltott USB-kép már közös végponton fut;
+elkészült az explicit host CONFIG/STOP/CLEAR/CONFIRM/ARM/GOAL session is.
+A Pico production motor-provider még nincs bekötve; L11/L12 production
 ownershipje egyelőre változatlan. Az X1 portolása kikerült a tervből.
 A végrehajtási sorrend a 12., a LiDAR a 18., az elfogadás a 20., a konkrét
 megvalósítás/validáció és build a 22–23. fejezetben található; a legfrissebb
-CONFIG-mérföldkő a 23.5. pont. Nincs új roadmap.
+CONFIG/USB/session-mérföldkő a 23.6. pont. Nincs új roadmap.
+
+**Aktuális végrehajtási mód: kizárólag OFFLINE.** Külön felhasználói engedélyig
+nincs hardverteszt, eszköznyitás, firmware-feltöltés vagy motoraktiválás.
+A fizikai P2/P3 kapuk nyitottak maradnak; hiányuk nem blokkolja P3–P6
+szoftveresen megvalósítható és ellenőrizhető részeit.
 
 
 A meglévő Pi 5 mellé **egyetlen Raspberry Pi Pico 2 W** kerül, amely mindkét kerék encoderét, sebességbecslését, feed-forward/PI szabályozását és PWM-kimenetét kezeli. A mérés–szabályozás–PWM belső hurok saját MCU-időalapon, Linux-szolgáltatás nélkül működik. A Pi 5 megtartja a navigációt, a mozgáskorlátokat, a lifecycle-t és a felső szintű mozgásengedélyezést. Fizikai hajtás csak a hostengedély és a Pico helyi engedélyének együttes fennállásával lehet.
@@ -149,8 +155,8 @@ A prototípusban a Pico algoritmusmag count/élidő alapú becslése és dt-alap
 FF/PI-je natívan tesztelhető. A négy kalibrációs görbe és a polarity/geometria
 átvételekor egyetlen ConfigResolver maradjon a production authority; a teljes
 CONFIG-transzfer már natívan tesztelt, a fizikai USB-képbe kötése még hátravan.
-A jelenlegi motorletiltott
-image csak az encoder-skálát/polaritást kapja generált fejlécben. Nincs X1
+A 23.6. pont motorletiltott image-e generált inicializáló CONFIG-blobot is kap;
+ez nem alkalmazott CONFIG, hostjóváhagyást továbbra is külön igényel. Nincs X1
 összehasonlító port. A meglévő speed map új PWM-mel való fizikai érvényessége
 és a helyi szabályozó hangolása továbbra is külön mérés.
 
@@ -967,13 +973,14 @@ A production L1–L12 input/output és aktív config nem változott, ezért a 22
 fejezet 528 tickes MCAP MATCH-e korábbi baseline evidence; erre a nem bekötött
 transportcsomagra nem állítunk új live vagy teljes Pico replay-bizonyítékot.
 
-**Következő konkrét P1/P3 munka:** a 23.5. pont natív CONFIG/control végpontjának
+**E mérföldkő utáni P1/P3 munka** (USB/host eredmény: 23.6.): a 23.5. pont natív CONFIG/control végpontjának
 motorletiltott USB-integrációja és host sessionkezelése; typed
 servo-cél/feedback contract; canonical L11/L12/composition választás és külön
 USB owner processz a meglévő mailbox/capture infrastruktúrán. Aktiválási kapu:
 igazolt clock-drift/inputjel/reset-LOW/USB-jitter, majd külön engedéllyel fizikai
-hajtásmérés. P2 motormentes HIL párhuzamosan előkészíthető; a LiDAR P4 csak a
-Pico-integráció kapuja után következik. Új service, logger vagy replay-rendszer
+hajtásmérés. P2 motormentes HIL csak külön engedéllyel végezhető; a LiDAR P4
+offline része a 12. pont szerint a fizikai Pico-kaputól függetlenül fejleszthető.
+Új service, logger vagy replay-rendszer
 nem jött létre.
 
 ### 23.5 Atomi teljes CONFIG és natív controlmodell — 2026-11-30
@@ -1013,9 +1020,9 @@ COBS/CRC codec és C hajtásmag újrafelhasználása nem hoz új függőséget.
 Az [I/O-mentes C controlmodell](../firmware/pico_drive/src/drive_control_protocol.c)
 ugyanazt a framinget használja, külön **CONTROL_MODEL=4** capabilityvel;
 `MOTOR=1` nincs. A jelenlegi `PicoProbeSession` ezt nem fogadja mérőfirmware-ként.
-A modell nincs az `encoder_probe.c` hívási útján és nem production provider.
-A Pico build lefordítja a forrást; a linker a nem hívott controlmodellt elhagyja
-a mérőképből. A PWM/pull/invert metaadat validálása nem fizikai alkalmazás-ACK.
+A 23.5. mérföldkőben a modell még nem volt az `encoder_probe.c` hívási útján;
+ezt a 23.6. pont motorletiltott integrációja váltja fel. A PWM/pull/invert
+metaadat validálása továbbra sem fizikai alkalmazás-ACK vagy production provider.
 
 | Művelet | Végrehajtás és elfogadási feltétel |
 | --- | --- |
@@ -1040,3 +1047,84 @@ cache-ből, hálózat nélkül. Artifact: `tmp/pico_config_20261130_uism/`.
 Fizikai eszköznyitás, flash és mozgás nem történt. A production config és
 decision-input változatlan, ezért új MCAP replay vagy live/Pico-integrációs
 evidence nincs; a 22. fejezet 528 tickes MATCH-e továbbra is korábbi baseline.
+
+### 23.6 Motorletiltott USB/control-integráció és host session — 2026-11-30
+
+Az [encoder_probe](../firmware/pico_drive/src/encoder_probe.c) már a teljes
+`r2_control_protocol` végpontot hívja. A páros PIO-acquisition az eredeti MCU-idővel
+közvetlenül a C mag `r2_control_step()` bemenete; ugyanaz a mag fut a natív
+modellben és a Pico ELF-ben. CONFIG/ARM/GOAL most a modellt gyakorolja, de
+**fizikai PWM-driver továbbra sincs**: GP4–GP7 minden írása LOW, nincs PWM-setup,
+`MOTOR` capability és `MOTOR_ENABLED` flag. HELLO capability **6**, azaz
+`GRAY_MONITOR | CONTROL_MODEL`; a régi `PicoProbeSession` ezt szándékosan
+elutasítja. A production provider, L11/L12, input closure és aktív config nem
+változott; ez nem a P3 production-integráció elfogadása.
+
+A [generátor](../tools/pico_drive_config.py) az encoder-fejléc mellett
+`pico_drive_bootstrap.h` inicializáló DRC1-blobot is készít ugyanabból a
+ConfigResolver-snapshotból, 1-es kezdeti revisionnel. Ettől a végpont
+`configured=false` marad: külön host CONFIG-tranzakció vagy egy korábban már
+alkalmazott config explicit CONFIRM-je szükséges. Induláskor a firmware
+összeveti a bootstrap encoder-skáláját, polaritását, pullját és kerekített
+picométer/count értékét a generált acquisition-fejléccel. Későbbi CONFIG sem
+változtathatja meg a tényleges PIO-acquisition paramétereit.
+
+A [közös C stream-adapter](../firmware/pico_drive/src/drive_control_link.c)
+a korábbi USB parser/TX-állapot szűk kiemelése, a Pico és a natív tesztek
+azonos hívási útján. Egy részleges TX-frame és egy STOP-ACK fér el; RX/TX
+legfeljebb 64 byte/ciklus, TinyUSB legfeljebb négy queue event/ciklus. STOP
+visszatorlódás alatt is azonnal a modell tiltóágára megy; a részleges frame
+után az ACK megelőzi a következő telemetriát. Több külön STOP esetén a
+legújabb ACK felülírja a még függő STOP-ACK-ot, a latch/epoch idempotens;
+a host eleve csak egy függő STOP-ot enged. Nincs telemetria-backlog vagy
+új logger/service. Disconnect törli a parser/TX/session állapotot és STOP-ot
+reteszel; visszacsatlakozás nem állít vissza célt. A control-feedback health
+bitje a friss acquisition épségét jelenti, a latchelt drive faulttól külön:
+CLEAR-hez új jó mérés kell, a fault önmagától nem törlődik.
+
+A [PicoControlSession és PicoControlOwner](../v3/adapters/pico_drive_control.py)
+az előző codecet, clock-mappinget és nonblocking transporthatárt használja.
+Csak azonosított, már átadott transportot fogad; nem keres és nem nyit eszközt,
+nincs production process/wiring. HELLO és TIME_SYNC automatikus technikai
+forgalom lehet; CONFIG, STOP, CLEAR, CONFIRM, ARM és GOAL explicit. Egy kérés
+függhet; STOP visszavonja az előzőt, eldobja a még el nem kezdett frame-et,
+a részlegest befejezi. Elveszett/hibás korrelált ACK, 100 ms teljes-frame TX-,
+500 ms válasz- vagy 1 s teljes CONFIG-timeout terminális close, retry/rearm
+nélkül. A helyi MCU-lease ettől függetlenül lejár; a close nem fizikai STOP-ACK.
+
+ARM/GOAL az eredeti host döntési és lejárati időt kapja; a mapping konzervatív
+MCU-határt képez, a lejáratnál 1200 µs mérnöki reakciótartalékkal. Kész frame
+nem időzítődhet újra; az eredeti lejárat után érkező ACK nem állíthat vissza
+aktív hostengedélyt. Az ACK a kéréskor mentett epochhoz és config
+revision/CRC/hosszhoz kötött; nem fizikai alkalmazás-visszaigazolás.
+APPLY/CLEAR ACK után a host még az ACK host-receiptjénél is későbbi,
+konzervatívan illesztett capture-t igényel ARM-hoz. STOP után új CLEAR,
+CONFIG CONFIRM, friss baseline és külön ARM kell. Régi epoch/ACK vagy a STOP
+előtt részben elküldött ACTIVE telemetria nem oldhatja fel a visszavonást.
+
+Offline ellenőrzés: az új host/stream pack **45** tesztje a tényleges C
+végponttal fut, a korábbi wire/CONFIG packokkal együtt **173** eset.
+Natív CTest **3/3**, ASan/UBSan **3/3** sikeres; az új stream-flood teszt
+1 280 000 zajbyte és nem olvasó peer mellett is igazolja az eredeti modellcél
+lejáratát és a bounded buffereket. Gate **18**, release **28** sikeres.
+A release első két futásán meglévő processz/watchdog tesztek időkorlátjai
+buktak erős IDE-indexelési terhelés mellett; az elkülönített teljes futás
+28/28, 9,50 s. A meglévő tesztküszöbök és driverek nem változtak.
+
+Valódi RP2350/Pico 2 W ELF/UF2 build készült a pinnelt SDK/TinyUSB és a
+cache-elt fordító/picotool használatával. A linkerben a control handle/step/link
+szimbólumok ténylegesen jelen vannak; PWM driver-szimbólum nincs. Release
+stack-report: main 192, stream receive 576, wire decode 560 byte; a parserút
+kb. 1,4 KiB a kis calleekkel, IRQ-k előtt. A 4 KiB stack megmaradt. Ezek
+fordítási és szoftveres bizonyítékok, nem WCET-, USB-jitter-, stack-watermark-
+vagy fizikai LOW-garanciák. Artifactok: `tmp/pico_session_20261130_78HL/`.
+Hardvernyitás, firmware-feltöltés és mozgás nem történt. Új teljes V3 MCAP
+replay vagy live evidence nincs; a korábbi 528 tickes MATCH baseline marad.
+
+**Következő offline P3 munka:** eredeti source-validity továbbvezetése az
+L8→L12 úton; kölcsönösen kizáró typed servo-cél/duty payload és MCU feedback;
+L11/L12/L3, capture/replay és strict provider/config/composition integráció;
+USB owner külön processzben a meglévő mailbox/capture határokon. A két
+architektúracontract csak e tényleges source-változással együtt módosuljon.
+P2/P3 fizikai kapu nyitott, külön engedélyt igényel; nem előfeltétele a
+hátralévő P3–P6 offline fejlesztésnek. P4/P5/P6 nem tekinthető késznek.
