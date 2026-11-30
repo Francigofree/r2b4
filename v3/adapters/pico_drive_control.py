@@ -432,7 +432,7 @@ class PicoControlOwner:
 
     The session creates explicit commands; this pump sends each once. Only
     HELLO/TIME_SYNC are automatic. STOP replaces unsent work and follows any
-    partial frame. Run outside the control interpreter; no production wiring.
+    partial frame. The production PicoDriveProcess runs this outside control.
     """
     def __init__(self, transport: NonblockingTransport, session: PicoControlSession,
                  *, monotonic_ns=time.monotonic_ns):

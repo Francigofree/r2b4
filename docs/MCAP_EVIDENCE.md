@@ -113,6 +113,22 @@ MCAP/count/skála nem íródik át. Servo capture hiányzó authority-mezője ne
 használhatja ezt a duty-kompatibilitást. MATCH a lezárt hostdöntést bizonyítja,
 nem a teljes MCU-hurok vagy a fizikai hajtás reprodukcióját.
 
+A Pico-provider `DeviceSample`/`Observation` opcionális `mcu_wheel` mezője az
+eredeti MCU-mérést és lezárt időillesztést tárolja, az L3 anchor az MCU capture
+idejét és count-identitását is megőrzi. Az ARM-cél `arm_zero` jelzője és
+`mcu_permit` értéke a recorded feedbackből származik; replay nem pótolhatja
+aktuális processzállapotból. A régi capture default/hiányzó mezői elhagyhatók,
+de a ténylegesen rögzített MCU-lineage nem. A hostdöntés MATCH-je továbbra
+sem PWM-visszajátszás vagy fizikai application-ACK.
+
+A SLAMTEC SDK-driver raw LiDAR sidecarja megőrzi az eredeti pontsorrendet,
+az SDK-refet/ABI-t/adaptációt, driver metadata-t, időforrást, első node becsült
+idejét, sample-durationt, generationt és az ismeretlen időbizonytalanságot.
+A control-projekcióból a részletes driver metadata kimarad. Az ismeretlen
+időkorlát `measurement_timing_valid=false`; raw evidence készülhet, de safety,
+matcher, SLAM és map-evidence nem tekintheti érvényes mérésnek. A rögzített
+receipt-idő nem helyettesíti a mérés vagy egy sugár fizikai idejét.
+
 ```bash
 python -m v3.replay inspect CAPTURE.mcap
 python -m v3.replay replay CAPTURE.mcap --project-root . --output tmp/EGYEDI_REPLAY.json

@@ -1,13 +1,15 @@
 """SDK provider through production LiDAR edges, with finite offline inputs."""
 from dataclasses import replace
 import builtins
+import json
 import queue
+import shutil
 import threading
 from types import SimpleNamespace
 
 import pytest
 
-from rig import resolved_config
+from rig import ROOT, resolved_config
 from v3.adapters.fake_edges import FakeHal
 from v3.adapters.latest_lidar import LatestLidarBackendConfig, NativeLatestLidarBackend
 from v3.adapters.live_lidar import NativeLidarConfig, NativeLidarSource
@@ -15,12 +17,14 @@ from v3.adapters.native_lidar_port import NativeLidarPort
 from v3.adapters.process_lidar_port import _wire_raw, _wire_control_raw, _unwire_raw
 from v3.adapters.rplidar_c1 import RplidarPoint, RplidarScan
 from v3.adapters.slamtec_lidar import SDK_REF, SDK_ADAPTATION
-from v3.capture_encoding import encode_raw_lidar_snapshot
+from v3.capture_encoding import encode_raw_lidar_snapshot, encode_value
+from v3.config import ConfigResolver, ResolvedRobotConfig
 from v3.contracts import (
     ActuatorRequest, DeviceHealthState, LifecycleState, MotionValidity,
     SafetyDecision, TickContext, WheelServoTarget,
 )
 from v3.layers.l12_safety_final import FinalSafetyGate
+from v3.replay import _decode_production_value
 
 
 START, MID, END, NOW = 2_000_000_000, 2_050_000_000, 2_100_000_000, 2_110_000_000
@@ -98,6 +102,46 @@ def test_explicit_sdk_provider_factory_never_constructs_python_serial_owner(monk
     assert len(created) == 1 and port.driver is created[0]
     assert port.driver.config is config.driver and port.driver.sequence_base == 900
     assert port.kwargs["source_sequence_base"] == 900
+
+
+def test_four_file_config_capture_replay_roundtrip_selects_one_sdk_owner(tmp_path, monkeypatch):
+    import v3.adapters.native_lidar_port as owner
+    import v3.adapters.slamtec_lidar as sdk
+    files = tuple(tmp_path / name for name in ("hardver.json", "fizika.json", "speed_map.json", "vezerles.json"))
+    for path in files:
+        shutil.copyfile(ROOT / "conf" / path.name, path)
+    hardware, control = json.loads(files[0].read_text()), json.loads(files[3].read_text())
+    hardware["lidar"].update(port="/dev/serial/by-id/offline-c1-fixture", baudrate=460800)
+    control["lidar_driver"].update(provider="slamtec_sdk", scan_mode="Standard",
+        sdk_library_path="runtime/deps/slamtec/libr2b4_slamtec.so")
+    files[0].write_text(json.dumps(hardware))
+    files[3].write_text(json.dumps(control))
+    resolved = ConfigResolver(*files).resolve()
+    closed = _decode_production_value(json.loads(json.dumps(encode_value(resolved))),
+        ResolvedRobotConfig, "capture.resolved_robot_config")
+    assert closed == resolved
+    created = []
+    class SdkDriver:
+        def __init__(self, config, *, source_sequence_base):
+            created.append((config, source_sequence_base))
+    class Port:
+        def __init__(self, config, _provider, *, driver, **_kwargs):
+            self.config, self.driver = config, driver
+        def start(self): return True
+        def stop(self): raise AssertionError("successful SDK factory must retain its owner")
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("replayed SDK config must not select/open a Python serial owner")
+    monkeypatch.setattr(sdk, "SlamtecRplidarC1", SdkDriver)
+    monkeypatch.setattr(owner, "NativeRplidarC1", forbidden)
+    monkeypatch.setattr(owner, "NativeLidarPort", Port)
+    selected = owner.open_native_lidar_port(closed.lidar, lambda _: None, forbidden, source_sequence_base=123)
+    assert len(created) == 1 and created[0] == (closed.lidar.driver, 123)
+    assert isinstance(selected.driver, SdkDriver)
+    assert selected.config.driver.port == hardware["lidar"]["port"]
+    assert selected.config.driver.baudrate == hardware["lidar"]["baudrate"]
+    assert selected.config.driver.provider == "slamtec_sdk"
+    assert selected.config.driver.scan_mode == "Standard"
+    assert selected.config.driver.sdk_library_path == control["lidar_driver"]["sdk_library_path"]
 
 
 @pytest.mark.parametrize("runtime", ["fresh", "stale", "disconnected"])

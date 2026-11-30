@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pickle
+import math
 from dataclasses import replace
 
 import pytest
@@ -17,6 +18,17 @@ from v3.layers.l4_world_model import ShadowWorldModel
 
 def _config():
     return resolved_config().runtime.composition.live_control.control.world_model
+
+
+def _grid_key(config, point):
+    return tuple(math.floor(coordinate / config.local_costmap_resolution_m) for coordinate in point)
+
+
+def _free_ray_beyond(config, point):
+    # Keep the new return beyond the old hit on the same physical ray. A
+    # constant small Y at a farther X can miss that cell on a finer grid.
+    scale = .75 * config.local_costmap_radius_m / math.hypot(*point)
+    return tuple(coordinate * scale for coordinate in point)
 
 
 def _observation(kind, sequence, captured_ns, **values):
@@ -210,15 +222,18 @@ def test_drift_warning_preserves_current_scan_lineage_but_cannot_learn_long_memo
 def test_lidar_rolling_window_recall_free_space_and_continuity():
     config = _config()
     model = ShadowWorldModel(config)
-    last_ns, sequence, initial = _confirmed_wall(model, config, point=(2.35, 0.05))
-    outside = _tick(model, last_ns + 20_000_000, x=-0.2)
+    resolution, radius = config.local_costmap_resolution_m, config.local_costmap_radius_m
+    wall = (radius - 1.5 * resolution, .5 * resolution)
+    last_ns, sequence, initial = _confirmed_wall(model, config, point=wall)
+    outside = _tick(model, last_ns + 20_000_000, x=-2 * resolution)
     assert outside.local_costmap.occupied_cells == ()
     assert outside.local_costmap.revision > initial.local_costmap.revision
     recalled = _tick(model, last_ns + 40_000_000)
     assert recalled.local_costmap.occupied_cells == initial.local_costmap.occupied_cells
     assert recalled.local_costmap.revision > outside.local_costmap.revision
     now = last_ns + 60_000_000
-    cleared = _tick(model, now, _scan(sequence + 1, now, ((2.45, 0.05),)))
+    cleared = _tick(model, now, _scan(sequence + 1, now,
+        ((radius - .5 * resolution, .5 * resolution),)))
     assert initial.local_costmap.occupied_cells[0] not in cleared.local_costmap.occupied_cells
     # A pose discontinuity is an immediate reset, even with no new sensor data.
     reset = _tick(model, now + 20_000_000, x=1.0)
@@ -236,8 +251,9 @@ def test_lidar_rolling_window_recall_free_space_and_continuity():
 def test_lidar_newer_free_observation_survives_other_rays_until_a_new_hit(free_scan_count):
     config = _config()
     model = ShadowWorldModel(config)
-    now, sequence, initial = _confirmed_wall(model, config, point=(0.35, 0.05))
-    blocked_key = (3, 0)
+    point = (0.35, 0.05)
+    now, sequence, initial = _confirmed_wall(model, config, point=point)
+    blocked_key = _grid_key(config, point)
 
     def occupied(result):
         return {(cell.grid_x, cell.grid_y) for cell in result.local_costmap.occupied_cells}
@@ -246,7 +262,7 @@ def test_lidar_newer_free_observation_survives_other_rays_until_a_new_hit(free_s
     for _ in range(free_scan_count):
         now += 20_000_000
         sequence += 1
-        cleared = _tick(model, now, _scan(sequence, now, ((2.45, 0.05),)))
+        cleared = _tick(model, now, _scan(sequence, now, (_free_ray_beyond(config, point),)))
         assert blocked_key not in occupied(cleared)
 
     restored = ShadowWorldModel(config)
@@ -267,7 +283,8 @@ def test_lidar_newer_free_observation_survives_other_rays_until_a_new_hit(free_s
 
 
 def test_lidar_trusted_free_ray_clears_dynamic_masked_temporal_residue():
-    model = ShadowWorldModel(_config())
+    config = _config()
+    model = ShadowWorldModel(config)
     start = 1_000_000_000
     for sequence in range(1, 9):
         now = start + sequence * 20_000_000
@@ -277,14 +294,14 @@ def test_lidar_trusted_free_ray_clears_dynamic_masked_temporal_residue():
             confidence=1.0,
         )
         result = _tick(model, now, _scan(sequence, now, ((0.35, 0.05),)) + (moving_obstacle,))
-    blocked_key = (3, 0)
+    blocked_key = _grid_key(config, (0.35, 0.05))
 
     def occupied(result):
         return {(cell.grid_x, cell.grid_y) for cell in result.local_costmap.occupied_cells}
 
     assert blocked_key in occupied(result)
     now += 20_000_000
-    cleared = _tick(model, now, _scan(9, now, ((2.45, 0.05),)))
+    cleared = _tick(model, now, _scan(9, now, (_free_ray_beyond(config, (0.35, 0.05)),)))
     assert blocked_key not in occupied(cleared)
     now += 20_000_000
     unrelated = _tick(model, now, _scan(10, now, ((0.05, 2.45),)))
@@ -305,13 +322,14 @@ def test_lidar_uncertain_free_ray_does_not_retire_existing_occupancy():
     now, sequence, _ = _confirmed_wall(model, config, point=(0.35, 0.05))
     now += 20_000_000
     result = _tick(
-        model, now, _scan(sequence + 1, now, ((2.45, 0.05),)),
+        model, now, _scan(sequence + 1, now, (_free_ray_beyond(config, (0.35, 0.05)),)),
         quality=healthy_localization(heading=QualityState.DEGRADED),
     )
-    assert (3, 0) in {(cell.grid_x, cell.grid_y) for cell in result.local_costmap.occupied_cells}
+    blocked_key = _grid_key(config, (0.35, 0.05))
+    assert blocked_key in {(cell.grid_x, cell.grid_y) for cell in result.local_costmap.occupied_cells}
     now += 20_000_000
     result = _tick(model, now, _scan(sequence + 2, now, ((0.05, 2.45),)))
-    assert (3, 0) in {(cell.grid_x, cell.grid_y) for cell in result.local_costmap.occupied_cells}
+    assert blocked_key in {(cell.grid_x, cell.grid_y) for cell in result.local_costmap.occupied_cells}
 
 
 def test_lidar_checkpoint_restore_preserves_cache_and_future_invalidation(monkeypatch):

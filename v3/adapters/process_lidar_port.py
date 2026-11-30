@@ -636,6 +636,8 @@ def _lidar_owner_process_main(
         if raw_queue is None or raw is None:
             return
         if capture_map_hz:
+            if raw.summary.get('measurement_timing_valid',True) is False:
+                return
             if compact is None or compact[7].get("local_geometry_pending", False):
                 return
             measured = raw.measurement_monotonic_ns

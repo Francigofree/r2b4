@@ -1,4 +1,4 @@
-"""Canonical drive settings and offline CONFIG transaction; no device I/O.
+"""Canonical drive settings and bounded CONFIG transaction; no device I/O.
 
 CONTROL_MODEL is deliberately distinct from a motor-enabled endpoint. This
 module is not a production actuator adapter or an alternate command ingress.
@@ -23,7 +23,7 @@ _ACK = struct.Struct('<QQQIIIIIIQBBBB')
 
 @dataclass(frozen=True, slots=True)
 class PicoTiming:
-    """Offline engineering policy, not active robot config or HIL evidence."""
+    """MCU timing policy; software defaults do not establish physical bounds."""
     maximum_lease_us: int = 100_000
     maximum_sample_gap_us: int = 3_000
     missing_edge_us: int = 150_000
@@ -124,7 +124,7 @@ class AppliedConfig:
 
 
 class ConfigTransfer:
-    """One bounded, sequential CONFIG transaction against the offline model.
+    """One bounded, sequential CONFIG transaction.
 
     A caller sends exactly one request, validates its ACK, then asks for the
     next. There is no retry, reconnection, queue, ARM or device ownership here.

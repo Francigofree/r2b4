@@ -106,19 +106,45 @@ def test_turning_offset_body_checks_opposite_corner_and_all_exposed_faces(left, 
 
 def test_generated_nav2_polygon_uses_same_body_and_safety_padding(tmp_path):
     import json
+    import math
     from tools.nav2_planner import _write_geometry
     control = resolved_config().runtime.composition.live_control.control
     path = tmp_path/'geometry.yaml'
     _write_geometry({'geometry': path, 'bt': tmp_path/'tree.xml'}, control)
     generated = path.read_text()
+    navigation = control.navigation
+    rear = navigation.footprint_center_x_m - navigation.footprint_length_m / 2
+    front = navigation.footprint_center_x_m + navigation.footprint_length_m / 2
+    right, left = -navigation.footprint_width_m / 2, navigation.footprint_width_m / 2
+    clearance = max(navigation.footprint_safety_margin_m, control.lidar_safety.minimum_clearance_m)
+    corners = ((rear, right), (front, right), (front, left), (rear, left))
+    shapes = []
     for name in ('global_costmap', 'local_costmap'):
         block = generated.split(name+':\n  '+name+':\n')[1].split('\ncontroller_server:')[0]
         footprint = next(line.split(': ', 1)[1] for line in block.splitlines()
                          if line.strip().startswith('footprint:'))
         points = json.loads(json.loads(footprint))
-        assert [p[0] for p in points] == pytest.approx([-.1, .26, .26, -.1])
-        assert [p[1] for p in points] == pytest.approx([-.18, -.18, .18, .18])
         padding = float(next(line.split(': ', 1)[1] for line in block.splitlines()
                              if line.strip().startswith('footprint_padding:')))
-        assert padding >= control.lidar_safety.minimum_clearance_m
+        assert len(points) >= 3 and padding >= 0
+        assert all(math.isfinite(value) for point in points for value in point)
+        # Check the effective physical envelope, independent of vertex count,
+        # ordering, or whether the generator puts margin in the polygon/padding.
+        assert (min(p[0] for p in points)-padding, max(p[0] for p in points)+padding,
+                min(p[1] for p in points)-padding, max(p[1] for p in points)+padding) == pytest.approx(
+                    (rear-clearance, front+clearance, right-clearance, left+clearance))
+        edges = tuple(zip(points, points[1:] + points[:1]))
+        area = sum(p[0]*q[1]-q[0]*p[1] for p, q in edges)
+        assert abs(area) > 0
+        orientation = 1 if area > 0 else -1
+        for p, q in edges:
+            dx, dy = q[0]-p[0], q[1]-p[1]
+            length = math.hypot(dx, dy)
+            assert length > 0
+            nx, ny = orientation*dy/length, -orientation*dx/length
+            supplied = nx*p[0]+ny*p[1]+padding
+            required = max(nx*x+ny*y for x, y in corners)+clearance
+            assert supplied >= required-1e-12
+        shapes.append((points, padding))
         assert 'robot_radius' not in block
+    assert shapes[0] == shapes[1]

@@ -129,7 +129,7 @@ class PicoEncoderSource(NativeEncoderSource):
             return LiveDeviceSnapshot(context, DeviceHealth(self.device_id,
                 DeviceHealthState.DEGRADED, 'PICO_BASELINE_UNAVAILABLE'))
         now = context.monotonic_ns
-        if (not f.flags & HEALTHY or not 0 <= o.earliest_capture_ns <= o.latest_capture_ns <= o.receipt_ns <= now
+        if (not f.flags & HEALTHY or not 0 <= o.earliest_capture_ns <= o.latest_capture_ns <= o.receipt_ns
                 or now-o.earliest_capture_ns > c.maximum_age_ns
                 or o.latest_capture_ns-o.earliest_capture_ns > c.maximum_uncertainty_ns):
             self._latest = None
@@ -149,6 +149,11 @@ class PicoEncoderSource(NativeEncoderSource):
                 if o != self._previous_observation:
                     self._error = 'PICO_DUPLICATE_MEASUREMENT_CHANGED'
                     raise ProtocolFault(self._error)
+                if self._latest is not previous:
+                    # A published loss already revoked this cached evidence.
+                    # Only a genuinely new acquisition can restore readiness.
+                    return LiveDeviceSnapshot(context, DeviceHealth(self.device_id,
+                        DeviceHealthState.DEGRADED, 'PICO_MEASUREMENT_NOT_NEW'))
                 self._latest = previous
                 return LiveDeviceSnapshot(context, DeviceHealth(self.device_id, DeviceHealthState.OK),
                     (self._sample(previous),))
@@ -167,6 +172,26 @@ class PicoEncoderSource(NativeEncoderSource):
             bool(f.flags & LEFT_VELOCITY), bool(f.flags & RIGHT_VELOCITY), f.applied_sequence,
             f.left_output_ppm, f.right_output_ppm, f.output_applied_us, f.state, f.fault,
             o.config_confirmed, o.post_commit_baseline)
+        if o.receipt_ns > now:
+            # The USB owner can publish between the tick stamp and this cache
+            # read. Close only evidence already known at the tick boundary;
+            # preserve the old acquisition rather than inventing a loss/reset.
+            # Validate the new sample first, and never hide a revoked epoch,
+            # new fault or lost CONFIG/baseline behind the earlier authority.
+            if (previous is not None and self._latest is previous
+                    and 0 <= now-previous.earliest_capture_ns <= c.maximum_age_ns
+                    and previous.receipt_ns <= now
+                    and m.arm_epoch == previous.arm_epoch
+                    and (not m.fault or m.fault == previous.fault)
+                    and (m.config_confirmed or not previous.config_confirmed)
+                    and (m.post_commit_baseline or not previous.post_commit_baseline)
+                    and not (m.state == 0 and previous.state in (1, 2))):
+                self._latest = previous
+                return LiveDeviceSnapshot(context, DeviceHealth(self.device_id, DeviceHealthState.OK),
+                    (self._sample(previous),))
+            self._latest = None
+            return LiveDeviceSnapshot(context, DeviceHealth(self.device_id,
+                DeviceHealthState.DEGRADED, 'PICO_FEEDBACK_PENDING'))
         self._latest = self._previous = m
         self._previous_observation = o
         self._error = None

@@ -34,8 +34,8 @@ X4 egységet jelenti; a resolver nem osztja újra néggyel. Az encoder history
 2048 él, a velocity-fit minimuma 16 count; a fizikai 40–160 ms ablak megmaradt.
 Az X1-specifikus debounce/guard/iránymegerősítő policy megszűnt; X1 live módot
 a resolver elutasít. Régi capture replayje a rögzített méter/countot őrzi.
-Pico-motor-provider még nincs bekötve; az új [mérőfirmware és build](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#22-első-megvalósítási-mérföldkő--x4-és-pico-alapok)
-motor-output nélkül készült, a live motorút egyelőre a fenti RP1 baseline.
+Az aktív motorút továbbra is a fenti RP1 baseline. A Pico-provider szoftveres
+bekötése elkészült; kiválasztása az alábbi explicit konfigurációt igényli.
 
 A 2026-11-30-i [bináris Pico mérőút](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#23-bináris-pico-mérőút-és-szinkron-gray-monitor)
 a feloldott encoder-konfiguráció SHA256-ját és picométer/count skáláját is
@@ -43,12 +43,63 @@ publikálja. A két counter mellé szinkron PIO Gray-monitor került. Ez tovább
 is motorletiltott firmware. A [teljes drive CONFIG](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#235-atomi-teljes-config-és-natív-controlmodell--2026-11-30)
 már natívan tesztelt, explicit `--drive-revision` mellett generálható a négy
 görbével, PI-vel, hardverparaméterekkel és offline MCU-időpolicyval. Atomi
-revision/CRC/hossz ACK tartozik hozzá. A motorletiltott USB/control-képbe már
-be van kötve; a production provider még hátravan. A
-[typed servo-output](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#237-typed-servo-cél-eredeti-authority-és-teljes-v3-replay--2026-11-30)
-egyelőre explicit offline composition-opció. A resolver nem fogad
-`layers.servo_control` kapcsolót, a GPIO physical composition configja
-elutasítja a servo módot. Új aktív configfájl vagy implicit backend-váltás nincs.
+revision/CRC/hossz ACK tartozik hozzá. A
+[P3-integráció](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#238-p3-szoftveres-integráció-typed-mcu-feedback-és-egyetlen-usb-owner--2026-11-30)
+a production compositionben is együtt választja a typed encoderforrást és
+servo-kimenetet; a motorletiltott próbakép mellett külön motoros build-target van.
+A firmware lefordítása és a config feloldása offline művelet; ezek nem jelentenek
+fizikai elfogadást vagy eszközindítási engedélyt.
+
+## Explicit Pico-provider
+
+A [resolver](../v3/config.py) a négy canonical fájlból építi a
+[PicoDriveConfig](../v3/pico_config.py) értéket. A választás összetartozó:
+
+- `hardver.json`: `drive={"provider":"pico2w","port":"/dev/serial/by-id/…","board_id_hex":"…"}`.
+  A port egyetlen tényleges stabil eszköznév, a board ID 16 kisbetűs hex karakter.
+  Az encoder GPIO-k GP0/1 és GP2/3, a motorbemenetek GP4/5 és GP6/7.
+- `vezerles.json`: `motor.pwm_backend="pico2w"`, továbbá `drive.provider="pico2w"`,
+  teljes typed `drive.timing` ([PicoTiming](../v3/adapters/pico_drive_config.py)),
+  `config_revision`, `maximum_feedback_age_ns`, `ready_timeout_s`,
+  `stop_timeout_s`, `poll_interval_s`. A timing, PI és kalibráció a generált
+  firmware-CONFIG-ban ugyanebből a feloldott konfigurációból származik.
+- A resolver ebből származtatja az MCU-feedbacket kötelezővé tevő L11 servo módot.
+  Önálló `layers.servo_control` kapcsoló nincs. Féloldalas provider-választás,
+  téves pin vagy a GPIO-writer és servo párosítása startup előtt hibát ad.
+
+A bounded és resident composition ugyanazt a `PicoDriveProcess` objektumot kéri
+encoderforrásként és final writerként. Nincs második USB- vagy GPIO-owner.
+Boot/config/arm-epoch egyezés és friss, lezárt feedback nélkül nincs ARM/GOAL.
+A konfigurációban megadott eszközazonosítókat fizikai ellenőrzés nélkül nem
+helyettesítjük kitalált névvel; az aktív négy configfájl nem váltott Pico módra.
+
+## Explicit SLAMTEC LiDAR-provider
+
+A [LiDAR-driver](../v3/adapters/slamtec_lidar.py) az SDK
+[rögzített forrását és egyetlen szűk adaptációját](../native/rplidar_sdk/UPSTREAM)
+használja. Offline build és helyi telepítés, már letöltött SDK-fából:
+
+```bash
+cmake -S native/rplidar_sdk -B tmp/EGYEDI_LIDAR_BUILD \
+  -DSLAMTEC_SDK_DIR=/abs/rplidar_sdk-99478e5fb90de3b4a6db0080acacd373f8b36869 \
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build tmp/EGYEDI_LIDAR_BUILD -j2
+cmake --install tmp/EGYEDI_LIDAR_BUILD --prefix "$PWD/runtime/deps/slamtec"
+```
+
+A CMake ellenőrzi a forrás- és adaptációs hasheket; nincs automatikus letöltés.
+A kiválasztás a `vezerles.json` `lidar_driver` részében
+`provider="slamtec_sdk"`, `sdk_library_path="runtime/deps/slamtec/libr2b4_slamtec.so"`,
+`scan_mode="Standard"`; a relatív library path a projekt gyökeréhez képest értendő.
+A `hardver.json` `lidar.port` egy tényleges `/dev/serial/by-id/…` név,
+`baudrate=460800`. Hibánál nincs driver- vagy eszközkereső fallback.
+A régi konfiguráció explicit providermezők nélkül `python_standard` értéket
+jelent; ehhez az SDK-library path `null`. Az aktív config ezt őrzi.
+
+A pinnelt SDK C1 Standard időbélyege hostbecslés; a USB-késés igazolt felső
+korlátja ismeretlen. Az új driver ezt `measurement_timing_valid=false`
+állapottal adja tovább: raw capture készülhet, pozitív safety authority,
+matcher-, SLAM- vagy map-evidence nem. Az idő/fedettség P5 kapuja nyitott.
 
 ## Fizikai referencia
 

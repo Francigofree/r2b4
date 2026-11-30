@@ -253,3 +253,130 @@ def test_typed_mcu_measurement_rejects_wire_overflow_and_inconsistent_metadata(c
     m = read(src).samples[0].mcu_wheel
     with pytest.raises(ContractValidationError):
         replace(m, **change)
+
+
+def test_receipt_after_tick_uses_only_original_known_sample_then_admits_the_new_measurement():
+    src, cache = source()
+    reader = NativeLiveInputReader((src,))
+    admission = InputAdmission(AdmissionConfig(100_000_000, 0))
+    first = admission(acquire(reader.read(TickContext(0, 1_002_000_000))))
+    known = first.accepted[0]
+    # The mailbox changes after the tick stamp but before the source reads it.
+    cache[0] = replace(feedback(1), receipt_ns=1_022_000_001)
+    early_raw = reader.read(TickContext(1, 1_022_000_000))
+    assert early_raw.device_health[0].state is DeviceHealthState.OK
+    sample = early_raw.samples[0]
+    assert sample.sequence == known.source_sequence
+    assert sample.captured_monotonic_ns == known.captured_monotonic_ns
+    assert sample.mcu_wheel == known.mcu_wheel
+    early = admission(acquire(early_raw))
+    assert not early.accepted and early.rejected[0].reason.value == 'DUPLICATE'
+    assert not early.degraded_sources
+    assert src.integrity_snapshot().source_sequence == known.source_sequence
+    later = admission(acquire(reader.read(TickContext(2, 1_022_000_002))))
+    assert not later.rejected and len(later.accepted) == 1
+    new = later.accepted[0]
+    assert new.source_sequence == 2 and new.mcu_wheel.receipt_ns == 1_022_000_001
+    assert new.mcu_wheel.capture_us == 1_020_000
+    assert new.captured_monotonic_ns == cache[0].earliest_capture_ns
+
+
+@pytest.mark.parametrize('previous', (False, True))
+def test_future_receipt_without_fresh_known_sample_waits_instead_of_synthesizing_zero(previous):
+    src, cache = source()
+    if previous:
+        read(src)
+    now = 1_122_000_000 if previous else 1_002_000_000
+    cache[0] = replace(feedback(6 if previous else 0), receipt_ns=now+1)
+    pending = read(src, 1, now)
+    assert pending.samples == () and pending.health.state is DeviceHealthState.DEGRADED
+    assert pending.health.reason == 'PICO_FEEDBACK_PENDING'
+    assert src.integrity_snapshot() is None
+    ready = read(src, 2, now+2)
+    assert len(ready.samples) == 1
+    assert ready.samples[0].captured_monotonic_ns == cache[0].earliest_capture_ns
+    assert ready.samples[0].mcu_wheel.capture_us == cache[0].feedback.capture_us
+
+
+@pytest.mark.parametrize('bad', ('boot','config','overspeed','unhealthy','window','epoch','fault','config_revoked','baseline_revoked'))
+def test_new_restrictive_or_invalid_future_feedback_cannot_hide_behind_known_sample(bad):
+    src, cache = source()
+    known = read(src).samples[0].mcu_wheel
+    o = replace(feedback(1), receipt_ns=1_022_000_001)
+    f = o.feedback
+    if bad == 'boot': f = replace(f, boot_id=f.boot_id+1)
+    elif bad == 'config': f = replace(f, config_crc32=f.config_crc32+1)
+    elif bad == 'overspeed': f = replace(f, left_speed_um_s=1_500_001)
+    elif bad == 'unhealthy': f = replace(f, flags=GRAY_MONITOR)
+    elif bad == 'window': f = replace(f, left_window_start_us=f.capture_us+1)
+    elif bad == 'epoch': f = replace(f, arm_epoch=f.arm_epoch+1)
+    elif bad == 'fault': f = replace(f, state=3, fault=2)
+    elif bad == 'config_revoked': o = replace(o, config_confirmed=False, post_commit_baseline=False)
+    else: o = replace(o, post_commit_baseline=False)
+    cache[0] = replace(o, feedback=f)
+    if bad in {'boot','config','overspeed','window'}:
+        with pytest.raises((ProtocolFault, ContractValidationError)):
+            read(src, 1)
+    else:
+        result = read(src, 1)
+        assert result.samples == () and result.health.state is DeviceHealthState.DEGRADED
+    assert src._previous == known  # The invalid/new permission never rewrites history.
+
+
+def test_future_active_feedback_preserves_known_armed_zero_authority_without_count_loss():
+    src, cache = source(feedback(state=1))
+    known = read(src).samples[0].mcu_wheel
+    cache[0] = replace(feedback(1,state=2), receipt_ns=1_022_000_001)
+    pending = read(src,1)
+    assert pending.health.state is DeviceHealthState.OK
+    assert pending.samples[0].mcu_wheel == known
+    ready = read(src,2,1_022_000_002)
+    assert ready.samples[0].mcu_wheel.state == 2
+
+
+@pytest.mark.parametrize('bad', ('missing','unhealthy'))
+def test_future_receipt_cannot_revive_cached_authority_after_an_explicit_outage(bad):
+    src, cache = source()
+    known = read(src).samples[0].mcu_wheel
+    cache[0] = None if bad == 'missing' else feedback(1,flags=GRAY_MONITOR)
+    outage = read(src,1)
+    assert outage.health.state is DeviceHealthState.DEGRADED and not outage.samples
+    cache[0] = replace(feedback(2),receipt_ns=1_042_000_001)
+    pending = read(src,2)
+    assert pending.health.state is DeviceHealthState.DEGRADED and not pending.samples
+    assert src._previous == known and src.integrity_snapshot() is None
+    ready = read(src,3,1_042_000_002)
+    assert ready.health.state is DeviceHealthState.OK
+    assert ready.samples[0].mcu_wheel.capture_us == 1_040_000
+
+
+@pytest.mark.parametrize('bad', ('missing','unhealthy','metadata'))
+def test_known_duplicate_cannot_restore_revoked_cache_until_genuine_new_acquisition(bad):
+    src, cache = source()
+    known_observation = cache[0]
+    reader = NativeLiveInputReader((src,))
+    admission = InputAdmission(AdmissionConfig(100_000_000, 0))
+    first = admission(acquire(reader.read(TickContext(0,1_002_000_000))))
+    known = first.accepted[0].mcu_wheel
+    if bad == 'missing': cache[0] = None
+    elif bad == 'unhealthy': cache[0] = feedback(1,flags=GRAY_MONITOR)
+    else: cache[0] = feedback(1,measurement_metadata=False)
+    outage = reader.read(TickContext(1,1_022_000_000))
+    assert not outage.samples and outage.device_health[0].state is DeviceHealthState.DEGRADED
+    assert not admission(acquire(outage)).accepted
+    cache[0] = known_observation
+    for tick in (2,3):
+        repeated = reader.read(TickContext(tick,1_022_000_000+tick))
+        assert not repeated.samples
+        assert repeated.device_health[0].state is DeviceHealthState.DEGRADED
+        assert repeated.device_health[0].reason == 'PICO_MEASUREMENT_NOT_NEW'
+        rejected = admission(acquire(repeated))
+        assert not rejected.accepted and rejected.degraded_sources == (src.device_id,)
+        assert src.integrity_snapshot() is None
+        assert src._previous == known and src._latest is None
+    cache[0] = feedback(2)
+    restored = admission(acquire(reader.read(TickContext(4,1_042_000_000))))
+    assert not restored.rejected and not restored.degraded_sources
+    assert restored.accepted[0].source_sequence == 3
+    assert restored.accepted[0].mcu_wheel.capture_us == 1_040_000
+    assert src.integrity_snapshot().source_sequence == 3
