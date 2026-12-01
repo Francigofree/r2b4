@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
+from dataclasses import dataclass
 import json
 import math
 import os
@@ -20,6 +21,46 @@ from v3.nav2_diagnostics import NAV2_SAMPLE_PERIOD_NS, Nav2Diagnostics, Nav2Stat
 
 _REQUEST_IDENTITY = ("mission_id", "goal_id", "odom_generation", "mode", "goal",
                      "goal_tolerance_m", "yaw_tolerance_rad", "max_v_mps", "max_omega_rad_s")
+
+
+@dataclass
+class NavigationSensorHold:
+    """Bounded cancellation of an action whose physical sensors went stale.
+
+    This retains only the same mission's goal. It never retries a failed action,
+    renews a velocity, or survives a changed request identity. A new action needs
+    completed cancellation and post-hold physical evidence plus a live heartbeat.
+    """
+    episodes: int = 0
+    barrier_ns: int = 0
+    deadline_ns: int = 0
+    active: bool = False
+    exhausted: bool = False
+    resumes: int = 0
+
+    def begin(self, now_ns):
+        if self.active or self.exhausted:
+            return
+        self.episodes += 1
+        self.barrier_ns = now_ns
+        self.deadline_ns = now_ns + 3_000_000_000
+        self.active = True
+        self.exhausted = self.episodes > 3
+
+    def revalidate(self, now_ns, heartbeat_ns, sensors, *, fresh, action_pending):
+        if not self.active or self.exhausted:
+            return
+        if now_ns >= self.deadline_ns:
+            self.exhausted = True
+        elif (fresh and not action_pending and self.barrier_ns < heartbeat_ns <= now_ns
+                and all(self.barrier_ns < stamp <= now_ns for stamp in sensors)):
+            self.active = False
+            self.resumes += 1
+
+    def snapshot(self):
+        return dict(episodes=self.episodes, barrier_ns=self.barrier_ns,
+            deadline_ns=self.deadline_ns, active=self.active,
+            exhausted=self.exhausted, resumes=self.resumes)
 
 
 def velocity_request(history, current, produced_ns):
@@ -217,6 +258,7 @@ def run(args):
     navigation_remaining = None
     cancelling, cancel_started_ns, accepted_ns, settle_until_ns = False, 0, 0, 0
     terminal_status = None
+    sensor_hold = NavigationSensorHold()
     selected_goal = None
     frontier_goal = None
     action_kind, recovery_cancel = "NAVIGATE", False
@@ -610,6 +652,7 @@ def run(args):
                         cruise.stop()
                         recovery.reset()
                         current, selected_goal, terminal_status, frontier_goal = None, None, None, None
+                        sensor_hold = NavigationSensorHold()
                         request_history.clear()
                     continue
                 if packet["source_ns"] <= latest_source_ns:
@@ -626,6 +669,7 @@ def run(args):
                     recovery.reset()
                     recovery_cancel = False
                     selected_goal, terminal_status, frontier_goal = None, None, None
+                    sensor_hold = NavigationSensorHold()
                 current = packet, address
                 request_history.append(current)
                 if packet["mode"] == "EXPLORE":
@@ -643,7 +687,20 @@ def run(args):
                 recovery.reset()
                 recovery_cancel = False
                 current, selected_goal, terminal_status, frontier_goal = None, None, None, None
+                sensor_hold = NavigationSensorHold()
                 request_history.clear()
+            sensors_fresh = all(0 < stamp <= now and now-stamp <= SENSOR_MAX_AGE_NS
+                for stamp in (scan_ns, odom_ns, tf_ns))
+            if (current is not None and current[0]["mode"] == "NAVIGATE"
+                    and terminal_status is None and not sensor_hold.active
+                    and not cancelling and (sending is not None or handle is not None)
+                    and not (result_future is not None and result_future.done())
+                    and not sensors_fresh):
+                # Cancel before the native controller aborts on a missing scan
+                # or TF. Retain the goal, never a cached controller command.
+                sensor_hold.begin(now)
+                reply("STALE")
+                begin_cancel(now)
             if (current is not None and current[0]["mode"] == "EXPLORE"
                     and cruise.phase == "FRONTIER" and frontier.complete):
                 # A completed map is normal: frontier discovery gives way to
@@ -792,7 +849,14 @@ def run(args):
                     parameter_future = edge_call("parameter_request", goal_parameters.call_async, parameters)
             fresh = (map_valid and 0 <= now-map_received_ns <= 6_000_000_000
                 and 0 <= now-map_stamp_ns <= 6_000_000_000
-                and all(0 < stamp <= now and now-stamp <= SENSOR_MAX_AGE_NS for stamp in (scan_ns, odom_ns, tf_ns)))
+                and sensors_fresh)
+            if current is not None and sensor_hold.active:
+                sensor_hold.revalidate(now, current[0]["source_ns"], (scan_ns, odom_ns, tf_ns),
+                    fresh=fresh, action_pending=(cancelling or sending is not None or handle is not None))
+                if sensor_hold.exhausted:
+                    terminal_status = "FAILED"
+                elif sensor_hold.active:
+                    fresh = False
             if (current is not None and handle is not None and not cancelling
                     and action_kind != "NAVIGATE" and now-accepted_ns > 8_000_000_000):
                 recovery.event(now, "native_action_deadline", action_kind=action_kind)
@@ -953,6 +1017,7 @@ def run(args):
                     edge_calls=edge_timing, status_writer=status_writer.snapshot())
                 state.update(**cruise.snapshot())
                 state["rc_recovery"] = recovery.snapshot()
+                state["sensor_hold"] = sensor_hold.snapshot()
                 state["action_kind"] = action_kind
                 state["goal_checker_tolerances"] = applied_tolerances
                 state["nav2_observation"] = edge_call("observation", diagnostics.snapshot, now,

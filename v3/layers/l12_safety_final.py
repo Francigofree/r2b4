@@ -230,6 +230,11 @@ class FinalSafetyGate:
         servo = request.wheel_servo
         left = request.left_normalized if servo is None else servo.left_mps
         right = request.right_normalized if servo is None else servo.right_mps
+        if servo is not None and servo.arm_zero and wheel_setpoint is not None:
+            # ARM prepares this exact upstream motion request. Its temporary
+            # zero output must not bypass the sensors that would forbid that
+            # motion, repeatedly clear STOP, and consume the remaining lease.
+            left, right = wheel_setpoint.left_mps, wheel_setpoint.right_mps
         epsilon = 0.0 if servo is not None else (config.movement_epsilon if config else 0.0)
         if config is None or (abs(left) <= epsilon and abs(right) <= epsilon):
             return None
@@ -272,7 +277,7 @@ class FinalSafetyGate:
             elif age_ns > config.maximum_sample_age_ns:
                 return SafetyDecision.STOP, "LIDAR_SAFETY_STALE"
             if servo is not None:
-                left_motion, right_motion = servo.left_mps, servo.right_mps
+                left_motion, right_motion = left, right
                 if wheel_setpoint is not None and (wheel_setpoint.context != context
                         or (wheel_setpoint.left_mps, wheel_setpoint.right_mps) != (left_motion, right_motion)):
                     raise ValueError("servo and wheel context mismatch")

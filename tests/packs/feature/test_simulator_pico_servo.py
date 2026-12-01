@@ -119,3 +119,34 @@ def test_lidar_delay_retains_original_directional_time_and_cannot_refresh_motion
         assert initial is not None
     finally:
         control.close()
+
+
+def test_pico_lidar_dropout_holds_arm_until_safe_and_resumes_only_with_fresh_evidence(tmp_path):
+    records = []
+    p, sink, control, cfg = plant(tmp_path, observe=lambda record, raw: records.append(record))
+    capture = CaptureSink('pico-lidar-hold', configuration={'production_control': cfg})
+    before = after = None
+    try:
+        for tick in range(145):
+            p.faults = {'lidar_drop'} if 35 <= tick < 95 else set()
+            p.client.publish_teleop('sim.teleop', v_mps=.2, omega_rad_s=0.,
+                max_v_mps=.3, max_omega_rad_s=1., ttl_ns=200_000_000)
+            result = p.step(active=True)
+            assert result.trace.fault_layer is None
+            assert sink.owner.session.device_fault in (0, 1)
+            if tick == 34:
+                before = p.x
+            if 55 <= tick < 95:
+                assert not result.final_actuation.enabled
+                assert sink.applied_output == (0., 0.)
+                assert sink.owner.session.state == 3
+            if tick == 95:
+                after = p.x
+            capture.write(records[-1])
+        assert before > .02 and p.x - after > .04
+    finally:
+        control.close()
+        sink.close()
+    path = capture.finalize('PASS', tmp_path / 'dropout.json')
+    replay = replay_capture(path, project_root=ROOT)
+    assert replay['status'] == 'MATCH', replay['diagnostics']
