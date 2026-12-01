@@ -60,6 +60,10 @@ def measure_lidar(resolved, *, port: str, library_path: str, duration_s: float,
         "loss_accounting": "SDK_INTERNAL_LOSS_UNOBSERVABLE",
         "scan_count": 0, "valid_return_scan_count": 0, "imu_sample_count": 0,
         "operator_stopped": False, "errors": [], "max_receipt_gap_ns": 0,
+        "poll_count": 0, "max_poll_duration_ns": 0,
+        "last_poll_duration_ns": None, "last_poll_returned_scan": None,
+        "last_scan_observation_gap_ns": None,
+        "stream_stale_limit_ns": int(config.driver.stale_timeout_s * 1e9),
         "last_sectors": {}, "last_imu": None,
     }
     hub = ObservationHub()
@@ -113,8 +117,14 @@ def measure_lidar(resolved, *, port: str, library_path: str, duration_s: float,
             if stop_requested():
                 report["operator_stopped"] = True
                 break
+            poll_started_ns = time.monotonic_ns()
             native = connection.poll(timeout_ms=20)
             now = time.monotonic_ns()
+            report["poll_count"] += 1
+            report["last_poll_duration_ns"] = now - poll_started_ns
+            report["max_poll_duration_ns"] = max(report["max_poll_duration_ns"], now - poll_started_ns)
+            report["last_poll_returned_scan"] = native is not None
+            report["last_scan_observation_gap_ns"] = now - last_scan_poll_ns
             if now - last_scan_poll_ns > int((config.driver.stale_timeout_s
                     if report["scan_count"] else config.driver.startup_grace_s) * 1e9):
                 raise RuntimeError("SDK scan stream/poll stalled; no automatic reconnect")

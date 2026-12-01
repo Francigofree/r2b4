@@ -45,6 +45,18 @@ def test_strict_provider_closes_one_geometry_servo_and_config_snapshot():
     assert resolved_config().runtime.composition.live_control.control.servo_control is None
 
 
+@pytest.mark.parametrize('tick_ns', (10_000_000,20_000_000,40_000_000))
+def test_pico_lease_reserve_uses_the_resolved_control_cadence(tick_ns):
+    from v3.adapters.pico_drive import CLOCK_MAXIMUM_UNCERTAINTY_NS, DEADLINE_REACTION_GUARD_US
+    h,p,s,c=pico_documents()
+    c['runtime']['tick_period_ns']=tick_ns
+    cfg=ConfigResolver.from_documents(h,p,s,c)
+    servo=cfg.runtime.composition.live_control.control.servo_control
+    assert cfg.runtime.tick_period_ns==tick_ns
+    assert servo.minimum_lease_ns==tick_ns+CLOCK_MAXIMUM_UNCERTAINTY_NS+DEADLINE_REACTION_GUARD_US*1000
+    assert servo.minimum_lease_ns<servo.maximum_lease_ns
+
+
 @pytest.mark.parametrize('bad',('missing_policy','missing_hardware','rp1_writer','other_encoder','port','board','pins','timing','extra'))
 def test_mixed_or_ambiguous_pico_config_rejected_before_any_device_open(bad):
     h,p,s,c=pico_documents()

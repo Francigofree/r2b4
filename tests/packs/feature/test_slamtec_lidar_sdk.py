@@ -314,8 +314,8 @@ def test_sensor_only_probe_real_sdk_raw_mcap_and_imu_without_actuators(sdk_libra
     assert verify(report["capture_path"])["status"] == "PASS"
 
 
-@pytest.mark.parametrize("problem", ("poll_error", "clock_backwards", "operator_stop", "imu_error", "close_error"))
-def test_sensor_probe_failure_closes_once_keeps_mcap_and_never_reconnects(sdk_library, tmp_path, problem):
+@pytest.mark.parametrize("problem", ("poll_error", "poll_stall", "clock_backwards", "operator_stop", "imu_error", "close_error"))
+def test_sensor_probe_failure_closes_once_keeps_mcap_and_never_reconnects(sdk_library, tmp_path, monkeypatch, problem):
     from rig import resolved_config
     from tools._lidar_sensor_measurement import measure_lidar
     from tools.mcap.verify import verify
@@ -323,12 +323,20 @@ def test_sensor_probe_failure_closes_once_keeps_mcap_and_never_reconnects(sdk_li
     fixture = sdk_library.fixture()
     fixture.feed(scan_bytes([(0, 1, 20), (90, 2, 20)]))
     first = fixture.poll(timeout_ms=200)
+    import time
+    original_clock = time.monotonic_ns
+    clock_offset = 0
+    monkeypatch.setattr(time, "monotonic_ns", lambda: original_clock() + clock_offset)
     class Connection:
         info = fixture.info
         polls = closes = 0
         def poll(self, **kwargs):
+            nonlocal clock_offset
             self.polls += 1
             if self.polls == 1: return first
+            if problem == "poll_stall":
+                clock_offset += 1_000_000_000
+                return None
             if problem == "clock_backwards":
                 return replace(first, first_sample_sdk_us=first.first_sample_sdk_us-1)
             raise OSError("fixture transport failed")
@@ -352,6 +360,12 @@ def test_sensor_probe_failure_closes_once_keeps_mcap_and_never_reconnects(sdk_li
     assert report["status"] == "FAIL"
     assert library.opens == connection.closes == 1
     assert connection.polls <= 2
+    if problem == "poll_stall":
+        assert report["poll_count"] == 2
+        assert report["last_poll_returned_scan"] is False
+        assert report["max_poll_duration_ns"] >= 1_000_000_000
+        assert report["last_scan_observation_gap_ns"] > report["stream_stale_limit_ns"]
+        assert any("stream/poll stalled" in error for error in report["errors"])
     if problem != "imu_error":
         assert report["scan_count"] == 1
         assert len(list(McapReader(report["capture_path"]).iter_json_messages(topics=[RAW_LIDAR_TOPIC]))) == 1

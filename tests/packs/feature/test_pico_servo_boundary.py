@@ -99,6 +99,23 @@ def test_short_original_authority_stops_before_next_tick_and_keeps_original_dead
         assert output.wheel_servo.valid_until_ns == w.motion_validity.valid_until_ns
 
 
+@pytest.mark.parametrize('bound', ('source','transition','maximum_lease'))
+def test_earliest_deadline_enforces_the_servo_reserve(bound):
+    config=resolved_config().runtime.composition.live_control.control
+    limit=23_200_000
+    maximum=limit if bound=='maximum_lease' else 100_000_000
+    # A configured minimum must fit the maximum lease. The equality case is
+    # exercised by source/transition; maximum lease remains strictly larger.
+    if bound=='maximum_lease':
+        with pytest.raises(ValueError,match='minimum lease'):
+            WheelServoConfig(config.operational_constraints.wheel_limits,maximum,minimum_lease_ns=limit)
+        return
+    servo=WheelServoController(WheelServoConfig(config.operational_constraints.wheel_limits,maximum,minimum_lease_ns=limit))
+    w=wheels(expiry=1_000_000_000+limit if bound=='source' else 1_180_000_000,
+        transition=1_000_000_000+limit if bound=='transition' else None)
+    assert request(servo,w).motion_revoked
+
+
 @pytest.mark.parametrize('kind',('request','final','disabled_final'))
 def test_servo_and_normalized_units_are_mutually_exclusive(servo,kind):
     out = request(servo,wheels())
