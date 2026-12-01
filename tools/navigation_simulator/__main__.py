@@ -36,6 +36,8 @@ def parser():
         child.add_argument("--ros-domain-id",type=int,default=75)
         child.add_argument("--output",type=Path)
         if name=="simulate":
+            child.add_argument("--drive-model",choices=("duty","pico"),default="duty",
+                help="virtual duty sink or native Pico firmware servo; neither opens devices")
             child.add_argument("--no-replay",action="store_true")
             child.add_argument("--save-map",action="store_true",help="serialize the owned SLAM map after virtual STOP")
             child.add_argument("--restore-map",type=Path,help="verified saved SLAM map prefix from a previous run")
@@ -163,6 +165,7 @@ def main(argv=None,*,project_root=None):
             else:
                 result=run(root,output/"run",scenario,domain=args.ros_domain_id,overlay=overlay,
                            replay=not getattr(args,"no_replay",False),
+                           drive_model=getattr(args,"drive_model",baseline.get('drive_model','duty') if baseline else 'duty'),
                            save_map=getattr(args,"save_map",False),
                            restore_map=args.restore_map.resolve() if getattr(args,"restore_map",None) else None,
                            initial_pose=getattr(args,"initial_pose",None),slam_mode=getattr(args,"slam_mode",None))

@@ -27,6 +27,8 @@ bool r2_encoder_update(r2_encoder *encoder, uint32_t raw, uint64_t now_us,
 typedef struct { double speed_mps, output; } r2_curve_point;
 typedef struct {
     size_t count;
+    /* Optional speed=0 first knot preserves a maintenance floor for positive
+     * targets. Exact zero target bypasses this curve and always disables PWM. */
     r2_curve_point points[R2B4_DRIVE_CURVE_POINTS];
 } r2_curve;
 typedef struct {

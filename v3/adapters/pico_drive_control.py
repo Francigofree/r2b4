@@ -370,7 +370,8 @@ class PicoControlSession(PicoProbeSession):
         if (ack.result or ack.request_kind != pending.frame.kind or ack.reserved
                 or ack.baseline_ready not in (0, 1) or not ack.arm_epoch
                 or ack.arm_epoch < self.epoch):
-            self._fail('control ACK rejected or invalid')
+            self._fail(f'control ACK rejected or invalid (result={ack.result}, '
+                       f'kind={ack.request_kind}, state={ack.state}, fault={ack.fault})')
         kind = pending.frame.kind
         if kind == Kind.CONFIG and self.transfer is not None and self.transfer.pending is not None:
             applied = self.transfer.accept(frame)

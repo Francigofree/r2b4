@@ -12,11 +12,13 @@ explicit provider. Ismeretlen időbizonytalanság esetén az új út fail-closed
 SDK-s, motor-/encoder-owner nélküli C1 + opcionális BNO055 kézi mérőmód.
 A minősített mérési időhöz kötött közös SE(2) deskew szoftveresen integrált;
 a BNO055 burst-időbizonyítéka és az L3 közös kerék–gyro időkapuja is integrált
-(23.12.); a fizikai időkorlát, teljes fúziós és P6 elfogadás még nyitott. Az aktív fizikai konfiguráció
+(23.12.). Az MCU velocity-ablakok konzervatív hostidő-határa és a meglévő
+szimulátor opcionális, közös C-magos Pico-sinkje is elkészült (23.13.);
+a fizikai időkorlát, teljes fúziós és P6 elfogadás még nyitott. Az aktív fizikai konfiguráció
 továbbra is RP1 és a korábbi Python LiDAR-driver. Az X1 portolása kikerült a tervből.
 A végrehajtási sorrend a 12., a LiDAR a 18., az elfogadás a 20., a konkrét
 megvalósítás/validáció és build a 22–23. fejezetben található; a legfrissebb
-P3 és szenzoros mérföldkő a 23.8–23.12. pont. Nincs új roadmap.
+P3 és szenzoros/szimulátoros mérföldkő a 23.8–23.13. pont. Nincs új roadmap.
 
 **Aktuális felhasználói engedély, 2026-12-01:** a visszakötött C1 és IMU élő
 működtetése a refaktorhoz engedélyezett; a motorok, encoderek és Pico 2 W
@@ -1561,3 +1563,123 @@ A sensor-only MCAP control tick nélkül nem replay-complete; az új fúziós
 replay szintetikus. Motor-/encoder-/Pico-device, firmware-feltöltés és fizikai
 robotmozgás nem történt. A négy aktív config változatlan, RP1/Python-driver
 baseline maradt; P2/P3 fizikai és P5/P6 elfogadás nincs lezárva.
+
+### 23.13 MCU-ablakok hostidő-határa és a meglévő Pico-szimulátor — 2026-12-01
+
+A source-first ellenőrzés a `PicoControlSession._close_observation` →
+`PicoEncoderSource` → L0/L2 → L3 és capture/replay útját, valamint a
+`navigation_simulator.Plant` → `NativeControlComposition` → L12 → virtuális
+sink bekötését követte. A négy aktív config RP1/Python-driver baseline maradt;
+új fizikai provider nem lett aktiválva.
+
+A [meglévő óraillesztés](../v3/adapters/pico_drive.py) a lezárt capture-intervallumból
+az eredeti MCU velocity-ablak mindkét végpontjára egész host-ns alsó/felső
+korlátot ad. A két mikrosekundumos kvantálás és az explicit drift-korlát a
+teljes történeti távolságon szerepel; a 160 ms-os régi végpont nem kapja meg
+a capture 100 ms-os freshness-cutoffját. Negatív idő vagy túl nagy uncertainty
+esetén nincs clamp vagy új receipt-alapú idő: az adott kerék időminősítése
+hiányzik, a count/capture külön tovább használható. Új sync nem írja át a már
+lezárt snapshotot. Ugyanaz az MCU-ablak új feedback-sorszámmal sem új velocity
+measurement; a meglévő L3 ablakazonosság-kapu megmaradt.
+
+A `McuWheelMeasurement` oldalanként négy host-ns határt őriz, az eredeti
+MCU-időkkel és mapping revisionnel együtt. Az L3 az összes lehetséges kezdés
+legkésőbbi és az összes lehetséges befejezés legkorábbi ideje közti biztos
+intervallumot vizsgálja; mindkét keréknek tartalmaznia kell a teljes minősített
+IMU-intervallumot, a már meglévő explicit skew-tolerancia szerint. Ismeretlen
+vagy üres közös időablak nem enged joint korrekciót. Új hostoldali becslő,
+gyro-resampling vagy EKF nem került be. A régi, mezők nélküli MCU-capture
+eredeti encodingja/replayje megmarad; új minősítetlen IMU-idő nem kerülhet a
+történeti kompatibilitási ágba.
+
+A [meglévő szimulátor](LOCAL_NAVIGATION_SIMULATOR.md) explicit
+`--drive-model pico` módja natívan fordítja a közös firmware encoder/FF/PI,
+protokoll/link és motor-plan C-kódját egy kis, példányonkénti memóriakötéssel.
+A production `PicoMotorSession`, `PicoControlOwner`, `PicoFinalPump` és
+`PicoEncoderSource` dolgozik a bounded 64 byte-os virtuális kapcsolaton.
+A külön plant 1 ms-os lépésekben kapja a commitált PWM-et és ad kvantált X4
+countot; L0–L12 továbbra is 20 ms-os lezárt inputból fut. A gyorsulás/jerk
+riportja a meglévő control-kadenciát őrzi. Inicializáláskor csak DISARMED
+acquisition/CONFIG fut; ARM kizárólag canonical L12 nulla permitből indulhat.
+Alapértelmezett a korábbi duty-sink; nincs fizikai configátírás, portnyitás vagy
+új framework/dependency.
+
+A pillanatnyi raycast-scan minősített virtuális sugáridőt, az ideális IMU
+explicit mintaidőt kapott. A LiDAR a production directional safety-redukciót
+használja; a delay/drop az eredeti időt és coverage-evidence-et öregíti.
+Nincs gördülő C1-scan vagy mozgási deskew-modell, így ez nem a fizikai idő- és
+deskew-kapu elfogadása. A szimulátor sebességzajt count-módban elutasít;
+USB/PIO/DMA, elektromos vagy fizikai watchdog-garanciát nem modellez.
+
+A teljes ROS-próba két valódi integrációs hiányt tárt fel. A passzív
+`NavigationDecisionRecorder` még duty-n hívott `abs()`-ot; most a typed
+servo-célból figyeli a motion-átmenetet. A DRC1 átadásból kimaradt a canonical
+görbe fenntartó PWM-je: az MCU sub-first-knot feedforwardja ezért a plant
+maintenance-floorja alá esett, majd helyesen `R2_MISSING_EDGE` faultot adott.
+A meglévő pontformátum első `(0, maintenance-floor)` anchorja pontosan a
+host `WheelCalibrationCurve.interpolate` görbéjét viszi át. A nulla cél külön
+LOW/LOW marad; PI-paraméter és fault-határidő nem változott. A canonical blob
+most **716 byte**; a változatlan 32 pont/2188 byte maximumban az anchor is
+számít (nem nulla floorral legfeljebb 31 pozitív pont). Nincs ponteldobás.
+Régi pozitív-pontos blob az új firmware-rel érvényes; az új anchort a régi
+firmware elutasítja, ezért a host/firmware build összetartozik.
+
+Újrafelhasználási ellenőrzés: a hivatalos
+[ros2_control DiffBot](https://control.ros.org/rolling/doc/ros2_control_demos/example_2/doc/userdoc.html)
+páros kerékcél/állapot határát követjük a meglévő saját protokollon;
+a firmware időalapja továbbra is a hivatalos
+[Pico SDK timer API](https://github.com/raspberrypi/pico-sdk/blob/079c6f39023649b154152db30f1d781e884879bc/src/rp2_common/hardware_timer/include/hardware/timer.h).
+Új ros2_control, Gazebo, micro-ROS vagy soros függőség nem szükséges.
+
+Validáció:
+
+- Aszimmetrikus, pozitív/negatív driftű független óra-oracle; kvantálási és
+  régi ablakhatárok; typed input/capture megőrzés és hibás intervallumok;
+  L3 közös időkapu; teljes V3 checkpoint és ismételt replay **MATCH**.
+  Az ablakhatár eltüntetése nem marad MATCH. A végső kapcsolódó
+  encoder/IMU/időkapu pack **104 PASS**.
+- A protokoll/control/provider/recovery és teljes MCU-feedback pack
+  **134 PASS**. A négy canonical FF-görbe a tényleges C-adapterben kis pozitív,
+  negatív, knot feletti és nulla célon egyezik a hosttal; a reversal hold
+  megmarad. A 31 pont + anchor maximális CONFIG ténylegesen átmegy;
+  32 pozitív pont + floor világos hibát ad, nem csonkul.
+- Egyenes és kétirányú íves, független plantes Pico/V3 zárt hurok,
+  canonical STOP/nyugalom, teljes capture és ismételt replay **MATCH**;
+  host tick nélküli lease-fault után nulla PWM és nincs automatikus rearm.
+  A késleltetett LiDAR nem fiatalít safety-evidence-et. A natív CMake/CTest
+  **4/4 PASS**; a passzív navigációs recorder regressziója sikeres.
+- Production SLAM Toolbox/Nav2, eredeti `room` scenario, Pico-mód:
+  **PASS / GOAL_COMPLETE**, collision **0**, végső STOP és nyugalom;
+  **428 tick replay MATCH**, `verify-result` **PASS**, végponthiba **0,0175 m**.
+  Eredeti `corridor`: **PASS / GOAL_COMPLETE**, collision **0**, STOP/nyugalom,
+  **889 tick replay MATCH**, verifier **PASS**, végponthiba **0,0359 m**.
+  Ez két seed-7 virtuális mérés; nem a több-seedes P6 vagy fizikai pontosság.
+- Az eredeti `lidar_dropout` teljes ROS/Pico scenario **FAIL**:
+  `TRUTH_GOAL_NOT_REACHED`, `EXCESSIVE_STATIONARY_INTERVAL`. A régi safety-idő
+  kifutásakor STOP, majd `NAV2_STALE` → `NAV2_FAILED` és tartós
+  `ACTUATION_REVOKED` következett. Collision **0**, végső STOP/nyugalom és
+  **1284 tick replay MATCH**; ez a biztonságos leállást igazolja, a kiesés
+  utáni feladatteljesítést nem. Automatikus újraküldés/rearm nem került be a
+  sikertelen mission elfedésére; a recovery-elfogadás nyitott.
+- Végső normál `./r test` **18 PASS**, `./r test release` **28 PASS**.
+  A változatlan `tmp/infra_refactor_20261129_ros_smoke/simulation/run/capture.mcap`
+  új replayje **528 tick MATCH**, verifier **PASS**; a régi duty/ROS capture
+  kompatibilitása is ellenőrzött (`tmp/pico_sim_validation_20261201/legacy_replay.json`).
+
+Az eredeti artifactok: `tmp/pico_sim_room_floor_20261201/run/`,
+`tmp/pico_sim_corridor_20261201/run/`, `tmp/pico_sim_dropout_20261201/run/`;
+natív build: `tmp/pico_sim_validation_20261201/native/`. A megelőző két
+sikertelen ROS-próba is megmaradt (`tmp/pico_sim_room_20261201/`,
+`tmp/pico_sim_room_fixed_20261201/`); az első recorder-hibával és incomplete
+capture-rel, a második a hiányzó maintenance-floor miatti encoder-faulttal
+zárult. E hibák után javítás és célzott ellenőrzés előzte meg az új virtuális próbát.
+
+Fennmarad: az MCU drift-/USB-/STOP és encoder/drive fizikai kapui; C1 fizikai
+idő/loss-korlát és mozgási deskew; BNO055 belső késés/kalibráció és teljes
+időillesztett fúziós elfogadás; a P5/P6 recovery, több-seedes holdout,
+map-save/load, eltérő kezdőhely és endurance csomagja. A virtuális
+runtime-költség a natív modell, raycast és evidence teljes munkáját is méri;
+több tick 20 ms fölé került, tehát ez nem production control-timing vagy a
+≤10%-os P6 regressziós kapu elfogadása. Motor-/encoder-/Pico-device,
+firmware-feltöltés és fizikai robotmozgás nem történt; új élő szenzormérés sem.
+A négy aktív config változatlan.

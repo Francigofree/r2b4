@@ -102,13 +102,19 @@ def runtime_drive_config(runtime, *, revision: int, timing: PicoTiming) -> Drive
     curves = {curve.name: curve for curve in control.speed_map.curves}
     for name in WHEEL_CURVE_NAMES:
         curve = curves[name]
-        if not 2 <= len(curve.points) <= 32:
-            raise ValueError('Pico curve capacity exceeded')
-        blob.extend(struct.pack('<I', len(curve.points)))
-        for point in curve.points:
-            if point.normalized_output > pi.max_normalized_output:
+        # Preserve the canonical sub-first-knot interpolation, including its
+        # maintenance floor. Zero target is still an explicit LOW/LOW path in
+        # the controller; this anchor is used only for positive speed magnitude.
+        floor = min(curve.maintenance_output, curve.points[0].normalized_output)
+        points = ((0., floor),) if floor else ()
+        points += tuple((point.speed_mps, point.normalized_output) for point in curve.points)
+        if not 2 <= len(points) <= 32:
+            raise ValueError('Pico curve capacity exceeded (32 points including maintenance anchor)')
+        blob.extend(struct.pack('<I', len(points)))
+        for speed, output in points:
+            if output > pi.max_normalized_output:
                 raise ValueError('calibrated curve exceeds output limit')
-            blob.extend(struct.pack('<dd', point.speed_mps, point.normalized_output))
+            blob.extend(struct.pack('<dd', speed, output))
     return DriveConfigBlob(revision, bytes(blob))
 
 

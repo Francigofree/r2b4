@@ -71,7 +71,7 @@ bool r2_drive_config_valid(const r2_drive_config *c) {
         if (curve->count < 2 || curve->count > R2B4_DRIVE_CURVE_POINTS) return false;
         for (size_t j=0; j<curve->count; ++j) {
             r2_curve_point p = curve->points[j];
-            if (!isfinite(p.speed_mps) || !isfinite(p.output) || p.speed_mps <= 0
+            if (!isfinite(p.speed_mps) || !isfinite(p.output) || p.speed_mps < 0
                     || p.output < 0 || p.output > c->output_limit
                     || (j && (p.speed_mps <= curve->points[j-1].speed_mps
                               || p.output < curve->points[j-1].output))) return false;
@@ -183,7 +183,8 @@ bool r2_drive_goal_accept(r2_drive *d, const r2_drive_goal *g, uint64_t now) {
 
 static double feedforward(const r2_curve *c, double speed) {
     if (speed <= c->points[0].speed_mps)
-        return c->points[0].output * speed / c->points[0].speed_mps;
+        return c->points[0].speed_mps == 0 ? c->points[0].output
+            : c->points[0].output * speed / c->points[0].speed_mps;
     for (size_t j=1; j<c->count; ++j) {
         r2_curve_point a=c->points[j-1], b=c->points[j];
         if (speed <= b.speed_mps)

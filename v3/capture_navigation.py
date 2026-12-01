@@ -89,7 +89,9 @@ class NavigationDecisionRecorder:
                 ("motion", (
                     _nonzero(motion, "requested_v_mps", "requested_omega_rad_s"),
                     _nonzero(constraint, "allowed_v_mps", "allowed_omega_rad_s"),
-                    _nonzero(final, "left_output", "right_output"),
+                    (_nonzero(final.wheel_servo, "left_mps", "right_mps")
+                     if getattr(final, "wheel_servo", None) is not None
+                     else _nonzero(final, "left_output", "right_output")),
                 )),
                 ("safety", _get(final, "safety_decision", "reason", "latch_state", "enabled")
                  + (getattr(getattr(record, "inputs", None), "lifecycle", getattr(record, "lifecycle", None)),)),

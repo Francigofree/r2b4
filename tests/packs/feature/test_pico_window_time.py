@@ -119,3 +119,66 @@ def test_legacy_mcu_input_keeps_absent_window_encoding_and_cannot_qualify_new_im
     encoded=encode_value(sample)
     assert 'left_window_host_ns' not in encoded['mcu_wheel']
     assert _decode_production_value(encoded,type(sample),'sample')==sample
+
+
+def test_full_v3_mapped_mcu_joint_time_checkpoint_replay_and_tamper(tmp_path):
+    import json
+    from rig import ROOT
+    from test_nav2_control_integration import _config, _inputs, _guidance
+    from v3.capture import CaptureSink, payload_sha256
+    from v3.composition.full_fake import OfflineMotorSink
+    from v3.composition.native_control import NativeControlComposition
+    from v3.execution import ExecutionRecord
+    from v3.replay import replay_capture
+    cfg=_config()
+    control=NativeControlComposition(OfflineMotorSink(),cfg)
+    capture=CaptureSink('mcu-joint-time',configuration={'production_control':cfg})
+    guidance=restored=None
+    try:
+        for tick in range(13):
+            inputs=_inputs(cfg,tick,guidance)
+            _,o=closed_observation(tick,right_speed_um_s=500_000)
+            # Fixture ticks close 2 ms earlier than the encoder boundary helper.
+            o=replace(o,receipt_ns=o.receipt_ns-2_000_000,
+                earliest_capture_ns=o.earliest_capture_ns-2_000_000,
+                latest_capture_ns=o.latest_capture_ns-2_000_000,
+                left_window_host_ns=tuple(t-2_000_000 for t in o.left_window_host_ns),
+                right_window_host_ns=tuple(t-2_000_000 for t in o.right_window_host_ns))
+            src,_=source(o)
+            wheel=replace(src.read(inputs.context).samples[0],device_id='WHEEL_ENCODERS')
+            originals={s.kind:s for s in inputs.raw_devices.samples}
+            heading=originals['ekf_heading']
+            lo,hi=o.left_window_host_ns[1],o.left_window_host_ns[2]
+            heading=replace(heading,captured_monotonic_ns=lo,values=heading.values+(
+                DataField('sample_time_qualified',True),DataField('sample_time_latest_ns',hi),
+                DataField('read_started_monotonic_ns',lo),DataField('read_completed_monotonic_ns',hi)))
+            samples=tuple(wheel if s.kind=='wheel_velocity' else heading if s.kind=='ekf_heading' else s
+                          for s in inputs.raw_devices.samples)
+            inputs=control.close_inputs(replace(inputs,raw_devices=replace(inputs.raw_devices,samples=samples)))
+            result=control.run_tick(inputs)
+            assert result.trace.fault_layer is None
+            if tick==0:
+                layers={row.layer:row.output for row in result.trace.layers}
+                assert layers['L3'].v_mps==pytest.approx(.5)
+                guidance=_guidance(control._navigation.pending_navigation_request)
+            if restored is not None: assert restored.run_tick(inputs)==result
+            capture.write(ExecutionRecord(inputs,result))
+            if tick==5:
+                restored=NativeControlComposition(OfflineMotorSink(),cfg)
+                restored.restore(control.checkpoint())
+    finally:
+        control.close()
+        if restored is not None: restored.close()
+    path=capture.finalize('PASS',tmp_path/'capture.json')
+    result=replay_capture(path,project_root=ROOT)
+    assert result['status']=='MATCH',result['diagnostics']
+    assert result['determinism']['repeated_trace_match']
+    payload=json.loads(path.read_text())
+    for row in payload['ticks']:
+        for sample in row['inputs']['raw_devices']['samples']:
+            if sample['kind']=='wheel_velocity':
+                sample['mcu_wheel'].pop('left_window_host_ns')
+    payload['capture_sha256']=payload_sha256(payload)
+    bad=tmp_path/'missing-window.json'
+    bad.write_text(json.dumps(payload))
+    assert replay_capture(bad,project_root=ROOT)['status']!='MATCH'

@@ -33,6 +33,8 @@ class VirtualMotorSink:
         self.write_count = 0
 
     def write(self, command):
+        if command.wheel_servo is not None:
+            raise ValueError('duty simulation requires the duty actuator variant')
         self.last = command
         self.write_count += 1
 
@@ -273,6 +275,35 @@ class Plant(DifferentialDriveExperiment):
         self.delay_s = 0.
         self.latest_lidar = ()
         super().__init__(*args, **kwargs)
+        if hasattr(self.writer, 'prime'):
+            self.writer.prime(self.now_ns)
+
+    def _advance(self):
+        if not hasattr(self.writer, 'applied_output'):
+            return super()._advance()
+        period = self.dt_ns
+        previous_v, previous_acceleration, maximum_jerk = self.previous_v, self.previous_acceleration, self.max_jerk
+        try:
+            self.dt_ns = self.writer.timing.servo_period_us*1000
+            if period % self.dt_ns:
+                raise ValueError('virtual servo period must divide the control period')
+            for _ in range(period//self.dt_ns):
+                self.output = self.writer.applied_output
+                super()._advance()
+                self.writer.advance(self.now_ns,(self.left_distance,self.right_distance))
+        finally:
+            self.dt_ns = period
+        # Report acceleration/jerk at the existing control cadence, regardless
+        # of the firmware/plant integration substeps.
+        acceleration = (self.previous_v-previous_v)/(period/1e9)
+        self.max_jerk = max(maximum_jerk,abs(acceleration-previous_acceleration)/(period/1e9))
+        self.previous_acceleration = acceleration
+
+    def step(self, active=False):
+        result = super().step(active)
+        if hasattr(self.writer, 'applied_output'):
+            self.output = self.writer.applied_output
+        return result
 
     def _collision(self):
         return self.world.clearance(self.x,self.y,self.yaw,(self.now_ns-self.start_ns)/1e9) <= 0
@@ -288,24 +319,24 @@ class Plant(DifferentialDriveExperiment):
 
     def _scan(self, sample):
         from v3.adapters.live_lidar import LidarPointReading
+        from v3.adapters.rplidar_c1 import RplidarPoint, RplidarScan
         from v3.contracts import DataField
-        from v3.lidar_geometry import body_clearance_m
+        from v3.lidar_safety import directional_safety_evidence
         samples, raw = super()._scan(sample)
         cfg = self.resolved.lidar.matcher
         driver=self.resolved.lidar.driver
         raw.raw_scan=tuple(LidarPointReading(point.angle_deg,point.distance_m,
             point.quality if driver.minimum_distance_m<=point.distance_m<=driver.maximum_distance_m else 0)
             for point in raw.raw_scan)
-        sectors = {name: [] for name in ("front", "left", "rear", "right")}
-        # Same physical LiDAR extrinsics for ROS scan, local geometry and safety.
-        for point in raw.raw_scan:
-            if point.quality<=0:
-                continue
-            angle = -math.radians(point.angle_deg)
-            x = point.distance_m*math.cos(angle)+cfg.lidar_x_offset_m
-            y = point.distance_m*math.sin(angle)+cfg.lidar_y_offset_m
-            name = ("front","left","rear","right")[int((math.atan2(y,x)+math.pi/4)%math.tau/(math.pi/2))]
-            sectors[name].append(body_clearance_m(x,y,self.world.body_bounds))
+        # This existing raycast plant is an instantaneous scan model. Its exact
+        # virtual measurement times qualify safety, without claiming C1 timing
+        # or inventing a rolling acquisition/deskew model.
+        scan = RplidarScan(raw.raw_scan_id,self.now_ns,self.now_ns,self.now_ns,self.now_ns,
+            tuple(RplidarPoint(p.angle_deg,p.distance_m,p.quality,self.now_ns,self.now_ns)
+                  for p in raw.raw_scan),time_source='MEASUREMENT_MONOTONIC',timestamp_uncertainty_ns=0)
+        evidence = directional_safety_evidence(scan,self.resolved.lidar)
+        raw.time_source, raw.timestamp_uncertainty_ns = scan.time_source, 0
+        raw.measurement_timing_valid = True
         output = []
         for row in samples:
             if row.kind in {"lidar_relative_motion", "lidar_pose"}:
@@ -321,9 +352,10 @@ class Plant(DifferentialDriveExperiment):
                     values.append(DataField(field.key, field.value+offset if offset else field.value))
                 row = replace(row, values=tuple(values))
             elif row.kind == "lidar_safety_clearance":
-                row = sample("lidar_safety_clearance", age_ns=0, clearance_basis="BODY_OUTLINE", **{f"{name}_{key}": value
-                    for name, distances in sectors.items() for key, value in
-                    (("clearance_m", min(distances) if distances else 0.), ("observation_count",len(distances)))})
+                row = replace(sample("lidar_safety_clearance", age_ns=0, clearance_basis=evidence.clearance_basis,
+                    **{f"{s.direction}_{key}": value for s in evidence.sectors for key,value in
+                       (("clearance_m",s.clearance_m),("observation_count",s.valid_sample_count))}),
+                    lidar_safety=evidence)
             output.append(row)
         motion = self.relative_odometry.process([
             dict(angle_rad=math.radians(point.angle_deg), dist=point.distance_m*1000.)
@@ -340,6 +372,17 @@ class Plant(DifferentialDriveExperiment):
         # Global corrections still come exclusively from SLAM Toolbox.
         rows = [row for row in samples if not row.kind.startswith("lidar_")]
         rows = [self._encoder_evidence(row) if row.kind == "wheel_velocity" else row for row in rows]
+        # Ideal instantaneous IMU time is explicit in the virtual sensor model;
+        # new simulation evidence must not enter the historical metadata branch.
+        rows = [replace(row,values=row.values+tuple(DataField(k,v) for k,v in (
+            ('sample_time_qualified',True),('sample_time_latest_ns',row.captured_monotonic_ns),
+            ('read_started_monotonic_ns',row.captured_monotonic_ns),
+            ('read_completed_monotonic_ns',row.captured_monotonic_ns))))
+                if row.kind=='ekf_heading' else row for row in rows]
+        if hasattr(self.writer, 'sample'):
+            from v3.contracts import TickContext
+            snapshot = self.writer.sample(TickContext(self.tick,self.now_ns))
+            rows = [row for row in rows if row.kind!='wheel_velocity'] + list(snapshot.samples)
         while self.delayed and self.delayed[0][0] <= self.now_ns:
             _, latest, raw = self.delayed.popleft()
             if "lidar_drop" not in self.faults:
@@ -426,7 +469,7 @@ def slam_odometry(estimate, session_id, source_pid):
 
 
 def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, startup_s=25., memory_limit_mb=1536,
-        restore_map=None, initial_pose=None, slam_mode=None, save_map=False):
+        restore_map=None, initial_pose=None, slam_mode=None, save_map=False, drive_model='duty'):
     from tools.tuners.r2b4_motion_tuner import resolve_config
     from v3.adapters.nav2_navigation import Nav2NavigationClient, Nav2NavigationConfig
     from v3.adapters.slam_toolbox_transport import SlamToolboxSender, SlamLocalizationReceiver
@@ -443,6 +486,17 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
         from tools.slam_toolbox import with_initial_map_pose
         resolved = with_initial_map_pose(resolved, initial_pose)
     config = resolved.runtime.composition.live_control.control
+    if drive_model not in {'duty','pico'}:
+        raise ValueError('unsupported virtual drive model')
+    if drive_model=='pico':
+        from v3.layers.l11_servo_control import WheelServoConfig
+        from v3.adapters.pico_drive_config import PicoTiming
+        if scenario['plant']['encoder_noise_mps']:
+            raise ValueError('Pico model consumes counts; velocity-only encoder noise is unsupported')
+        config=replace(config,servo_control=WheelServoConfig(config.operational_constraints.wheel_limits,
+            PicoTiming().maximum_lease_us*1000,require_mcu_feedback=True))
+    elif config.servo_control is not None:
+        raise ValueError('servo configuration requires the explicit Pico simulation model')
     if not config.navigation.full_nav2_enabled:
         raise ValueError("full production Nav2 must be enabled; no simulated planner fallback")
     if resolved.runtime.tick_period_ns != 20_000_000:
@@ -466,10 +520,15 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     sender = SlamToolboxSender(directory/"slam.sock",reply_session_id=session_id)
     receiver = SlamLocalizationReceiver(session_id,resolved.lidar.global_pose_max_age_ns)
     backend = FaultNavigation(Nav2NavigationClient(Nav2NavigationConfig(str(directory/"nav.sock"))))
-    sink = VirtualMotorSink()
+    if drive_model=='pico':
+        from .pico_servo import PicoServoSink
+        sink = PicoServoSink(root,directory,resolved)
+    else:
+        sink = VirtualMotorSink()
     composition = NativeControlComposition(sink,config,navigation_backend=backend)
     session = ProcessMcapCaptureSession("local-navigation",directory/"capture.mcap",configuration={"production_control":config},
-        metadata={"source":"simulation","scenario":scenario,"physical_hardware":False,"source_sha256":snapshot["sha256"]},
+        metadata={"source":"simulation","scenario":scenario,"drive_model":drive_model,
+                  "physical_hardware":False,"source_sha256":snapshot["sha256"]},
         config=McapCaptureConfig(mode="append_only",tick_sample_hz=50),capacity=256,project_root=directory)
     # The finite experiment has at most 120 s of active 50 Hz samples plus
     # startup and STOP settling. Keep its small truth timeline in memory;
@@ -554,6 +613,9 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
                "navigation_reason":getattr(nav,"reason",None),"goal":encode_value(getattr(nav,"local_goal",None)),
                "safety":final.safety_decision.value,"safety_reason":final.reason,
                "left_output":final.left_output,"right_output":final.right_output,
+               "wheel_servo":encode_value(final.wheel_servo),
+               "applied_output":list(sink.applied_output) if drive_model=='pico'
+                   else [final.left_output,final.right_output],
                "fault_layer":record.result.trace.fault_layer,"faults":sorted(plant.faults)}
         if estimate is not None:
             pose = estimate.global_pose
@@ -696,6 +758,8 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
         except BaseException as exc:
             error=error or exc
         finally:
+            if drive_model=='pico':
+                sink.close()
             backend.close()
             sender.close()
             try:
@@ -737,6 +801,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     if snapshot["sha256"]!=after["sha256"]: failures.append("SOURCE_CHANGED_DURING_RUN")
     result = {"schema":"R2B4_LOCAL_NAVIGATION_RESULT_V1","status":"FAIL" if failures else "PASS",
               "physical_output":False,"backend":"production_v3_slam_nav2","scenario":scenario,
+              "drive_model":drive_model,
               "persistent_map":{"restore_path":str(restore_map) if restore_map else None,
                                 "initial_pose_hint":initial_pose,"mode":slam_mode,
                                 "saved":saved_map,"saved_path":str(directory/"slam_map") if saved_map else None},

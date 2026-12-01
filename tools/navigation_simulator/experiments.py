@@ -73,6 +73,8 @@ def compare(before,after):
     for key in ("schema","backend","scenario_sha256"):
         if before.get(key)!=after.get(key):
             blockers.append("UNPAIRED:"+key)
+    if before.get('drive_model','duty')!=after.get('drive_model','duty'):
+        blockers.append('UNPAIRED:drive_model')
     for label,result in (("baseline",before),("current",after)):
         if result.get("status")!="PASS" or result.get("final_stop") is not True or result.get("physical_output") is not False:
             blockers.append(label+":RUN_NOT_PASS")

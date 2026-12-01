@@ -9,10 +9,11 @@ motor/GPIO/szenzoradaptert. A source/config és a telepített ROS-prefix együtt
 szükséges; `doctor` ellenőrzi az előfeltételeket processzindítás nélkül.
 
 A [Pico → LiDAR → AMR refaktorterv](PICO2W_HAJTAS_INTEGRACIOS_TERV.md)
-P3/P5/P6 csomagjai ezt az infrastruktúrát használják. Tervezett szűk bővítés
-az opcionális Pico servo-sink a firmware közös C-magjával; a plant és truth
-ettől független marad. Ez még nincs implementálva: a jelenlegi PWM-sink nem
-Pico/USB/watchdog hardvermodell. A közös kapuk a terv 20. fejezetében vannak;
+P3/P5/P6 csomagjai ezt az infrastruktúrát használják. Az opcionális
+[`--drive-model pico`](../tools/navigation_simulator/pico_servo.py) sink a firmware
+közös C-magját, motor-planjét és a meglévő host session/final-permit útját használja;
+a plant és truth ettől független marad. Az alapértelmezett `duty` mód megmarad.
+A közös kapuk a terv 20. fejezetében vannak;
 a meglévő map-save/load és eltérő kezdőhelyes próbák megmaradnak.
 
 ## Adatút
@@ -35,6 +36,7 @@ EXPLORE a production frontier/coverage/recovery ágra jut.
 ```bash
 ./r sim doctor
 ./r sim simulate --scenario room
+./r sim simulate --scenario room --drive-model pico
 ./r sim simulate --scenario corridor
 ./r sim simulate --scenario room --save-map --output tmp/map_build
 ./r sim simulate --scenario room --restore-map tmp/map_build/run/slam_map --initial-pose 0 0 0 --output tmp/map_restore
@@ -72,6 +74,30 @@ Beépített példák: room, corridor, dead_end, moving_obstacle, lidar_dropout, 
 A geometriát és a kalibrációs görbéket a feloldott robotconfig adja; kerékválasz,
 traction és zaj a modell feltételezése. Ütközés lezárja a próbát; nincs
 kontaktmechanika vagy bizonyított talajmodell.
+
+A Pico-mód natív `cc` fordítót igényel; a kis C-kötés és a közös firmware-források
+könyvtára a futás saját outputjába fordul, eszköznyitás nélkül. A modell 1 kHz-en
+kapja a plantből kvantált X4 countokat, ugyanott fut az encoder-becslés, FF/PI és
+motor-plan. A bounded memóriakapcsolaton a production codec/session/clock-mapping,
+`PicoFinalPump` és `PicoEncoderSource` marad; a V3 a valódi typed MCU-feedbacket
+és eredeti ablakhatárokat kapja. Inicializáláskor csak DISARMED acquisition/CONFIG
+fut; ARM-ot kizárólag canonical L12 nulla permit indíthat. A firmware lease-e
+host tick nélkül is lejár. Nincs második host PI vagy m/s-ként értelmezett duty.
+A sebességzajt (`encoder_noise_mps != 0`) ez a count-alapú modell elutasítja.
+
+A DRC1 görbe első, nulla sebességű pontja a canonical fenntartó PWM-et viszi át;
+a pontkapacitás ezt is tartalmazza (legfeljebb 31 pozitív pont nem nulla floorral).
+A nulla cél továbbra is LOW/LOW; a görbe nem ad állóhelyzeti PWM-et. Régi,
+csak pozitív pontokat tartalmazó blob olvasható marad az új firmware-rel;
+az új anchort a régi firmware elutasítja; az összetartozó host/firmware párhoz
+új build szükséges.
+
+A raycast LiDAR pillanatnyi scanmodell, minősített virtuális sugáridővel és nulla
+időbizonytalansággal. A production irányonkénti safety-redukció dolgozza fel;
+a delay/drop nem írja át az eredeti mérési időt. Az ideális IMU mintaideje is
+explicit. Ezek virtuális modellfeltevések: nincs gördülő C1-scan, mozgási deskew,
+valódi USB-jitter, PIO/DMA, elektromos vagy fizikai watchdog-minősítés. Az
+MCU-időablak és az IMU teljes intervallumának közös L3 kapuja itt sem kerülhető meg.
 
 A live 74-es ROS domain tiltott, a default simulator domain 75. Külön socketek,
 command-mailbox, státusz, log és domain-lock tartozik a futáshoz. A saját

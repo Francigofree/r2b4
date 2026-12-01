@@ -126,14 +126,16 @@ def mutate(config, offset, fmt, value, *, revision=None):
 def test_full_config_uses_resolver_and_generator_provenance(config, tmp_path):
     from tools.pico_drive_config import generate
     control = ConfigResolver.for_project(ROOT).resolve().runtime.composition.live_control.control
-    assert len(config.data) == 652
+    assert len(config.data) == 716
     assert struct.unpack_from('<3d', config.data, 16) == (.3557, .0001611073155807535, .0001611073155807535)
     assert struct.unpack_from('<7d', config.data, 40) == (.25, .6, .75, .75, .582, .15, 1.5)
     assert struct.unpack_from('<2i5I', config.data, 96) == (-1, 1, 100000, 3000, 150000, 1000, 2000)
     cursor = 124
     for curve in control.speed_map.curves:
-        assert struct.unpack_from('<I', config.data, cursor)[0] == len(curve.points)
+        assert struct.unpack_from('<I', config.data, cursor)[0] == len(curve.points)+1
         cursor += 4
+        assert struct.unpack_from('<dd',config.data,cursor)==(0.,min(curve.maintenance_output,curve.points[0].normalized_output))
+        cursor += 16
         for point in curve.points:
             assert struct.unpack_from('<dd', config.data, cursor) == (point.speed_mps, point.normalized_output)
             cursor += 16
@@ -160,7 +162,7 @@ def test_atomic_ack_requires_new_measurement_and_explicit_arm(device):
     feedback = device.feedback()
     assert len(feedback.payload) == 156
     assert struct.unpack_from('<Q', feedback.payload, 24)[0] == sequence
-    assert struct.unpack_from('<III', feedback.payload, 88) == (7, device.config.crc32, 652)
+    assert struct.unpack_from('<III', feedback.payload, 88) == (7, device.config.crc32, 716)
     assert struct.unpack_from('<I', feedback.payload, 80)[0] & 16 == 0
 
 
@@ -168,7 +170,7 @@ def test_atomic_ack_requires_new_measurement_and_explicit_arm(device):
     (8,'I',32), (8,'I',0), (12,'I',0), (16,'d',float('nan')), (24,'d',float('inf')),
     (40,'d',float('nan')), (48,'d',-1), (64,'d',1.1), (72,'d',.7), (80,'d',.6),
     (88,'d',101), (96,'I',0), (104,'I',0), (108,'I',999), (112,'I',1),
-    (116,'I',999), (120,'I',100001), (124,'I',33), (136,'d',.9), (148,'d',.01),
+    (116,'I',999), (120,'I',100001), (124,'I',33), (136,'d',.9), (152,'d',.01),
 ))
 def test_bad_blob_with_valid_crc_cannot_modify_active_config(device, offset, fmt, value):
     device.transfer()
@@ -351,13 +353,46 @@ def test_maximum_supported_four_curve_blob_transfers_without_new_infrastructure(
     composition = runtime.composition
     live = composition.live_control
     control = live.control
-    curves = tuple(replace(curve,points=tuple(SpeedMapPoint(.02+(.582-.02)*i/31,
-        .03+.61*i/31) for i in range(32))) for curve in control.speed_map.curves)
+    curves = tuple(replace(curve,points=tuple(SpeedMapPoint(.02+(.582-.02)*i/30,
+        .03+.61*i/30) for i in range(31))) for curve in control.speed_map.curves)
     updated = replace(resolved,runtime=replace(runtime,composition=replace(composition,
         live_control=replace(live,control=replace(control,speed_map=replace(control.speed_map,curves=curves))))))
     blob = drive_config(updated,revision=8,timing=PicoTiming())
     assert len(blob.data) == 2188
     assert device.transfer(blob).length == 2188
+
+
+def test_native_feedforward_preserves_all_canonical_maintenance_curves_and_exact_zero(device):
+    control=ConfigResolver.for_project(ROOT).resolve().runtime.composition.live_control.control
+    curves={c.name:c for c in control.speed_map.curves}
+    device.step(); device.transfer(); device.step()
+    assert device.status(device.command(Kind.ARM_ZERO))[3]==0
+    for speed in (1,10_000,20_000,80_000,200_000,-1,-10_000,-20_000,-80_000,-200_000,0):
+        now=device.now+100
+        payload=device.prefix()+struct.pack('<IIQQiiQ',device.config.revision,device.config.crc32,
+            now,now+20_000,speed,speed,now+20_000)
+        assert device.status(device.send(Kind.GOAL,payload,now=now))[3]==0
+        for _ in range(3): device.step()  # Include the configured reversal hold.
+        for i,side in enumerate(('left','right')):
+            output=device.lib.r2_control_fixture_output(i)
+            curve=curves[side+('_forward' if speed>=0 else '_reverse')]
+            expected=0. if speed==0 else curve.interpolate(speed/1e6)*(1 if speed>0 else -1)
+            assert output==pytest.approx(expected)
+
+
+def test_maintenance_anchor_capacity_is_explicit_and_never_truncates_canonical_points():
+    from v3.layers.l11_actuator_control import SpeedMapPoint
+    resolved=ConfigResolver.for_project(ROOT).resolve()
+    runtime=resolved.runtime
+    composition=runtime.composition
+    live=composition.live_control
+    control=live.control
+    curves=tuple(replace(curve,points=tuple(SpeedMapPoint(.02+(.582-.02)*i/31,
+        .03+.61*i/31) for i in range(32))) for curve in control.speed_map.curves)
+    updated=replace(resolved,runtime=replace(runtime,composition=replace(composition,
+        live_control=replace(live,control=replace(control,speed_map=replace(control.speed_map,curves=curves))))))
+    with pytest.raises(ValueError,match='maintenance anchor'):
+        drive_config(updated,revision=8,timing=PicoTiming())
 
 
 @pytest.mark.parametrize('change', ('trailing','truncated','revision_reuse'))
