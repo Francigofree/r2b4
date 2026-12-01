@@ -12,6 +12,7 @@ class WheelServoConfig:
     maximum_lease_ns: int
     require_mcu_feedback: bool = False
     maximum_feedback_age_ns: int = 100_000_000
+    minimum_lease_ns: int = 0
 
     def __post_init__(self):
         if not isinstance(self.wheel_limits, WheelMotionLimits):
@@ -22,6 +23,8 @@ class WheelServoConfig:
             raise TypeError('require_mcu_feedback must be bool')
         if type(self.maximum_feedback_age_ns) is not int or not 1_000_000 <= self.maximum_feedback_age_ns <= 250_000_000:
             raise ValueError('servo feedback age must be explicitly bounded')
+        if type(self.minimum_lease_ns) is not int or not 0 <= self.minimum_lease_ns < self.maximum_lease_ns:
+            raise ValueError('servo minimum lease must fit inside the maximum lease')
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +68,10 @@ class WheelServoController:
             return ActuatorRequest(wheels.context, 0., 0., motion_revoked=True)
         if transition is not None:
             expiry = min(expiry, transition)
-        if expiry <= now:
+        # A known source expiry before the next host decision needs canonical
+        # STOP now, rather than a predictable MCU lease fault between ticks.
+        # This narrows the original authority; it never manufactures a lease.
+        if expiry <= now+self._config.minimum_lease_ns:
             return ActuatorRequest(wheels.context, 0., 0., motion_revoked=True)
         arm_zero = False
         permit = None

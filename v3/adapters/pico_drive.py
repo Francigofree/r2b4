@@ -118,6 +118,10 @@ class WireParser:
         return tuple(frames)
 
 
+CLOCK_MAXIMUM_UNCERTAINTY_NS = 2_000_000
+DEADLINE_REACTION_GUARD_US = 1200
+
+
 class ClockInterval:
     """MCU-minus-host offset interval; no symmetric transport assumption.
 
@@ -125,7 +129,7 @@ class ClockInterval:
     validation. MCU timestamps are microsecond-quantized. All math is integer.
     """
     def __init__(self, *, drift_ppm: int = 100, maximum_age_ns: int = 1_000_000_000,
-                 maximum_uncertainty_ns: int = 2_000_000):
+                 maximum_uncertainty_ns: int = CLOCK_MAXIMUM_UNCERTAINTY_NS):
         if type(drift_ppm) is not int or not 0 <= drift_ppm <= 10_000:
             raise ValueError('invalid drift bound')
         self.drift_ppm = drift_ppm
@@ -174,7 +178,7 @@ class ClockInterval:
             raise MappingUnavailable('clock uncertainty exceeds bound')
         return lower, upper
 
-    def deadline_us(self, host_deadline_ns: int, *, now_ns: int, reaction_guard_us: int = 1200) -> int:
+    def deadline_us(self, host_deadline_ns: int, *, now_ns: int, reaction_guard_us: int = DEADLINE_REACTION_GUARD_US) -> int:
         _u64(reaction_guard_us, 'reaction guard')
         if host_deadline_ns <= now_ns:
             raise MappingUnavailable('host deadline expired')

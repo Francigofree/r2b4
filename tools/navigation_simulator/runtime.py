@@ -587,10 +587,12 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     if drive_model=='pico':
         from v3.layers.l11_servo_control import WheelServoConfig
         from v3.adapters.pico_drive_config import PicoTiming
+        from v3.adapters.pico_drive import CLOCK_MAXIMUM_UNCERTAINTY_NS, DEADLINE_REACTION_GUARD_US
         if scenario['plant']['encoder_noise_mps']:
             raise ValueError('Pico model consumes counts; velocity-only encoder noise is unsupported')
         config=replace(config,servo_control=WheelServoConfig(config.operational_constraints.wheel_limits,
-            PicoTiming().maximum_lease_us*1000,require_mcu_feedback=True))
+            PicoTiming().maximum_lease_us*1000,require_mcu_feedback=True,
+            minimum_lease_ns=resolved.runtime.tick_period_ns+CLOCK_MAXIMUM_UNCERTAINTY_NS+DEADLINE_REACTION_GUARD_US*1000))
     elif config.servo_control is not None:
         raise ValueError('servo configuration requires the explicit Pico simulation model')
     if not config.navigation.full_nav2_enabled:

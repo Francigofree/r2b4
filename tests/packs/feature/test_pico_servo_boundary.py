@@ -87,6 +87,18 @@ def test_subfloor_transition_is_original_absolute_bound_not_a_new_lease(servo):
     assert request(servo,wheels(expiry,left=.03,transition=expiry)).motion_revoked
 
 
+@pytest.mark.parametrize('remaining', (23_199_999, 23_200_000, 23_200_001))
+def test_short_original_authority_stops_before_next_tick_and_keeps_original_deadline(remaining):
+    config = resolved_config().runtime.composition.live_control.control
+    servo = WheelServoController(WheelServoConfig(config.operational_constraints.wheel_limits,
+        100_000_000, minimum_lease_ns=23_200_000))
+    w = wheels(expiry=1_000_000_000+remaining)
+    output = request(servo, w)
+    assert output.motion_revoked is (remaining <= 23_200_000)
+    if not output.motion_revoked:
+        assert output.wheel_servo.valid_until_ns == w.motion_validity.valid_until_ns
+
+
 @pytest.mark.parametrize('kind',('request','final','disabled_final'))
 def test_servo_and_normalized_units_are_mutually_exclusive(servo,kind):
     out = request(servo,wheels())

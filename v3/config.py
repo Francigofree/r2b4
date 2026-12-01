@@ -537,10 +537,13 @@ class ConfigResolver:
                 motor['pwm_frequency_hz'], _typed(PicoTiming,drive_policy['timing'],'drive.timing'),
                 *(_typed(kind,drive_policy[name],f'drive.{name}') for name,kind in
                   (('config_revision',int),('maximum_feedback_age_ns',int),('ready_timeout_s',float),('stop_timeout_s',float),('poll_interval_s',float))))
+            from v3.adapters.pico_drive import CLOCK_MAXIMUM_UNCERTAINTY_NS, DEADLINE_REACTION_GUARD_US
             resolved_control = replace(resolved_control, servo_control=WheelServoConfig(
                 resolved_control.operational_constraints.wheel_limits,
                 motor_output.timing.maximum_lease_us*1000, require_mcu_feedback=True,
-                maximum_feedback_age_ns=motor_output.maximum_feedback_age_ns))
+                maximum_feedback_age_ns=motor_output.maximum_feedback_age_ns,
+                minimum_lease_ns=_typed(int, runtime['tick_period_ns'], 'runtime.tick_period_ns')
+                    + CLOCK_MAXIMUM_UNCERTAINTY_NS + DEADLINE_REACTION_GUARD_US*1000))
         else:
             motor_output = GpioMotorFrameSinkConfig(_motor_channel(h["motorok"],"bal_oldal",motor["pwm_decay_mode"]),
                 _motor_channel(h["motorok"],"jobb_oldal",motor["pwm_decay_mode"]),h["gpio_chip"],motor["pwm_frequency_hz"],motor.get("pwm_backend", "lgpio"))

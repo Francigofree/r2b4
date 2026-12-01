@@ -155,6 +155,27 @@ class OperationalConstraintLayer:
             fraction = wheel_budget / wheel_delta
             limited_v = previous_v + fraction * (limited_v - previous_v)
             limited_omega = previous_omega + fraction * (limited_omega - previous_omega)
+        if (motion.transition_allowed and dt_s > 0.0
+                and max(abs(w) for w in self._config.wheel_limits.wheels(limited_v, limited_omega))
+                    > self._config.wheel_limits.maximum_mps):
+            # Independent body-axis ramps can leave the convex wheel envelope:
+            # increasing v while reducing omega at the outer-wheel cap is one
+            # such case. Follow the segment between the two feasible twists,
+            # bounded by both body axes and each wheel's acceleration budget.
+            dv, dw = allowed_v_mps-previous_v, allowed_omega_rad_s-previous_omega
+            wheel_change = max(abs(w) for w in self._config.wheel_limits.wheels(dv, dw))
+            fraction = min(1., wheel_budget/abs(dv) if dv else 1.,
+                self._config.max_angular_acceleration_rad_s2*acceleration_scale*dt_s/abs(dw) if dw else 1.,
+                wheel_budget/wheel_change if wheel_change else 1.)
+            limited_v = previous_v + fraction*dv
+            limited_omega = previous_omega + fraction*dw
+            maximum_wheel = max(abs(w) for w in self._config.wheel_limits.wheels(limited_v, limited_omega))
+            if maximum_wheel > self._config.wheel_limits.maximum_mps:
+                # Plane/interpolation arithmetic can round one ULP outward.
+                # Narrow the pair, keeping L11's strict physical bound intact.
+                scale = math.nextafter(self._config.wheel_limits.maximum_mps/maximum_wheel, 0.)
+                limited_v *= scale
+                limited_omega *= scale
         if limited_v != allowed_v_mps or limited_omega != allowed_omega_rad_s:
             codes.append(ConstraintCode.ACCELERATION_LIMIT)
         # Soft localization quality changes the target of the ramp. Only the

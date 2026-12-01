@@ -19,8 +19,10 @@ def plant(tmp_path, *, pico=True, observe=lambda *args: None, rolling=False):
     resolved=resolved_config()
     cfg=resolved.runtime.composition.live_control.control
     if pico:
+        from v3.adapters.pico_drive import CLOCK_MAXIMUM_UNCERTAINTY_NS, DEADLINE_REACTION_GUARD_US
         cfg=replace(cfg,servo_control=WheelServoConfig(cfg.operational_constraints.wheel_limits,
-            100_000_000,require_mcu_feedback=True))
+            100_000_000,require_mcu_feedback=True,
+            minimum_lease_ns=resolved.runtime.tick_period_ns+CLOCK_MAXIMUM_UNCERTAINTY_NS+DEADLINE_REACTION_GUARD_US*1000))
     sink=PicoServoSink(ROOT,tmp_path,resolved) if pico else VirtualMotorSink()
     control=NativeControlComposition(sink,cfg)
     scene=builtin('room')
@@ -116,6 +118,27 @@ def test_virtual_sensor_time_directional_safety_and_closed_loop_stop_replay(tmp_
     replay=replay_capture(path,project_root=ROOT)
     assert replay['status']=='MATCH',replay['diagnostics']
     assert replay['determinism']['repeated_trace_match']
+
+
+def test_source_expiry_between_ticks_uses_early_stop_without_hiding_real_lease_fault(tmp_path):
+    p, sink, control, _ = plant(tmp_path)
+    stopped = moving = 0
+    try:
+        for tick in range(90):
+            if tick % 6 == 0:
+                # TTL ends halfway between two control decisions. Refresh only
+                # after that expiry; neither the host nor the MCU renews it.
+                p.client.publish_teleop('sim.teleop', v_mps=.2, omega_rad_s=0.,
+                    max_v_mps=.3, max_omega_rad_s=1., ttl_ns=110_000_000)
+            result = p.step(active=True)
+            assert result.trace.fault_layer is None
+            assert sink.owner.session.device_fault in (0, 1)
+            stopped += not result.final_actuation.enabled
+            moving += max(sink.applied_output) > 0
+        assert stopped > 5 and moving > 5
+    finally:
+        control.close()
+        sink.close()
 
 
 def test_native_pico_lease_expiry_stops_without_new_host_decisions_and_never_rearms(tmp_path):

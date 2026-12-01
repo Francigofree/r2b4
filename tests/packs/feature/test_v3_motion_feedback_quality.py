@@ -317,7 +317,9 @@ def test_native_short_pulse_bursts_preserve_motion_and_independent_feedback(side
         values = {field.key: field.value for field in frame.accepted[0].values}
         distance += values.get(f'{side}_distance_delta_m') or 0.
         if tick % period_ticks == 1:
-            assert abs(values[f'computed_{side}_mps']) > control.wheel_pi.minimum_reliable_speed_mps
+            # Raw fit diagnostics stay at the producer; the control sample
+            # deliberately carries only the compact admitted velocity/evidence.
+            assert abs(getattr(native.source._latest.diagnostics, f'computed_{side}_mps')) > control.wheel_pi.minimum_reliable_speed_mps
             assert values[f'{side}_measurement_trust'] < 1.
             assert values[f'{side}_mps'] == 0.
             assert controller.checkpoint().feedback_uncertain_since_ns is None
@@ -383,15 +385,16 @@ def test_native_qualified_uneven_pulse_window_cannot_exceed_physical_average(sig
             native.counters['left'].value = SignedPulseCounterSnapshot(
                 0, edge_history=(SignedPulseEdge(now_ns, 0),), confirmed_direction=sign)
         elif tick in (5, 6):
+            pulse_count = max(15, native.config.minimum_estimation_pulses+1)
             _append_native_edges(native, 'left',
                 (1_095_000_000 + index * 1_000_000
-                 for index in (range(6) if tick == 5 else range(6, 15))), sign)
+                 for index in (range(6) if tick == 5 else range(6, pulse_count))), sign)
         frame = native.frame(tick, 0., .25)
         output = controller(WheelVelocitySetpoint(frame.context, sign * .15, .19,
             velocity_transition_until_ns=2_000_000_000), frame)
     values = {field.key: field.value for field in frame.accepted[0].values}
-    physical_average = 15 * step / .109
-    assert values['left_estimation_window_ns'] >= native.config.minimum_estimation_window_ns
+    physical_average = pulse_count * step / ((95+pulse_count-1)/1000.)
+    assert native.source._latest.diagnostics.left_estimation_window_ns >= native.config.minimum_estimation_window_ns
     assert abs(values['left_mps']) <= physical_average + 1e-9
     assert output.left_normalized == pytest.approx(
         resolved.runtime.composition.live_control.control.speed_map.lookup('left', sign * .15)[0])
@@ -647,7 +650,8 @@ def test_motion_native_degraded_start_hold_resume_and_edge_watchdogs():
             if (tick > 13 and tick < 80 or tick > 98) and abs(wheels.left_mps) < config.speed_map.minimum_continuous_speed_mps:
                 subfloor_after_watchdog += 1
             values = {v.key: v.value for v in frame.accepted[0].values}
-            if values['left_last_accepted_edge_timestamp_ns'] is not None and values['left_estimation_timebase'] is None:
+            if (values['left_last_accepted_edge_timestamp_ns'] is not None
+                    and abs(values['left_estimation_pulse_delta'] or 0) < native.config.minimum_estimation_pulses):
                 saw_first_edge_without_fit = True
         if tick == 105:
             restored = WheelActuatorController(config.speed_map, config.wheel_pi)
