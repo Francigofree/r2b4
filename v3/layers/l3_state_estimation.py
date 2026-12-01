@@ -86,7 +86,7 @@ def _wheel_imu_time_aligned(wheel: Observation | None, heading: Observation | No
 
     Historical captures without any IMU time metadata keep their original
     execution. An explicitly unknown physical time cannot enter that branch.
-    Each GPIO velocity window must contain the entire possible IMU interval
+    Each qualified velocity window must contain the entire possible IMU interval
     (plus an explicitly resolved skew tolerance). No resampling is performed.
     """
     if heading is None:
@@ -107,9 +107,17 @@ def _wheel_imu_time_aligned(wheel: Observation | None, heading: Observation | No
     if wheel is None:
         return True  # Valid new rate alone cannot renew joint evidence.
     if wheel.mcu_wheel is not None:
-        # Closed MCU evidence maps capture time, not each older velocity-window
-        # endpoint. Do not invent historical clock uncertainty here.
-        return False
+        m = wheel.mcu_wheel
+        for side in ('left', 'right'):
+            bounds = getattr(m, f'{side}_window_host_ns')
+            if bounds is None or not getattr(m, f'{side}_velocity_valid'):
+                return False
+            # Only the interval guaranteed by every possible endpoint mapping
+            # can contain the entire possible IMU interval.
+            _, lower, upper, _ = bounds
+            if lower >= upper or start < lower-maximum_skew_ns or end > upper+maximum_skew_ns:
+                return False
+        return True
     wheel_values = {item.key: item.value for item in wheel.values}
     for side in ("left", "right"):
         if wheel_values.get(f"{side}_estimation_timebase") != "GPIO_EDGE_HISTORY":

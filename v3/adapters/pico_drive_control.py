@@ -51,6 +51,9 @@ class ControlObservation:
     mapping_revision: int
     config_confirmed: bool = False
     post_commit_baseline: bool = False
+    # Earliest/latest start, earliest/latest end; closed with mapping_revision.
+    left_window_host_ns: tuple[int, int, int, int] | None = None
+    right_window_host_ns: tuple[int, int, int, int] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -413,10 +416,25 @@ class PicoControlSession(PicoProbeSession):
         super()._close_observation(now_ns)
         if self.observation:
             old = self.observation
+            windows = {}
+            f = old.feedback
+            for side, bit in (('left', 2), ('right', 4)):
+                window = None
+                if f.measurement_metadata and f.flags & bit:
+                    try:
+                        window = tuple(bound for part in ('start', 'end')
+                            for bound in self.clock.historical_bounds(
+                                getattr(f, f'{side}_window_{part}_us'),
+                                capture_us=f.capture_us,
+                                capture_bounds=(old.earliest_capture_ns, old.latest_capture_ns)))
+                    except MappingUnavailable:
+                        pass  # Count/capture remain usable; joint timing does not.
+                windows[f'{side}_window_host_ns'] = window
             self.observation = ControlObservation(old.feedback, old.receipt_ns,
                 old.earliest_capture_ns, old.latest_capture_ns, old.mapping_revision,
                 self.config_confirmed,
-                self.config_confirmed and old.earliest_capture_ns > self._baseline_after_ns)
+                self.config_confirmed and old.earliest_capture_ns > self._baseline_after_ns,
+                **windows)
 
     def latest(self, now_ns: int) -> ControlObservation | None:
         result = super().latest(now_ns)

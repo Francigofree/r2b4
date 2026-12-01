@@ -198,6 +198,28 @@ class ClockInterval:
             raise MappingUnavailable('measurement outside freshness/causality bound')
         return earliest, min(latest, receipt_ns)  # Intersect with receive causality.
 
+    def historical_bounds(self, measurement_us: int, *, capture_us: int,
+                          capture_bounds: tuple[int, int]) -> tuple[int, int]:
+        """Map an older endpoint from an already closed capture interval.
+
+        An old estimator endpoint is not a fresh capture. Bound elapsed host
+        time using the same clock-rate limit, including both microsecond
+        quantizations; never apply the capture freshness budget to its age.
+        """
+        _u64(measurement_us, 'historical measurement'); _u64(capture_us, 'capture')
+        if measurement_us > capture_us:
+            raise MappingUnavailable('historical measurement after capture')
+        earliest_capture, latest_capture = capture_bounds
+        delta = (capture_us-measurement_us)*1000
+        scale = 1_000_000
+        elapsed_min = max(0, delta-1000)*scale//(scale+self.drift_ppm)
+        denominator = scale-self.drift_ppm
+        elapsed_max = ((delta+1000)*scale+denominator-1)//denominator
+        earliest, latest = earliest_capture-elapsed_max, latest_capture-elapsed_min
+        if earliest < 0 or latest-earliest > self.maximum_uncertainty_ns:
+            raise MappingUnavailable('historical measurement outside clock bound')
+        return earliest, latest
+
 
 @dataclass(frozen=True, slots=True)
 class Hello:

@@ -95,6 +95,9 @@ def _encode_value(value: object, compact_data_fields: bool) -> object:
 
 
 def _legacy_absent_field(value: object, name: str) -> bool:
+    if type(value).__name__ == 'McuWheelMeasurement' and name in (
+            'left_window_host_ns', 'right_window_host_ns'):
+        return getattr(value, name) is None
     # Preserve historical duty encodings only for these additive optional
     # fields. Nondefault servo/validity data is always persisted and compared.
     if name not in ("motion_validity", "wheel_servo", "servo_control", "motion_revoked", "mcu_wheel", "arm_zero", "require_mcu_feedback", "maximum_feedback_age_ns", "mcu_capture_us", "mcu_identity", "mcu_permit", "lidar_safety", "directional_policy"):

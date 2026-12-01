@@ -171,7 +171,8 @@ class PicoEncoderSource(NativeEncoderSource):
             f.left_uncertainty_um_s, f.right_uncertainty_um_s,
             bool(f.flags & LEFT_VELOCITY), bool(f.flags & RIGHT_VELOCITY), f.applied_sequence,
             f.left_output_ppm, f.right_output_ppm, f.output_applied_us, f.state, f.fault,
-            o.config_confirmed, o.post_commit_baseline)
+            o.config_confirmed, o.post_commit_baseline,
+            o.left_window_host_ns, o.right_window_host_ns)
         if o.receipt_ns > now:
             # The USB owner can publish between the tick stamp and this cache
             # read. Close only evidence already known at the tick boundary;

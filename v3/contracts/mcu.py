@@ -61,6 +61,10 @@ class McuWheelMeasurement:
     fault: int
     config_confirmed: bool
     post_commit_baseline: bool
+    # (earliest start, latest start, earliest end, latest end), in host ns.
+    # None is explicit unqualified timing, including historical captures.
+    left_window_host_ns: tuple[int, int, int, int] | None = None
+    right_window_host_ns: tuple[int, int, int, int] | None = None
 
     def __post_init__(self):
         for value, size, name in ((self.board_id, 16, 'board_id'),
@@ -74,7 +78,8 @@ class McuWheelMeasurement:
                    'post_commit_baseline'}
         for name in self.__dataclass_fields__:
             value = getattr(self, name)
-            if name in {'board_id', 'encoder_config_sha256'}:
+            if name in {'board_id', 'encoder_config_sha256',
+                        'left_window_host_ns', 'right_window_host_ns'}:
                 continue
             if name in boolean:
                 if type(value) is not bool:
@@ -115,3 +120,13 @@ class McuWheelMeasurement:
                 raise ContractValidationError('MCU encoder measurement window outside capture')
             if getattr(self, f'{side}_velocity_valid') and not 0 < start < end:
                 raise ContractValidationError('MCU qualified velocity requires a real measurement window')
+            bounds = getattr(self, f'{side}_window_host_ns')
+            if bounds is not None:
+                if (type(bounds) is not tuple or len(bounds) != 4
+                        or any(type(t) is not int for t in bounds)):
+                    raise ContractValidationError('MCU host window requires four integer bounds')
+                es, ls, ee, le = bounds
+                if (not getattr(self, f'{side}_velocity_valid')
+                        or not 0 <= es <= ls <= le <= self.latest_capture_ns
+                        or not es <= ee <= le):
+                    raise ContractValidationError('MCU host window violates measurement causality')
