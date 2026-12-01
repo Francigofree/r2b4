@@ -101,6 +101,15 @@ class InputAdmission:
                               else self._config.max_sample_age_ns)
             measurement_timing_valid = values.get("measurement_timing_valid", True)
             measurement_stale = values.get("measurement_stale", False)
+            if sample.kind == "ekf_heading" and values.get("sample_time_qualified") is True:
+                # The physical interval is already closed by the producer.
+                # Neither publication nor a newer control tick may shorten it.
+                start = values.get("read_started_monotonic_ns")
+                end = values.get("read_completed_monotonic_ns")
+                latest = values.get("sample_time_latest_ns")
+                if (any(type(t) is not int for t in (start, end, latest))
+                        or not sample.captured_monotonic_ns <= start <= latest == end <= frame.context.monotonic_ns):
+                    measurement_timing_valid = False
             generation = values.get("owner_generation", "") if sample.kind in {
                 "camera_frame_health", "person_detection"
             } else ""

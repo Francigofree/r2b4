@@ -303,6 +303,11 @@ def test_sensor_only_probe_real_sdk_raw_mcap_and_imu_without_actuators(sdk_libra
     events = [row for _, row in reader.iter_json_messages(topics=[EVENT_TOPIC])]
     imu = [r["payload"] for r in events if r.get("source_topic") == "v3.sensor_imu"]
     assert len(imu) == report["imu_sample_count"] and imu[0]["heading_deg"] == 90.
+    for sample in imu:
+        assert sample["captured_monotonic_ns"] <= sample["read_started_monotonic_ns"]
+        assert sample["read_started_monotonic_ns"] <= sample["read_completed_monotonic_ns"] <= sample["observed_monotonic_ns"]
+        assert sample["sample_time_qualified"] is False
+        assert sample["sample_time_latest_ns"] is None
     final = events[-1]
     assert final["integrity"]["complete"] is True
     assert final["integrity"]["replay_complete"] is False

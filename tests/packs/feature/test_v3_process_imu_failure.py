@@ -42,7 +42,7 @@ def _run_acquisition(monkeypatch, outcomes):
     state = SimpleNamespace(
         lock=context.Lock(),
         sequence=context.RawValue("Q", 0),
-        times=context.RawArray("q", policy.history_size * 2),
+        times=context.RawArray("q", policy.history_size * process_imu._TIME_COUNT),
         values=context.RawArray("d", policy.history_size * process_imu._VALUE_COUNT),
         ready=context.RawValue("b", False),
         stop=context.RawValue("b", False),

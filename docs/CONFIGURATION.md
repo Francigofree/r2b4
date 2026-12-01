@@ -110,6 +110,23 @@ elfogadás korlátja, nem a driver időadatainak minősítése: `None` vagy
 receipt-idő továbbra sem lesz minősített sugáridő. A jelenlegi C1 SDK-út ezzel
 sem kap automatikusan SLAM- vagy mozgásengedélyt.
 
+A BNO055 opcionális `imu.maximum_sample_latency_ns` értéke minősített felső
+korlát a burst kezdetekor elérhető gyro- és fused-heading adat teljes korára,
+a belső feldolgozási késéssel együtt. Hiányában `None`: a driver rögzíti a
+burst tényleges kezdetét/végét, de `sample_time_qualified=false`. A névleges
+100 Hz-es kimenetből nem származtat késéskorlátot. Explicit korlátnál a fizikai
+intervallum `[read_start − latency, read_end]`, és a freshness az alsó határból
+számítandó; a health-register olvasás nem tolja előre a felső határt.
+
+Az opcionális `layers.estimation.maximum_wheel_imu_skew_ns` nemnegatív egész,
+legfeljebb az L3 freshness-budgetje; alapértéke **0**. Közös kerék–gyro
+heurisztikához a teljes minősített IMU-intervallumnak mindkét eredeti GPIO
+velocity-ablakba kell férnie, ezzel az explicit toleranciával. Ismeretlen
+IMU-idő, hiányos kerékablak vagy a történeti MCU-ablakidők még hiányzó hostoldali
+korlátja esetén nincs új joint keresztellenőrzés/ZUPT/bias/hold. A kumulatív
+count-odometria és az önálló heading/rate ettől nem vész el. A két új érték
+nincs beállítva az aktív négy configfájlban; fizikai minősítés továbbra is kell.
+
 ## Fizikai referencia
 
 A forrás a Raspberry Pi/DRV8871 differenciális platformot, RPLIDAR C1-et,

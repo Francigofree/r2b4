@@ -82,6 +82,12 @@ class ImuHeadingReading:
     timing_valid: bool
     omega_confidence: float | None = None
     omega_calibration: int | None = None
+    read_started_monotonic_ns: int | None = None
+    read_completed_monotonic_ns: int | None = None
+    # None is a historical producer without physical-time evidence. False is
+    # explicit unqualified time and must never fall back to tick coincidence.
+    sample_time_qualified: bool | None = None
+    sample_time_latest_ns: int | None = None
 
     def __post_init__(self) -> None:
         _nonnegative_integer(self.sequence, "sequence")
@@ -107,6 +113,24 @@ class ImuHeadingReading:
                 raise ValueError("omega_confidence must be within [0, 1]")
         if self.omega_calibration is not None:
             _calibration_level(self.omega_calibration, "omega_calibration")
+        if self.sample_time_qualified is not None and type(self.sample_time_qualified) is not bool:
+            raise ValueError("sample_time_qualified must be bool or None")
+        start, end = self.read_started_monotonic_ns, self.read_completed_monotonic_ns
+        if self.sample_time_qualified is None and (start is not None or end is not None):
+            raise ValueError("IMU read bounds require explicit physical-time qualification")
+        if (start is None) != (end is None):
+            raise ValueError("IMU read bounds must be a complete pair")
+        if start is not None:
+            _nonnegative_integer(start, "read_started_monotonic_ns")
+            _nonnegative_integer(end, "read_completed_monotonic_ns")
+            if end < start:
+                raise ValueError("IMU read bounds are reversed")
+        if self.sample_time_qualified is True:
+            latest = _nonnegative_integer(self.sample_time_latest_ns, "sample_time_latest_ns")
+            if start is None or not self.captured_monotonic_ns <= start <= latest == end:
+                raise ValueError("qualified IMU sample must retain conservative burst bounds")
+        elif self.sample_time_latest_ns is not None:
+            raise ValueError("unqualified IMU time cannot have a physical upper bound")
 
     @property
     def resolved_omega_confidence(self) -> float:
@@ -280,7 +304,12 @@ class NativeImuSource:
                     "omega_calibration",
                     reading.resolved_omega_calibration,
                 ),
-            ),
+            ) + (() if reading.sample_time_qualified is None else (
+                DataField("sample_time_qualified", reading.sample_time_qualified),
+                DataField("sample_time_latest_ns", reading.sample_time_latest_ns),
+                DataField("read_started_monotonic_ns", reading.read_started_monotonic_ns),
+                DataField("read_completed_monotonic_ns", reading.read_completed_monotonic_ns),
+            )),
         )
         return LiveDeviceSnapshot(context, health, (sample,))
 

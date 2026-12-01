@@ -414,6 +414,7 @@ class ConfigResolver:
         policy = _typed(NativeSensorPolicyConfig, {**c["sensor_policy"], **{k:p[k] for k in calibration_names}}, "sensor_policy")
         local = _keys(c["local_perception"], {"min_range_m", "max_range_m", "max_points"}, "local_perception")
         layers = dict(c["layers"])
+        layers["estimation"] = {"maximum_wheel_imu_skew_ns": 0, **layers["estimation"]}
         for section, derived_names in {
             "estimation": {"frame_id", "track_width_m", "minimum_reliable_wheel_speed_mps", "wheel_velocity_unreliable_below_mps", "global_pose_max_age_ns", "initial_map_pose"},
             "wheel_pi": {"minimum_reliable_speed_mps", "velocity_unreliable_below_mps"},
@@ -521,7 +522,8 @@ class ConfigResolver:
         motor = _keys({"pwm_backend": "lgpio", **c["motor"]},
                       {"pwm_frequency_hz", "pwm_decay_mode", "pwm_backend"}, "motor")
         _keys(c["encoder"], {"edge_history_capacity", "diagnostic_event_capacity"}, "encoder")
-        _keys(c["imu"], {"operation_mode", "startup_timeout_ns", "startup_poll_interval_ns"}, "imu")
+        imu_policy = _keys({"maximum_sample_latency_ns": None, **c["imu"]},
+            {"operation_mode", "startup_timeout_ns", "startup_poll_interval_ns", "maximum_sample_latency_ns"}, "imu")
         encoder = _encoder_runtime_config(h, p, gpio_chip=h["gpio_chip"], policy=c["encoder"])
         if "drive" in h:
             hardware_drive = _keys(h["drive"], {"provider", "port", "board_id_hex"}, "hardver.drive")
@@ -544,7 +546,7 @@ class ConfigResolver:
                 _motor_channel(h["motorok"],"jobb_oldal",motor["pwm_decay_mode"]),h["gpio_chip"],motor["pwm_frequency_hz"],motor.get("pwm_backend", "lgpio"))
         if set(motor_output.pins) & set(encoder.counter_gpio.pins):
             raise ValueError("motor and encoder GPIO pins must be unique")
-        sensors = _sensor_hardware_config(h, encoder, policy, navigation, p, c["imu"], resolved_control.lidar_safety.minimum_clearance_m)
+        sensors = _sensor_hardware_config(h, encoder, policy, navigation, p, imu_policy, resolved_control.lidar_safety.minimum_clearance_m)
         lidar_extrinsics = {name: p[name] for name in ("lidar_x_offset_m", "lidar_y_offset_m")}
         _keys(c["lidar_pose"], {f.name for f in fields(LidarMatcherConfig)} - lidar_extrinsics.keys(), "lidar_pose")
         pose = _typed(LidarMatcherConfig, {**c["lidar_pose"], **lidar_extrinsics}, "lidar_pose")

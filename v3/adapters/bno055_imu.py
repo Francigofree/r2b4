@@ -134,11 +134,23 @@ class NativeBno055ImuBackend:
         if not isinstance(sample, Mapping):
             raise TypeError("BNO055 read_sample must return a mapping")
 
-        captured_s = _finite(sample.get("timestamp"), "timestamp")
-        if captured_s < 0.0:
-            raise ValueError("timestamp must be non-negative")
-        captured_ns = int(round(captured_s * 1_000_000_000.0))
+        if "captured_monotonic_ns" in sample:
+            captured_ns = _nonnegative_int(sample["captured_monotonic_ns"], "captured_monotonic_ns")
+        else:
+            captured_s = _finite(sample.get("timestamp"), "timestamp")
+            if captured_s < 0.0:
+                raise ValueError("timestamp must be non-negative")
+            captured_ns = int(round(captured_s * 1_000_000_000.0))
         age_ns = context.monotonic_ns - captured_ns
+        qualified = sample.get("sample_time_qualified")
+        if qualified is None and any(key in sample for key in (
+                "sample_time_latest_ns", "read_started_monotonic_ns", "read_completed_monotonic_ns")):
+            raise ValueError("partial BNO055 sample-time evidence")
+        if qualified is not None:
+            _required_bool(qualified, "sample_time_qualified")
+        latest_ns = sample.get("sample_time_latest_ns")
+        if qualified is True:
+            _nonnegative_int(latest_ns, "sample_time_latest_ns")
 
         heading_deg = _finite(sample.get("heading_deg"), "heading_deg")
         gyro = sample.get("gyro_dps")
@@ -170,6 +182,7 @@ class NativeBno055ImuBackend:
         omega_rad_s = rate_sign * math.radians(yaw_rate_dps)
         timing_valid = (
             age_ns >= 0
+            and (qualified is not True or latest_ns <= context.monotonic_ns)
             and self._device.initialized
             and self._device.sensor_ok
             and not system_error_active
@@ -192,6 +205,10 @@ class NativeBno055ImuBackend:
                 omega_calibration / 3.0 if timing_valid else 0.0
             ),
             omega_calibration=omega_calibration,
+            read_started_monotonic_ns=sample.get("read_started_monotonic_ns"),
+            read_completed_monotonic_ns=sample.get("read_completed_monotonic_ns"),
+            sample_time_qualified=qualified,
+            sample_time_latest_ns=latest_ns,
         )
 
 

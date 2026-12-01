@@ -86,6 +86,14 @@ Az első 15 másodperc legyen teljesen álló. Nőjön az `imu_samples`, a
 `calibration` négy értéke külön látható; az alacsony kalibráció önmagában nem
 I²C-hiba, és a stream PASS nem minősíti a heading pontosságát.
 
+Az IMU `captured_monotonic_ns`, `read_started_monotonic_ns` és
+`read_completed_monotonic_ns` egész időmezői külön megőrzik az acquisition
+referenciát és a tényleges register-burst intervallumát. Az esemény megfigyelési
+és publikációs ideje ettől külön adat. A `sample_time_qualified=false` és
+`sample_time_latest_ns=null` jelenleg várható: a burst időtartama nem a BNO055
+belső sample-/fúziós késése. Ezt a PASS eredmény és a gyro kalibrációja sem
+minősíti; nincs névleges 100 Hz-ből gyártott késéskorlát.
+
 Ezután a **teljes rögzített robotot/szenzorállványt** lassan fordítsd el kézzel
 nagyjából 30–90°-kal, majd vissza; ne fogd meg a forgó lidarfejet, ne csavard
 meg a kábeleket. Az IMU `heading_deg` és `gyro_dps` mezői a meglévő BNO055

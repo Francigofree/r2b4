@@ -49,6 +49,9 @@ class NativeBno055DeviceConfig:
     use_external_crystal: bool = False
     startup_timeout_ns: int = 1_000_000_000
     startup_poll_interval_ns: int = 50_000_000
+    # Qualified upper bound on the age of both gyro and fused heading at burst
+    # start. Output rate alone does not establish sensor/fusion latency.
+    maximum_sample_latency_ns: int | None = None
 
     def __post_init__(self) -> None:
         _nonnegative_int(self.bus_number, "bus_number")
@@ -81,14 +84,20 @@ class NativeBno055DeviceConfig:
         )
         if poll_ns > self.startup_timeout_ns:
             raise ValueError("startup_poll_interval_ns cannot exceed startup_timeout_ns")
+        if self.maximum_sample_latency_ns is not None:
+            _nonnegative_int(self.maximum_sample_latency_ns, "maximum_sample_latency_ns")
+            if self.maximum_sample_latency_ns >= 2**63:
+                raise ValueError("maximum_sample_latency_ns exceeds transport range")
 
 
 class NativeBno055Device:
     """Own one already-open bus and expose forced fused samples.
 
     The injected ``monotonic_ns`` callable must be the same clock domain used by
-    the V3 owner loop.  A sample is timestamped immediately after the fused
-    register burst, so freshness comparison never crosses clock domains.
+    the V3 owner loop. Host burst bounds are acquisition evidence, not a sensor
+    sample clock. Physical sample time is bounded only with an explicit,
+    qualified latency policy; otherwise the caller's acquisition reference is
+    retained for the historical individual heading/rate path.
     """
 
     CHIP_ID = 0xA0
@@ -237,11 +246,17 @@ class NativeBno055Device:
         if self._closed or not self.initialized:
             raise RuntimeError("BNO055 device is not initialized")
         try:
+            read_started_ns = self._clock_ns()
+            if read_started_ns < captured_ns:
+                raise RuntimeError("monotonic clock precedes BNO055 acquisition reference")
             raw = self._bus.read_i2c_block_data(
                 self._config.address,
                 self.REG_GYRO_DATA_X_LSB,
                 32,
             )
+            read_completed_ns = self._clock_ns()
+            if read_completed_ns < read_started_ns:
+                raise RuntimeError("monotonic clock moved backwards during BNO055 burst")
             if not isinstance(raw, (list, tuple)) or len(raw) != 32:
                 raise OSError("BNO055 fused burst must contain exactly 32 bytes")
             data = [int(value) for value in raw]
@@ -277,8 +292,19 @@ class NativeBno055Device:
         # In other states, including 0x05 (fusion running), SYS_ERR must not
         # by itself mark the sensor failed.
         self.sensor_ok = system_status != 0x01
+        latency_ns = self._config.maximum_sample_latency_ns
+        if latency_ns is not None:
+            captured_ns = read_started_ns - latency_ns
+            if captured_ns < 0:
+                self.sensor_ok = False
+                raise RuntimeError("BNO055 sample interval precedes monotonic epoch")
         return {
             "timestamp": captured_ns / 1_000_000_000.0,
+            "captured_monotonic_ns": captured_ns,
+            "read_started_monotonic_ns": read_started_ns,
+            "read_completed_monotonic_ns": read_completed_ns,
+            "sample_time_qualified": latency_ns is not None,
+            "sample_time_latest_ns": read_completed_ns if latency_ns is not None else None,
             "heading_deg": float(
                 self._signed_16(data[6], data[7]) / 16.0 % 360.0
             ),
@@ -294,7 +320,7 @@ class NativeBno055Device:
         }
 
     def read_sample_at(self, captured_monotonic_ns: int) -> Mapping[str, object]:
-        """Bind one forced burst to the caller's already-closed tick time."""
+        """Read a burst with a caller acquisition reference, never a sample clock."""
 
         captured_ns = _nonnegative_int(
             captured_monotonic_ns,

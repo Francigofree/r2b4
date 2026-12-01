@@ -80,6 +80,49 @@ def _optional_wheel_distance_delta(
     return result[0], result[1]
 
 
+def _wheel_imu_time_aligned(wheel: Observation | None, heading: Observation | None,
+                            maximum_skew_ns: int) -> bool:
+    """Qualify joint heuristics against original evidence, never tick arrival.
+
+    Historical captures without any IMU time metadata keep their original
+    execution. An explicitly unknown physical time cannot enter that branch.
+    Each GPIO velocity window must contain the entire possible IMU interval
+    (plus an explicitly resolved skew tolerance). No resampling is performed.
+    """
+    if heading is None:
+        return True  # Ordinary producer gap: the existing hold still ages.
+    values = {item.key: item.value for item in heading.values}
+    keys = {"sample_time_qualified", "sample_time_latest_ns",
+            "read_started_monotonic_ns", "read_completed_monotonic_ns"}
+    if keys.isdisjoint(values):
+        return True
+    if values.get("sample_time_qualified") is not True:
+        return False
+    start, end = heading.captured_monotonic_ns, values.get("sample_time_latest_ns")
+    read_start, read_end = (values.get(key) for key in
+                            ("read_started_monotonic_ns", "read_completed_monotonic_ns"))
+    if (any(type(t) is not int for t in (end, read_start, read_end))
+            or not 0 <= start <= read_start <= end == read_end):
+        return False
+    if wheel is None:
+        return True  # Valid new rate alone cannot renew joint evidence.
+    if wheel.mcu_wheel is not None:
+        # Closed MCU evidence maps capture time, not each older velocity-window
+        # endpoint. Do not invent historical clock uncertainty here.
+        return False
+    wheel_values = {item.key: item.value for item in wheel.values}
+    for side in ("left", "right"):
+        if wheel_values.get(f"{side}_estimation_timebase") != "GPIO_EDGE_HISTORY":
+            return False
+        lower, upper = (wheel_values.get(f"{side}_estimation_{part}_edge_timestamp_ns")
+                        for part in ("start", "end"))
+        if (type(lower) is not int or type(upper) is not int
+                or not 0 <= lower < upper <= wheel.captured_monotonic_ns
+                or start < lower - maximum_skew_ns or end > upper + maximum_skew_ns):
+            return False
+    return True
+
+
 def _single_observation(frame: AdmittedFrame, kind: str) -> Observation:
     matches = tuple(item for item in frame.accepted if item.kind == kind)
     if len(matches) != 1:
@@ -278,8 +321,12 @@ class NativeStateEstimatorConfig:
     wheel_velocity_unreliable_below_mps: float = 0.13
     global_pose_max_age_ns: int | None = None
     initial_map_pose: tuple[float, float, float] | None = None
+    maximum_wheel_imu_skew_ns: int = 0
 
     def __post_init__(self) -> None:
+        if (type(self.maximum_wheel_imu_skew_ns) is not int
+                or not 0 <= self.maximum_wheel_imu_skew_ns <= self.max_measurement_age_ns):
+            raise ValueError("maximum_wheel_imu_skew_ns must be within measurement freshness budget")
         if self.initial_map_pose is not None:
             if (not isinstance(self.initial_map_pose, tuple) or len(self.initial_map_pose) != 3
                     or any(type(value) not in (int, float) or not math.isfinite(value)
@@ -559,6 +606,8 @@ class _PoseFilter:
             self._provisional_position_jacobian = (0.0, 0.0, 0.0, 0.0)
         wheel = _optional_observation(frame, "wheel_velocity")
         heading = _optional_observation(frame, "ekf_heading")
+        joint_timing_valid = _wheel_imu_time_aligned(
+            wheel, heading, self._config.maximum_wheel_imu_skew_ns)
 
         # The native EKF needs one closed wheel+IMU pair to establish its initial
         # yaw/velocity reference.  After bootstrap, L2 event semantics are
@@ -660,10 +709,11 @@ class _PoseFilter:
             if max(abs(left_mps), abs(right_mps)) > self._config.max_abs_wheel_velocity_mps:
                 raise ValueError("wheel_velocity exceeds the configured physical range")
 
-            # Preserve the established R2B4 cross-check exactly when a fresh,
-            # trusted gyro-rate observation exists on the same tick.  When IMU
-            # has no fresh event, wheel yaw-rate is the bounded fallback.
-            if velocity_feedback_valid and heading is not None and omega_confidence > 0.0 and speed_quality >= 1.0:
+            # Joint heuristics require the original measurement-time evidence;
+            # ordinary asynchronous arrival does not establish a paired sample.
+            # With no new gyro event, wheel yaw-rate is the bounded fallback.
+            if (joint_timing_valid and velocity_feedback_valid and heading is not None
+                    and omega_confidence > 0.0 and speed_quality >= 1.0):
                 assert measured_omega is not None
                 left_mps, right_mps = self._cross_check_wheels(
                     left_mps,
@@ -674,7 +724,8 @@ class _PoseFilter:
                 wheel_omega = (right_mps - left_mps) / self._config.track_width_m
             measured_velocity = 0.5 * (left_mps + right_mps)
             still = (
-                velocity_feedback_valid
+                joint_timing_valid
+                and velocity_feedback_valid
                 and standstill
                 and abs(left_mps) < self._config.still_velocity_threshold_mps
                 and abs(right_mps) < self._config.still_velocity_threshold_mps
@@ -692,6 +743,7 @@ class _PoseFilter:
             still=still,
             measured_omega=measured_omega,
             omega_confidence=omega_confidence,
+            joint_timing_valid=joint_timing_valid,
         )
 
         if self._last_context is None:
@@ -1025,6 +1077,7 @@ class _PoseFilter:
         still: bool,
         measured_omega: float | None,
         omega_confidence: float,
+        joint_timing_valid: bool,
     ) -> bool:
         """Return whether zero-motion prediction is backed by fresh evidence.
 
@@ -1046,7 +1099,7 @@ class _PoseFilter:
             < self._config.stationary_bias_omega_max_rad_s
         )
 
-        if (wheel is not None and not still) or (
+        if not joint_timing_valid or (wheel is not None and not still) or (
             heading is not None and not rate_stationary
         ):
             self._stationary_until_ns = None

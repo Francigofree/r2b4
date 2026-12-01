@@ -22,6 +22,7 @@ from v3.async_capability import SensorUnavailable, TransportSemantics
 
 
 _VALUE_COUNT = 11
+_TIME_COUNT = 5  # acquisition, publication, burst start/end, qualified latest
 _ERROR_BYTES = 256
 _MAX_RESTARTS = 3
 _RESTART_BACKOFF_S = 0.25
@@ -62,13 +63,34 @@ def _acquire_imu(config, open_bus, lock, sequence, times, values,
                 *(calibration[key] for key in ("sys", "gyro", "accel", "mag")),
                 sample["sys_status"], sample["sys_error"], int(device.sensor_ok),
             )
+            measured_ns = sample.get("captured_monotonic_ns", acquired_ns)
+            read_start_ns = sample.get("read_started_monotonic_ns", acquired_ns)
+            read_end_ns = sample.get("read_completed_monotonic_ns", acquired_ns)
+            latest_ns = sample.get("sample_time_latest_ns")
+            qualified = sample.get("sample_time_qualified", False)
+            if (type(qualified) is not bool
+                    or (qualified and (type(latest_ns) is not int or latest_ns != read_end_ns))
+                    or (not qualified and latest_ns is not None)):
+                raise ValueError("invalid BNO055 physical-time qualification")
             with lock:
+                published_ns = time.monotonic_ns()
+                if (any(type(t) is not int or not 0 <= t < 2**63
+                        for t in (measured_ns, read_start_ns, read_end_ns, published_ns))
+                        or not measured_ns <= read_start_ns <= read_end_ns <= published_ns):
+                    raise ValueError("invalid BNO055 acquisition/publication time order")
                 revision = int(sequence.value)
                 slot = revision % process_config.history_size
                 for offset, value in enumerate(fields):
                     values[slot * _VALUE_COUNT + offset] = value
-                times[slot * 2] = acquired_ns
-                times[slot * 2 + 1] = time.monotonic_ns()
+                base = slot * _TIME_COUNT
+                times[base] = measured_ns
+                times[base + 2] = read_start_ns
+                times[base + 3] = read_end_ns
+                times[base + 4] = -1 if latest_ns is None else latest_ns
+                completed_ns = time.monotonic_ns()
+                if not published_ns <= completed_ns < 2**63:
+                    raise ValueError("BNO055 publication clock moved backwards")
+                times[base + 1] = completed_ns
                 sequence.value = revision + 1
             ready.value = True
             deadline += process_config.sample_period_ns
@@ -136,7 +158,7 @@ class ProcessBno055Device:
         context = multiprocessing.get_context("spawn")
         state = SimpleNamespace(
             lock=context.Lock(), sequence=context.RawValue("Q", 0),
-            times=context.RawArray("q", self._process_config.history_size * 2),
+            times=context.RawArray("q", self._process_config.history_size * _TIME_COUNT),
             values=context.RawArray("d", self._process_config.history_size * _VALUE_COUNT),
             ready=context.RawValue("b", False), stop=context.RawValue("b", False),
             failed=context.RawValue("b", False), recoverable=context.RawValue("b", False), error_bytes=context.RawArray("B", _ERROR_BYTES),
@@ -179,7 +201,7 @@ class ProcessBno055Device:
         while not self._supervisor_stop.wait(.02):
             state = self._state
             latest = int(state.sequence.value)
-            published_ns = state.times[((latest - 1) % self._process_config.history_size) * 2 + 1] if latest else 0
+            published_ns = state.times[((latest - 1) % self._process_config.history_size) * _TIME_COUNT + 1] if latest else 0
             expired = published_ns > 0 and time.monotonic_ns() - published_ns > int(self._process_config.ready_timeout_s * 1e9)
             if not (state.failed.value or not state.process.is_alive() or expired):
                 if published_ns:
@@ -244,12 +266,19 @@ class ProcessBno055Device:
                     latest = int(state.sequence.value)
                     for revision in range(latest - 1, max(-1, latest - self._process_config.history_size - 1), -1):
                         slot = revision % self._process_config.history_size
-                        if state.times[slot * 2 + 1] > captured_monotonic_ns:
+                        base = slot * _TIME_COUNT
+                        if state.times[base + 1] > captured_monotonic_ns:
                             continue
                         data = tuple(state.values[slot * _VALUE_COUNT + i] for i in range(_VALUE_COUNT))
                         self._cached = {
                             "sequence": state.sequence_base + revision,
-                            "timestamp": state.times[slot * 2] / 1e9,
+                            "timestamp": state.times[base] / 1e9,
+                            "captured_monotonic_ns": state.times[base],
+                            "published_monotonic_ns": state.times[base + 1],
+                            "read_started_monotonic_ns": state.times[base + 2],
+                            "read_completed_monotonic_ns": state.times[base + 3],
+                            "sample_time_qualified": state.times[base + 4] >= 0,
+                            "sample_time_latest_ns": None if state.times[base + 4] < 0 else state.times[base + 4],
                             "heading_deg": data[0], "gyro_dps": data[1:4],
                             "calibration": dict(zip(("sys", "gyro", "accel", "mag"), map(int, data[4:8]))),
                             "sys_status": int(data[8]), "sys_error": int(data[9]),
@@ -260,7 +289,9 @@ class ProcessBno055Device:
                     state.lock.release()
             if state is not self._state or self._recovering:
                 raise SensorUnavailable("IMU_RESTARTING")
-            if self._cached is None or self._cached["timestamp"] * 1e9 > captured_monotonic_ns:
+            if (self._cached is None
+                    or self._cached["published_monotonic_ns"] > captured_monotonic_ns
+                    or self._cached["captured_monotonic_ns"] > captured_monotonic_ns):
                 raise SensorUnavailable("no BNO055 sample visible at acquisition time")
             return self._cached
         finally:

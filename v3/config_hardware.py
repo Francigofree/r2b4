@@ -221,6 +221,7 @@ def _sensor_hardware_config(
         operation_mode=operation_mode.strip().upper(),
         startup_timeout_ns=imu_policy["startup_timeout_ns"],
         startup_poll_interval_ns=imu_policy["startup_poll_interval_ns"],
+        maximum_sample_latency_ns=imu_policy.get("maximum_sample_latency_ns"),
         axis_order=_axis_tuple(
             physics["imu_axis_order"],
             "hardware config imu.bno055.axis_order",

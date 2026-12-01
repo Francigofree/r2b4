@@ -164,7 +164,7 @@ def measure_lidar(resolved, *, port: str, library_path: str, duration_s: float,
                 report["imu_sample_count"] += 1
                 report["last_imu"] = sample
                 publish({"event_type": "imu_sample", "sequence": report["imu_sample_count"],
-                         "read_completed_monotonic_ns": time.monotonic_ns(), **sample}, "v3.sensor_imu")
+                         "observed_monotonic_ns": time.monotonic_ns(), **sample}, "v3.sensor_imu")
                 next_imu_ns = now + resolved.edges.imu_process.sample_period_ns
             hub.assert_required_integrity()
             if capture.failed:

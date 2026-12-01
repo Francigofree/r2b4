@@ -11,16 +11,19 @@ explicit provider. Ismeretlen időbizonytalanság esetén az új út fail-closed
 **P5 irányonkénti safety-idő/fedettség integrált**, és elkészült az explicit
 SDK-s, motor-/encoder-owner nélküli C1 + opcionális BNO055 kézi mérőmód.
 A minősített mérési időhöz kötött közös SE(2) deskew szoftveresen integrált;
-a fizikai időkorlát, teljes fúziós és P6 elfogadás még nyitott. Az aktív fizikai konfiguráció
+a BNO055 burst-időbizonyítéka és az L3 közös kerék–gyro időkapuja is integrált
+(23.12.); a fizikai időkorlát, teljes fúziós és P6 elfogadás még nyitott. Az aktív fizikai konfiguráció
 továbbra is RP1 és a korábbi Python LiDAR-driver. Az X1 portolása kikerült a tervből.
 A végrehajtási sorrend a 12., a LiDAR a 18., az elfogadás a 20., a konkrét
 megvalósítás/validáció és build a 22–23. fejezetben található; a legfrissebb
-P3 és LiDAR mérföldkő a 23.8–23.11. pont. Nincs új roadmap.
+P3 és szenzoros mérföldkő a 23.8–23.12. pont. Nincs új roadmap.
 
 **Aktuális felhasználói engedély, 2026-12-01:** a visszakötött C1 és IMU élő
-működtetése a refaktorhoz engedélyezett, a motorok leválasztva maradnak.
+működtetése a refaktorhoz engedélyezett; a motorok, encoderek és Pico 2 W
+leválasztva maradnak.
 Motoros mozgásra vagy firmware-feltöltésre ez nem engedély. A sikeres élő
-C1-próba és a következő szoftveres slice eredménye a 23.11. pontban szerepel;
+C1-próba és az SE(2) slice eredménye a 23.11., az új C1+IMU mérés és időkapu
+eredménye a 23.12. pontban szerepel;
 a [motormentes próbaleírás](LIDAR_MOTOR_NELKULI_PROBA.md) továbbra is használható.
 Az SE(2) slice meglévő evidence-et dolgozott fel, új eszköznyitás nélkül.
 A fizikai P2/P3 kapuk nyitottak maradnak; hiányuk nem blokkolja P3–P6
@@ -1484,3 +1487,77 @@ wheel/IMU fúziós elfogadás; mozgási deskew-holdout és production ROS/simula
 P5/P6 forgatókönyvek. Új élő IMU-mérés vagy motoros próba ebben a slice-ban nem
 volt. A négy aktív konfiguráció változatlan, RP1/Python-driver baseline maradt;
 az SDK-provider és a Pico aktívvá tétele külön nyitott integrációs kapu.
+
+### 23.12 BNO055 időbizonyíték, kerék–gyro időkapu és élő C1+IMU mérés — 2026-12-01
+
+A [BNO055 register-adapter](../v3/adapters/bno055_device.py) külön rögzíti a
+32 byte-os burst tényleges kezdetét/végét. Az acquisition referencia és a
+konzervatív mintaidő egész nanomásodpercként megy tovább; a float `timestamp`
+csak kompatibilitási mező. A későbbi calibration/status olvasások nem tolják
+előre a burst végét. Az opcionális, canonical
+`imu.maximum_sample_latency_ns` csak a gyro és fused heading teljes korát
+lefedő minősített felső korlát lehet. Hiányában `None`, a fizikai sample-time
+explicit ismeretlen. Minősített korlátnál a lezárt fizikai intervallum
+`[read_start − latency, read_end]`, és a freshness az alsó határból számítandó.
+
+A [meglévő IMU-processz](../v3/adapters/process_imu_device.py) fix kapacitású
+közös története együtt viszi az acquisitiont, a burst határait és a publication
+idejét. Hibás vagy visszafelé mozgó idő nem publikálható. A szülő a publication
+cutoffját ellenőrzi a cache használatakor is; eredeti mintát nem időzít újra.
+Az új [IMU reading/source](../v3/adapters/live_imu.py) kompakt skalármezői az
+L2/L3 inputban és capture/replayben is megmaradnak. Részleges metadata nem
+válhat történeti, metadata nélküli inputtá. Az L2 a még nem lezárt vagy hibás
+minősített felső időhatárt elutasítja.
+
+Az [L3 közös időkapuja](../v3/layers/l3_state_estimation.py) csak akkor enged
+új kerék–gyro keresztellenőrzést, ZUPT-ot, stationary-bias/hold frissítést,
+ha a teljes minősített IMU-intervallum mindkét eredeti GPIO velocity-ablakba
+belefér. A canonical `layers.estimation.maximum_wheel_imu_skew_ns` opcionális
+tolerancia, alapértéke **0**, legfeljebb az L3 freshness-budgetje. Ismeretlen
+vagy hibás idő a már aktív joint holdot is visszavonja, új kerékmérés nélküli
+tickben is. Nincs gyro-resampling, új EKF vagy új slip-detektor. A kumulatív
+count-odometria és az önálló, acquisition-időn alapuló heading/rate út megmarad;
+ez utóbbi nem fizikai időminősítés. A történeti, új időmetadata nélküli input
+az eredeti replay-szemantikával fut. MCU-feedbacknél a lezárt mapping egyelőre
+a capture-időt határolja: a régebbi velocity-ablakvégek host-domain korlátja
+nélkül az új joint heurisztikák tiltottak. Ez külön következő szoftveres tétel.
+
+Újrafelhasználási ellenőrzés: a [Bosch BNO055 adatlap](https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bno055-ds000.pdf)
+3.6.3. pontja névleges kimeneti rátákat ad; ebből nem származtatunk fizikai
+késéskorlátot. A meglévő fused register-út, rate-only policy és egyetlen lokális
+EKF maradt. A [robot_localization konfigurációs referencia](https://github.com/cra-ros-pkg/robot_localization/blob/b1e373177cc8190f2a424243a73a1023c882140f/doc/configuring_robot_localization.rst)
+alapján továbbra sem kezeljük független IMU-ként a fused yaw-t és a gyrot;
+új ROS-/I²C-/fúziós dependency nem került be. A két normatív contract a
+source-szal együtt kapta meg a célzott időbizonyíték-szabályt.
+
+**Élő, motormentes evidence:** az explicit engedéllyel indított egyetlen
+sensor-only C1+IMU mérés **PASS**, 20,021 s, **182 scan / 9,090 Hz** és
+**718 IMU-burst**. A LiDAR legnagyobb receipt-rése 106,489 ms; a négy utolsó
+irányszektor coverage-e megfelelő. Az IMU SYS_STATUS=5, gyro calibration=3;
+a system/accel/mag kalibráció a mérés végén 0, így az abszolút heading nincs
+minősítve. Az eredeti MCAP **COMPLETE/PASS**, 904 üzenet, nulla karantén.
+Mind a 718 mintán helyes az acquisition ≤ burst-start ≤ burst-end ≤ publication
+időrend. Burst-medián **4,302 ms**, mért maximum **6,595 ms**; legnagyobb
+burst-start rés **44,015 ms**. Ez a sensor-only diagnosztikai loop hostideje,
+nem a production owner 50 Hz-es időzítési vagy a szenzor belső késésének
+elfogadása. Mind a 718 fizikai mintaidő helyesen **minősítetlen** maradt.
+
+Az új idő/transport és recovery pack **53 PASS**; a valódi SDK-dekóderes,
+motor-/encoder-/Pico-nyitást tiltó C1+IMU fixture és a canonical config pack
+**6 PASS**. A végső `./r test` **18 PASS**, `./r test release` **28 PASS**.
+A nagyobb fúziós/Pico/SE(2)/pose-feedback regresszió a végső futások uniójában sikeres,
+a config pack elavult planner-only fixture-je explicit változatválasztást kapott.
+Két teljes V3 duty/servo időbizonyíték-forgatókönyv checkpointtal és ismételt
+exact replayjel **MATCH**, az időminősítés átírása divergenciát okoz.
+A korábbi `tmp/infra_refactor_20261129_ros_smoke/simulation/run/capture.mcap`
+ismételt replayje **528 tick MATCH**, `verify-result` **PASS**.
+Artifactok és logok: `tmp/p5_imu_time_20261201/`; a fizikai forrás az ottani
+`live_c1_imu/capture.mcap`, a kis időelemzés `live_timing_analysis.json`.
+
+Fennmarad: C1 fizikai idő/loss-korlát; BNO055 belső késés és teljes kalibráció;
+MCU velocity-ablakok konzervatív hostidő-határa; teljes időillesztett wheel/IMU
+fúziós és mozgási deskew-elfogadás; production ROS/simulator P5/P6 forgatókönyvek.
+A sensor-only MCAP control tick nélkül nem replay-complete; az új fúziós
+replay szintetikus. Motor-/encoder-/Pico-device, firmware-feltöltés és fizikai
+robotmozgás nem történt. A négy aktív config változatlan, RP1/Python-driver
+baseline maradt; P2/P3 fizikai és P5/P6 elfogadás nincs lezárva.

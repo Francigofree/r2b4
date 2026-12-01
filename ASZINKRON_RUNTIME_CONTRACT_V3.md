@@ -100,6 +100,14 @@ A closure pillanatában:
 - L0–L12 nem pollol workert, queue-t, device-ot vagy faliórát;
 - késő completion legkorábban egy későbbi tickben válhat láthatóvá.
 
+Az IMU owner az eredeti burst kezdetét/végét és a publication idejét külön,
+egész monoton időként adja át a meglévő bounded történetben. A parent cutoffja
+a befejezett publicationt választja; a cache nem időzít újra mintát. A host
+read-intervallum önmagában nem ad fizikai mintaidőt: ahhoz a szenzor/fúzió
+késését is lefedő explicit minősített korlát kell. Ennek hiánya ugyanúgy
+lezárt input, mint a minősített intervallum; control oldali I/O vagy új
+időbecslő nem pótolhatja.
+
 A transportnak control-szempontból boundednak és nem blokkolónak kell lennie. Állapotjellegű adatoknál a **latest/supersede** az alapértelmezett; sorhelyes/reliable szállítás csak ott szükséges, ahol a domain szemantikája vagy evidence-integritás ezt ténylegesen igényli. Végtelen backlog nem megengedett.
 
 A processz-szétválasztás nem tekinthető kész izolációnak, ha a nagy payload pickle/unpickle, objektum-rekonstrukció vagy hasonló Python-munka továbbra is a control interpreterben történik.

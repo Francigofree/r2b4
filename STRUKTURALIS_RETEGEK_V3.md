@@ -312,6 +312,17 @@ Live multi-rate acquisitionnél a source `TickContext` az acquisition saját mon
 
 A multi-rate út event-szemantikájú: ugyanazon `(device_id, kind, sequence)` ismételt snapshotja ugyanaz a measurement, ezért L2 `DUPLICATE` és nem alkalmazható újra csak azért, hogy kitöltse a control tick frekvenciáját. A natív L3 EKF bootstrapkor egy friss `wheel_velocity` + `ekf_heading` párból indul; bootstrap után control tickenként forrásonként `0..1` friss admitted measurement érkezhet. L3 minden érvényes control tickben predikál, de encoder-, IMU- és LiDAR measurement correctiont kizárólag friss admitted observationre végez. Egyetlen tickben hiányzó új measurement önmagában nem exception/fault; a tartós hiány, stale állapot és fizikai device health továbbra is L1/L2/L12 freshness/safety contract szerint fail-closed kezelendő.
 
+A host IMU-olvasási intervallum nem bizonyított fizikai sample-time. Explicit
+időminősítés esetén az eredeti konzervatív alsó/felső mintaidő megmarad L2/L3
+és replay felé; a freshness az alsó határból számítandó. Közös kerék–gyro
+keresztellenőrzés, ZUPT, állóhelyzeti bias/hold csak az eredeti kerékbecslési
+ablakokkal időben igazolt párosból kaphat új engedélyt. Explicit ismeretlen vagy
+hibás idő ezt nem igazolja és a korábbi joint holdot visszavonja; ugyanaz a
+control tick nem időillesztés. Az önálló, acquisition-időn alapuló korábbi
+heading/rate út ettől külön minőség, nem fizikai időminősítés. Történeti,
+ilyen metadata nélküli lezárt input replayje megőrzi a rögzített szemantikát;
+új producer explicit ismeretlen ideje nem léphet ebbe a kompatibilitási ágba.
+
 L4 a track observationt és a track estimate-et külön kezeli: az utolsó fizikai measurement ideje, a bounded prediction lejárata és az observed/predicted/degraded minőség a typed track része. Új observation nélküli tick nem új measurement és önmagában nem target-LOST. Érvényes predikciót L6 felhasználhat; lejárt/degraded becslés megőrizhet identityt és indokolhat HOLD/SEARCH állapotot, de nem adhat követési motion-authorityt. A target behavior (acquire/follow/hold/search/lost) L6 owned state, nem az observation-elérhetőség másolata.
 
 L4 minden control tickben friss `WorldSnapshot`-ot ad; a production 50 Hz-es control és L4 output-frekvencia nem a térképépítés frekvenciája. Track projection, freshness és pose-continuity minden tickben értékelendő. Temporal occupancy és structural evidence integráció csak új szenzormérésre történhet. A costmap immutable geometriája saját revisionhöz kötött cache; változatlan térképnél a tick csak ezt olvassa, az eredeti measurement időből számolt freshness frissül. Prune/maintenance ritkított vagy condition-driven: lejárat, kapacitás, lokális ablak változása vagy érvénytelenné válás indokolhatja. A frame/continuity- és minőségváltozás nem várhat ritkított ciklusra; a cache nem hosszabbíthatja meg az evidence érvényességét. A szükséges cache/invalidation állapot az L4-owned checkpoint része, azonos inputból replayelhető.

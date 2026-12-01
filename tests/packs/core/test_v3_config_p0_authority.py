@@ -89,6 +89,8 @@ def test_l7_reversal_threshold_conflict_fails_closed():
 
 def test_nav2_requires_off_control_completion_and_local_rollout_budget():
     hardware, physics, speed_map, control = _documents()
+    # This scenario resolves the planner-only composition explicitly.
+    control['runtime']['nav2_navigation'] = None
     control['runtime']['nav2_planner'] = {
         'socket_path': '/tmp/r2b4-nav2-test.sock',
         'request_timeout_s': .18,
