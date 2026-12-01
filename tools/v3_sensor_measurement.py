@@ -9,10 +9,11 @@ import signal
 import sys
 from collections.abc import Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import lgpio
-import serial
-import smbus2
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from v3.adapters.native_lidar_port import (
     NativeLidarPort,
@@ -22,15 +23,8 @@ from v3.adapters.native_lidar_port import (
 from v3.adapters.bounded_command import BoundedTeleopProfile
 from v3.config import ConfigResolver, ResolvedRobotConfig
 from v3.contracts import AcquisitionFrame, AdmittedFrame, RobotEstimate
-from v3_hardware_runtime import (
-    FiniteSensorMeasurementConfig,
-    SensorMeasurementReport,
-    run_finite_sensor_measurement,
-)
-
-
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-
+if TYPE_CHECKING:
+    from v3_hardware_runtime import FiniteSensorMeasurementConfig, SensorMeasurementReport
 
 class _SignalStop:
     def __init__(self) -> None:
@@ -158,6 +152,7 @@ def _open_lidar_port(
     config: NativeLidarPortConfig,
     pose_provider,
 ) -> NativeLidarPort:
+    import serial
     return open_native_lidar_port(config, pose_provider, serial.Serial)
 
 
@@ -208,6 +203,7 @@ def _measurement_config(
     resolved: ResolvedRobotConfig,
     tick_count: int,
 ) -> FiniteSensorMeasurementConfig:
+    from v3_hardware_runtime import FiniteSensorMeasurementConfig
     runtime = resolved.bounded(
         BoundedTeleopProfile(
             command_id="v3-sensor-measurement-zero-only",
@@ -224,15 +220,44 @@ def _measurement_config(
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Run a finite V3 encoder/IMU/lidar/L3 measurement with zero output",
+        description="Finite V3 zero-output measurement; --lidar-port selects sensor-only C1/optional IMU",
     )
     parser.add_argument("--ticks", type=int, default=250)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--lidar-port", help="sensor-only SDK probe: explicit /dev/serial/by-id/... C1 port")
+    parser.add_argument("--sdk-library", help="sensor-only SDK library (default: runtime/deps/slamtec/libr2b4_slamtec.so)")
+    parser.add_argument("--duration-s", type=float, help="sensor-only probe duration, 1..1800 seconds (default: 60)")
+    parser.add_argument("--with-imu", action="store_true", help="also measure the configured BNO055; failure stops the probe")
+    parser.add_argument("--output-dir", type=Path, help="new sensor-only evidence directory (default: unique project tmp/)")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if args.lidar_port:
+        if args.output is not None or args.ticks != 250:
+            parser.error("--lidar-port uses --output-dir/--duration-s, not --output/--ticks")
+        from tools._lidar_sensor_measurement import measure_lidar
+        stop = _SignalStop()
+        old_handlers = {s: signal.signal(s, stop.handle) for s in (signal.SIGINT, signal.SIGTERM)}
+        try:
+            summary = measure_lidar(ConfigResolver.for_project(PROJECT_ROOT).resolve(),
+                port=args.lidar_port,
+                library_path=(args.sdk_library if args.sdk_library is not None
+                              else "runtime/deps/slamtec/libr2b4_slamtec.so"),
+                duration_s=args.duration_s if args.duration_s is not None else 60.,
+                with_imu=args.with_imu, output_dir=args.output_dir, stop_requested=stop)
+        finally:
+            for signum, handler in old_handlers.items():
+                signal.signal(signum, handler)
+        print(json.dumps(summary, indent=2, sort_keys=True))
+        return 0 if summary["status"] == "PASS" else 1
+    if args.with_imu or any(v is not None for v in (args.output_dir, args.sdk_library, args.duration_s)):
+        parser.error("sensor-only options require --lidar-port")
+    import lgpio
+    import smbus2
+    from v3_hardware_runtime import run_finite_sensor_measurement
     stop = _SignalStop()
     old_handlers = {
         signum: signal.signal(signum, stop.handle)

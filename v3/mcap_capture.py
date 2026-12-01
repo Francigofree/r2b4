@@ -244,6 +244,7 @@ class McapCaptureConsumer:
         "_subscription",
         "_control",
         "_seen_records",
+        "_last_message_ns",
         "_session_records_dropped",
         "_last_dropped_hub_sequence",
         "_first_dropped_ns",
@@ -347,6 +348,7 @@ class McapCaptureConsumer:
         self._subscription = subscription
         self._control = threading.Event()
         self._seen_records = 0
+        self._last_message_ns = 0
         self._session_records_dropped = 0
         self._last_dropped_hub_sequence: int | None = None
         self._first_dropped_ns: int | None = None
@@ -1155,6 +1157,7 @@ class McapCaptureConsumer:
             sequence=sequence,
             data=payload,
         )
+        self._last_message_ns = max(self._last_message_ns, monotonic_ns)
         self._session_bytes_upper_bound += len(payload) + _SESSION_MESSAGE_OVERHEAD_BYTES
         self._write_duration_ns += time.monotonic_ns() - write_started
         if include_in_digest:
@@ -1236,7 +1239,9 @@ class McapCaptureConsumer:
         )
 
         if self._config.mode == "append_only":
-            pre_complete = post_complete = self._captured_tick_count > 0
+            # A sensor-only session has raw scans/events without control ticks.
+            pre_complete = post_complete = bool(
+                self._captured_tick_count or self._captured_raw_count or self._captured_event_count)
             session_start_short_pre_window = False
             terminal_short_post_window = False
 
@@ -1321,7 +1326,7 @@ class McapCaptureConsumer:
         )
         sample_complete = not replay_integrity_reasons
         sampled_tick_stream = self._config.tick_sample_hz != CONTROL_CAPTURE_HZ
-        replay_complete = sample_complete and not sampled_tick_stream
+        replay_complete = sample_complete and not sampled_tick_stream and self._captured_tick_count > 0
         raw_evidence_complete = self._config.sensor_debug and not raw_integrity_reasons
         complete = (sample_complete and (not self._config.sensor_debug or raw_evidence_complete)
                     and (not self._config.navigation_map_hz or navigation_map_complete))
@@ -1333,7 +1338,7 @@ class McapCaptureConsumer:
             status = "FAIL"
         digest = self._message_digest.hexdigest()
         final_time = max(
-            int(self._last_seen_ns or self._trigger_ns or 0),
+            int(self._last_seen_ns if self._last_seen_ns is not None else self._last_message_ns),
             int(self._trigger_ns or 0),
         )
         integrity = {

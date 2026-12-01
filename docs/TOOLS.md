@@ -49,7 +49,7 @@ kell ellenőrizni. Ebben a refaktorban egyik sem indult el.
 | [imu_control_diag](../tools/r2b4_imu_control_diag.py), [periferial_control_diag](../tools/r2b4_periferial_control_diag.py) | IMU/encoder/LiDAR critical-path vizsgálat |
 | [lidar_l4_latency_probe](../tools/r2b4_lidar_l4_latency_probe.py) | Live LiDAR→L4 késleltetés; full Nav2 mellett az L4 mapping módját külön ellenőrizni kell |
 | [async_input_soak](../tools/r2b4_async_input_soak.py), [p0_async_acceptance](../tools/v3_p0_async_acceptance.py) | Konkrét async input/runtime fejlesztői próba |
-| [sensor_measurement](../tools/v3_sensor_measurement.py), [mcap_measurement](../tools/v3_mcap_measurement.py) | Véges zero-output szenzor/state vagy STOP-only capture mérés |
+| [sensor_measurement](../tools/v3_sensor_measurement.py), [mcap_measurement](../tools/v3_mcap_measurement.py) | Véges zero-output szenzor/state vagy STOP-only capture mérés; a `sensor_measurement --lidar-port ... [--with-imu]` mód csak a C1/IMU-t nyitja, [kézi próba és MCAP](LIDAR_MOTOR_NELKULI_PROBA.md) |
 | [encoder_ab_probe](../tools/v3_encoder_ab_probe.py) | Motor-output nélküli raw A/B encoder vizsgálat |
 | [nav2_navigation_probe](../tools/nav2_navigation_probe.py) | Motormentes valódi Nav2 integration, külön domain |
 | [voice_mic_test](../tools/r2b4_voice_mic_test.py) | Motormentes live mikrofon/HAL mérés |

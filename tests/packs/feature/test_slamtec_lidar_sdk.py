@@ -234,3 +234,121 @@ def test_backward_sdk_scan_clock_is_rejected_without_replacing_last_snapshot(sdk
 def test_closed_sdk_configuration(changes):
     with pytest.raises(ValueError):
         RplidarC1Config(**changes)
+
+
+def test_sensor_only_probe_real_sdk_raw_mcap_and_imu_without_actuators(sdk_library, tmp_path, monkeypatch):
+    import builtins
+    import threading
+    from rig import resolved_config
+    from tools._lidar_sensor_measurement import measure_lidar
+    from tools.mcap.verify import verify
+    from v3.mcap_reader import McapReader, RAW_LIDAR_TOPIC, EVENT_TOPIC, TICK_TOPIC
+
+    fixture = sdk_library.fixture()
+    stopped = threading.Event()
+    values = [(359.5, .05, 0), (3.25, 0, 10), (197.125, 4.25, 63), (72, 12, 22)]
+    wire = b"".join(packet(a, d, q, start=i == 0) for i, (a, d, q) in enumerate(values))
+    def feed():
+        while not stopped.wait(.04):
+            fixture.feed(wire)
+    thread = threading.Thread(target=feed)
+    class Connection:
+        info = fixture.info
+        def poll(self, **kwargs): return fixture.poll(**kwargs)
+        def close(self):
+            stopped.set()
+            thread.join(1)
+            assert not thread.is_alive()
+            fixture.close()
+    class Library:
+        opens = 0
+        def open(self, port, baudrate, **kwargs):
+            self.opens += 1
+            thread.start()
+            return Connection()
+    class Bus:
+        closed = False
+        def read_byte_data(self, address, register):
+            return {0:0xa0, 0x35:0xff, 0x39:5, 0x3a:0}[register]
+        def write_byte_data(self, *args): pass
+        def read_i2c_block_data(self, *args):
+            data = [0]*32
+            data[6:8] = [0xa0, 0x05]  # 90 degrees, native sensor heading.
+            return data
+        def close(self): self.closed = True
+    real_import = builtins.__import__
+    def guarded_import(name, *args, **kwargs):
+        assert name.split(".")[0] not in {"lgpio", "serial"}, "probe opened a legacy hardware path"
+        return real_import(name, *args, **kwargs)
+    library, bus = Library(), Bus()
+    resolved = resolved_config()
+    monkeypatch.setattr(builtins, "__import__", guarded_import)
+    report = measure_lidar(resolved, port="/dev/serial/by-id/offline-fixture",
+        library_path=str(sdk_library.path), duration_s=1., output_dir=tmp_path/"probe",
+        with_imu=True, library=library, open_bus=lambda _:bus, progress=lambda _:None)
+    assert report["status"] == "PASS", report
+    assert library.opens == 1 and bus.closed and stopped.is_set()
+    assert report["scan_count"] >= 2 and report["imu_sample_count"] > 0
+    assert report["motors_opened"] is report["encoders_opened"] is report["motion_qualified"] is False
+    reader = McapReader(report["capture_path"])
+    scans = [row for _, row in reader.iter_json_messages(topics=[RAW_LIDAR_TOPIC])]
+    assert len(scans) == report["scan_count"]
+    for point, expected in zip(scans[0]["points"], values, strict=True):
+        assert point[0] == pytest.approx(expected[0], abs=1/64)
+        assert point[1:] == list(expected[1:])
+    assert scans[0]["point_measurement_monotonic_ns"] == [None]*4
+    assert scans[0]["summary"]["timestamp_uncertainty_ns"] is None
+    assert scans[0]["summary"]["measurement_timing_valid"] is False
+    assert not list(reader.iter_json_messages(topics=[TICK_TOPIC]))
+    events = [row for _, row in reader.iter_json_messages(topics=[EVENT_TOPIC])]
+    imu = [r["payload"] for r in events if r.get("source_topic") == "v3.sensor_imu"]
+    assert len(imu) == report["imu_sample_count"] and imu[0]["heading_deg"] == 90.
+    final = events[-1]
+    assert final["integrity"]["complete"] is True
+    assert final["integrity"]["replay_complete"] is False
+    assert verify(report["capture_path"])["status"] == "PASS"
+
+
+@pytest.mark.parametrize("problem", ("poll_error", "clock_backwards", "operator_stop", "imu_error", "close_error"))
+def test_sensor_probe_failure_closes_once_keeps_mcap_and_never_reconnects(sdk_library, tmp_path, problem):
+    from rig import resolved_config
+    from tools._lidar_sensor_measurement import measure_lidar
+    from tools.mcap.verify import verify
+    from v3.mcap_reader import McapReader, RAW_LIDAR_TOPIC
+    fixture = sdk_library.fixture()
+    fixture.feed(scan_bytes([(0, 1, 20), (90, 2, 20)]))
+    first = fixture.poll(timeout_ms=200)
+    class Connection:
+        info = fixture.info
+        polls = closes = 0
+        def poll(self, **kwargs):
+            self.polls += 1
+            if self.polls == 1: return first
+            if problem == "clock_backwards":
+                return replace(first, first_sample_sdk_us=first.first_sample_sdk_us-1)
+            raise OSError("fixture transport failed")
+        def close(self):
+            self.closes += 1
+            fixture.close()
+            if problem == "close_error": raise OSError("fixture close failed")
+    connection = Connection()
+    class Library:
+        opens = 0
+        def open(self, *args, **kwargs):
+            self.opens += 1
+            return connection
+    def bad_bus(_): raise OSError("fixture IMU missing")
+    library = Library()
+    report = measure_lidar(resolved_config(), port="/dev/serial/by-id/offline-fixture",
+        library_path=str(sdk_library.path), duration_s=1., output_dir=tmp_path/"failed-probe",
+        with_imu=problem=="imu_error", library=library, open_bus=bad_bus,
+        stop_requested=lambda:problem=="operator_stop" and connection.polls > 0,
+        progress=lambda _:None)
+    assert report["status"] == "FAIL"
+    assert library.opens == connection.closes == 1
+    assert connection.polls <= 2
+    if problem != "imu_error":
+        assert report["scan_count"] == 1
+        assert len(list(McapReader(report["capture_path"]).iter_json_messages(topics=[RAW_LIDAR_TOPIC]))) == 1
+    assert Path(report["capture_path"]).is_file()
+    assert verify(report["capture_path"])["status"] == "PASS"

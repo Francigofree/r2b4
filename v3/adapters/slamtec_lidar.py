@@ -97,6 +97,19 @@ class SdkInfo:
     supported_modes: tuple[SdkMode, ...]
 
 
+def sdk_scan_to_rplidar(scan: SdkScan, *, revision: int, generation: int) -> RplidarScan:
+    """Shared production/probe projection, preserving order and unknown timing."""
+    points = tuple(RplidarPoint(node.angle_q14 * 90.0 / 16384.0,
+                               node.distance_q2_mm / 4000.0, node.quality >> 2)
+                   for node in scan.nodes)
+    start, end = scan.first_sample_sdk_us * 1000, scan.received_monotonic_ns
+    return RplidarScan(revision, end, start, end, start + (end - start) // 2,
+        points, time_source=scan.time_source, timestamp_uncertainty_ns=None,
+        sdk_first_sample_us=scan.first_sample_sdk_us,
+        sample_duration_us=scan.sample_duration_us, sdk_ref=scan.sdk_ref,
+        generation=generation)
+
+
 class SdkConnection:
     """Single SDK owner. Internal buffers are never returned to Python callers."""
 
@@ -333,21 +346,13 @@ class SlamtecRplidarC1:
     def _accept(self, scan: SdkScan) -> None:
         # Preserve every return, including range=0 and quality=0, in acquisition
         # order. Geometry/validity filtering belongs to the existing consumers.
-        points = tuple(RplidarPoint(node.angle_q14 * 90.0 / 16384.0,
-                                   node.distance_q2_mm / 4000.0, node.quality >> 2)
-                       for node in scan.nodes)
-        start = scan.first_sample_sdk_us * 1000
         end = scan.received_monotonic_ns
         with self._lock:
             if self._last_sdk_first_us is not None and scan.first_sample_sdk_us < self._last_sdk_first_us:
                 raise SdkLidarError("SDK scan clock moved backwards; generation requires revalidation")
             self._last_sdk_first_us = scan.first_sample_sdk_us
             self._revision += 1
-            self._latest = RplidarScan(self._revision, end, start, end,
-                start + (end - start) // 2, points, time_source=scan.time_source,
-                timestamp_uncertainty_ns=None, sdk_first_sample_us=scan.first_sample_sdk_us,
-                sample_duration_us=scan.sample_duration_us, sdk_ref=scan.sdk_ref,
-                generation=self._generation)
+            self._latest = sdk_scan_to_rplidar(scan, revision=self._revision, generation=self._generation)
             self._last_scan_ns = end
             self._sdk_status = {**self._sdk_status, "model": scan.model, "firmware_version": scan.firmware_version,
                 "hardware_version": scan.hardware_version, "health_status": scan.health_status,
@@ -385,4 +390,5 @@ class SlamtecRplidarC1:
 
 
 __all__ = ["SDK_REF", "SDK_ADAPTATION", "MAX_NODES", "SdkLidarError", "SdkCapacityError", "SdkNode",
-           "SdkScan", "SdkMode", "SdkInfo", "SdkConnection", "SlamtecLidarLibrary", "SlamtecRplidarC1"]
+           "SdkScan", "SdkMode", "SdkInfo", "SdkConnection", "SlamtecLidarLibrary", "SlamtecRplidarC1",
+           "sdk_scan_to_rplidar"]
