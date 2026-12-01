@@ -111,8 +111,12 @@ class NativeLidarPortConfig:
     safety_body_bounds_m: tuple[float, float, float, float] | None = None
     global_pose_max_age_ns: int | None = None
     directional_policy: LidarCoveragePolicy | None = None
+    # No physical timing tolerance is qualified by default. A measured bound
+    # must be selected explicitly before estimated-time SE(2) deskew can run.
+    maximum_deskew_uncertainty_ns: int = 0
 
     def __post_init__(self) -> None:
+        _nonnegative_int(self.maximum_deskew_uncertainty_ns, "maximum_deskew_uncertainty_ns")
         if self.directional_policy is not None and not isinstance(self.directional_policy, LidarCoveragePolicy):
             raise ValueError("directional_policy must be LidarCoveragePolicy or None")
         if self.global_pose_max_age_ns is not None:
@@ -235,9 +239,19 @@ class TimedPoseReference:
     x_m: float
     y_m: float
     yaw_rad: float
+    # Present only for continuous local odometry, never a global map prior.
+    generation: int | None = None
+    local_translation_valid: bool = False
+    heading_valid: bool = False
 
     def __post_init__(self) -> None:
         _nonnegative_int(self.monotonic_ns, "monotonic_ns")
+        if self.generation is not None:
+            _nonnegative_int(self.generation, "generation")
+            if self.generation >= 2**63:
+                raise ValueError("pose generation exceeds shared history integer range")
+        if type(self.local_translation_valid) is not bool or type(self.heading_valid) is not bool:
+            raise ValueError("pose validity must be boolean")
         for value, name in (
             (self.x_m, "x_m"),
             (self.y_m, "y_m"),
@@ -259,18 +273,20 @@ def rotation_deskew_points(
     points: tuple[RplidarPoint, ...], *, scan_start_ns: int, scan_end_ns: int,
     measurement_ns: int, pose_provider: Callable[[int], TimedPoseReference | None],
     lidar_x_m: float, lidar_y_m: float,
+    use_measurement_time: bool = False,
 ) -> tuple[tuple[RplidarPoint, ...], str]:
     """Rotate a scan to its midpoint using bracketed local heading only.
 
-    The source times are host packet receipt times, not a sensor hardware
-    clock. Serial batching therefore limits accuracy. Missing timing/heading
+    Legacy source times are host packet receipt times; qualified scans use
+    original measurement times explicitly. Missing timing/heading
     retains the complete physical geometry; it never invents free rays or
     extrapolates a pose. Translation is deliberately not corrected with wheel
     odometry, preserving the relative matcher's independent slip evidence.
     """
-    if not points or any(point.received_monotonic_ns is None for point in points):
+    times = tuple(point.measurement_monotonic_ns if use_measurement_time
+                  else point.received_monotonic_ns for point in points)
+    if not points or any(value is None for value in times):
         return points, "POINT_TIMING_UNAVAILABLE"
-    times = tuple(point.received_monotonic_ns for point in points)
     if (scan_end_ns - scan_start_ns > MATCHER_MAX_AGE_NS
             or any(not scan_start_ns <= value <= scan_end_ns for value in times)):
         return points, "POINT_TIMING_INVALID"
@@ -278,6 +294,11 @@ def rotation_deskew_points(
     references = {value: pose_provider(value) for value in (first_ns, measurement_ns, last_ns)}
     if any(value is None for value in references.values()):
         return points, "HEADING_BRACKET_UNAVAILABLE"
+    if use_measurement_time:
+        generation = references[measurement_ns].generation
+        if generation is None or any(p.generation != generation or not p.heading_valid
+                                     for p in references.values()):
+            return points, "HEADING_DISCONTINUITY"
     midpoint_yaw = references[measurement_ns].yaw_rad
     def angle_delta(yaw, reference):
         return math.atan2(math.sin(yaw-reference), math.cos(yaw-reference))
@@ -289,8 +310,7 @@ def rotation_deskew_points(
         if abs(delta) > 3.0 * duration / 1e9 + 0.01:
             return points, "HEADING_DISCONTINUITY"
     corrected = []
-    for point in points:
-        source_ns = point.received_monotonic_ns
+    for point, source_ns in zip(points, times):
         if source_ns < measurement_ns:
             delta = before * (measurement_ns-source_ns) / (measurement_ns-first_ns)
         elif source_ns > measurement_ns:
@@ -306,7 +326,9 @@ def rotation_deskew_points(
         laser_x, laser_y = c*x-s*y-lidar_x_m, s*x+c*y-lidar_y_m
         corrected.append(RplidarPoint(
             (-math.degrees(math.atan2(laser_y, laser_x))) % 360.0,
-            math.hypot(laser_x, laser_y), point.quality, measurement_ns))
+            math.hypot(laser_x, laser_y), point.quality,
+            point.received_monotonic_ns if use_measurement_time else measurement_ns,
+            measurement_ns if use_measurement_time else None))
     return tuple(corrected), "APPLIED"
 
 
@@ -765,7 +787,10 @@ class NativeLidarPort:
                 )
                 with self._lock:
                     self._raw_snapshot = snapshot
-            if scan.time_source!='HOST_PACKET_RECEIPT' and scan.timestamp_uncertainty_ns is None:
+            if scan.time_source!='HOST_PACKET_RECEIPT' and (
+                    scan.timestamp_uncertainty_ns is None
+                    or (self._config.global_backend == "slam_toolbox"
+                        and scan.timestamp_uncertainty_ns > self._config.maximum_deskew_uncertainty_ns)):
                 # The SDK timestamp is an estimate without an established
                 # acquisition-delay bound. Preserve raw evidence, but neither
                 # safety nor SLAM may treat it as a timed observation.
@@ -797,7 +822,8 @@ class NativeLidarPort:
                         measurement_ns=scan.measurement_monotonic_ns,
                         pose_provider=self._pose_provider,
                         lidar_x_m=self._config.matcher.lidar_x_offset_m,
-                        lidar_y_m=self._config.matcher.lidar_y_offset_m)
+                        lidar_y_m=self._config.matcher.lidar_y_offset_m,
+                        use_measurement_time=scan.time_source != "HOST_PACKET_RECEIPT")
                     # A delayed heading bracket may arrive while the measured
                     # scan is still usable. Its wait shares the existing input
                     # and result budgets, both measured from the scan midpoint.
@@ -807,8 +833,11 @@ class NativeLidarPort:
                     if not 0 <= age_ns <= min(self._config.maximum_input_age_ns,
                                              self._config.maximum_result_age_ns):
                         deskew_reason = "HEADING_BRACKET_TIMEOUT"
+                allowed_reasons = {"APPLIED"}
+                if scan.time_source == "HOST_PACKET_RECEIPT":
+                    allowed_reasons.add("POINT_TIMING_UNAVAILABLE")
                 geometry_unavailable = (self._config.global_backend == "slam_toolbox"
-                                        and deskew_reason not in {"APPLIED", "POINT_TIMING_UNAVAILABLE"})
+                                        and deskew_reason not in allowed_reasons)
                 if geometry_unavailable:
                     self._last_matcher_reason = deskew_reason
                     if deskew_reason != "HEADING_BRACKET_UNAVAILABLE":

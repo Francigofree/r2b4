@@ -553,7 +553,7 @@ class ConfigResolver:
         driver_values={"provider":"python_standard","sdk_library_path":None,"scan_mode":"Standard",**c["lidar_driver"]}
         _keys(driver_values, {f.name for f in fields(RplidarC1Config)} - {"port", "baudrate", "minimum_distance_m", "maximum_distance_m"}, "lidar_driver")
         driver = _typed(RplidarC1Config, {**driver_values, **h["lidar"], "minimum_distance_m":pose.min_valid_distance_m, "maximum_distance_m":pose.max_valid_distance_m}, "lidar_driver")
-        lr = _keys(c["lidar_runtime"], {"matcher_process_start_method", "matcher_process_ready_timeout_s", "matcher_stop_timeout_s", "latest_scan_queue_size", "latest_result_queue_size", "matcher_max_input_age_s", "driver_poll_hz", "global_backend"}, "lidar_runtime")
+        lr = _keys({"maximum_deskew_uncertainty_ns": 0, **c["lidar_runtime"]}, {"matcher_process_start_method", "matcher_process_ready_timeout_s", "matcher_stop_timeout_s", "latest_scan_queue_size", "latest_result_queue_size", "matcher_max_input_age_s", "driver_poll_hz", "global_backend", "maximum_deskew_uncertainty_ns"}, "lidar_runtime")
         hz = _typed(float,lr["driver_poll_hz"],"lidar_runtime.driver_poll_hz")
         if hz <= 0:
             raise ValueError("driver_poll_hz must be positive")
@@ -566,6 +566,7 @@ class ConfigResolver:
             global_backend=lr["global_backend"],
             global_pose_max_age_ns=resolved_control.admission.global_pose_max_age_ns,
             directional_policy=resolved_control.lidar_safety.directional_policy,
+            maximum_deskew_uncertainty_ns=lr["maximum_deskew_uncertainty_ns"],
             safety_body_bounds_m=(p["footprint_center_x_m"] - p["footprint_length_m"]/2,
                                   p["footprint_center_x_m"] + p["footprint_length_m"]/2,
                                   -p["footprint_width_m"]/2, p["footprint_width_m"]/2))

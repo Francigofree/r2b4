@@ -526,7 +526,7 @@ def run(args) -> int:
                     message.range_min = scan.minimum_range_m
                     message.range_max = scan.maximum_range_m
                     message.scan_time = (scan.scan_end_ns - scan.scan_start_ns) / 1e9
-                    # Producer rotation compensation, when available, already
+                    # Producer motion compensation, when available, already
                     # expresses returns at the canonical midpoint. Angular
                     # rebinning has no per-ray ordering to expose to ROS.
                     message.time_increment = 0.0

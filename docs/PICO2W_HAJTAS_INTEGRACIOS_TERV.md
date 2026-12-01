@@ -10,16 +10,19 @@ kis C ABI, tényleges SDK-dekóderes fixture és a meglévő LiDAR-processzbe k�
 explicit provider. Ismeretlen időbizonytalanság esetén az új út fail-closed;
 **P5 irányonkénti safety-idő/fedettség integrált**, és elkészült az explicit
 SDK-s, motor-/encoder-owner nélküli C1 + opcionális BNO055 kézi mérőmód.
-A fizikai időkorlát, deskew/fúzió és P6 elfogadás még nyitott. Az aktív fizikai konfiguráció
+A minősített mérési időhöz kötött közös SE(2) deskew szoftveresen integrált;
+a fizikai időkorlát, teljes fúziós és P6 elfogadás még nyitott. Az aktív fizikai konfiguráció
 továbbra is RP1 és a korábbi Python LiDAR-driver. Az X1 portolása kikerült a tervből.
 A végrehajtási sorrend a 12., a LiDAR a 18., az elfogadás a 20., a konkrét
 megvalósítás/validáció és build a 22–23. fejezetben található; a legfrissebb
-P3 és LiDAR mérföldkő a 23.8–23.10. pont. Nincs új roadmap.
+P3 és LiDAR mérföldkő a 23.8–23.11. pont. Nincs új roadmap.
 
-**Az agent aktuális végrehajtása kizárólag OFFLINE.** A felhasználó által kért
-későbbi, manuális C1/IMU-próba lépései a
-[motormentes próbaleírásban](LIDAR_MOTOR_NELKULI_PROBA.md) találhatók.
-Ebben a slice-ban nincs eszköznyitás, firmware-feltöltés vagy motoraktiválás.
+**Aktuális felhasználói engedély, 2026-12-01:** a visszakötött C1 és IMU élő
+működtetése a refaktorhoz engedélyezett, a motorok leválasztva maradnak.
+Motoros mozgásra vagy firmware-feltöltésre ez nem engedély. A sikeres élő
+C1-próba és a következő szoftveres slice eredménye a 23.11. pontban szerepel;
+a [motormentes próbaleírás](LIDAR_MOTOR_NELKULI_PROBA.md) továbbra is használható.
+Az SE(2) slice meglévő evidence-et dolgozott fel, új eszköznyitás nélkül.
 A fizikai P2/P3 kapuk nyitottak maradnak; hiányuk nem blokkolja P3–P6
 szoftveresen megvalósítható és ellenőrizhető részeit.
 
@@ -1409,10 +1412,75 @@ a tick nélküli capture pre/post-window feltételét tárta fel; ez javítva.
 A teszt külön kezeli a HQ-szögkvantálást, nem követel hamis bitazonosságot az
 eredeti Standard szög és a HQ-visszavetítés között.
 
-A következő fizikai lépés a [60 másodperces álló, majd opcionális IMU-s kézi
-próba](LIDAR_MOTOR_NELKULI_PROBA.md). Itt még **nincs új live evidence**.
+A mérföldkő idején következő fizikai lépés a [60 másodperces álló, majd opcionális IMU-s kézi
+próba](LIDAR_MOTOR_NELKULI_PROBA.md) volt. Ebben a slice-ban még **nem volt új live evidence**;
+az azóta sikeres C1-mérést a 23.11. pont rögzíti.
 Az ismeretlen USB/scheduling felső késéskorlát és az SDK belső nem látható
 scanvesztése miatt továbbra is `measurement_timing_valid=false`; a stream PASS
 nem fizikai időminősítés vagy hajtásengedély. A szenzoros próbához kész a
 belépés, de nyitott a fizikai idő/loss-kapu, a közös deskew/fúzió és a production
 runtime elfogadása. A motormentes mérőmód nem jelenti e kapuk teljesítését.
+
+### 23.11 Élő C1 PASS és mérési időhöz kötött közös SE(2) geometria — 2026-12-01
+
+A felhasználó megerősítette az SDK-driver sikeres élő működését. Az eredeti
+`tmp/lidar_sensor_1w20szt2/measurement.json` és `capture.mcap` alapján 15,017 s
+alatt 131 scan, 8,723 Hz átlagos ráta és 105,624 ms legnagyobb receipt-rés
+mérhető. Mind a négy irányszektor utolsó coverage-értéke megfelelő. C1 modell
+65, firmware 258, hardver 18, Standard mód; az IMU ebben a mérésben nem vett
+részt. Az eredeti MCAP közvetlen ellenőrzése **COMPLETE / PASS**, 135 üzenet,
+nulla karantén. Ez a driver élő adatfolyamát és a rögzítés integritását igazolja;
+control tick hiányában nem replay-complete, és nem fizikai időminősítés.
+
+A [közös geometriai edge](../v3/adapters/lidar_deskew.py) minősített, eredeti
+`measurement_monotonic_ns` pontidőkből egyszeri SE(2) korrekciót végez a teljes
+scan eredeti midpointjára. A [meglévő LiDAR-processz](../v3/adapters/process_lidar_port.py)
+ugyanazt az eredményt adja a bounded local-perception és a ROS/SLAM exportnak.
+A LiDAR-offset a transzformációban szerepel, a kimenet továbbra is LiDAR-frame;
+a downstream CW→CCW rebin nem új mérési időrend. A ROS virtuális scan midpoint
+stampet és nulla `time_increment` értéket őriz. A nyers pontsorrend, safety
+evidence és eredeti MCAP nem változik. A relatív matcher saját forgási
+korrekciója megmarad, kerékodometriából származó transzlációt nem kap.
+
+A megoldás a meglévő bounded pose-historyt használja: egyetlen immutable
+history-snapshot a teljes derivált scanhez, eredeti lokális odom-generation és
+heading/translation minőség minden mintán. Generációváltás üríti a shared
+historyt; hibás köztes minta nem szűrhető ki interpolációs híd képzéséhez.
+Lineáris x/y és rövid ívű yaw interpoláció, legfeljebb 100 ms pózmintaköz;
+extrapoláció nincs. A bizonytalansággal kibővített teljes scanintervallumnak
+azonos generációjú, megfelelő minőségű pózokkal fedettnek kell lennie.
+Hiányos idő/póz/minőség esetén a teljes geometria visszatartott; a késői póz
+csak az eredeti mérési freshness-budgeten belül oldhatja fel a pending állapotot.
+
+A `lidar_runtime.maximum_deskew_uncertainty_ns` explicit, nemnegatív tolerancia;
+a resolver alapértéke **0**, nincs kitalált fizikai késésbudget. A jelenlegi
+SDK `timestamp_uncertainty_ns=None` és `measurement_timing_valid=false`
+állapota megmarad. A sensor-only PASS, névleges sample-duration vagy friss
+receipt nem aktiválhat SE(2) geometriát vagy pozitív safety-authorityt.
+
+Újrafelhasználási ellenőrzés: a hivatalos
+[laser_geometry](https://github.com/ros-perception/laser_geometry/blob/ros2/src/laser_geometry.cpp)
+idő szerinti transzformációja és a
+[REP-105 lokális odom-szemantikája](https://github.com/ros-infrastructure/rep/blob/master/rep-0105.rst)
+az alap. A közvetlenül acquisition-ownerben szükséges robothoz kötött SE(2)
+adapter nem kap új ROS/TF/Eigen függőséget. A
+[LaserScan](https://github.com/ros2/common_interfaces/blob/jazzy/sensor_msgs/msg/LaserScan.msg)
+nyers első-sugár időszabályát a midpointra kompenzált virtuális scan nem
+állítja magáról: a reference-idő és a deskew-modell explicit lineage.
+
+Validáció: `./r test` **18 PASS**, `./r test release` **28 PASS**; a végső
+SE(2)/pose-feedback/SDK/directional ellenőrzés **68 külön tesztesete PASS**, a
+végső futások uniójában; a process-recovery/ROS transport regresszió **25 PASS**.
+A két teljes V3
+duty/servo directional forgatókönyv checkpointtal és ismételt exact replay
+**MATCH** eredménnyel futott. Független ferde fal truth: egyenes, ív, forgás,
+álló holdout; az ív 20 ms pózinterpolációs maradékhibája <0,04 mm. Ez
+szintetikus geometriai bizonyíték, nem a C1 fizikai pontossága. Az időhiány,
+túl nagy uncertainty, pózrés, quality-vesztés és generation-reset fail-closed.
+Artifactok és logok: `tmp/p5_se2_20261201/`.
+
+Fennmarad: C1 fizikai idő/loss-minősítés; BNO055 sample-time/késés és a teljes
+wheel/IMU fúziós elfogadás; mozgási deskew-holdout és production ROS/simulator
+P5/P6 forgatókönyvek. Új élő IMU-mérés vagy motoros próba ebben a slice-ban nem
+volt. A négy aktív konfiguráció változatlan, RP1/Python-driver baseline maradt;
+az SDK-provider és a Pico aktívvá tétele külön nyitott integrációs kapu.

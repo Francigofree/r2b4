@@ -57,7 +57,9 @@ def test_hardware_owner_selects_scan_feedback_frame_without_motor_output(backend
             owner.publish_tick_result(TickResult(
                 final, TickTrace(context, (LayerRecord("L3", estimate),))))
             expected = (0., 0., 0.) if backend == "slam_toolbox" else (x, y, yaw)
-            assert lidar.poses[-1] == TimedPoseReference(context.monotonic_ns, *expected)
+            assert lidar.poses[-1] == TimedPoseReference(context.monotonic_ns, *expected,
+                generation=estimate.localization_quality.generation if backend == "slam_toolbox" else None,
+                local_translation_valid=True, heading_valid=True)
             assert lidar.slam_odometry[-1] is estimate
         assert len(lidar.poses) == 2
     finally:

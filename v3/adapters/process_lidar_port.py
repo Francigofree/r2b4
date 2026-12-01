@@ -38,6 +38,7 @@ from .native_lidar_port import (
     rotation_deskew_points,
 )
 from .rplidar_c1 import RplidarPoint
+from .lidar_deskew import se2_deskew_points
 from .slam_toolbox_transport import (
     SlamLocalizationReceiver, SlamOdometryPacket, SlamToolboxSender,
 )
@@ -380,9 +381,19 @@ class _SharedPoseHistory:
             raise RuntimeError("LiDAR pose history publisher lock timed out")
         try:
             sequence = int(self._sequence.value)
+            if sequence:
+                previous = ((sequence-1) % self._capacity) * 3
+                if pose.monotonic_ns <= self._times[previous]:
+                    raise ValueError("pose history timestamps must increase")
+                if (-1 if pose.generation is None else pose.generation) != self._times[previous+1]:
+                    # A local reset cannot leave an interpolation bridge to
+                    # the preceding odometry generation.
+                    sequence = 0
             index = sequence % self._capacity
-            self._times[index] = int(pose.monotonic_ns)
             base = index * 3
+            self._times[base] = int(pose.monotonic_ns)
+            self._times[base+1] = -1 if pose.generation is None else pose.generation
+            self._times[base+2] = int(pose.local_translation_valid) | int(pose.heading_valid) << 1
             self._values[base] = float(pose.x_m)
             self._values[base + 1] = float(pose.y_m)
             self._values[base + 2] = float(pose.yaw_rad)
@@ -390,9 +401,8 @@ class _SharedPoseHistory:
         finally:
             self._lock.release()
 
-    def lookup(self, monotonic_ns: int) -> TimedPoseReference | None:
-        if not isinstance(monotonic_ns, int) or isinstance(monotonic_ns, bool) or monotonic_ns < 0:
-            raise ValueError("monotonic_ns must be a non-negative integer")
+    def snapshot(self) -> tuple[TimedPoseReference, ...]:
+        """One coherent bounded copy, shared by every ray in a derived scan."""
         with self._lock:
             sequence = int(self._sequence.value)
             count = min(sequence, self._capacity)
@@ -403,12 +413,21 @@ class _SharedPoseHistory:
                 base = index * 3
                 poses.append(
                     TimedPoseReference(
-                        int(self._times[index]),
+                        int(self._times[base]),
                         float(self._values[base]),
                         float(self._values[base + 1]),
                         float(self._values[base + 2]),
+                        None if self._times[base+1] == -1 else int(self._times[base+1]),
+                        bool(self._times[base+2] & 1),
+                        bool(self._times[base+2] & 2),
                     )
                 )
+        return tuple(poses)
+
+    def lookup(self, monotonic_ns: int) -> TimedPoseReference | None:
+        if not isinstance(monotonic_ns, int) or isinstance(monotonic_ns, bool) or monotonic_ns < 0:
+            raise ValueError("monotonic_ns must be a non-negative integer")
+        poses = self.snapshot()
         if not poses or monotonic_ns < poses[0].monotonic_ns or monotonic_ns > poses[-1].monotonic_ns:
             return None
         lo, hi = 0, len(poses)
@@ -425,7 +444,7 @@ class _SharedPoseHistory:
             return None
         before, after = poses[index - 1], poses[index]
         span = after.monotonic_ns - before.monotonic_ns
-        if not 0 < span <= 100_000_000:
+        if not 0 < span <= 100_000_000 or before.generation != after.generation:
             return None
         fraction = (monotonic_ns - before.monotonic_ns) / span
         yaw_delta = math.atan2(math.sin(after.yaw_rad - before.yaw_rad), math.cos(after.yaw_rad - before.yaw_rad))
@@ -435,6 +454,9 @@ class _SharedPoseHistory:
             before.x_m + fraction * (after.x_m - before.x_m),
             before.y_m + fraction * (after.y_m - before.y_m),
             math.atan2(math.sin(yaw), math.cos(yaw)),
+            before.generation,
+            before.local_translation_valid and after.local_translation_valid,
+            before.heading_valid and after.heading_valid,
         )
 
 
@@ -532,43 +554,69 @@ def _lidar_owner_process_main(
     deskew_reason = "NO_SCAN"
     deskew_applied_scans = 0
     deskew_uncompensated_scans = 0
+    deskew_time_basis = "UNAVAILABLE"
+    deskew_model = "UNAVAILABLE"
 
     pending_geometry = None
     geometry_maximum_age_ns = min(config.maximum_input_age_ns, config.maximum_result_age_ns)
 
     def derived_scan(raw):
         nonlocal deskew_reason, deskew_applied_scans, deskew_uncompensated_scans
+        nonlocal deskew_time_basis, deskew_model
         if raw is None or not slam_enabled:
             return raw, False
         from dataclasses import replace
         if raw.summary.get('measurement_timing_valid',True) is False:
             deskew_reason='SCAN_TIME_UNBOUNDED'
+            deskew_time_basis = deskew_model = "UNAVAILABLE"
             return replace(raw,raw_scan=(),summary=MappingProxyType({
                 **raw.summary,'rotation_deskew':deskew_reason,
                 'local_geometry_pending':True,'deskew_time_basis':'UNAVAILABLE'})),False
-        points, deskew_reason = rotation_deskew_points(
-            raw.raw_scan, scan_start_ns=raw.scan_start_monotonic_ns,
-            scan_end_ns=raw.scan_end_monotonic_ns,
-            measurement_ns=raw.measurement_monotonic_ns,
-            pose_provider=pose_history.lookup,
-            lidar_x_m=config.matcher.lidar_x_offset_m,
-            lidar_y_m=config.matcher.lidar_y_offset_m)
+        measured_time = raw.summary.get("time_source", "HOST_PACKET_RECEIPT") != "HOST_PACKET_RECEIPT"
+        poses = ()
+        if measured_time:
+            # One immutable history snapshot for the complete scan, including
+            # invalid samples. Never mix publications or reset generations.
+            poses = pose_history.snapshot()
+            deskew_time_basis, deskew_model = "MEASUREMENT_MONOTONIC", "SE2_LOCAL_ODOMETRY"
+            points, deskew_reason = se2_deskew_points(
+                raw.raw_scan, scan_start_ns=raw.scan_start_monotonic_ns,
+                scan_end_ns=raw.scan_end_monotonic_ns,
+                measurement_ns=raw.measurement_monotonic_ns,
+                timestamp_uncertainty_ns=raw.summary.get("timestamp_uncertainty_ns"),
+                maximum_uncertainty_ns=config.maximum_deskew_uncertainty_ns,
+                poses=poses, lidar_x_m=config.matcher.lidar_x_offset_m,
+                lidar_y_m=config.matcher.lidar_y_offset_m,
+                minimum_range_m=config.driver.minimum_distance_m,
+                maximum_range_m=config.driver.maximum_distance_m)
+        else:
+            deskew_time_basis, deskew_model = "HOST_PACKET_RECEIPT", "ROTATION_ONLY"
+            points, deskew_reason = rotation_deskew_points(
+                raw.raw_scan, scan_start_ns=raw.scan_start_monotonic_ns,
+                scan_end_ns=raw.scan_end_monotonic_ns,
+                measurement_ns=raw.measurement_monotonic_ns,
+                pose_provider=pose_history.lookup,
+                lidar_x_m=config.matcher.lidar_x_offset_m,
+                lidar_y_m=config.matcher.lidar_y_offset_m)
         # A completed control pose can reach the edge after 40 ms without
         # making this measurement stale. Keep only the latest physical scan,
         # bounded by its original midpoint and the existing admission budget.
         age_ns = time.monotonic_ns()-raw.measurement_monotonic_ns
         measurement_fresh = 0 <= age_ns <= geometry_maximum_age_ns
-        pending = deskew_reason == "HEADING_BRACKET_UNAVAILABLE" and measurement_fresh
+        pending = deskew_reason in {"HEADING_BRACKET_UNAVAILABLE", "ODOMETRY_BRACKET_UNAVAILABLE"} and measurement_fresh
         if not measurement_fresh:
-            deskew_reason = "HEADING_BRACKET_TIMEOUT"
-        unavailable = deskew_reason not in {"APPLIED", "POINT_TIMING_UNAVAILABLE"}
+            deskew_reason = "ODOMETRY_BRACKET_TIMEOUT" if measured_time else "HEADING_BRACKET_TIMEOUT"
+        unavailable = deskew_reason != "APPLIED" if measured_time else deskew_reason not in {"APPLIED", "POINT_TIMING_UNAVAILABLE"}
         if not pending:
             deskew_applied_scans += int(deskew_reason == "APPLIED")
             deskew_uncompensated_scans += int(deskew_reason != "APPLIED")
         return replace(raw, raw_scan=() if unavailable else points, summary=MappingProxyType({
             **raw.summary, "rotation_deskew": deskew_reason,
             "local_geometry_pending": unavailable,
-            "deskew_time_basis": "HOST_PACKET_RECEIPT",
+            "deskew_time_basis": deskew_time_basis,
+            "deskew_model": deskew_model,
+            "geometry_reference_monotonic_ns": raw.measurement_monotonic_ns if not unavailable else None,
+            "deskew_odom_generation": poses[-1].generation if poses and not unavailable else None,
             "serial_chunk_wire_time_ns": math.ceil(
                 config.driver.read_chunk_size * 10 * 1e9 / config.driver.baudrate),
         })), pending
@@ -626,7 +674,8 @@ def _lidar_owner_process_main(
                 rotation_deskew=deskew_reason,
                 rotation_deskew_applied_scans=deskew_applied_scans,
                 rotation_deskew_uncompensated_scans=deskew_uncompensated_scans,
-                rotation_deskew_time_basis="HOST_PACKET_RECEIPT",
+                rotation_deskew_time_basis=deskew_time_basis,
+                deskew_model=deskew_model,
                 serial_chunk_wire_time_ns=math.ceil(
                     config.driver.read_chunk_size * 10 * 1e9 / config.driver.baudrate),
             )
@@ -655,6 +704,8 @@ def _lidar_owner_process_main(
                 y_offset_m=config.matcher.lidar_y_offset_m)
             observation["rotation_deskew"] = compact[7].get("rotation_deskew", "NOT_REQUESTED")
             observation["point_timing_basis"] = compact[7].get("deskew_time_basis", "UNAVAILABLE")
+            observation["deskew_model"] = compact[7].get("deskew_model", "UNAVAILABLE")
+            observation["deskew_odom_generation"] = compact[7].get("deskew_odom_generation")
             payload = ("navigation_map", observation)
         else:
             payload = ("raw", _wire_raw(raw))
@@ -845,7 +896,7 @@ class ProcessLidarPort:
         context = multiprocessing.get_context(_PROCESS_START_METHOD)
         pose_lock = context.Lock()
         pose_sequence = context.RawValue("Q", 0)
-        pose_times = context.RawArray("q", process_config.pose_history_capacity)
+        pose_times = context.RawArray("q", process_config.pose_history_capacity * 3)
         pose_values = context.RawArray("d", process_config.pose_history_capacity * 3)
         self._pose_history = _SharedPoseHistory(process_config.pose_history_capacity, pose_lock, pose_sequence, pose_times, pose_values, process_config.pose_lock_timeout_s)
         self._config = config
@@ -1002,7 +1053,7 @@ class ProcessLidarPort:
             context = multiprocessing.get_context(_PROCESS_START_METHOD)
             pose_lock = context.Lock()
             pose_sequence = context.RawValue("Q", 0)
-            pose_times = context.RawArray("q", self._process_config.pose_history_capacity)
+            pose_times = context.RawArray("q", self._process_config.pose_history_capacity * 3)
             pose_values = context.RawArray("d", self._process_config.pose_history_capacity * 3)
             self._pose_history = _SharedPoseHistory(self._process_config.pose_history_capacity,
                 pose_lock, pose_sequence, pose_times, pose_values, self._process_config.pose_lock_timeout_s)

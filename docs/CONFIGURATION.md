@@ -101,6 +101,15 @@ korlátja ismeretlen. Az új driver ezt `measurement_timing_valid=false`
 állapottal adja tovább: raw capture készülhet, pozitív safety authority,
 matcher-, SLAM- vagy map-evidence nem. Az idő/fedettség P5 kapuja nyitott.
 
+A közös local/ROS SE(2) deskew eredeti, minősített pontmérési időt és azonos
+generációjú, megfelelő minőségű lokális odometriát kér. Az opcionális
+`lidar_runtime.maximum_deskew_uncertainty_ns` nemnegatív egész ns-tolerancia;
+hiányában a resolver **0**-t választ. A mérési uncertainty nem haladhatja meg,
+és a teljes, uncertaintyvel bővített scanhez pózfedettség kell. Ez a geometriai
+elfogadás korlátja, nem a driver időadatainak minősítése: `None` vagy
+receipt-idő továbbra sem lesz minősített sugáridő. A jelenlegi C1 SDK-út ezzel
+sem kap automatikusan SLAM- vagy mozgásengedélyt.
+
 ## Fizikai referencia
 
 A forrás a Raspberry Pi/DRV8871 differenciális platformot, RPLIDAR C1-et,

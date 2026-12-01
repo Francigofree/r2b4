@@ -114,6 +114,7 @@ def test_four_file_config_capture_replay_roundtrip_selects_one_sdk_owner(tmp_pat
     hardware["lidar"].update(port="/dev/serial/by-id/offline-c1-fixture", baudrate=460800)
     control["lidar_driver"].update(provider="slamtec_sdk", scan_mode="Standard",
         sdk_library_path="runtime/deps/slamtec/libr2b4_slamtec.so")
+    control["lidar_runtime"]["maximum_deskew_uncertainty_ns"] = 400_000
     files[0].write_text(json.dumps(hardware))
     files[3].write_text(json.dumps(control))
     resolved = ConfigResolver(*files).resolve()
@@ -122,6 +123,7 @@ def test_four_file_config_capture_replay_roundtrip_selects_one_sdk_owner(tmp_pat
     closed = _decode_production_value(json.loads(json.dumps(encode_value(resolved))),
         ResolvedRobotConfig, "capture.resolved_robot_config")
     assert closed == resolved
+    assert closed.lidar.maximum_deskew_uncertainty_ns == 400_000
     created = []
     class SdkDriver:
         def __init__(self, config, *, source_sequence_base):
