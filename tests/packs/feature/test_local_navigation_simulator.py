@@ -116,8 +116,19 @@ def test_world_uses_offset_rectangular_body_and_obstacle_motion():
     assert world.clearance(1.3,0,0,0)==0
     assert world.clearance(0,0,0,0)>0
     assert world.circles(10)[0]["y_m"]==pytest.approx(0)
+    assert world.circles(-10) == world.circles(0)
     # Rotating the off-center rectangle changes its wall clearance.
     assert world.clearance(0,1.7,0,0)>world.clearance(0,1.7,1.5707963267948966,0)
+
+
+def test_dynamic_world_clock_excludes_variable_ros_startup():
+    plant = Plant.__new__(Plant)
+    plant.now_ns = 30_000_000_000
+    plant.environment_started_ns = None
+    assert plant.environment_elapsed_s() == 0.
+    plant.environment_started_ns = plant.now_ns
+    plant.now_ns += 500_000_000
+    assert plant.environment_elapsed_s() == .5
 
 
 def test_wall_union_clearance_matches_independent_single_wall_queries():

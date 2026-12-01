@@ -15,7 +15,7 @@ from v3.layers.l11_servo_control import WheelServoConfig
 from v3.replay import replay_capture
 
 
-def plant(tmp_path, *, pico=True, observe=lambda *args: None):
+def plant(tmp_path, *, pico=True, observe=lambda *args: None, rolling=False):
     resolved=resolved_config()
     cfg=resolved.runtime.composition.live_control.control
     if pico:
@@ -24,12 +24,53 @@ def plant(tmp_path, *, pico=True, observe=lambda *args: None):
     sink=PicoServoSink(ROOT,tmp_path,resolved) if pico else VirtualMotorSink()
     control=NativeControlComposition(sink,cfg)
     scene=builtin('room')
+    if rolling:
+        scene['lidar_scan_duration_s'] = .1
     value=Plant(scene,cfg,control,sink,tmp_path,1_000_000_000,observe,lambda *args:None,
         world=World(scene,resolved.lidar.safety_body_bounds_m),resolved=resolved,
         sender=SimpleNamespace(receive=lambda:()),
         receiver=SimpleNamespace(last_pose=None,last_scan_timing=None,error=None),
         lidar_ray_count=360,local_perception_config=resolved.runtime.sensor_inputs.inputs.lidar_source)
     return value,sink,control,cfg
+
+
+def test_rolling_lidar_uses_completed_l3_odometry_and_preserves_physical_capture(tmp_path):
+    records, raw_scans = [], []
+    def observe(record, raw):
+        records.append(record)
+        if raw is not None:
+            raw_scans.append(raw)
+    p, sink, control, cfg = plant(tmp_path, observe=observe, rolling=True)
+    capture = CaptureSink('rolling-pico', configuration={'production_control': cfg})
+    try:
+        for tick in range(90):
+            if tick < 65:
+                p.client.publish_teleop('sim.teleop', v_mps=.2, omega_rad_s=.8,
+                    max_v_mps=.3, max_omega_rad_s=1., ttl_ns=200_000_000)
+            else:
+                p.client.publish_stop('sim.stop', ttl_ns=200_000_000)
+            result = p.step(active=tick < 65)
+            assert result.trace.fault_layer is None
+            capture.write(records[-1])
+        assert p.path_length > .05
+        assert p.rolling_lidar.applied >= 15
+        assert p.rolling_lidar.withheld >= 1  # No fabricated startup odometry.
+        assert p.output == (0., 0.)
+        assert all(r.scan_end_monotonic_ns-r.scan_start_monotonic_ns == 100_000_000 for r in raw_scans)
+        assert all(r.raw_scan[0].measurement_monotonic_ns == r.scan_start_monotonic_ns
+            and r.raw_scan[-1].measurement_monotonic_ns == r.scan_end_monotonic_ns for r in raw_scans)
+        geometry = [s for r in records for s in r.inputs.raw_devices.samples if s.kind == 'lidar_local_points']
+        assert geometry and all(s.captured_monotonic_ns <= r.inputs.context.monotonic_ns
+            for r in records for s in r.inputs.raw_devices.samples if s.kind == 'lidar_local_points')
+        assert all(s.captured_monotonic_ns == raw_scans[s.sequence-1].measurement_monotonic_ns for s in geometry)
+        assert all(s.lidar_safety.timestamp_uncertainty_ns == 0
+            for r in records for s in r.inputs.raw_devices.samples if s.kind == 'lidar_safety_clearance')
+    finally:
+        control.close()
+        sink.close()
+    path = capture.finalize('PASS', tmp_path / 'rolling.json')
+    replay = replay_capture(path, project_root=ROOT)
+    assert replay['status'] == 'MATCH', replay['diagnostics']
 
 
 @pytest.mark.parametrize('pico,omega', ((False,0.),(True,0.),(True,.8),(True,-.8)))

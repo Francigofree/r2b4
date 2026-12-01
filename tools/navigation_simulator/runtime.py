@@ -245,6 +245,14 @@ def read_parameters(root,path):
     return json.loads(result.stdout)
 
 
+def _distribution(values):
+    ordered = sorted(values)
+    if not ordered:
+        return None
+    return {key: ordered[max(0, math.ceil(q*len(ordered))-1)]
+        for key, q in (('p50', .5), ('p95', .95), ('p99', .99), ('max', 1.))}
+
+
 def parameter_overlay(document, patch, path=""):
     """Allow numeric algorithm tuning only, never topics, plugins or geometry."""
     if not isinstance(patch, dict):
@@ -274,13 +282,23 @@ class Plant(DifferentialDriveExperiment):
         self.faults, self.delayed = set(), deque(maxlen=24)
         self.delay_s = 0.
         self.latest_lidar = ()
+        self.rolling_lidar = None
+        self.pending_geometry = None
+        self.latest_geometry = ()
+        self.environment_started_ns = None
         super().__init__(*args, **kwargs)
+        if self.scenario.get('lidar_scan_duration_s', 0.):
+            from .rolling_lidar import RollingLidar
+            self.rolling_lidar = RollingLidar(round(self.scenario['lidar_scan_duration_s']*1e9), self.now_ns)
         if hasattr(self.writer, 'prime'):
             self.writer.prime(self.now_ns)
 
     def _advance(self):
         if not hasattr(self.writer, 'applied_output'):
-            return super()._advance()
+            super()._advance()
+            if self.rolling_lidar:
+                self.rolling_lidar.remember_truth(self.now_ns, self.x, self.y, self.yaw)
+            return
         period = self.dt_ns
         previous_v, previous_acceleration, maximum_jerk = self.previous_v, self.previous_acceleration, self.max_jerk
         try:
@@ -290,6 +308,8 @@ class Plant(DifferentialDriveExperiment):
             for _ in range(period//self.dt_ns):
                 self.output = self.writer.applied_output
                 super()._advance()
+                if self.rolling_lidar:
+                    self.rolling_lidar.remember_truth(self.now_ns, self.x, self.y, self.yaw)
                 self.writer.advance(self.now_ns,(self.left_distance,self.right_distance))
         finally:
             self.dt_ns = period
@@ -300,24 +320,31 @@ class Plant(DifferentialDriveExperiment):
         self.previous_acceleration = acceleration
 
     def step(self, active=False):
+        if active and self.environment_started_ns is None:
+            self.environment_started_ns = self.now_ns+(self.dt_ns if self.tick else 0)
         result = super().step(active)
         if hasattr(self.writer, 'applied_output'):
             self.output = self.writer.applied_output
         return result
 
     def _collision(self):
-        return self.world.clearance(self.x,self.y,self.yaw,(self.now_ns-self.start_ns)/1e9) <= 0
+        return self.world.clearance(self.x,self.y,self.yaw,self.environment_elapsed_s()) <= 0
+
+    def environment_elapsed_s(self):
+        return 0. if self.environment_started_ns is None else max(0., (self.now_ns-self.environment_started_ns)/1e9)
 
     def _ray_ranges(self):
         cfg = self.resolved.lidar.matcher
         c, s = math.cos(self.yaw), math.sin(self.yaw)
         x = self.x + c*cfg.lidar_x_offset_m-s*cfg.lidar_y_offset_m
         y = self.y + s*cfg.lidar_x_offset_m+c*cfg.lidar_y_offset_m
-        elapsed = (self.now_ns-self.start_ns)/1e9
+        elapsed = self.environment_elapsed_s()
         return [(angle, self.world.ray(x,y,self.yaw+angle,elapsed))
                 for angle in (i*math.tau/self.lidar_ray_count for i in range(self.lidar_ray_count))]
 
     def _scan(self, sample):
+        if self.rolling_lidar:
+            return self._rolling_scan(sample)
         from v3.adapters.live_lidar import LidarPointReading
         from v3.adapters.rplidar_c1 import RplidarPoint, RplidarScan
         from v3.contracts import DataField
@@ -365,6 +392,67 @@ class Plant(DifferentialDriveExperiment):
         self.delayed.append((self.now_ns+round(self.delay_s*1e9), tuple(output), raw))
         return tuple(output), raw
 
+    def _rolling_scan(self, sample):
+        from v3.adapters.native_lidar_port import NativeRawLidarSnapshot
+        from v3.lidar_safety import directional_safety_evidence
+        scan = self.rolling_lidar.acquire(self.world, self.resolved.lidar,
+            revision=self.tick//5+1, end_ns=self.now_ns,
+            start_ns=self.environment_started_ns if self.environment_started_ns is not None else self.now_ns,
+            ray_count=self.lidar_ray_count)
+        evidence = directional_safety_evidence(scan, self.resolved.lidar)
+        rows = (sample('lidar_health', age_ns=0, point_count=sum(p.quality > 0 for p in scan.points)),
+            replace(sample('lidar_safety_clearance', age_ns=0, clearance_basis=evidence.clearance_basis,
+                **{f'{s.direction}_{key}': value for s in evidence.sectors for key, value in
+                    (('clearance_m', s.clearance_m), ('observation_count', s.valid_sample_count))}),
+                lidar_safety=evidence, captured_monotonic_ns=scan.measurement_monotonic_ns))
+        rows = tuple(replace(row, captured_monotonic_ns=scan.measurement_monotonic_ns) for row in rows)
+        raw = NativeRawLidarSnapshot(scan.revision, self.now_ns/1e9,
+            scan.scan_start_monotonic_ns, scan.scan_end_monotonic_ns, scan.measurement_monotonic_ns,
+            'OK', scan.points, dict(source='simulation', time_source=scan.time_source,
+                timestamp_uncertainty_ns=0, measurement_timing_valid=True))
+        self.delayed.append((self.now_ns+round(self.delay_s*1e9), rows, raw))
+        return rows, raw
+
+    def _complete_geometry(self):
+        from v3.adapters.live_lidar import _bounded_local_points
+        from v3.contracts import DataField, DeviceSample
+        from v3.lidar_geometry import lidar_point_xy
+        self.rolling_lidar.remember_estimate(self.status)
+        raw = self.pending_geometry
+        if raw is None:
+            return
+        if self.now_ns-raw.measurement_monotonic_ns > min(
+                self.resolved.lidar.maximum_input_age_ns, self.resolved.lidar.maximum_result_age_ns):
+            self.rolling_lidar.withheld += 1
+            self.pending_geometry = None
+            self.rolling_lidar.reason = 'ODOMETRY_BRACKET_TIMEOUT'
+            return
+        points = self.rolling_lidar.correct(raw, self.resolved.lidar)
+        if points is None:
+            return
+        cfg = self.resolved.lidar.matcher
+        fields = dict(frame_id='ROBOT_BASE')
+        local = _bounded_local_points(points, self.local_perception_config)
+        fields['point_count'] = len(local)
+        for i, point in enumerate(local):
+            x, y = lidar_point_xy(math.radians(point.angle_deg), point.distance_m,
+                cfg.lidar_x_offset_m, cfg.lidar_y_offset_m)
+            fields.update({f'point_{i:03d}_x_m': x, f'point_{i:03d}_y_m': y, f'point_{i:03d}_quality': point.quality})
+        def sample(kind, values):
+            return DeviceSample('RPLIDAR_C1', kind, raw.raw_scan_id, raw.measurement_monotonic_ns,
+                tuple(DataField(k, v) for k, v in values.items()))
+        rows = [sample('lidar_local_points', fields)]
+        motion = self.relative_odometry.process([dict(angle_rad=math.radians(p.angle_deg), dist=p.distance_m*1000.)
+            for p in points if p.quality > 0], raw.measurement_monotonic_ns)
+        if motion is not None:
+            rows.append(sample('lidar_relative_motion', motion))
+        self.latest_geometry = tuple(rows)
+        self._publish_scan = replace(raw, raw_scan=points, summary={**raw.summary,
+            'rotation_deskew': 'APPLIED', 'deskew_model': 'SE2_LOCAL_ODOMETRY',
+            'geometry_reference_monotonic_ns': raw.measurement_monotonic_ns})
+        self.rolling_lidar.applied += 1
+        self.pending_geometry = None
+
     def _filter_samples(self, samples):
         from v3.adapters.process_lidar_port import _slam_matcher_result
         from v3.contracts import DataField, DeviceSample
@@ -387,8 +475,16 @@ class Plant(DifferentialDriveExperiment):
             _, latest, raw = self.delayed.popleft()
             if "lidar_drop" not in self.faults:
                 self.latest_lidar = tuple(row for row in latest if row.kind != "lidar_pose")
-                self._publish_scan = raw
+                if self.rolling_lidar:
+                    if self.pending_geometry is not None:
+                        self.rolling_lidar.withheld += 1
+                    self.pending_geometry = raw
+                else:
+                    self._publish_scan = raw
         rows.extend(self.latest_lidar)
+        if self.rolling_lidar:
+            self._complete_geometry()
+            rows.extend(self.latest_geometry)
         rows = [row for row in rows if not ("imu_drop" in self.faults and row.device_id == "IMU")
                 and not ("encoder_drop" in self.faults and row.device_id == "ENCODER")]
         estimate = self.status.get("estimate", {})
@@ -543,6 +639,8 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     min_clearance = math.inf
     reasons = Counter()
     tick_wall_ns = tick_cpu_ns = tick_max_ns = tick_overruns = 0
+    tick_wall_ms, linear_jerks = [], []
+    previous_observed_acceleration = 0.
     max_lateness_ns = 0
     max_pose_error = 0.
     samples = 0
@@ -577,6 +675,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     def observe(record, raw):
         nonlocal stationary,longest_stationary,min_clearance,samples,max_pose_error,trace_previous,first_failure
         nonlocal last_checkpoint_ns
+        nonlocal previous_observed_acceleration
         from v3.execution import REPLAY_STATE_CHECKPOINT_INTERVAL_NS
         context = record.inputs.context
         if (record.result.trace.fault_layer is None and (last_checkpoint_ns is None
@@ -604,7 +703,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
             raise RuntimeError("SIMULATION_CAPTURE_INTEGRITY_FAILURE")
         nav, mission = layers.get("L6"),layers.get("L5")
         final = record.result.final_actuation
-        clearance = plant.world.clearance(plant.x,plant.y,plant.yaw,(plant.now_ns-plant.start_ns)/1e9)
+        clearance = plant.world.clearance(plant.x,plant.y,plant.yaw,plant.environment_elapsed_s())
         row = {"tick_id":plant.tick,"measurement_monotonic_ns":plant.now_ns,"active":active,
                "pose":[plant.x,plant.y,plant.yaw],"v_mps":plant.previous_v,
                "omega_rad_s":(plant.right-plant.left)/config.chassis_control.track_width_m,
@@ -636,11 +735,14 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
                 transitions.append(row)
             trace_previous = signature
         if active:
+            linear_jerks.append(abs(plant.previous_acceleration-previous_observed_acceleration)/(plant.dt_ns/1e9))
+            previous_observed_acceleration = plant.previous_acceleration
             samples += 1
             coverage_cells.add((math.floor(plant.x/.25),math.floor(plant.y/.25)))
             min_clearance = min(min_clearance,clearance)
             stopped = abs(row["v_mps"]) < .02 and abs(row["omega_rad_s"]) < .1
-            stationary = stationary+plant.dt_ns/1e9 if stopped else 0.
+            awaiting_goal = row["navigation_status"] != "COMPLETE"
+            stationary = stationary+plant.dt_ns/1e9 if stopped and awaiting_goal else 0.
             longest_stationary = max(longest_stationary,stationary)
             reasons[row["navigation_reason"]] += 1
             if stationary>scenario["expect"]["maximum_stationary_s"] and first_failure is None:
@@ -683,6 +785,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
                 phase_start=time.perf_counter_ns()
                 if stack.ready() and receiver.accepted_packets>0:
                     active,active_start = True,plant.now_ns
+                    plant.environment_started_ns = active_start
                 elif time.monotonic()-started>startup_s:
                     raise RuntimeError("SIMULATION_STARTUP_TIMEOUT")
                 phase_max_ms["readiness"]=max(phase_max_ms["readiness"],(time.perf_counter_ns()-phase_start)/1e6)
@@ -711,6 +814,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
             before,cpu = time.perf_counter_ns(),time.thread_time_ns()
             result = plant.step(active=active)
             wall = time.perf_counter_ns()-before
+            tick_wall_ms.append(wall/1e6)
             tick_wall_ns+=wall
             tick_cpu_ns+=time.thread_time_ns()-cpu
             tick_max_ns=max(tick_max_ns,wall)
@@ -724,7 +828,9 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
                 termination = "FOOTPRINT_COLLISION" if plant.collision_count else "NATIVE_FAULT"
                 first_failure = plant.first_boundary
                 break
-            if active and scenario["behavior"]=="navigate" and plant.status.get("navigation",{}).get("status")=="COMPLETE" and not scenario["faults"]:
+            if (active and scenario["behavior"]=="navigate"
+                    and plant.status.get("navigation",{}).get("status")=="COMPLETE"
+                    and all(elapsed >= f["start_s"]+f["duration_s"] for f in scenario["faults"])):
                 termination = "GOAL_COMPLETE"
                 break
     except BaseException as exc:
@@ -818,6 +924,14 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
                          "max_tick_wall_ms":tick_max_ns/1e6,"tick_wall_s":tick_wall_ns/1e9,"tick_thread_cpu_s":tick_cpu_ns/1e9,
                          "ticks_over_20ms":tick_overruns,"max_tick_lateness_ms":max_lateness_ns/1e6,**resources},
               "phase_max_wall_ms":phase_max_ms,
+              "distributions": {"tick_wall_ms": _distribution(tick_wall_ms),
+                  "linear_jerk_mps3": _distribution(linear_jerks)},
+              "lidar_model": ({"scan_duration_s": scenario['lidar_scan_duration_s'],
+                  "deskew_applied": plant.rolling_lidar.applied,
+                  "geometry_withheld": plant.rolling_lidar.withheld,
+                  "last_reason": plant.rolling_lidar.reason,
+                  "odometry_source": "completed_l3"} if plant and plant.rolling_lidar else
+                  {"scan_duration_s": 0., "odometry_source": "instantaneous"}),
               "observation_phase_maxima":observation_phase_maxima,
               "localization":{"accepted":receiver.accepted_packets,"rejected":receiver.dropped_packets,"last_reason":receiver.last_reason},
               "navigation_reasons":dict(reasons),"transitions":transitions,

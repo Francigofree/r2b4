@@ -35,9 +35,10 @@ def parser():
         child.add_argument("--override",type=Path)
         child.add_argument("--ros-domain-id",type=int,default=75)
         child.add_argument("--output",type=Path)
-        if name=="simulate":
+        if name in {"simulate", "stress"}:
             child.add_argument("--drive-model",choices=("duty","pico"),default="duty",
                 help="virtual duty sink or native Pico firmware servo; neither opens devices")
+        if name=="simulate":
             child.add_argument("--no-replay",action="store_true")
             child.add_argument("--save-map",action="store_true",help="serialize the owned SLAM map after virtual STOP")
             child.add_argument("--restore-map",type=Path,help="verified saved SLAM map prefix from a previous run")
@@ -152,7 +153,8 @@ def main(argv=None,*,project_root=None):
                     if time.monotonic()-started>=args.budget_s or size>=args.max_output_mb*1024*1024:
                         reason="TIME_OR_OUTPUT_BUDGET_EXHAUSTED"
                         break
-                    trial=run(root,output/f"run_{index:04d}",scenario,domain=args.ros_domain_id,overlay=overlay)
+                    trial=run(root,output/f"run_{index:04d}",scenario,domain=args.ros_domain_id,overlay=overlay,
+                        drive_model=args.drive_model)
                     if results and trial["source_sha256"]!=results[0]["source_sha256"]:
                         reason="SOURCE_CHANGED_BETWEEN_RUNS"
                     results.append({"index":index,"status":trial["status"],"source_sha256":trial["source_sha256"],"metrics":trial["metrics"],"failures":trial["failures"]})

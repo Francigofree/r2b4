@@ -16,7 +16,7 @@ TARGETS = {"slam", "slam_bridge", "bridge", "controller_server", "planner_server
 
 def validate(value):
     value = deepcopy(value)
-    extra = {"schema", "behavior", "walls", "moving_obstacles", "faults", "expect", "provenance", "map_origin"}
+    extra = {"schema", "behavior", "walls", "moving_obstacles", "faults", "expect", "provenance", "map_origin", "lidar_scan_duration_s"}
     if not isinstance(value, dict) or value.get("schema") != SCHEMA:
         raise ValueError("expected " + SCHEMA)
     if value.get("behavior", "navigate") not in {"navigate", "roomcruise"}:
@@ -25,6 +25,8 @@ def validate(value):
     if plant["v3_overrides"]:
         raise ValueError("use an explicit config overlay, not scenario v3_overrides")
     result = {**plant, "schema": SCHEMA, "behavior": value.get("behavior", "navigate")}
+    result["lidar_scan_duration_s"] = _number(value.get("lidar_scan_duration_s", 0.),
+        "lidar_scan_duration_s", 0., .1)
     origin = value.get("map_origin", [0., 0., 0.])
     if not isinstance(origin, list) or len(origin) != 3:
         raise ValueError("map_origin requires map-frame [x, y, yaw] truth of the virtual local origin")
@@ -112,6 +114,7 @@ class World:
         self.room = (room["x_min_m"], room["y_min_m"], room["x_max_m"], room["y_max_m"])
 
     def circles(self, elapsed):
+        elapsed = max(0., elapsed)  # Rolling rays before mission start see the initial world.
         return [*self.scenario["obstacles"], *[
             {"x_m": row["x_m"] + row["vx_mps"] * elapsed,
              "y_m": row["y_m"] + row["vy_mps"] * elapsed, "radius_m": row["radius_m"]}

@@ -325,7 +325,7 @@ def rotation_deskew_points(
         c, s = math.cos(delta), math.sin(delta)
         laser_x, laser_y = c*x-s*y-lidar_x_m, s*x+c*y-lidar_y_m
         corrected.append(RplidarPoint(
-            (-math.degrees(math.atan2(laser_y, laser_x))) % 360.0,
+            ((-math.degrees(math.atan2(laser_y, laser_x))) % 360.0) % 360.0,
             math.hypot(laser_x, laser_y), point.quality,
             point.received_monotonic_ns if use_measurement_time else measurement_ns,
             measurement_ns if use_measurement_time else None))

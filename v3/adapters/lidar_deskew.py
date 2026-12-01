@@ -92,7 +92,9 @@ def se2_deskew_points(
         laser_x = ref_c*world_x+ref_s*world_y-lidar_x_m
         laser_y = -ref_s*world_x+ref_c*world_y-lidar_y_m
         corrected.append(RplidarPoint(
-            (-math.degrees(math.atan2(laser_y, laser_x))) % 360.,
+            # A tiny negative float modulo 360 can round to exactly 360.
+            # Canonical polar angles are half-open, including the zero ray.
+            ((-math.degrees(math.atan2(laser_y, laser_x))) % 360.) % 360.,
             math.hypot(laser_x, laser_y), point.quality,
             point.received_monotonic_ns, measurement_ns))
     return tuple(corrected), "APPLIED"

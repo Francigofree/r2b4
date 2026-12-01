@@ -652,7 +652,7 @@ def run(args):
                         cruise.stop()
                         recovery.reset()
                         current, selected_goal, terminal_status, frontier_goal = None, None, None, None
-                        sensor_hold = NavigationSensorHold()
+                        sensor_hold.active = False
                         request_history.clear()
                     continue
                 if packet["source_ns"] <= latest_source_ns:
@@ -669,6 +669,8 @@ def run(args):
                     recovery.reset()
                     recovery_cancel = False
                     selected_goal, terminal_status, frontier_goal = None, None, None
+                    if sensor_hold.episodes:
+                        state['last_sensor_hold'] = sensor_hold.snapshot()
                     sensor_hold = NavigationSensorHold()
                 current = packet, address
                 request_history.append(current)
@@ -687,7 +689,7 @@ def run(args):
                 recovery.reset()
                 recovery_cancel = False
                 current, selected_goal, terminal_status, frontier_goal = None, None, None, None
-                sensor_hold = NavigationSensorHold()
+                sensor_hold.active = False
                 request_history.clear()
             sensors_fresh = all(0 < stamp <= now and now-stamp <= SENSOR_MAX_AGE_NS
                 for stamp in (scan_ns, odom_ns, tf_ns))

@@ -112,9 +112,12 @@ def test_servo_payload_roundtrip_and_duty_writer_rejects_before_any_conversion(s
     ('stale','LIDAR_SAFETY_STALE'),('unobserved','LIDAR_SAFETY_UNOBSERVED'),
     ('mismatch','SERVO_SETPOINT_MISMATCH'),('clear',None),
 ))
-def test_l12_uses_servo_mps_for_lidar_safety_and_performs_one_write(servo,case,reason):
+@pytest.mark.parametrize('arm_zero', (False, True))
+def test_l12_uses_servo_mps_for_lidar_safety_and_performs_one_write(servo,case,reason,arm_zero):
     w = wheels(left=.03,right=.08,transition=1_080_000_000)
     out = request(servo,w)
+    if arm_zero:
+        out = replace(out, wheel_servo=replace(out.wheel_servo, left_mps=0., right_mps=0., arm_zero=True))
     cfg = resolved_config().runtime.composition.live_control.control.lidar_safety
     values = {'age_ns':0,'clearance_basis':cfg.clearance_basis}
     for sector in ('front','rear','left','right'):
@@ -126,7 +129,7 @@ def test_l12_uses_servo_mps_for_lidar_safety_and_performs_one_write(servo,case,r
         tuple(DataField(k,v) for k,v in values.items()))
     if case == 'stale': sample = replace(sample,captured_monotonic_ns=w.context.monotonic_ns-cfg.maximum_sample_age_ns-1)
     samples = () if case == 'missing' else (sample,)
-    supplied = replace(w,left_mps=0.) if case == 'mismatch' else w
+    supplied = replace(w,motion_validity=replace(w.motion_validity, scope='OTHER')) if case == 'mismatch' else w
     sink = OfflineMotorSink()
     final = FinalSafetyGate(sink,cfg,servo_targets=True).finalize(
         w.context,out,(),LifecycleState.ACTIVE,None,samples,supplied)
