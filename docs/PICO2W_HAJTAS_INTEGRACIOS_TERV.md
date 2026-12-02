@@ -1683,3 +1683,147 @@ több tick 20 ms fölé került, tehát ez nem production control-timing vagy a
 ≤10%-os P6 regressziós kapu elfogadása. Motor-/encoder-/Pico-device,
 firmware-feltöltés és fizikai robotmozgás nem történt; új élő szenzormérés sem.
 A négy aktív config változatlan.
+
+### 23.14 Első élő Pico USB-integráció — 2026-12-02
+
+**Állapot: a firmware-feltöltés és USB-enumeráció igazolt; a protokollos
+elfogadás nyitott.** A Pico 2 W USB-n a Pi 5-höz csatlakozik; a felhasználó
+közlése szerint a motorok, encoderek, LiDAR és IMU leválasztva. Robot-runtime
+nem futott, fizikai mozgás nem indult. A production konfiguráció RP1 maradt.
+
+A source-first ellenőrzés az `encoder_probe.c` → `r2_control_link` /
+`r2_control_step`, illetve `open_pico_transport` → `PicoControlOwner` /
+`PicoControlSession` utat követte. A production bounded/resident runtime
+`PicoDriveProcess`-t csak együtt kiválasztott encoder/motor-provider mellett
+injektál; ezt most nem aktiváltuk. A külön diagnosztikai session pontosan
+`capabilities=6` motorletiltott képet fogad, motoros firmware-t elutasít.
+
+#### Elvégzett lépések és eredmény
+
+- Kezdő working tree tiszta. USB: `2e8a:000f`, `RP2350 Boot`,
+  `/media/alba/RP2350`; chip **RP2350 A2**, chip-ID `292e685cd76c649a`.
+- A régi flash teljes **4 194 304 byte** tartománya mentve és visszaellenőrizve
+  (`picotool save -r 0x10000000 0x10400000 -v`, OK). Nem csupa `0xff`;
+  a programmetadata hiányából nem következett üres flash. Az automatikus
+  méretfelismerés nem működött, ezért a Pico 2 W dokumentált 4 MB tartománya
+  szerepelt az explicit mentésben. OTP-t nem módosítottunk.
+- Friss `pico2_w` / ARM Secure Release build a rögzített SDK/TinyUSB/picotool
+  refeken. `R2B4_PICO_MOTOR_OUTPUT=OFF`, cél `r2b4_pico_encoder_probe`.
+  A linkerben control handle/step van; Pico-motor/PWM-writer nincs.
+  Feltöltés és flash-verify **OK**, egyszeri alkalmazásindítás sikeres.
+- A négy canonical config másolatából készült mérési snapshot egyetlen
+  eltérése `encoderek.input_pull_up=true`. Ez a leválasztott GP0–3 bemeneteket
+  stabilizálja; nem az encoder tényleges elektromos bekötésének elfogadása.
+  A repository `conf/` fájljai változatlanok.
+- Új USB-eszköz: `2e8a:0009`, **R2B4 Pico Probe**,
+  `/dev/serial/by-id/usb-Raspberry_Pi_R2B4_Pico_Probe_292E685CD76C649A-if00`.
+  A firmware és a BOOTSEL USB-serialja egyezik. A protokoll HELLO-egyezés
+  ettől külön, még ellenőrizendő kapu.
+- Az egyetlen, 20 s-ra tervezett USB-próba **FAIL**: egy HELLO ment ki,
+  **0 feedback / 0 válasz**, CONFIG/STOP/ARM/GOAL/CLEAR nem ment ki.
+  A host 0,024 s körül `ConnectionError: Pico transport EOF` hibával lezárt.
+  Nem történt automatikus újranyitás, reset, fault-clear vagy új mérés.
+
+**Konkrét hiba és javítás:** a production
+[`open_pico_transport`](../v3/adapters/pico_drive_process.py) a nem kanonikus
+TTY-t `VMIN=0, VTIME=0` módban nyitotta. Linuxon az adat nélküli olvasás ekkor
+`b''` lehet, amit a közös `FdTransport` EOF-nak tekint. Ugyanez valódi kernel
+PTY-n hardver nélkül reprodukálható. A javítás `O_NONBLOCK` mellett `VMIN=1,
+VTIME=0`: az üres kapcsolat `EAGAIN`-t ad, amit az adapter normál adatnélküliségként
+kezel; a tényleges hangup továbbra is hiba. Nem lazítottuk a közös EOF-kezelést.
+Az új PTY-regresszió a javítás előtt azonos EOF-hibával bukott, utána a kétirányú
+bináris transzferrel és a valódi peer-close hibával együtt sikeres.
+
+Validáció: natív CTest **4/4 PASS**; Pico provider/protokoll/control pack
+**122 PASS**; `./r test` **18 PASS**, `./r test release` **28 PASS**.
+A javított openerrel **új élő próba még nem történt**. A hibás
+próbából a Pico healthje, config-állapota, STOP-visszaigazolása és az óraillesztés
+nem ismert; a statikus firmware-LOW nem feszültségmérés. Teljes V3 MCAP és
+canonical replay ebben a USB-only scope-ban nincs.
+
+Artifactok: `tmp/pico_usb_20261202_jgszhfia/`. Eredeti források:
+`flash_before.bin`, `build_manifest.json`, `firmware_info.txt`,
+`flash_load.log`, `probe.py`, `wire.bin`, `wire_analysis.json`,
+`feedback.jsonl`, `probe_report.json`. A futott script hashét és a firmware/config
+hashéket a manifest rögzíti. A javítás utáni, még nem futott következő script
+`probe_next.py`; ez már a production `open_pico_transport` függvényt használja,
+és új output-könyvtárat követel. Ezek helyi diagnosztikai artifactok, nem új
+runtime vagy külön command-infrastruktúra.
+
+#### Következő élő lépések, ebben a sorrendben
+
+1. **USB-only újraindítás, felhasználói művelettel.** Minden periféria és motor
+   maradjon leválasztva. Húzd ki a Pico USB-kábelét, majd csatlakoztasd újra
+   **a BOOTSEL nyomása nélkül**. A feltöltött motorletiltott firmware maradjon
+   rajta; új flash nem szükséges. A lezárt hibás sessiont nem folytatjuk és
+   nem törlünk reteszt automatikusan. Ezután külön indítható a javított,
+   egyszeri 20 s-os próba. Ha ismét hiba van, az artifactot őrizzük meg és
+   megállunk, nincs retry-loop.
+
+   ```bash
+   PYTHONPATH="$PWD" python tmp/pico_usb_20261202_jgszhfia/probe_next.py \
+     --port /dev/serial/by-id/usb-Raspberry_Pi_R2B4_Pico_Probe_292E685CD76C649A-if00 \
+     --board-id 292e685cd76c649a --duration-s 20 \
+     --output-dir tmp/pico_usb_20261202_step2
+   ```
+
+   A parancs a projektgyökérből fut; a kimeneti cél nem létezhet előre. A
+   meglévő hardware guard és kizárólagos TTY-open védi. Csak HELLO, TIME_SYNC,
+   DISARMED CONFIG és STOP lehetséges; ARM/GOAL/CLEAR tiltott. Kilépéshez pontos
+   HELLO board/hash/ABI/capability egyezés, teljes revision/CRC/hossz CONFIG-ACK,
+   folytonos healthy és nulla outputú feedback, állandó leválasztott count,
+   használható lezárt clock-mapping, majd STOP-ACK **után keletkezett** friss
+   STOP_LATCHED/STOP_REQUESTED feedback kell. Ez még nem drift-/WCET-minősítés.
+
+2. **Kimeneti alapállapot mérése, motor nélkül.** A következő fizikai eszköz
+   multiméter, majd logikai analizátor/oszcilloszkóp. Ellenőrizd a GP4–GP7
+   futás közbeni LOW szintjét; boot/reset/BOOTSEL/USB-bontás alatt is rögzíteni
+   kell a jelet. A későbbi motorpanel-bemeneteken ugyanezt külön kell mérni,
+   ellenőrzött külső lehúzással; a Pico működés közbeni LOW-ja nem igazolja a
+   reset alatti magas impedanciájú pin biztonságát. Motorhíd/motortáp bekötése
+   előtt a LOW és a földelés legyen tisztázva.
+
+3. **Encoder-bekötés és kézi mérés.** Előbb az encoder típusa, tápja,
+   A/B-kimenettípusa és mért jelszintje kell. Az első integráció 0–3,3 V-os
+   A/B-jellel történjen; ismeretlen 5 V-os kimenet közvetlenül ne kerüljön rá.
+   A tápfeszültségből nem következik az A/B jelszint. Az azonosított **A2**
+   szilíciumot érinti az RP2350-E9 bemeneti szivárgási hiba: a valós driver és
+   fel-/lehúzás LOW/HIGH jelalakját mérni kell, nem elég az idle-count.
+   [Hivatalos A2/A4 errata-ismertető](https://www.raspberrypi.com/news/rp2350-a4-rp2354-and-a-new-hacking-challenge/).
+   Áramtalanítva, közös GND-vel, először egy encoder köthető; a régi Pi GPIO
+   jelvezetékei kerüljenek le. Motorenergia továbbra sincs. Ezután kézi
+   kerékforgatás, irány/count/nyugalmi drift, majd mindkét oldal együtt mérendő.
+   A jelenlegi USB-only script szándékosan hibának tekinti a változó countot;
+   encoderforgatáshoz célzott, új mérési mód kell a meglévő session/feedback úton.
+
+   | Jel | Pico GPIO | Fizikai header-pin |
+   | --- | --- | --- |
+   | Bal encoder A / B | GP0 / GP1 | 1 / 2 |
+   | Jobb encoder A / B | GP2 / GP3 | 4 / 5 |
+   | Későbbi bal DRV8871 IN1 / IN2 | GP4 / GP5 | 6 / 7 |
+   | Későbbi jobb DRV8871 IN1 / IN2 | GP6 / GP7 | 9 / 10 |
+   | Közös GND, például | GND | 3 vagy 8 |
+
+   A számozást a [Pico 2 W board-adatlap](https://datasheets.raspberrypi.com/picow/pico-2-w-datasheet.pdf)
+   pinoutja szerint ellenőrizd; GPIO-szám és fizikai pin külön adat. Az encoder
+   polaritást és a geometriai/count skálát a tényleges bekötéshez kell minősíteni.
+
+4. **Motormentes P2 HIL.** Ismert kétcsatornás kvadratúrajel, előre/hátra,
+   két kerék együtt; illegális Gray-átmenetek, sebességablak/idő, reset és
+   generation vizsgálata. Külön próba az USB/host-kill/backpressure és watchdog,
+   analizátoron mért kimeneti reakcióval. A motorcapable image PWM-/lease-próbája
+   csak leválasztott motorhíddal, az előző kapuk után, canonical final útból
+   történhet. A mostani probe nem bizonyít PWM-et vagy aktív lease-lejáratot.
+
+5. **Production bekötés, majd szenzorok.** Sikeres P2 után következhet az egyetlen
+   Pico-provider tudatos configváltása és capture-je. A LiDAR marad Pi USB-n,
+   a BNO055 a meglévő Pi I²C-úton; külön-külön csatlakoztatva, a meglévő
+   motormentes szenzormérővel ellenőrizendők. Csak ezek után a közös MCU-feedback /
+   IMU / LiDAR-idő és safety-integráció, teljes V3 capture/replay.
+
+6. **Első motoros próba külön feladat.** Ellenőrzött DRV8871-bemenetek,
+   kizárólagos Pico-wiring, biztonságos táp/STOP, stabil kétkerék-feedback és
+   szenzor/readiness kapuk után, emelt állványon, véges alacsony célokkal,
+   külön aktuális felhasználói mozgásengedéllyel. A korábbi RP1 speed map az
+   új PWM-en még nem fizikai kalibráció. Áramtalanított szerelés és kézi
+   encoderforgatás nem jogosít fel motoros mérés indítására.

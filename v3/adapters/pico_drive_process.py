@@ -145,7 +145,11 @@ def open_pico_transport(config: PicoDriveConfig):
         attrs[0]=attrs[1]=attrs[3]=0
         attrs[2]=termios.CLOCAL|termios.CREAD|termios.CS8|termios.HUPCL
         attrs[4]=attrs[5]=termios.B115200  # USB CDC framing; not the servo clock.
-        attrs[6][termios.VMIN]=attrs[6][termios.VTIME]=0
+        # With VMIN=0 Linux may return b'' for an idle connected TTY, which
+        # FdTransport correctly reserves for EOF. O_NONBLOCK + VMIN=1 yields
+        # EAGAIN for idle without waiting for a byte; real hangup stays fatal.
+        attrs[6][termios.VMIN]=1
+        attrs[6][termios.VTIME]=0
         termios.tcsetattr(fd,termios.TCSANOW,attrs)
         return FdTransport(fd)
     except BaseException:

@@ -307,7 +307,47 @@ def test_pico_fd_setup_is_exclusive_nonblocking_and_drops_dtr_on_last_close(monk
     assert ioctls==[(41,module.termios.TIOCEXCL)]
     attrs=settings[0][2]
     assert attrs[2]&module.termios.HUPCL
-    assert attrs[6][module.termios.VMIN]==attrs[6][module.termios.VTIME]==0
+    assert attrs[6][module.termios.VTIME]==0
+
+
+def test_pico_tty_idle_binary_io_and_disconnect_use_real_kernel_semantics(monkeypatch):
+    import os
+    import select
+    import v3.adapters.pico_drive_process as module
+
+    provider=ConfigResolver.from_documents(*pico_documents()).runtime.composition.motor_output
+    master,slave=os.openpty()
+    transport=None
+    try:
+        slave_name=os.ttyname(slave)
+        real_open=os.open
+
+        def open_test_tty(path,flags):
+            assert path==provider.port
+            return real_open(slave_name,flags)
+
+        monkeypatch.setattr(module.os,'open',open_test_tty)
+        transport=module.open_pico_transport(provider)
+        os.close(slave); slave=None
+        # A quiet, connected CDC TTY must leave the owner alive. This used to
+        # return a zero-byte kernel read which FdTransport classified as EOF.
+        assert transport.read(64)==b''
+        incoming=b'\x00\xff\r\n\x11\x13R2'
+        assert os.write(master,incoming)==len(incoming)
+        assert select.select([transport.fd],[],[],.5)[0]
+        assert transport.read(64)==incoming
+        assert transport.read(64)==b''
+        outgoing=b'\xff\x00R2\n'
+        assert transport.write(outgoing)==len(outgoing)
+        assert select.select([master],[],[],.5)[0]
+        assert os.read(master,64)==outgoing
+        os.close(master); master=None
+        with pytest.raises((OSError,ConnectionError)):
+            transport.read(64)
+    finally:
+        if transport is not None: transport.close()
+        if slave is not None: os.close(slave)
+        if master is not None: os.close(master)
 
 
 @pytest.mark.parametrize('bad',('not_character','exclusive','attributes'))
