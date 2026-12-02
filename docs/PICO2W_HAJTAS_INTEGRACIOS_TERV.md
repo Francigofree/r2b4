@@ -1,6 +1,6 @@
 # R2B4 fizikai vezérlés — Pico 2 W, LiDAR és AMR refaktorterv
 
-**Státusz:** megvalósítás folyamatban, frissítve 2026-12-01. **P3 szoftveresen
+**Státusz:** megvalósítás folyamatban, frissítve 2026-12-02. **P3 szoftveresen
 integrált:** typed MCU-feedback, L3 MCU-időalap, szigorúan együtt választott
 Pico input/output provider, egyetlen USB owner-processz, eredeti L8→L12
 motion-validity és L12 által engedélyezett nulla ARM-cél. A Pico FF/PI és
@@ -18,12 +18,15 @@ a fizikai időkorlát, teljes fúziós és P6 elfogadás még nyitott. Az aktív
 továbbra is RP1 és a korábbi Python LiDAR-driver. Az X1 portolása kikerült a tervből.
 A végrehajtási sorrend a 12., a LiDAR a 18., az elfogadás a 20., a konkrét
 megvalósítás/validáció és build a 22–23. fejezetben található; a legfrissebb
-P3 és szenzoros/szimulátoros mérföldkő a 23.8–23.13. pont. Nincs új roadmap.
+P3 és szenzoros/szimulátoros mérföldkő a 23.8–23.13. pont. A Pico első élő
+firmware/USB-integrációja és a sikeres motormentes protokollpróba a
+23.14–23.15. pontban szerepel. Nincs új roadmap.
 
-**Aktuális felhasználói engedély, 2026-12-01:** a visszakötött C1 és IMU élő
-működtetése a refaktorhoz engedélyezett; a motorok, encoderek és Pico 2 W
-leválasztva maradnak.
-Motoros mozgásra vagy firmware-feltöltésre ez nem engedély. A sikeres élő
+**Aktuális feladat és fizikai állapot, 2026-12-02:** a felhasználó a Pi 5-höz
+USB-n csatlakoztatott Pico 2 W élő, motormentes integrációját kérte, majd
+újraindítás után a folytatást. A motorok, encoderek, C1 és IMU jelenleg
+leválasztva; motoros mozgásra nincs engedély. A 2026-12-01-i C1/IMU-mérések
+korábbi, külön sensor-only futások voltak. A sikeres élő
 C1-próba és az SE(2) slice eredménye a 23.11., az új C1+IMU mérés és időkapu
 eredménye a 23.12. pontban szerepel;
 a [motormentes próbaleírás](LIDAR_MOTOR_NELKULI_PROBA.md) továbbra is használható.
@@ -1686,8 +1689,9 @@ A négy aktív config változatlan.
 
 ### 23.14 Első élő Pico USB-integráció — 2026-12-02
 
-**Állapot: a firmware-feltöltés és USB-enumeráció igazolt; a protokollos
-elfogadás nyitott.** A Pico 2 W USB-n a Pi 5-höz csatlakozik; a felhasználó
+**Az első próba állapota: a firmware-feltöltés és USB-enumeráció igazolt; a
+protokollos elfogadás ekkor még nyitott.** A javítás utáni sikeres mérés a
+23.15. pontban szerepel. A Pico 2 W USB-n a Pi 5-höz csatlakozik; a felhasználó
 közlése szerint a motorok, encoderek, LiDAR és IMU leválasztva. Robot-runtime
 nem futott, fizikai mozgás nem indult. A production konfiguráció RP1 maradt.
 
@@ -1827,3 +1831,147 @@ runtime vagy külön command-infrastruktúra.
    külön aktuális felhasználói mozgásengedéllyel. A korábbi RP1 speed map az
    új PWM-en még nem fizikai kalibráció. Áramtalanított szerelés és kézi
    encoderforgatás nem jogosít fel motoros mérés indítására.
+
+### 23.15 Újraindítás utáni élő USB/CONFIG/STOP PASS — 2026-12-02
+
+A felhasználó fizikailag újraindította a Picót és kérte a folytatást. A
+working tree induláskor tiszta; a javított production `open_pico_transport`
+és a már előkészített `probe_next.py` egyetlen motormentes próbája futott.
+Új firmware-feltöltés, reset, reconnect, ARM, GOAL, CLEAR vagy robot-runtime
+indítás nem történt. A motorok és perifériák leválasztott állapota maradt
+a mérés feltétele; az aktív robotkonfiguráció továbbra is RP1.
+
+**Eredmény: PASS, 20,311 s.** Az eredeti timestampelt wire külön offline
+auditja is PASS, a meglévő `WireParser`, `ControlAck` és `ConfigTransfer`
+dekódereivel/ACK-validációjával, új eszköznyitás nélkül.
+
+| Ellenőrzés | Mért eredmény |
+| --- | --- |
+| HELLO | Board-ID `292e685cd76c649a`, encoder-hash egyezik, ABI 1, capability pontosan 6 |
+| Teljes CONFIG | 6 kérés és 6 korrelált sikeres ACK; revision 1, CRC32 `4093327118`, 716 byte; új config-epoch 2 |
+| Feedback | 1013 üzenet, az MCU capture-időből számítva 49,906 Hz; sequence/capture/receipt szigorúan növekvő |
+| Health / kimenet | Mind az 1013 healthy; countok és jelentett outputok végig 0; MOTOR_ENABLED nincs |
+| Legnagyobb receipt-rés / capture-rés | 21,913 ms / 21,010 ms |
+| Időillesztés | 81 sync-válasz; az inicializálás utáni 1000 feedback lezárt mappinggel; intervallumszélesség 0,657–1,736 ms |
+| STOP | 1 kérés, sikeres korrelált ACK; epoch 3, STOP_LATCHED / STOP_REQUESTED; a végső capture legkorábbi ideje is 4,959 ms-mal az ACK receiptje után van |
+| Wire-integritás | 0 hibás / túlméretes keret; nincs részleges záró frame; 226 516 byte eredeti bináris napló |
+| Kimenő forgalom | HELLO ×1, TIME_SYNC ×81, CONFIG ×6, STOP ×1; ARM/GOAL/CLEAR ×0 |
+
+A kétirányú USB-kapcsolat, az identitás, a disarmed konfigurációátvitel, a
+használható óraillesztés és a STOP utáni friss feedback ebben a mérésben
+bizonyított. Az első 13 feedback az óraillesztés inicializálása alatt még
+nem kapott minősített capture-intervallumot; ezek nem lettek motion-authority.
+A 100 ppm drift a meglévő mapping mérnöki feltételezése marad, nem most
+minősített oszcillátorkorlát. A nulla count leválasztott, belső felhúzásos
+bemenetekre vonatkozik. A nulla jelentett output és a STOP-ACK nem fizikai
+pin-/PWM-/watchdog-/mechanikai mérés. Teljes V3 MCAP és canonical replay nincs.
+
+Eredeti artifactok: `tmp/pico_usb_20261202_step2/wire.bin`,
+`feedback.jsonl`, `probe_report.json`; provenance: `run_manifest.json`,
+`probe_executed.py`; az offline audit: `analyze_wire.py`, `wire_audit.json`,
+`config_stop_acks.json`. Az előző sikertelen mérés artifactjai változatlanul
+megmaradtak. A source-ban új javítás nem kellett; a korábbi sikeres Pico-pack,
+natív CTest és release változatlan kódra nem ismétlődött. A normál `./r test`
+ellenőrzés **18 PASS**; a friss scope-összegzés `validation_summary.json`.
+
+**Következő fizikai lépés:** a felhasználónak csak multimétere van. USB-only,
+periféria- és motormentes állapotban DC V mérés, fekete COM vezeték GND-re
+(fizikai 3. vagy 8. pin), piros V/Ω vezeték az alábbi pontokra:
+
+| Mérési pont | Fizikai header-pin | Várt statikus érték |
+| --- | --- | --- |
+| 3V3 referencia | 36 | kb. 3,3 V |
+| GP4 | 6 | közel 0 V |
+| GP5 | 7 | közel 0 V |
+| GP6 | 9 | közel 0 V |
+| GP7 | 10 | közel 0 V |
+
+A felhasználó válasza: **„közel 0”**. Ezt a kért kimenetek közel nulla statikus
+szintjének szóbeli visszajelzéseként rögzítettük; külön pinértékek és számszerű
+3V3-referencia nem érkezett, ezeket nem találtuk ki és nem kértük újra.
+Az eredeti válasz és a mérési korlátok: `operator_measurement.json`.
+Multiméterrel a futás közbeni statikus feszültség látható; az aktív LOW
+meghajtás impedanciája, boot/reset/BOOTSEL rövid impulzusai, PWM-jelalak
+és watchdog/lease reakcióidő nem. Ezekhez külön célzott mérés kell.
+A motorhíd és az encoder bekötése egyelőre nem történt meg.
+
+A felhasználó kérése szerint a további kézi beavatkozások/mérések száma
+minimális: a változatlan szoftveres vagy USB-kaput nem ismételjük csak azért,
+hogy újabb lépés legyen. Következő szükséges adat az encoder konkrét típusa
+vagy már ismert táp-/A/B-jelszintje; ezt a repository nem tartalmazza. Ebből
+ellenőrizhető a tényleges bekötés, majd egy szerelési alkalomban és egy véges,
+motormentes count-/iránypróbával folytatható. A jelenlegi motorletiltott
+firmware már szolgáltat encoder-feedbacket, ezért önmagában ehhez nem kell
+új firmware vagy motoros próba. A még nyitott boot/PWM/watchdog fizikai kapukat
+a motoros energia bekötése előtt szükséges méréshez csoportosítjuk.
+
+Előkészítve, hardveren még nem futott:
+`tmp/pico_usb_20261202_jgszhfia/probe_encoder.py`. Ugyanazt a motorletiltott
+sessiont és production TTY-openert használja; csak HELLO/TIME_SYNC/STOP mehet
+ki, új CONFIG/ARM/GOAL/CLEAR nem. A két oldalon külön gyűjti a pozitív és
+negatív count-változásokat, mindkét irány és 2 s nyugalom után korábban lezár,
+egyébként véges timeoutja van. A minta nem minősíti a count/fordulat skálát,
+a sebesség pontosságát vagy a teljes P2 HIL-t; egyetlen kézi forgatási alkalom
+alatti előzetes count-/irány- és kommunikációpróba. A szintaxis/CLI előkészítés
+offline történt, a hardveres indítás a valós encoderbekötéstől függ.
+
+### 23.16 KIT0085 azonosítás és konkrét encoder-bekötés — 2026-12-02
+
+A felhasználó azonosította a készletet: **DFRobot KIT0085**, és külön
+megerősítette, hogy a tényleges encoder **tápja és A/B-kimenete is 3,3 V**.
+A Pico fizikai 1–10. header-pinje lesz használva; jelenleg ezekre még semmi
+nincs kötve. Ez új hardveradat, nem új élő mérés vagy firmware-váltás.
+
+A [gyártói KIT0085-oldal](https://www.dfrobot.com/product-1203.html) a
+28PA51G motort és 663 PPR gearbox-resolutiont adja meg. A
+[gyártói csatlakozórajz](https://dfimg.dfrobot.com/enshop/image/data/FIT0277/FIT027712_0x0.png.webp)
+sorrendje: 1 Motor−, 2 Motor+, 3 encoder Vcc, 4 encoder GND, 5 encoder A,
+6 encoder B. Ez a motorcsatlakozó számozása, nem a Pico pinjeié; vezetékszínt
+nem feltételezünk. A gyártó külön FIT0324 adapterének
+[leírása](https://wiki.dfrobot.com/fit0324/) 5 V Hall-tápot, a
+[kapcsolási rajza](https://dfimg.dfrobot.com/wiki/17146/FIT0324_encoder-adapter-module_schematics_1.0.pdf)
+két, VCC-re húzó 2 kΩ-os ellenállást mutat. Nem állítjuk, hogy minden gyári
+KIT0085-adapter 3,3 V-ra minősített: itt a konkrét, felhasználó által közölt
+3,3 V-os táp/jel a bekötés alapja. Ezt nem kell újra megméretni.
+
+A [Pico board-pinoutja](https://datasheets.raspberrypi.com/picow/pico-2-w-datasheet.pdf),
+az `encoder_probe.c` tényleges GP0–3 acquisitionja és a `PicoDriveConfig`
+fix GP0–7 kiosztása alapján:
+
+| Pico fizikai pin | GPIO / jel | Mostani bekötés |
+| --- | --- | --- |
+| 1 | GP0 | Bal encoder A |
+| 2 | GP1 | Bal encoder B |
+| 3 | GND | Bal encoder GND / közös táp-GND |
+| 4 | GP2 | Jobb encoder A |
+| 5 | GP3 | Jobb encoder B |
+| 6 | GP4 | Későbbi bal DRV8871 IN1; most szabad |
+| 7 | GP5 | Későbbi bal DRV8871 IN2; most szabad |
+| 8 | GND | Jobb encoder GND / ugyanaz a közös GND |
+| 9 | GP6 | Későbbi jobb DRV8871 IN1; most szabad |
+| 10 | GP7 | Későbbi jobb DRV8871 IN2; most szabad |
+
+Az 1–10. pin között nincs pozitív tápkimenet. Mindkét encoder Vcc maradjon
+a meglévő szabályozott **3,3 V-os tápágon**, annak GND-je legyen közös a
+Picóéval. Nem kötünk mellé második 3,3 V-os tápkimenetet. A 36. Pico-pinből
+származó új encoder-tápág nem szükséges ehhez a bekötéshez. A régi Pi
+GPIO23/24/25/16 encoder-jelvezetékek kerüljenek le; nem indul Pi GPIO-probe.
+
+Egy szerelési alkalom: Pico USB és encoder-táp lekapcsolva → GND és négy
+A/B-jel bekötése → encoder-táp vissza → Pico USB vissza BOOTSEL nélkül.
+Az encoder-táp a Pico PIO-indulása előtt stabil legyen; az érintett GP0–3
+3,3 V-os jele a board-adatlap szerint feszültségmentes RP2350 mellett is
+megengedett (3.2. pont, GPIO0–25). Így a tápfelállás nem lesz téves első
+kvadratúra-mérés. Motorvezeték/motorenergia és a négy DRV-bemenet most
+leválasztva marad.
+
+Ezután egyetlen „bekötve” visszajelzés elég: indulhat az előkészített,
+legfeljebb 90 s-os, csak olvasó próba. A mérés kezdetének jelzése után bal
+kerék lassan előre/hátra, majd jobb kerék előre/hátra, végül elengedés;
+mindkét irány és 2 s nyugalom után a script magától lezár. Új firmware,
+motoros cél és kézzel leolvasott countsorozat nem szükséges. A geometriát,
+polaritást, count/fordulat skálát ez még nem kalibrálja újra.
+
+A gyártói képek és a felhasználói/specifikációs adatok szétválasztott
+provenance-a: `tmp/kit0085_wiring_20261202_gffj4a93/wiring_evidence.json`.
+Aktív config és production source nem változott, új hardvernyitás nem volt.
