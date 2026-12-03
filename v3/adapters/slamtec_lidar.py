@@ -2,7 +2,9 @@
 
 The SDK's Linux first-node timestamp is CLOCK_MONOTONIC in microseconds,
 estimated from host decode time. USB buffering/scheduling delay has no measured
-upper bound here: uncertainty remains unknown and no per-ray time is invented.
+upper bound here. The default retains unknown uncertainty and missing per-ray
+times; an explicit engineering policy permits nominal estimates with an assumed
+allowance, without claiming physical timestamp qualification.
 """
 from __future__ import annotations
 
@@ -97,14 +99,33 @@ class SdkInfo:
     supported_modes: tuple[SdkMode, ...]
 
 
-def sdk_scan_to_rplidar(scan: SdkScan, *, revision: int, generation: int) -> RplidarScan:
-    """Shared production/probe projection, preserving order and unknown timing."""
+def sdk_scan_to_rplidar(scan: SdkScan, *, revision: int, generation: int,
+                       timestamp_uncertainty_ns: int | None = None) -> RplidarScan:
+    """Preserve acquisition order and apply only an explicit estimate policy.
+
+    The allowance is an operating assumption, not a measured USB delay bound.
+    Nominal sample times never come from angle order or a fresh receipt time.
+    """
+    start = scan.first_sample_sdk_us * 1000
+    end = scan.received_monotonic_ns
+    estimated_times = None
+    if timestamp_uncertainty_ns is not None:
+        if type(timestamp_uncertainty_ns) is not int or timestamp_uncertainty_ns <= 0:
+            raise ValueError("timestamp_uncertainty_ns must be a positive integer or None")
+        if (not scan.nodes or not math.isfinite(scan.sample_duration_us)
+                or scan.sample_duration_us <= 0):
+            raise SdkLidarError("invalid nominal SDK sample timing")
+        estimated_times = tuple(start + round(i * scan.sample_duration_us * 1000)
+                                for i in range(len(scan.nodes)))
+        end = estimated_times[-1]
+        if end > scan.received_monotonic_ns:
+            raise SdkLidarError("nominal SDK ray time is after scan receipt")
     points = tuple(RplidarPoint(node.angle_q14 * 90.0 / 16384.0,
-                               node.distance_q2_mm / 4000.0, node.quality >> 2)
-                   for node in scan.nodes)
-    start, end = scan.first_sample_sdk_us * 1000, scan.received_monotonic_ns
+                               node.distance_q2_mm / 4000.0, node.quality >> 2,
+                               measurement_monotonic_ns=None if estimated_times is None else estimated_times[i])
+                   for i, node in enumerate(scan.nodes))
     return RplidarScan(revision, end, start, end, start + (end - start) // 2,
-        points, time_source=scan.time_source, timestamp_uncertainty_ns=None,
+        points, time_source=scan.time_source, timestamp_uncertainty_ns=timestamp_uncertainty_ns,
         sdk_first_sample_us=scan.first_sample_sdk_us,
         sample_duration_us=scan.sample_duration_us, sdk_ref=scan.sdk_ref,
         generation=generation)
@@ -338,9 +359,14 @@ class SlamtecRplidarC1:
                 "stream_seen": bool(self._last_scan_ns), "last_error": self._last_error,
                 "generation": self._generation, "sdk_ref": SDK_REF,
                 "sdk_abi_version": 2, "sdk_adaptation": SDK_ADAPTATION,
-                "time_source": "SDK_HOST_ESTIMATE", "timestamp_uncertainty_ns": None,
+                "time_source": "SDK_HOST_ESTIMATE",
+                "timestamp_uncertainty_ns": self.config.sdk_timestamp_uncertainty_ns,
+                "timing_policy": ("SDK_ESTIMATE_UNQUALIFIED"
+                    if self.config.sdk_timestamp_uncertainty_ns is None else "SDK_ESTIMATE_WITH_ALLOWANCE"),
+                "physical_time_qualified": False,
                 "native_timestamp_support": False,
-                "point_timing_basis": "UNAVAILABLE",
+                "point_timing_basis": ("UNAVAILABLE" if self.config.sdk_timestamp_uncertainty_ns is None
+                    else "SDK_FIRST_SAMPLE_AND_NOMINAL_PERIOD_ESTIMATE"),
                 "loss_accounting": "SDK_INTERNAL_LOSS_UNOBSERVABLE"}
 
     def _accept(self, scan: SdkScan) -> None:
@@ -350,9 +376,12 @@ class SlamtecRplidarC1:
         with self._lock:
             if self._last_sdk_first_us is not None and scan.first_sample_sdk_us < self._last_sdk_first_us:
                 raise SdkLidarError("SDK scan clock moved backwards; generation requires revalidation")
+            projected = sdk_scan_to_rplidar(scan, revision=self._revision + 1,
+                generation=self._generation,
+                timestamp_uncertainty_ns=self.config.sdk_timestamp_uncertainty_ns)
             self._last_sdk_first_us = scan.first_sample_sdk_us
             self._revision += 1
-            self._latest = sdk_scan_to_rplidar(scan, revision=self._revision, generation=self._generation)
+            self._latest = projected
             self._last_scan_ns = end
             self._sdk_status = {**self._sdk_status, "model": scan.model, "firmware_version": scan.firmware_version,
                 "hardware_version": scan.hardware_version, "health_status": scan.health_status,

@@ -134,6 +134,7 @@
   },
   "lidar_runtime": {
     "global_backend": "slam_toolbox",
+    "maximum_deskew_uncertainty_ns": 20000000,
     "matcher_process_start_method": "spawn",
     "matcher_process_ready_timeout_s": 8,
     "matcher_stop_timeout_s": 1,
@@ -216,6 +217,7 @@
     "provider": "slamtec_sdk",
     "sdk_library_path": "runtime/deps/slamtec/libr2b4_slamtec.so",
     "scan_mode": "Standard",
+    "sdk_timestamp_uncertainty_ns": 20000000,
     "read_chunk_size": 512,
     "read_timeout_s": 0.1,
     "stale_timeout_s": 0.5,
@@ -594,6 +596,6 @@
     "maximum_feedback_age_ns": 100000000,
     "ready_timeout_s": 5.0,
     "stop_timeout_s": 1.0,
-    "poll_interval_s": 0.001
+    "poll_interval_s": 0.0001
   }
 }

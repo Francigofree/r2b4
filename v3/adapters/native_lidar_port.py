@@ -688,6 +688,7 @@ class NativeLidarPort:
                 **{name:driver_status[name] for name in (
                     'sdk_ref','sdk_abi_version','sdk_adaptation','time_source',
                     'timestamp_uncertainty_ns','native_timestamp_support','loss_accounting',
+                    'timing_policy','physical_time_qualified',
                     'model','firmware_version','hardware_version','serial_number',
                     'scan_mode','scan_mode_id','sample_duration_us','generation') if name in driver_status},
                 "health": health,
@@ -765,13 +766,15 @@ class NativeLidarPort:
                 if scan.time_source=='SDK_HOST_ESTIMATE':
                     status=self._driver.get_runtime_status()
                     summary.update({name:status[name] for name in ('sdk_abi_version','sdk_adaptation') if name in status})
+                    summary.update({name:status[name] for name in
+                        ('timing_policy','physical_time_qualified') if name in status})
                     # Full supported-mode evidence stays on the raw sidecar
                     # path; the control projection drops this mapping.
                     summary['driver_metadata']=_freeze({name:status[name] for name in (
                         'model','firmware_version','hardware_version','serial_number',
                         'health_status','supported_modes','scan_mode','scan_mode_id',
                         'sdk_ref','sdk_abi_version','sdk_adaptation','native_timestamp_support',
-                        'loss_accounting') if name in status})
+                        'loss_accounting','timing_policy','physical_time_qualified') if name in status})
                 snapshot = NativeRawLidarSnapshot(
                     raw_scan_id=scan.revision,
                     raw_scan_timestamp=(

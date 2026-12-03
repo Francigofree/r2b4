@@ -76,6 +76,9 @@ class RplidarC1Config:
     provider: str = "python_standard"
     sdk_library_path: str | None = None
     scan_mode: str = "Standard"
+    # Explicit engineering allowance for SDK estimates, not a measured physical
+    # error bound. None retains the default fail-closed timing policy.
+    sdk_timestamp_uncertainty_ns: int | None = None
 
     def __post_init__(self) -> None:
         if self.provider not in {"python_standard", "slamtec_sdk"}:
@@ -90,6 +93,11 @@ class RplidarC1Config:
             raise ValueError("slamtec_sdk requires an explicit sdk_library_path")
         if self.provider == "python_standard" and self.sdk_library_path is not None:
             raise ValueError("python_standard cannot use an SDK library")
+        if self.sdk_timestamp_uncertainty_ns is not None:
+            if (self.provider != "slamtec_sdk"
+                    or type(self.sdk_timestamp_uncertainty_ns) is not int
+                    or self.sdk_timestamp_uncertainty_ns <= 0):
+                raise ValueError("sdk_timestamp_uncertainty_ns requires slamtec_sdk and a positive integer")
         if self.port is not None and (
             not isinstance(self.port, str) or not self.port.strip()
         ):
@@ -119,8 +127,9 @@ class RplidarPoint:
     # Host packet receipt, not a hardware acquisition clock. Retained only at
     # the LiDAR edge for bounded scan-motion compensation and raw evidence.
     received_monotonic_ns: int | None = None
-    # Qualified measurement-domain time, independent of host packet receipt.
-    # SDK Standard currently cannot provide a bounded per-ray timestamp.
+    # Measurement-domain time, independent of host packet receipt. SDK Standard
+    # can opt into nominal per-ray estimates with an explicit operating allowance;
+    # that policy does not claim physical timestamp qualification.
     measurement_monotonic_ns: int | None = None
 
     def __post_init__(self) -> None:

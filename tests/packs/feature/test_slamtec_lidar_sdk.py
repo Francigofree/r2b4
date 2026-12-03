@@ -13,7 +13,7 @@ import pytest
 from v3.adapters.rplidar_c1 import RplidarC1Config, decode_standard_packet
 from v3.adapters.slamtec_lidar import (
     SDK_REF, SDK_ADAPTATION, MAX_NODES, SdkCapacityError, SdkLidarError,
-    SlamtecLidarLibrary, SlamtecRplidarC1,
+    SlamtecLidarLibrary, SlamtecRplidarC1, SdkNode, SdkScan, sdk_scan_to_rplidar,
 )
 
 
@@ -234,6 +234,63 @@ def test_backward_sdk_scan_clock_is_rejected_without_replacing_last_snapshot(sdk
 def test_closed_sdk_configuration(changes):
     with pytest.raises(ValueError):
         RplidarC1Config(**changes)
+
+
+def _estimated_sdk_scan():
+    return SdkScan((SdkNode(49152, 4000, 84, 1), SdkNode(0, 0, 0, 0),
+                    SdkNode(16384, 8000, 252, 0)),
+        2_000_000, 2_100_000_000, 200., 0, "Standard", 0x41, 258, 18, 0, bytes(16))
+
+
+def test_sdk_estimate_policy_preserves_order_and_uses_nominal_sample_times():
+    native = _estimated_sdk_scan()
+    unqualified = sdk_scan_to_rplidar(native, revision=1, generation=2)
+    assert unqualified.timestamp_uncertainty_ns is None
+    assert all(p.measurement_monotonic_ns is None for p in unqualified.points)
+    scan = sdk_scan_to_rplidar(native, revision=1, generation=2,
+        timestamp_uncertainty_ns=20_000_000)
+    assert scan.timestamp_uncertainty_ns == 20_000_000
+    assert scan.time_source == "SDK_HOST_ESTIMATE"
+    assert [(p.angle_deg, p.distance_m, p.quality) for p in scan.points] == [
+        (270., 1., 21), (0., 0., 0), (90., 2., 63)]
+    assert [p.measurement_monotonic_ns for p in scan.points] == [
+        2_000_000_000, 2_000_200_000, 2_000_400_000]
+    assert scan.scan_start_monotonic_ns == 2_000_000_000
+    assert scan.scan_end_monotonic_ns == scan.captured_monotonic_ns == 2_000_400_000
+    assert scan.measurement_monotonic_ns == 2_000_200_000
+    assert all(p.received_monotonic_ns is None for p in scan.points)
+
+
+def test_sdk_future_nominal_ray_is_rejected_without_advancing_driver_snapshot():
+    config = RplidarC1Config(provider="slamtec_sdk", sdk_library_path="not-opened.so",
+        sdk_timestamp_uncertainty_ns=20_000_000)
+    driver = SlamtecRplidarC1(config, library=SimpleNamespace())
+    native = _estimated_sdk_scan()
+    driver._accept(native)
+    previous = driver.get_latest_scan()
+    invalid = replace(native, first_sample_sdk_us=2_100_000)
+    with pytest.raises(SdkLidarError, match="after scan receipt"):
+        driver._accept(invalid)
+    assert driver.get_latest_scan() is previous
+    driver._accept(replace(native, first_sample_sdk_us=2_001_000))
+    assert driver.get_latest_scan().revision == previous.revision + 1
+    status = driver.get_runtime_status()
+    assert status["timing_policy"] == "SDK_ESTIMATE_WITH_ALLOWANCE"
+    assert status["physical_time_qualified"] is False
+    assert status["native_timestamp_support"] is False
+    assert status["timestamp_uncertainty_ns"] == 20_000_000
+
+
+@pytest.mark.parametrize("value", [True, -1, 0, .02, "20000000"])
+def test_sdk_engineering_allowance_is_explicit_positive_integer(value):
+    with pytest.raises(ValueError, match="sdk_timestamp_uncertainty_ns"):
+        RplidarC1Config(provider="slamtec_sdk", sdk_library_path="not-opened.so",
+            sdk_timestamp_uncertainty_ns=value)
+
+
+def test_python_provider_cannot_opt_into_sdk_engineering_allowance():
+    with pytest.raises(ValueError, match="sdk_timestamp_uncertainty_ns"):
+        RplidarC1Config(sdk_timestamp_uncertainty_ns=20_000_000)
 
 
 def test_sensor_only_probe_real_sdk_raw_mcap_and_imu_without_actuators(sdk_library, tmp_path, monkeypatch):

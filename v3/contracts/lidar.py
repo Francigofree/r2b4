@@ -68,7 +68,9 @@ class LidarSafetyEvidence:
     """Bounded acquisition-owned safety evidence; no raw geometry in control.
 
     Direction supports are overlapping sensor-ray hemispheres in robot axes.
-    Times are original measurement times, never packet receipt or rebin indices.
+    Times are acquisition-owned measurement times or explicitly configured SDK
+    estimates, never republished packet receipt or rebin indices. An SDK
+    allowance is an operating assumption, not physical timestamp qualification.
     Unknown time bounds remain explicit and cannot authorize motion.
     """
 

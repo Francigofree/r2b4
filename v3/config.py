@@ -555,7 +555,8 @@ class ConfigResolver:
         pose = _typed(LidarMatcherConfig, {**c["lidar_pose"], **lidar_extrinsics}, "lidar_pose")
         # Historical four-file configurations selected the Python driver before
         # provider fields existed. New SDK selection is explicit and strict.
-        driver_values={"provider":"python_standard","sdk_library_path":None,"scan_mode":"Standard",**c["lidar_driver"]}
+        driver_values={"provider":"python_standard","sdk_library_path":None,"scan_mode":"Standard",
+            "sdk_timestamp_uncertainty_ns":None,**c["lidar_driver"]}
         _keys(driver_values, {f.name for f in fields(RplidarC1Config)} - {"port", "baudrate", "minimum_distance_m", "maximum_distance_m"}, "lidar_driver")
         driver = _typed(RplidarC1Config, {**driver_values, **h["lidar"], "minimum_distance_m":pose.min_valid_distance_m, "maximum_distance_m":pose.max_valid_distance_m}, "lidar_driver")
         lr = _keys({"maximum_deskew_uncertainty_ns": 0, **c["lidar_runtime"]}, {"matcher_process_start_method", "matcher_process_ready_timeout_s", "matcher_stop_timeout_s", "latest_scan_queue_size", "latest_result_queue_size", "matcher_max_input_age_s", "driver_poll_hz", "global_backend", "maximum_deskew_uncertainty_ns"}, "lidar_runtime")

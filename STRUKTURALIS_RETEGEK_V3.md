@@ -155,6 +155,20 @@ A fizikai measurement idő, source completion idő, processing/result idő és o
 
 Multi-rate live inputnál a sample-ben acquisitionkor rögzített `age_ns` nem lehet L12 freshness authority: ugyanaz az immutable snapshot egy későbbi control tickben természetesen idősebb. Typed irányonkénti LiDAR-evidence mellett L12 a final `TickContext.monotonic_ns` idejéből és a mozgáshoz szükséges irányok legrégebbi lehetséges sugáridejéből számít kort, az eredeti timestamp-uncertaintyt is figyelembe véve. A scan midpointja, receiptje vagy újrapublikálása ezt nem fiatalíthatja. Ismeretlen időkorlát vagy elégtelen irányfedettség nem engedélyezhet pozitív motiont. A korábbi, ilyen evidence nélküli capture-ek kizárólag saját rögzített konfigurációjuk szerinti sample-`captured_monotonic_ns` szemantikával replayelhetők; új directional policy hiányzó evidence-e nem pótolható történeti vagy receipt-adattal. A sample `age_ns` mezője source-read-time diagnosztikai lineage lehet és típus/tartomány szerint validálandó, de az aktuális L12-age-dzsel való pontos egyenlősége nem követelhető meg.
 
+A fejlesztői robot explicit konfigurációval használhatja a SLAMTEC SDK
+`SDK_HOST_ESTIMATE` idejét és az eredeti node-indexből, névleges
+sample-durationből számított sugáridőket. Ilyenkor a
+`lidar_driver.sdk_timestamp_uncertainty_ns` pozitív értéke **üzemi mérnöki
+ráhagyás**, nem függetlenül mért fizikai hibahatár. Az acquisition ezt az
+eredetet és a `physical_time_qualified=false` minősítést megőrzi a driver/raw
+evidence-ben; az eredeti estimate és ráhagyás kerül a directional evidence-be.
+A scan receiptje nem lép az eredeti becslés helyére; jövőbe érő becsült sugár
+érvénytelen. L12 a becsült legrégebbi sugáridőből, a ráhagyást levonva számít
+kort, és ugyanúgy megköveteli a freshness-t, irányfedettséget és clearance-t.
+A hiányzó explicit ráhagyás továbbra sem motion-authority. Ez a felhasználó
+által 2026-12-03-án kért, becsült idővel működő fejlesztési policy; nem
+változtatja meg a Pico engedélyezési, lease-, watchdog- és STOP-szabályait.
+
 A production LiDAR-clearance a `fizika.json` szerinti fizikai testkörvonaltól
 mért legkisebb euklideszi távolság, nem a LiDAR optikai középpontjától mért
 sugártávolság. A fizikai scan edge a LiDAR-extrinsic és a tengelyhez rögzített

@@ -104,7 +104,8 @@ def test_explicit_sdk_provider_factory_never_constructs_python_serial_owner(monk
     assert port.kwargs["source_sequence_base"] == 900
 
 
-def test_four_file_config_capture_replay_roundtrip_selects_one_sdk_owner(tmp_path, monkeypatch):
+@pytest.mark.parametrize("allowance", [None, 20_000_000])
+def test_four_file_config_capture_replay_roundtrip_selects_one_sdk_owner(tmp_path, monkeypatch, allowance):
     import v3.adapters.native_lidar_port as owner
     import v3.adapters.slamtec_lidar as sdk
     files = tuple(tmp_path / name for name in ("hardver.json", "fizika.json", "speed_map.json", "vezerles.json"))
@@ -113,7 +114,8 @@ def test_four_file_config_capture_replay_roundtrip_selects_one_sdk_owner(tmp_pat
     hardware, control = json.loads(files[0].read_text()), json.loads(files[3].read_text())
     hardware["lidar"].update(port="/dev/serial/by-id/offline-c1-fixture", baudrate=460800)
     control["lidar_driver"].update(provider="slamtec_sdk", scan_mode="Standard",
-        sdk_library_path="runtime/deps/slamtec/libr2b4_slamtec.so")
+        sdk_library_path="runtime/deps/slamtec/libr2b4_slamtec.so",
+        sdk_timestamp_uncertainty_ns=allowance)
     control["lidar_runtime"]["maximum_deskew_uncertainty_ns"] = 400_000
     files[0].write_text(json.dumps(hardware))
     files[3].write_text(json.dumps(control))
@@ -124,6 +126,7 @@ def test_four_file_config_capture_replay_roundtrip_selects_one_sdk_owner(tmp_pat
         ResolvedRobotConfig, "capture.resolved_robot_config")
     assert closed == resolved
     assert closed.lidar.maximum_deskew_uncertainty_ns == 400_000
+    assert closed.lidar.driver.sdk_timestamp_uncertainty_ns == allowance
     created = []
     class SdkDriver:
         def __init__(self, config, *, source_sequence_base):

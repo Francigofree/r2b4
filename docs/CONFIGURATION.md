@@ -80,6 +80,12 @@ helyettesítjük kitalált névvel. A 2026-12-03-i átálláskor a ténylegesen
 enumerált `R2B4 Pico Drive`, board-ID `292e685cd76c649a` került a configba,
 GP0–3 encoder- és GP4–7 motorpin-párral; CONFIG revision 2. RP1 fallback nincs.
 
+A feltöltött firmware támogatja a kizárólag tiltott hajtásnál engedett
+szoftveres BOOTSEL-t. A [frissítőeszköz](../tools/pico_drive_update.py)
+STOP-bizonyíték, exact board identity és kizárólagos hardware guard mellett
+automatikusan feltölt, verify-ol és újraindít; ARM/GOAL/CLEAR nincs benne.
+Használat és élő eredmény a [terv 23.18. pontjában](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#2318-tiltott-hajtás-melletti-szoftveres-bootsel-és-automatikus-feltöltés--2026-12-03).
+
 ## Explicit SLAMTEC LiDAR-provider
 
 A [LiDAR-driver](../v3/adapters/slamtec_lidar.py) az SDK

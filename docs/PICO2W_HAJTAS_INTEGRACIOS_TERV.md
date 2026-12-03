@@ -30,7 +30,10 @@ próba elkészült. A robot bakon van. Kifejezett engedély van néhány másodp
 alacsony sebességű integrált Pico-motorpróbára és az adatból végzett javítások
 utáni ismétlésre; a kézi encoderpróba ezzel összevonandó. Padlón végzett
 mozgás előtt meg kell állni és összegezni. **Motorpróba még nem történt:**
-a motormentes Pico-acquisition és a C1 mérésiidő-minősítése nyitott (23.17.).
+a javított Pico-acquisition nyugalomban egészséges, az automatikus, tiltott
+hajtás melletti firmware-frissítés élőben PASS. A legutóbbi canonical indulást
+a BNO055 elérhetetlensége megállította (23.17–23.18.); a C1 fizikai
+mérésiidő-minősítése továbbra is nyitott.
 A 2026-12-01-i C1/IMU-mérések korábbi, külön sensor-only futások voltak. A sikeres élő
 C1-próba és az SE(2) slice eredménye a 23.11., az új C1+IMU mérés és időkapu
 eredménye a 23.12. pontban szerepel;
@@ -1980,3 +1983,111 @@ polaritást, count/fordulat skálát ez még nem kalibrálja újra.
 A gyártói képek és a felhasználói/specifikációs adatok szétválasztott
 provenance-a: `tmp/kit0085_wiring_20261202_gffj4a93/wiring_evidence.json`.
 Aktív config és production source nem változott, új hardvernyitás nem volt.
+
+### 23.17 Bekötött robot, első bakos próba előkészítése és blokkoló — 2026-12-03
+
+Az aktuális bekötés GP0–3 encoder és GP4–7 motor, kizárólagos Pico-provider;
+a 23.16. motorleválasztott állapota történeti. A felhasználó szerint a robot
+bakon van, az encoder tápja és A/B-je 3,3 V-os, a főtáp bekapcsolva marad.
+A külön kézi encoderforgatást a motoros próbával vonjuk össze. Az engedély
+néhány másodperces, alacsony sebességű futásra és kijavított hibák utáni
+ismétlésre szól; padlón mozgásra még nem.
+
+**Firmware-javítás:** a substep PIO C-inicializálójának korábbi nyers `0x12`
+EXECCTRL-írása az RP2350-en TX-szintet és érvénytelen N=18 küszöböt állított.
+A javítás a pinnelt SDK `sm_config_set_mov_status(&c, STATUS_RX_LESSTHAN, 2)`
+hívása: az RX FIFO-ban a teljes két szavas mérési párnak tart helyet.
+A Gray-monitor, acquisition fault, lease, watchdog és STOP változatlan.
+A tényleges inicializálót a tényleges RP2350 SDK-headerrel futtató natív
+ellenőrzéssel együtt 50 PIO-teszt PASS; ez nem helyettesít mozgó encoderes HIL-t.
+
+A feltöltött motoros kép `r2b4_pico_drive`, Pico 2 W / RP2350 ARM Secure,
+SDK 2.3.1; UF2 SHA256:
+`540f165e9e8e60337840c132740dd4f2c3068f04a1c21744d88bb23a625e6a98`.
+Board ID `292e685cd76c649a`, HELLO capability 7,
+encoder identity `02f8ff49e831577da72c5757144f8b54cdf2500fdce700e97095dafb5428d345`.
+Aktív CONFIG revision 2, hossz 716, CRC32 1256171877;
+config snapshot `50ba762259d01ef48e989c5c85cfe73da269b147df905287cd9e67257bff72cf`.
+A frissítés utáni motormentes ellenőrzésben a páros acquisition egészséges,
+count 0/0, kimenet 0/0, CONFIG és STOP ACK sikeres. ARM/GOAL nem ment ki.
+
+**Canonical bakos próbabeállítás:** meglévő `OperatorController` →
+CommandGateway → V3 → L12 → integrált Pico; tervezett előremenet 0,15 m/s,
+2 s parancs-watchdog, teljes 50 Hz capture és explicit STOP/lezárás.
+A 3. kísérlet a pozitív parancs előtt leállt:
+`BNO055 acquisition process failed during startup: OSError: BNO055 chip ID did not become available`.
+A runtime nem fut tovább. A megadott szűk feladatban nem módosítottunk
+IMU-, LiDAR-, SLAM-, Nav2- vagy fúziós működést, és nem kerültük meg a readiness-t.
+
+Evidence gyökér: `tmp/pico_stand_20261203_bqbdut4y/`.
+
+| Bizonyíték | Eredmény |
+| --- | --- |
+| `pico_zero_1/`, `fault_read_1/` | Korábbi acquisition fault, nulla kimenet; nem sikeres motorpróba |
+| `update_bootstrap/`, `update_bootstrap_2/` | Javított kép load/verify, CONFIG, egészséges álló encoder és STOP PASS |
+| `update_automatic_4/` | Teljes, kézi beavatkozás nélküli frissítés PASS; 23.18. |
+| `trial_1/`, `trial_2/`, `trial_3/` | Induláskor megállt canonical kísérletek; egyik sem küldött mozgásparancsot |
+| `runtime/captures/v3_20261203_211113_9592_capture.mcap` | Legutóbbi eredeti capture: COMPLETE / snapshot-verify PASS, 8 event + runtime, 0 control tick |
+| `trial_3/analysis.json`, `runtime.log`, `report.json` | BNO055 startup-blokkoló, nincs motoros mérési szakasz; canonical replay nem alkalmazható tick nélkül |
+
+A korábban készült `sensors/capture.mcap` külön C1+IMU sensor-only mérés;
+nem igazol motoros integrációt. A jelenlegi szoftveres validáció: `./r test`
+18 PASS, `./r test release` 28 PASS, natív firmware CTest 4/4 PASS,
+updater pack 23 PASS. A teszt és a struktúrában ép capture nem fizikai
+hajtás-elfogadás.
+
+**Nem bizonyított:** motorirány/polaritás mozgásban, encoder-count és helyi
+sebességhurok motorral, mozgásból automatikus STOP reakció és kifutás,
+reset/BOOTSEL alatti villamos jelalak. A robot maradjon bakon. A következő
+motoros kísérlet konkrét előfeltétele a BNO055 canonical startup helyreállása;
+ennek hiányában nem indítunk közvetlen soros GOAL-t vagy új safety-kivételt.
+
+### 23.18 Tiltott hajtás melletti szoftveres BOOTSEL és automatikus feltöltés — 2026-12-03
+
+A firmware a pinnelt, hivatalos [Pico SDK `pico_usb_reset` interfészét](https://www.raspberrypi.com/documentation/pico-sdk/high_level.html#group_pico_usb_reset)
+használja, szűk saját biztonsági kapuval. Csak azonnali BOOTSEL-kérés
+engedett: DISARMED vagy STOP_LATCHED, nincs cél, mindkét kerék target/output
+és PWM-terve nulla, friss adapter-commit, a nulla legalább az irányváltási
+hold ideje óta fennáll. ARMED_ZERO is tiltott. A letiltott, latchelt hibás
+állapot javítási célból frissíthető, fault-clear nélkül. Flash-reboot,
+1200 baud reset, LED-pin és alternatív bootflag nem engedett.
+A resetkapu és a szinkron SDK ROM-hívás ugyanazon MCU főhurkon fut;
+nincs késleltetett reset közbeni újraélesítési ablak.
+
+Az új [pico_drive_update](../tools/pico_drive_update.py) a meglévő kizárólagos
+hardware guardot az egész frissítés alatt tartja. Nem készít ARM/GOAL/CLEAR
+parancsot. Alkalmazásból indulva azonosított motoros HELLO, korrelált STOP ACK,
+majd az ACK utánra zárt, friss `output_applied_us` és két nulla kimenet kell.
+Az óraillesztési korlát marad 2 ms; a karbantartási USB-pumpa 100 µs-onként
+pollol. Legfeljebb egy kezdeti fél keret szinkronizálása megengedett a
+korrelált HELLO előtt; utána hibás keret megállítja a folyamatot.
+
+Ezután `picotool reboot -u -f --ser …`; a visszatérési kód önmagában nem
+bizonyít resetet. Exact serialú RP2350 BOOTSEL-enumerációt, a CDC eltűnését,
+USB-konfigurációt és udev olvasási/írási jogosultságot vár. Egyetlen `load -v`
+írja és ellenőrzi az előzőleg saját artifactba rögzített UF2-t. Íráshiba
+után nincs automatikus újabb írás. Visszainduláskor új bootazonosító,
+elvárt board/ABI/capability/encoder identity, canonical CONFIG és friss
+STOP-bizonyíték kell; a hajtás tiltva marad. Már BOOTSEL-ben lévő board első
+telepítésként vagy helyreállításként kezelhető, az exact serial ilyenkor is kötelező.
+
+Használat, leállított resident runtime mellett, egyedi output könyvtárral:
+
+```bash
+./r tool pico_drive_update \
+  --firmware tmp/EGYEDI_PICO_BUILD/r2b4_pico_drive.uf2 \
+  --picotool /abs/picotool \
+  --output-dir tmp/EGYEDI_PICO_UPDATE
+```
+
+Az `update_automatic_1–3/` hostoldali korai hibáit a wire/log alapján
+javítottuk: túl lassú pumpálás, kezdeti fél CDC-keret, udev access race.
+Mindegyik letiltott hajtás mellett állt meg; megkezdett sikertelen írást
+egyik sem ismételt. Az `update_automatic_4/report.json` már teljes PASS:
+boot `1392902883335220339` → `1486684796833868073`, `load-verify.log` OK;
+előtte csak HELLO/TIME_SYNC/STOP, utána HELLO/TIME_SYNC/CONFIG/STOP ment ki.
+USB-kihúzás és gombnyomás ehhez a ciklushoz nem kellett.
+
+Ez firmware által igazolt, végrehajtott kimeneti letiltás. A regisztercommit
+telemetriája nem oszcilloszkópos bizonyíték a reset/ROM teljes villamos
+átmenetére, és nem igazolja a mozgásból történő STOP-ot.
