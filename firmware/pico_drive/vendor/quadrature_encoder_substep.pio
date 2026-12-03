@@ -150,13 +150,13 @@ static inline void quadrature_encoder_substep_program_init(PIO pio, uint sm, uin
 
 	// always run at sysclk, to have the maximum possible time resolution
 	sm_config_set_clkdiv(&c, 1.0);
+	// Push a pair only when at least three RX slots are free. Use the SDK
+	// field layout: RP2350 moved STATUS_SEL and widened STATUS_N.
+	sm_config_set_mov_status(&c, STATUS_RX_LESSTHAN, 2);
 
 	// Start at the common loop phase, skipping the incidental startup push.
 	// Caller starts counters and monitors together using RP2350 multi-PIO sync.
 	pio_sm_init(pio, sm, quadrature_encoder_substep_wrap_target, &c);
-
-	// set up status to be rx_fifo < 1
-	pio->sm[sm].execctrl = ((pio->sm[sm].execctrl & 0xFFFFFF80) | 0x12);
 
 	// Both state machines receive the SAME caller-sampled initial phase.
 	pio_sm_exec(pio, sm, pio_encode_set(pio_x, 0));

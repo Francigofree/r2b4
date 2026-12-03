@@ -15,3 +15,5 @@ Initialization accepts the resolved pull-up policy before starting the SM.
 Official blocking helper removed; the probe uses its own bounded FIFO reader.
 Initialization now accepts the caller's common initial phase, initializes X=0,
 starts at PC9 and remains disabled for simultaneous start with monitor PC8.
+MOV STATUS is configured with sm_config_set_mov_status(STATUS_RX_LESSTHAN, 2).
+The upstream RP2040 literal 0x12 is invalid on RP2350 (TXLEVEL, reserved N=18).

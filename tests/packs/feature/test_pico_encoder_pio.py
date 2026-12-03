@@ -60,7 +60,7 @@ class Machine:
         count = (arg&31) or 32
         def source(which):
             return {0: pins, 1: self.x, 2: self.y, 3: 0,
-                    5: MASK if not self.fifo else 0, 6: self.isr, 7: self.osr}[which]
+                    5: MASK if len(self.fifo) < 2 else 0, 6: self.isr, 7: self.osr}[which]
         if opcode == 0:  # JMP: all conditions used by these programs.
             condition, target = arg >> 5, arg&31
             if condition == 0:
@@ -151,3 +151,71 @@ def test_repeated_forward_reverse_and_bounce_keep_monitor_in_phase(programs):
             del counter.fifo[:2]
     assert counter.irq_at is monitor.irq_at is None
     assert counter.samples == monitor.samples and counter.y == 0
+
+
+def test_real_initializer_uses_rp2350_rx_status_with_room_for_a_pair(tmp_path):
+    """Run the actual C initializer and SDK setter against RP2350 registers.
+
+    The RP2040 literal selected TXLEVEL/N=18 on this chip, while the opcode
+    model assumed RX status. No hardware register is accessed by this shim.
+    """
+    sdk = os.environ.get('PICO_SDK_PATH')
+    if not sdk:
+        pytest.skip('initializer check requires the pinned PICO_SDK_PATH')
+    root = Path(__file__).resolve().parents[3]
+    sdk = Path(sdk)
+    registers = sdk/'src/rp2350/hardware_regs/include/hardware/regs/pio.h'
+    header = (sdk/'src/rp2_common/hardware_pio/include/hardware/pio.h').read_text()
+    setter = header[header.index('static inline void sm_config_set_mov_status('):]
+    setter = setter[:setter.index('\n}')+2]
+    source = (root/'firmware/pico_drive/vendor/quadrature_encoder_substep.pio').read_text()
+    initializer = source[source.index('static inline void quadrature_encoder_substep_program_init('):]
+    initializer = initializer[:initializer.index('\n}')+2]
+    harness = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#define _u(x) x##u
+#include "hardware/regs/pio.h"
+typedef unsigned uint;
+typedef struct { uint32_t execctrl; } pio_sm_config;
+typedef struct { struct { uint32_t execctrl; } sm[4]; } fake_pio;
+typedef fake_pio *PIO;
+enum pio_mov_status_type { STATUS_TX_LESSTHAN, STATUS_RX_LESSTHAN, STATUS_IRQ_SET };
+#define PICO_PIO_VERSION 1
+#define valid_params_if(group, condition) assert(condition)
+#define pio_gpio_init(...) ((void)0)
+#define pio_sm_set_consecutive_pindirs(...) ((void)0)
+#define gpio_set_pulls(...) ((void)0)
+#define sm_config_set_in_pins(...) ((void)0)
+#define sm_config_set_in_shift(...) ((void)0)
+#define sm_config_set_out_shift(...) ((void)0)
+#define sm_config_set_fifo_join(...) ((void)0)
+#define sm_config_set_clkdiv(...) ((void)0)
+#define pio_sm_exec(...) ((void)0)
+#define quadrature_encoder_substep_wrap_target 9
+static pio_sm_config quadrature_encoder_substep_program_get_default_config(uint offset) {
+    (void)offset; return (pio_sm_config){0};
+}
+static void pio_sm_init(PIO pio, uint sm, uint pc, const pio_sm_config *c) {
+    (void)pc; pio->sm[sm].execctrl = c->execctrl;
+}
+'''
+    harness += setter + '\n' + initializer + r'''
+int main(void) {
+    fake_pio pio = {0};
+    quadrature_encoder_substep_program_init(&pio, 0, 0, false, 0);
+    uint32_t ctrl = pio.sm[0].execctrl;
+    printf("%u %u\n", (ctrl & PIO_SM0_EXECCTRL_STATUS_SEL_BITS) >> PIO_SM0_EXECCTRL_STATUS_SEL_LSB,
+           (ctrl & PIO_SM0_EXECCTRL_STATUS_N_BITS) >> PIO_SM0_EXECCTRL_STATUS_N_LSB);
+}
+'''
+    unit, executable = tmp_path/'initializer.c', tmp_path/'initializer'
+    unit.write_text(harness)
+    subprocess.run(['cc', '-std=c11', '-I', str(registers.parents[2]), str(unit),
+                    '-o', str(executable)], check=True, capture_output=True)
+    result = subprocess.run([str(executable)], check=True, capture_output=True, text=True)
+    selector, threshold = map(int, result.stdout.split())
+    assert selector == 1, 'MOV STATUS must observe RX, not TX or IRQ'
+    assert 0 < threshold <= 3, 'a 4-word RX FIFO must fit both pushed words'
