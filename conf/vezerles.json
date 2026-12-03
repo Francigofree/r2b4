@@ -213,6 +213,9 @@
     ]
   },
   "lidar_driver": {
+    "provider": "slamtec_sdk",
+    "sdk_library_path": "runtime/deps/slamtec/libr2b4_slamtec.so",
+    "scan_mode": "Standard",
     "read_chunk_size": 512,
     "read_timeout_s": 0.1,
     "stale_timeout_s": 0.5,
@@ -479,7 +482,7 @@
     "camera_maximum_frame_age_ns": 250000000
   },
   "motor": {
-    "pwm_backend": "rp1",
+    "pwm_backend": "pico2w",
     "pwm_frequency_hz": 8000,
     "pwm_decay_mode": "brake"
   },
@@ -577,5 +580,20 @@
       "reader_poll_s": 0.005,
       "reader_stop_timeout_s": 1.0
     }
+  },
+  "drive": {
+    "provider": "pico2w",
+    "timing": {
+      "maximum_lease_us": 100000,
+      "maximum_sample_gap_us": 3000,
+      "missing_edge_us": 150000,
+      "servo_period_us": 1000,
+      "reversal_hold_us": 2000
+    },
+    "config_revision": 2,
+    "maximum_feedback_age_ns": 100000000,
+    "ready_timeout_s": 5.0,
+    "stop_timeout_s": 1.0,
+    "poll_interval_s": 0.001
   }
 }

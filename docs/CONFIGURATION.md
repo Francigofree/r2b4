@@ -22,9 +22,13 @@ python -m v3.control_cli config
 A kamera intrinsic/mount a `hardver.json` `camera.geometry` mezőjében van.
 A backup-fájlok nem vesznek részt a feloldásban.
 
-**Aktív repository-állapot, 2026-11-25:** globális LiDAR-backend `slam_toolbox`,
+**Aktív repository-állapot, 2026-12-03:** globális LiDAR-backend `slam_toolbox`,
 teljes `runtime.nav2_navigation`, planner-only `runtime.nav2_planner=null`,
-`motor.pwm_backend=rp1`, `runtime_affinity.enabled=false`. A processzekre bontás
+`motor.pwm_backend=pico2w`, `lidar_driver.provider=slamtec_sdk`,
+`runtime_affinity.enabled=false`. A Pico motoros firmware-je feltöltve és
+visszaellenőrizve, a motoros élő elfogadás még nyitott; aktuális evidence és
+blokkolók a [terv 23.17. pontjában](PICO2W_HAJTAS_INTEGRACIOS_TERV.md).
+A processzekre bontás
 nem jelent CPU-izolációt; a konkrét maszkot a policy és a host környezete
 adja. A konfiguráció módosítása nem frissíti egy már futó runtime snapshotját.
 
@@ -34,8 +38,9 @@ X4 egységet jelenti; a resolver nem osztja újra néggyel. Az encoder history
 2048 él, a velocity-fit minimuma 16 count; a fizikai 40–160 ms ablak megmaradt.
 Az X1-specifikus debounce/guard/iránymegerősítő policy megszűnt; X1 live módot
 a resolver elutasít. Régi capture replayje a rögzített méter/countot őrzi.
-Az aktív motorút továbbra is a fenti RP1 baseline. A Pico-provider szoftveres
-bekötése elkészült; kiválasztása az alábbi explicit konfigurációt igényli.
+Az aktív motorút a Pico-provider. A korábbi RP1 speed map változatlan
+kiinduló kalibráció; az új PWM-en még nem fizikai kalibráció. A Pico-provider
+kiválasztása az alábbi explicit konfigurációt igényli.
 
 A 2026-11-30-i [bináris Pico mérőút](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#23-bináris-pico-mérőút-és-szinkron-gray-monitor)
 a feloldott encoder-konfiguráció SHA256-ját és picométer/count skáláját is
@@ -71,7 +76,9 @@ A bounded és resident composition ugyanazt a `PicoDriveProcess` objektumot kér
 encoderforrásként és final writerként. Nincs második USB- vagy GPIO-owner.
 Boot/config/arm-epoch egyezés és friss, lezárt feedback nélkül nincs ARM/GOAL.
 A konfigurációban megadott eszközazonosítókat fizikai ellenőrzés nélkül nem
-helyettesítjük kitalált névvel; az aktív négy configfájl nem váltott Pico módra.
+helyettesítjük kitalált névvel. A 2026-12-03-i átálláskor a ténylegesen
+enumerált `R2B4 Pico Drive`, board-ID `292e685cd76c649a` került a configba,
+GP0–3 encoder- és GP4–7 motorpin-párral; CONFIG revision 2. RP1 fallback nincs.
 
 ## Explicit SLAMTEC LiDAR-provider
 
@@ -94,7 +101,8 @@ A kiválasztás a `vezerles.json` `lidar_driver` részében
 A `hardver.json` `lidar.port` egy tényleges `/dev/serial/by-id/…` név,
 `baudrate=460800`. Hibánál nincs driver- vagy eszközkereső fallback.
 A régi konfiguráció explicit providermezők nélkül `python_standard` értéket
-jelent; ehhez az SDK-library path `null`. Az aktív config ezt őrzi.
+jelent; ehhez az SDK-library path `null`. Az aktív config 2026-12-03-tól
+az SDK-provider és a tényleges CP2102N by-id port explicit kiválasztását őrzi.
 
 A pinnelt SDK C1 Standard időbélyege hostbecslés; a USB-késés igazolt felső
 korlátja ismeretlen. Az új driver ezt `measurement_timing_valid=false`

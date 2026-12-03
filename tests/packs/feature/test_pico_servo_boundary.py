@@ -148,6 +148,9 @@ def test_l12_uses_servo_mps_for_lidar_safety_and_performs_one_write(servo,case,r
     if arm_zero:
         out = replace(out, wheel_servo=replace(out.wheel_servo, left_mps=0., right_mps=0., arm_zero=True))
     cfg = resolved_config().runtime.composition.live_control.control.lidar_safety
+    # These cases exercise the legacy scalar reasons. The directional safety
+    # suite separately covers typed time/coverage in both actuator modes.
+    cfg = replace(cfg, directional_policy=None)
     values = {'age_ns':0,'clearance_basis':cfg.clearance_basis}
     for sector in ('front','rear','left','right'):
         values[sector+'_observation_count'] = 10
@@ -293,6 +296,7 @@ def test_full_v3_nav2_chain_checkpoint_and_exact_replay_preserve_source_validity
 
 @pytest.mark.parametrize('resident',(False,True))
 def test_physical_gpio_composition_rejects_servo_before_device_construction(resident):
+    from v3.adapters.gpio_motor import GpioMotorFrameSinkConfig
     from v3.composition.resident_physical_control import ResidentPhysicalControlConfig
     from v3.composition.bounded_physical_control import BoundedPhysicalControlConfig
     from v3.composition.resident_live_control import ResidentLiveControlConfig
@@ -308,7 +312,7 @@ def test_physical_gpio_composition_rejects_servo_before_device_construction(resi
         live=BoundedLiveControlConfig(BoundedTeleopProfile('offline',1,1,.2,0.,.45,1.4),servo)
         cls=BoundedPhysicalControlConfig
     with pytest.raises(ValueError,match='GPIO physical composition'):
-        cls(live,physical.motor_output)
+        cls(live,GpioMotorFrameSinkConfig(physical.motor_output.left,physical.motor_output.right))
 
 
 def test_active_config_cannot_enable_servo_without_a_paired_provider():

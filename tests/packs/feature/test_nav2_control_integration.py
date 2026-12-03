@@ -3,7 +3,7 @@ from dataclasses import replace
 
 import pytest
 
-from rig import ROOT, healthy_localization, resolved_config
+from rig import ROOT, healthy_localization, lidar_safety_sample, resolved_config
 from v3.capture import CaptureSink
 from v3.composition.full_fake import OfflineMotorSink
 from v3.composition.native_control import NativeControlComposition
@@ -24,7 +24,10 @@ from v3.replay import replay_capture
 
 def _config():
     config = resolved_config().runtime.composition.live_control.control
-    return replace(config, navigation=replace(config.navigation,
+    # This fixture supplies legacy wheel samples and checks normalized output.
+    # Its actuator mode must not follow the host's physical provider selection;
+    # typed MCU/servo input and replay have their own Pico integration cases.
+    return replace(config, servo_control=None, navigation=replace(config.navigation,
         global_planner_enabled=False, full_nav2_enabled=True))
 
 
@@ -47,10 +50,10 @@ def _inputs(config, tick, guidance=None, *, command_id="nav", mode=CommandMode.N
             x_m=0., y_m=0., yaw_rad=0., confidence=1., r_scale=1.),
         sample("RPLIDAR_C1", "lidar_local_points", frame_id="ROBOT_BASE", point_count=1,
             point_000_x_m=1., point_000_y_m=0., point_000_quality=10),
-        sample("RPLIDAR_C1", "lidar_safety_clearance", age_ns=0,
+        lidar_safety_sample(config.lidar_safety, tick + 1, context.monotonic_ns, dict(age_ns=0,
             clearance_basis=config.lidar_safety.clearance_basis,
             **{f"{sector}_{key}": value for sector in ("front", "rear", "left", "right")
-               for key, value in (("clearance_m", .02 if obstacle else 2.), ("observation_count", 10))}),
+               for key, value in (("clearance_m", .02 if obstacle else 2.), ("observation_count", 10))})),
     )
     health = tuple(DeviceHealth(device, DeviceHealthState.OK) for device in sorted(config.critical_device_ids))
     goal = (DataField("x_m", target_x), DataField("y_m", 0.)) if mode is CommandMode.NAVIGATE else ()

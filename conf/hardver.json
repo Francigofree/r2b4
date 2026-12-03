@@ -1,28 +1,28 @@
 {
   "motorok": {
     "bal_oldal": {
-      "gpio_in1": 12,
-      "gpio_in2": 13,
+      "gpio_in1": 4,
+      "gpio_in2": 5,
       "invert": false
     },
     "jobb_oldal": {
-      "gpio_in1": 18,
-      "gpio_in2": 19,
+      "gpio_in1": 6,
+      "gpio_in2": 7,
       "invert": true
     }
   },
   "encoderek": {
-    "bal_a_pin": 23,
-    "bal_b_pin": 24,
-    "jobb_a_pin": 25,
-    "jobb_b_pin": 16,
+    "bal_a_pin": 0,
+    "bal_b_pin": 1,
+    "jobb_a_pin": 2,
+    "jobb_b_pin": 3,
     "count_mode": "X4_BOTH_EDGES",
     "input_pull_up": false,
     "invert_bal": true,
     "invert_jobb": false
   },
   "lidar": {
-    "port": null,
+    "port": "/dev/serial/by-id/usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_3a20b05f1364ef118632e3a9c169b110-if00-port0",
     "baudrate": 460800
   },
   "imu": {
@@ -116,5 +116,10 @@
       "minimum_interval_ns": 5000000000
     }
   },
-  "gpio_chip": 0
+  "gpio_chip": 0,
+  "drive": {
+    "provider": "pico2w",
+    "port": "/dev/serial/by-id/usb-Raspberry_Pi_R2B4_Pico_Drive_292E685CD76C649A-if00",
+    "board_id_hex": "292e685cd76c649a"
+  }
 }

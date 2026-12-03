@@ -4064,3 +4064,21 @@ Unregistering sensor: Custom Described Lidar
 [INFO] [1795117102.532280717] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
 [INFO] [1795117102.626759608] [slam_toolbox]: Activating
 [INFO] [1795117108.174897432] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[WARN] [1796326369.492475274] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796326369.495801543] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796326369.721430017] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1796326370.071590680] [slam_toolbox]: Configuring
+[INFO] [1796326370.141050411] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1796326370.141327321] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1796326370.141352858] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1796326370.220525469] [slam_toolbox]: Activating
+[INFO] [1796326376.811102813] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[WARN] [1796326603.740678651] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796326603.740793115] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796326603.759524959] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1796326604.113691011] [slam_toolbox]: Configuring
+[INFO] [1796326604.135122520] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1796326604.135344002] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1796326604.135371947] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1796326604.151942980] [slam_toolbox]: Activating
+[INFO] [1796326608.964574370] [rclcpp]: signal_handler(SIGINT/SIGTERM)

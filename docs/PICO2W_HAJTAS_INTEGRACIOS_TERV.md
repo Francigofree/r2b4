@@ -1,6 +1,6 @@
 # R2B4 fizikai vezérlés — Pico 2 W, LiDAR és AMR refaktorterv
 
-**Státusz:** megvalósítás folyamatban, frissítve 2026-12-02. **P3 szoftveresen
+**Státusz:** megvalósítás folyamatban, frissítve 2026-12-03. **P3 szoftveresen
 integrált:** typed MCU-feedback, L3 MCU-időalap, szigorúan együtt választott
 Pico input/output provider, egyetlen USB owner-processz, eredeti L8→L12
 motion-validity és L12 által engedélyezett nulla ARM-cél. A Pico FF/PI és
@@ -14,19 +14,24 @@ A minősített mérési időhöz kötött közös SE(2) deskew szoftveresen inte
 a BNO055 burst-időbizonyítéka és az L3 közös kerék–gyro időkapuja is integrált
 (23.12.). Az MCU velocity-ablakok konzervatív hostidő-határa és a meglévő
 szimulátor opcionális, közös C-magos Pico-sinkje is elkészült (23.13.);
-a fizikai időkorlát, teljes fúziós és P6 elfogadás még nyitott. Az aktív fizikai konfiguráció
-továbbra is RP1 és a korábbi Python LiDAR-driver. Az X1 portolása kikerült a tervből.
+a fizikai időkorlát, teljes fúziós és P6 elfogadás még nyitott. Az aktív fizikai
+konfiguráció 2026-12-03-tól Pico2W és SLAMTEC SDK; ez konfigurációs átállás,
+nem sikeres motorpróba (23.17.). Az X1 portolása kikerült a tervből.
 A végrehajtási sorrend a 12., a LiDAR a 18., az elfogadás a 20., a konkrét
 megvalósítás/validáció és build a 22–23. fejezetben található; a legfrissebb
 P3 és szenzoros/szimulátoros mérföldkő a 23.8–23.13. pont. A Pico első élő
 firmware/USB-integrációja és a sikeres motormentes protokollpróba a
-23.14–23.15. pontban szerepel. Nincs új roadmap.
+23.14–23.15. pontban szerepel. A teljesen bekötött robot első bakos próbájának
+előkészítése és a friss motormentes mérés a 23.17. pontban szerepel. Nincs új roadmap.
 
-**Aktuális feladat és fizikai állapot, 2026-12-02:** a felhasználó a Pi 5-höz
-USB-n csatlakoztatott Pico 2 W élő, motormentes integrációját kérte, majd
-újraindítás után a folytatást. A motorok, encoderek, C1 és IMU jelenleg
-leválasztva; motoros mozgásra nincs engedély. A 2026-12-01-i C1/IMU-mérések
-korábbi, külön sensor-only futások voltak. A sikeres élő
+**Aktuális feladat és fizikai állapot, 2026-12-03:** a felhasználó szerint a
+Pico, motorok, encoderek, C1 és IMU bekötése, valamint a tartós feszültség alatti
+próba elkészült. A robot bakon van. Kifejezett engedély van néhány másodperces,
+alacsony sebességű integrált Pico-motorpróbára és az adatból végzett javítások
+utáni ismétlésre; a kézi encoderpróba ezzel összevonandó. Padlón végzett
+mozgás előtt meg kell állni és összegezni. **Motorpróba még nem történt:**
+a motormentes Pico-acquisition és a C1 mérésiidő-minősítése nyitott (23.17.).
+A 2026-12-01-i C1/IMU-mérések korábbi, külön sensor-only futások voltak. A sikeres élő
 C1-próba és az SE(2) slice eredménye a 23.11., az új C1+IMU mérés és időkapu
 eredménye a 23.12. pontban szerepel;
 a [motormentes próbaleírás](LIDAR_MOTOR_NELKULI_PROBA.md) továbbra is használható.

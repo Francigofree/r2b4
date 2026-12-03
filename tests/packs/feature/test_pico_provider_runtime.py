@@ -42,7 +42,10 @@ def test_strict_provider_closes_one_geometry_servo_and_config_snapshot():
     assert blob.revision==7 and len(blob.data)>124
     assert len(encoder_identity(cfg.runtime.sensor_inputs.inputs))==32
     assert _decode_production_value(encode_value(cfg),ResolvedRobotConfig,'cfg')==cfg
-    assert resolved_config().runtime.composition.live_control.control.servo_control is None
+    # Verify the unpaired GPIO mode explicitly, independent of the live robot.
+    h,p,s,c=pico_documents()
+    h.pop('drive'); c.pop('drive'); c['motor']['pwm_backend']='lgpio'
+    assert ConfigResolver.from_documents(h,p,s,c).runtime.composition.live_control.control.servo_control is None
 
 
 @pytest.mark.parametrize('tick_ns', (10_000_000,20_000_000,40_000_000))
