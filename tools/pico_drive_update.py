@@ -9,6 +9,7 @@ import argparse
 from dataclasses import asdict
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -111,12 +112,18 @@ def _wait(predicate, timeout_s, description, *, interval_s=.001):
     raise TimeoutError(description)
 
 
-def bootsel_present(serial, sysfs=Path('/sys/bus/usb/devices')):
+def bootsel_present(serial, sysfs=Path('/sys/bus/usb/devices'), *, accessible=False):
     for device in sysfs.iterdir():
         try:
             if ((device/'idVendor').read_text().strip() == '2e8a'
                     and (device/'idProduct').read_text().strip() == '000f'
                     and (device/'serial').read_text().strip().upper() == serial.upper()):
+                if accessible:
+                    bus = int((device/'busnum').read_text())
+                    address = int((device/'devnum').read_text())
+                    node = Path(f'/dev/bus/usb/{bus:03d}/{address:03d}')
+                    return ((device/'bConfigurationValue').read_text().strip() == '1'
+                            and os.access(node, os.R_OK | os.W_OK))
                 return True
         except (FileNotFoundError, NotADirectoryError):
             pass
@@ -132,9 +139,19 @@ def application_check(provider, identity, out, *, configure, blob=None):
         transport = EvidenceTransport(open_pico_transport(provider), wire, configure=configure)
         owner = PicoControlOwner(transport, session)
         try:
+            startup_invalid = 0
+
             def poll():
+                nonlocal startup_invalid
+                handshaken = session.hello is not None
                 observation = owner.poll()
-                if owner.parser.invalid_frames or owner.parser.oversized_frames:
+                # Opening CDC can begin midway through the preceding session's
+                # last frame. Only delimiter recovery before a correlated HELLO
+                # is allowed; it supplies no identity, CONFIG or STOP evidence.
+                if not handshaken:
+                    startup_invalid = owner.parser.invalid_frames
+                if (owner.parser.invalid_frames > startup_invalid
+                        or startup_invalid > 1 or owner.parser.oversized_frames):
                     raise ProtocolFault('invalid USB frame')
                 return observation
 
@@ -181,6 +198,7 @@ def application_check(provider, identity, out, *, configure, blob=None):
             return report
         finally:
             report['tx_kind_counts'] = transport.counts
+            report['startup_invalid_frames'] = startup_invalid
             report['mapping_revision'] = session.clock.revision
             if session.feedback is not None:
                 report['last_feedback'] = asdict(session.feedback)
@@ -228,6 +246,9 @@ def update(firmware, picotool, out, *, root=ROOT):
                 # picotool can return zero when firmware rejects the USB reset.
                 _wait(lambda: bootsel_present(serial) and not Path(provider.port).exists(),
                       5, 'MCU rejected BOOTSEL or exact device did not enumerate')
+            # sysfs identity can precede USB configuration and the udev ACL.
+            # Wait for access before the one-shot write, rather than retrying it.
+            _wait(lambda: bootsel_present(serial, accessible=True), 5, 'BOOTSEL USB access unavailable')
             run('load-verify', 'load', '-v', firmware, '--ser', serial)
             run('reboot', 'reboot', '--ser', serial)
             _wait(lambda: Path(provider.port).exists() and not bootsel_present(serial),
