@@ -77,3 +77,32 @@ def test_rejected_reset_never_loads_even_if_picotool_returns_success(tmp_path, m
     assert report['status'] == 'FAIL'
     assert calls == ['info', 'reboot']
     assert 'rejected BOOTSEL' in report['errors'][0]
+
+
+@pytest.mark.parametrize('new_boot', [123, 456])
+def test_automatic_cycle_holds_exclusive_guard_and_requires_new_boot(tmp_path, monkeypatch, new_boot):
+    events = []
+    class Guard:
+        def __enter__(self): events.append('lock')
+        def __exit__(self, *args): events.append('unlock')
+    monkeypatch.setattr(update, 'hardware_guard', lambda _: Guard())
+    monkeypatch.setattr(update, 'bootsel_present', lambda *args, **kwargs: False)
+    monkeypatch.setattr(update, '_wait', lambda *args, **kwargs: True)
+    def run(args, **kwargs):
+        if args[1] != 'info':
+            assert 'lock' in events and 'unlock' not in events
+        events.append(args[1])
+        return SimpleNamespace(returncode=0, stdout='r2b4_pico_drive pico2_w RP2350')
+    monkeypatch.setattr(update.subprocess, 'run', run)
+    def check(*args, configure, **kwargs):
+        events.append('new-config-stop' if configure else 'old-stop-proof')
+        return {'hello': {'boot_id': new_boot if configure else 123}}
+    monkeypatch.setattr(update, 'application_check', check)
+    firmware = tmp_path/'firmware.uf2'
+    firmware.write_bytes(b'UF2 snapshot')
+    report = update.update(firmware, tmp_path/'picotool', tmp_path/'result')
+    # info is an offline operation before hardware ownership.
+    assert events == ['info', 'lock', 'old-stop-proof', 'reboot', 'load',
+                      'reboot', 'new-config-stop', 'unlock']
+    assert report['status'] == ('PASS' if new_boot != 123 else 'FAIL')
+    assert (tmp_path/'result'/'firmware.uf2').read_bytes() == b'UF2 snapshot'

@@ -208,6 +208,7 @@ def application_check(provider, identity, out, *, configure, blob=None):
 
 def update(firmware, picotool, out, *, root=ROOT):
     firmware, picotool = firmware.resolve(), picotool.resolve()
+    out = out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     report = dict(status='FAIL', firmware=str(firmware), errors=[],
                   motor_commands_allowed=False, automatic_retry=False)
@@ -226,8 +227,14 @@ def update(firmware, picotool, out, *, root=ROOT):
         if not isinstance(provider, PicoDriveConfig):
             raise ValueError('active config must select the paired Pico drive')
         serial = provider.board_id_hex.upper()
+        # Preserve the exact bytes verified and loaded even if a subsequent
+        # development build overwrites the original output during this run.
+        firmware_bytes = firmware.read_bytes()
+        firmware = out/'firmware.uf2'
+        firmware.write_bytes(firmware_bytes)
         report.update(board_id=provider.board_id_hex, config_snapshot_id=resolved.snapshot_id,
-                      firmware_sha256=hashlib.sha256(firmware.read_bytes()).hexdigest())
+                      firmware_artifact=str(firmware),
+                      firmware_sha256=hashlib.sha256(firmware_bytes).hexdigest())
         info = run('firmware-info', 'info', '-a', firmware)
         if 'r2b4_pico_drive' not in info or 'pico2_w' not in info or 'RP2350' not in info:
             raise ValueError('UF2 must identify r2b4_pico_drive / pico2_w / RP2350')
