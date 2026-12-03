@@ -39,7 +39,49 @@ static void zero(const r2_motor_output *o) {
         assert(o->level[i][0]==0 && o->level[i][1]==0);
     }
 }
+static void maintenance(void) {
+    r2_drive_settings s=settings();
+    r2_motor_output o;
+    r2_control_protocol e={0};
+    assert(r2_motor_init(&o,&s,150000000,1000));
+    assert(r2_drive_init(&e.drive,&s.drive,123));
+    /* A plan is not physical evidence until the adapter commits it. */
+    assert(!r2_motor_maintenance_ready(&o,&e,4000));
+    assert(r2_motor_plan(&o,&e.drive,4000));
+    r2_motor_record_commit(&o,&e,4000);
+    assert(r2_motor_maintenance_ready(&o,&e,4000));
+    assert(!r2_motor_maintenance_ready(&o,&e,7001));
+    assert(!r2_motor_maintenance_ready(&o,&e,3999));
+    /* Even an armed ZERO must be explicitly stopped first. */
+    e.drive.state=R2_ARMED_ZERO;
+    assert(!r2_motor_maintenance_ready(&o,&e,4000));
+    e.drive.state=R2_ACTIVE;
+    assert(!r2_motor_maintenance_ready(&o,&e,4000));
+    e.drive.state=R2_STOP_LATCHED;
+    e.drive.fault=R2_ACQUISITION_FAULT;
+    assert(r2_motor_maintenance_ready(&o,&e,4000));
+    e.drive.have_goal=true;
+    assert(!r2_motor_maintenance_ready(&o,&e,4000));
+    e.drive.have_goal=false;
+    for (size_t i=0;i<2;++i) {
+        o.level[i][0]=1;
+        assert(!r2_motor_maintenance_ready(&o,&e,4000));
+        o.level[i][0]=0;
+        e.applied_output_ppm[i]=1;
+        assert(!r2_motor_maintenance_ready(&o,&e,4000));
+        e.applied_output_ppm[i]=0;
+        e.drive.target[i]=.1;
+        assert(!r2_motor_maintenance_ready(&o,&e,4000));
+        e.drive.target[i]=0;
+        o.zero_since_us[i]=3000;
+        assert(!r2_motor_maintenance_ready(&o,&e,4000));
+        o.zero_since_us[i]=1000;
+    }
+    o.now_us=4001;
+    assert(!r2_motor_maintenance_ready(&o,&e,4001));
+}
 int main(void) {
+    maintenance();
     r2_drive_settings s=settings();
     r2_motor_output o;
     assert(!r2_motor_init(&o,&s,0,1000));
