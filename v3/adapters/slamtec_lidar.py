@@ -115,15 +115,14 @@ def sdk_scan_to_rplidar(scan: SdkScan, *, revision: int, generation: int,
         if (not scan.nodes or not math.isfinite(scan.sample_duration_us)
                 or scan.sample_duration_us <= 0):
             raise SdkLidarError("invalid nominal SDK sample timing")
-        end = start + round((len(scan.nodes) - 1) * scan.sample_duration_us * 1000)
+        nominal_end = start + round((len(scan.nodes) - 1) * scan.sample_duration_us * 1000)
         # Host batching shifts the SDK first-node estimate. Correct a nominal
         # future tail by moving the entire estimate earlier, preserving nominal
         # spacing and order. The original SDK timestamp remains provenance.
-        shift = max(0, end - scan.received_monotonic_ns)
+        shift = max(0, nominal_end - scan.received_monotonic_ns)
         if shift > timestamp_uncertainty_ns or start < shift:
             raise SdkLidarError("nominal SDK ray time exceeds scan receipt tolerance")
         start -= shift
-        end -= shift
         estimated_times = tuple(start + round(i * scan.sample_duration_us * 1000)
                                 for i in range(len(scan.nodes)))
     points = tuple(RplidarPoint(node.angle_q14 * 90.0 / 16384.0,

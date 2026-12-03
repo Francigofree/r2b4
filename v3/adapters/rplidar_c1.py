@@ -76,8 +76,8 @@ class RplidarC1Config:
     provider: str = "python_standard"
     sdk_library_path: str | None = None
     scan_mode: str = "Standard"
-    # Explicit engineering allowance for SDK estimates, not a measured physical
-    # error bound. None retains the default fail-closed timing policy.
+    # SDK timing tolerance, not a measured physical error bound. The production
+    # resolver defaults SDK to 20 ms; explicit None preserves unknown timing.
     sdk_timestamp_uncertainty_ns: int | None = None
 
     def __post_init__(self) -> None:
@@ -128,7 +128,7 @@ class RplidarPoint:
     # the LiDAR edge for bounded scan-motion compensation and raw evidence.
     received_monotonic_ns: int | None = None
     # Measurement-domain time, independent of host packet receipt. SDK Standard
-    # can opt into nominal per-ray estimates with an explicit operating allowance;
+    # uses nominal per-ray estimates with a configured operating allowance;
     # that policy does not claim physical timestamp qualification.
     measurement_monotonic_ns: int | None = None
 

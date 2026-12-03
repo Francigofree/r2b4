@@ -55,8 +55,14 @@ def measure_lidar(resolved, *, port: str, library_path: str, duration_s: float,
         "config_snapshot_id": resolved.snapshot_id,
         "scope": "SENSOR_ONLY_NO_CONTROL", "motors_opened": False,
         "encoders_opened": False, "motion_qualified": False, "replay_complete": False,
-        "time_source": "SDK_HOST_ESTIMATE", "timestamp_uncertainty_ns": None,
-        "point_timing_basis": "UNAVAILABLE",
+        "time_source": "SDK_HOST_ESTIMATE",
+        "timestamp_uncertainty_ns": config.driver.sdk_timestamp_uncertainty_ns,
+        "timing_policy": ("SDK_ESTIMATE_UNQUALIFIED"
+            if config.driver.sdk_timestamp_uncertainty_ns is None else "SDK_ESTIMATE_WITH_ALLOWANCE"),
+        "physical_time_qualified": False,
+        "point_timing_basis": ("UNAVAILABLE" if config.driver.sdk_timestamp_uncertainty_ns is None
+            else "SDK_FIRST_SAMPLE_AND_NOMINAL_PERIOD_ESTIMATE"),
+        "max_nominal_timing_shift_ns": 0,
         "loss_accounting": "SDK_INTERNAL_LOSS_UNOBSERVABLE",
         "scan_count": 0, "valid_return_scan_count": 0, "imu_sample_count": 0,
         "operator_stopped": False, "errors": [], "max_receipt_gap_ns": 0,
@@ -145,14 +151,20 @@ def measure_lidar(resolved, *, port: str, library_path: str, duration_s: float,
                 previous_receipt_ns = native.received_monotonic_ns
                 report["scan_count"] += 1
                 scan = sdk_scan_to_rplidar(native, revision=report["scan_count"], generation=1,
-                    timestamp_uncertainty_ns=resolved.lidar.driver.sdk_timestamp_uncertainty_ns)
+                    timestamp_uncertainty_ns=config.driver.sdk_timestamp_uncertainty_ns)
+                shift_ns = native.first_sample_sdk_us * 1000 - scan.scan_start_monotonic_ns
+                report["max_nominal_timing_shift_ns"] = max(report["max_nominal_timing_shift_ns"], shift_ns)
                 summary = _sector_summary(scan, config)
                 summary = {**summary, "driver_metadata": report["device"],
+                           "timing_policy": report["timing_policy"], "physical_time_qualified": False,
+                           "nominal_timing_shift_ns": shift_ns,
                            "loss_accounting": report["loss_accounting"]}
-                # The physical timing remains unqualified, as in production.
+                # The normal estimate policy remains distinct from physical
+                # timestamp qualification, as in production.
                 raw = NativeRawLidarSnapshot(scan.revision, scan.captured_monotonic_ns / 1e9,
                     scan.scan_start_monotonic_ns, scan.scan_end_monotonic_ns,
-                    scan.measurement_monotonic_ns, "ERROR", scan.points, summary,
+                    scan.measurement_monotonic_ns,
+                    "ERROR" if scan.timestamp_uncertainty_ns is None else "OK", scan.points, summary,
                     observed_monotonic_ns=now)
                 publish(raw, "v3.raw_lidar")
                 valid_count = summary["raw_safety_valid_point_count"]
