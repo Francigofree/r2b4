@@ -34,6 +34,20 @@ static r2_control_protocol endpoint;
 static r2_control_link link;
 unsigned r2_usb_event_budget;
 
+/* Called only by the gated SDK reset interface. No STOP/CLEAR/ARM is implicit;
+ * an armed drive must first be stopped through its existing command path. */
+bool r2_usb_reset_allowed(void) {
+#ifdef R2B4_MOTOR_OUTPUT
+    if (!r2_motor_maintenance_ready(&motor,&endpoint,time_us_64())) return false;
+#else
+    if ((endpoint.drive.state!=R2_DISARMED && endpoint.drive.state!=R2_STOP_LATCHED)
+            || endpoint.drive.have_goal || endpoint.drive.output[0]!=0
+            || endpoint.drive.output[1]!=0) return false;
+#endif
+    motor_low();
+    return true;
+}
+
 static void usb_service(uint64_t sequence, uint64_t now) {
     /* <=4 SDK events and <=64 RX/TX bytes per completed safety cycle.
      * See usb_task_budget.h. No drain loop, printf or blocking FIFO call. */

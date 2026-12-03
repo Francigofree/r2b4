@@ -49,7 +49,12 @@ if(R2B4_PICO_FIRMWARE)
     target_include_directories(r2b4_pico_encoder_probe PRIVATE ${R2B4_CONFIG_DIR} src)
     set_property(SOURCE "$ENV{PICO_SDK_PATH}/lib/tinyusb/src/device/usbd.c" APPEND PROPERTY
         COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/src/usb_task_budget.h")
-    target_link_libraries(r2b4_pico_encoder_probe PRIVATE r2b4_drive_protocol pico_stdlib hardware_pio hardware_watchdog pico_rand pico_unique_id tinyusb_device)
+    target_link_libraries(r2b4_pico_encoder_probe PRIVATE r2b4_drive_protocol pico_stdlib hardware_pio hardware_watchdog pico_rand pico_unique_id tinyusb_device pico_usb_reset)
+    target_compile_definitions(r2b4_pico_encoder_probe PRIVATE
+        PICO_ENABLE_USB_RESET_VIA_VENDOR_INTERFACE=1
+        PICO_ENABLE_USB_RESET_VIA_BAUD_RATE=0
+        PICO_USB_RESET_INCLUDE_DEFAULT_APP_DRIVER_CB=0
+        PICO_USB_RESET_SUPPORT_RESET_TO_FLASH_BOOT=0)
     # Release audit: main 192 + link RX 576 + decode 560 + small callees,
     # before IRQs. The control model and staging buffers are static.
     # Reserve one complete RP2350 scratch bank; default 2 KiB has little margin.
@@ -65,7 +70,12 @@ if(R2B4_PICO_FIRMWARE)
         target_include_directories(r2b4_pico_drive PRIVATE ${R2B4_CONFIG_DIR} src ${CMAKE_CURRENT_BINARY_DIR})
         target_compile_definitions(r2b4_pico_drive PRIVATE R2B4_MOTOR_OUTPUT=1 PICO_STACK_SIZE=4096)
         target_compile_options(r2b4_pico_drive PRIVATE -Wall -Wextra -Werror)
-        target_link_libraries(r2b4_pico_drive PRIVATE r2b4_drive_motor pico_stdlib hardware_pio hardware_pwm hardware_watchdog pico_rand pico_unique_id tinyusb_device)
+        target_link_libraries(r2b4_pico_drive PRIVATE r2b4_drive_motor pico_stdlib hardware_pio hardware_pwm hardware_watchdog pico_rand pico_unique_id tinyusb_device pico_usb_reset)
+        target_compile_definitions(r2b4_pico_drive PRIVATE
+            PICO_ENABLE_USB_RESET_VIA_VENDOR_INTERFACE=1
+            PICO_ENABLE_USB_RESET_VIA_BAUD_RATE=0
+            PICO_USB_RESET_INCLUDE_DEFAULT_APP_DRIVER_CB=0
+            PICO_USB_RESET_SUPPORT_RESET_TO_FLASH_BOOT=0)
         pico_enable_stdio_usb(r2b4_pico_drive 0)
         pico_enable_stdio_uart(r2b4_pico_drive 0)
         set_target_properties(r2b4_pico_drive PROPERTIES LINKER_LANGUAGE C)

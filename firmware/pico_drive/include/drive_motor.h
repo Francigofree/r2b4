@@ -33,4 +33,8 @@ void r2_motor_record_commit(const r2_motor_output *output, r2_control_protocol *
  * latched domain fault is permitted only with a proven paired LOW frame. */
 bool r2_motor_watchdog_ready(const r2_motor_output *output,
     const r2_drive *drive, uint64_t now_us);
+/* Maintenance reset may never revoke an armed lease. Requires an inactive
+ * drive and a recent, committed paired LOW held through the reversal delay. */
+bool r2_motor_maintenance_ready(const r2_motor_output *output,
+    const r2_control_protocol *endpoint, uint64_t now_us);
 #endif

@@ -112,3 +112,21 @@ void r2_motor_record_commit(const r2_motor_output *o, r2_control_protocol *e, ui
     e->applied_output_us=now;
     e->applied_sequence=e->drive.sequence;
 }
+
+bool r2_motor_maintenance_ready(const r2_motor_output *o,
+    const r2_control_protocol *e, uint64_t now) {
+    if (!o || !o->initialized || !e
+            || (e->drive.state!=R2_DISARMED && e->drive.state!=R2_STOP_LATCHED)
+            || e->drive.have_goal || now<o->now_us
+            || e->applied_output_us<o->now_us || e->applied_output_us>now
+            || now-e->applied_output_us>o->settings.drive.maximum_sample_gap_us)
+        return false;
+    for (size_t i=0;i<2;++i) {
+        if (!o->zero[i] || o->level[i][0] || o->level[i][1] || o->applied[i]!=0
+                || e->applied_output_ppm[i] || e->drive.output[i]!=0
+                || e->drive.target[i]!=0 || now<o->zero_since_us[i]
+                || now-o->zero_since_us[i]<o->settings.drive.reversal_hold_us)
+            return false;
+    }
+    return true;
+}

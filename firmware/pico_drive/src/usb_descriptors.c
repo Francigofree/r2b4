@@ -26,10 +26,33 @@
  * THE SOFTWARE.
  */
 
-/* Adapted SDK CDC descriptors: one binary interface; no stdio/reset interface.
+/* Adapted SDK CDC descriptors and a drive-gated SDK BOOTSEL interface.
  * SDK commit 079c6f39023649b154152db30f1d781e884879bc. */
 #include "pico/unique_id.h"
 #include "tusb.h"
+#include "pico/usb_reset.h"
+
+extern bool r2_usb_reset_allowed(void);
+
+static bool safe_reset_control(uint8_t rhport, uint8_t stage,
+                               tusb_control_request_t const *request) {
+    if (stage==CONTROL_STAGE_SETUP) {
+        /* No flash-reboot, LED GPIO selection, baud-rate reset, or alternate
+         * boot flags: the ROM must never acquire one of our motor pins. */
+        if (request->bmRequestType!=0x21 || request->bRequest!=RESET_REQUEST_BOOTSEL
+                || request->wIndex!=2 || request->wValue || request->wLength
+                || !r2_usb_reset_allowed()) return false;
+    }
+    return usb_reset_interface_control_xfer_cb(rhport,stage,request);
+}
+
+usbd_class_driver_t const *usbd_app_driver_get_cb(uint8_t *count) {
+    static usbd_class_driver_t driver;
+    driver=usb_reset_interface_driver;
+    driver.control_xfer_cb=safe_reset_control;
+    *count=1;
+    return &driver;
+}
 
 static const tusb_desc_device_t device={
     .bLength=sizeof(tusb_desc_device_t), .bDescriptorType=TUSB_DESC_DEVICE,
@@ -40,8 +63,9 @@ static const tusb_desc_device_t device={
     .bNumConfigurations=1
 };
 static const uint8_t configuration[]={
-    TUD_CONFIG_DESCRIPTOR(1,2,0,TUD_CONFIG_DESC_LEN+TUD_CDC_DESC_LEN,0,250),
-    TUD_CDC_DESCRIPTOR(0,0,0x81,8,0x02,0x82,64)
+    TUD_CONFIG_DESCRIPTOR(1,3,0,TUD_CONFIG_DESC_LEN+TUD_CDC_DESC_LEN+TUD_RPI_RESET_DESC_LEN,0,250),
+    TUD_CDC_DESCRIPTOR(0,0,0x81,8,0x02,0x82,64),
+    TUD_RPI_RESET_DESCRIPTOR(2,0)
 };
 const uint8_t *tud_descriptor_device_cb(void) { return (const uint8_t *)&device; }
 const uint8_t *tud_descriptor_configuration_cb(uint8_t index) {

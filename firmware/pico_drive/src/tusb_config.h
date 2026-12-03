@@ -1,6 +1,6 @@
 #ifndef R2B4_TUSB_CONFIG_H
 #define R2B4_TUSB_CONFIG_H
-/* Dedicated, polled CDC. SDK stdio/background USB and USB-reset interface off. */
+/* Dedicated, polled CDC plus a gated SDK BOOTSEL interface; no stdio task. */
 #define CFG_TUSB_RHPORT0_MODE OPT_MODE_DEVICE
 #ifndef CFG_TUSB_OS
 #define CFG_TUSB_OS OPT_OS_NONE
