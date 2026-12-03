@@ -144,7 +144,8 @@ def measure_lidar(resolved, *, port: str, library_path: str, duration_s: float,
                 previous_first_us = native.first_sample_sdk_us
                 previous_receipt_ns = native.received_monotonic_ns
                 report["scan_count"] += 1
-                scan = sdk_scan_to_rplidar(native, revision=report["scan_count"], generation=1)
+                scan = sdk_scan_to_rplidar(native, revision=report["scan_count"], generation=1,
+                    timestamp_uncertainty_ns=resolved.lidar.driver.sdk_timestamp_uncertainty_ns)
                 summary = _sector_summary(scan, config)
                 summary = {**summary, "driver_metadata": report["device"],
                            "loss_accounting": report["loss_accounting"]}

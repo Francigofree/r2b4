@@ -2,9 +2,9 @@
 
 The SDK's Linux first-node timestamp is CLOCK_MONOTONIC in microseconds,
 estimated from host decode time. USB buffering/scheduling delay has no measured
-upper bound here. The default retains unknown uncertainty and missing per-ray
-times; an explicit engineering policy permits nominal estimates with an assumed
-allowance, without claiming physical timestamp qualification.
+upper bound here. The SDK production configuration supplies a normal operating
+allowance for nominal per-ray estimates; this is not physical timestamp
+qualification. An explicit None retains unknown timing for historical evidence.
 """
 from __future__ import annotations
 
@@ -101,7 +101,7 @@ class SdkInfo:
 
 def sdk_scan_to_rplidar(scan: SdkScan, *, revision: int, generation: int,
                        timestamp_uncertainty_ns: int | None = None) -> RplidarScan:
-    """Preserve acquisition order and apply only an explicit estimate policy.
+    """Preserve acquisition order and the configured SDK timing tolerance.
 
     The allowance is an operating assumption, not a measured USB delay bound.
     Nominal sample times never come from angle order or a fresh receipt time.
@@ -115,11 +115,17 @@ def sdk_scan_to_rplidar(scan: SdkScan, *, revision: int, generation: int,
         if (not scan.nodes or not math.isfinite(scan.sample_duration_us)
                 or scan.sample_duration_us <= 0):
             raise SdkLidarError("invalid nominal SDK sample timing")
+        end = start + round((len(scan.nodes) - 1) * scan.sample_duration_us * 1000)
+        # Host batching shifts the SDK first-node estimate. Correct a nominal
+        # future tail by moving the entire estimate earlier, preserving nominal
+        # spacing and order. The original SDK timestamp remains provenance.
+        shift = max(0, end - scan.received_monotonic_ns)
+        if shift > timestamp_uncertainty_ns or start < shift:
+            raise SdkLidarError("nominal SDK ray time exceeds scan receipt tolerance")
+        start -= shift
+        end -= shift
         estimated_times = tuple(start + round(i * scan.sample_duration_us * 1000)
                                 for i in range(len(scan.nodes)))
-        end = estimated_times[-1]
-        if end > scan.received_monotonic_ns:
-            raise SdkLidarError("nominal SDK ray time is after scan receipt")
     points = tuple(RplidarPoint(node.angle_q14 * 90.0 / 16384.0,
                                node.distance_q2_mm / 4000.0, node.quality >> 2,
                                measurement_monotonic_ns=None if estimated_times is None else estimated_times[i])
@@ -364,6 +370,8 @@ class SlamtecRplidarC1:
                 "timing_policy": ("SDK_ESTIMATE_UNQUALIFIED"
                     if self.config.sdk_timestamp_uncertainty_ns is None else "SDK_ESTIMATE_WITH_ALLOWANCE"),
                 "physical_time_qualified": False,
+                "nominal_timing_shift_ns": (0 if latest is None else
+                    latest.sdk_first_sample_us * 1000 - latest.scan_start_monotonic_ns),
                 "native_timestamp_support": False,
                 "point_timing_basis": ("UNAVAILABLE" if self.config.sdk_timestamp_uncertainty_ns is None
                     else "SDK_FIRST_SAMPLE_AND_NOMINAL_PERIOD_ESTIMATE"),
