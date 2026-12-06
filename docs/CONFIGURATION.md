@@ -152,13 +152,21 @@ egy távoli hostról.
 | --- | --- | --- |
 | Test hossza/szélessége, tengelyhez képesti X középpont | 0,36 / 0,36 / +0,08 m | `fizika.json` |
 | Nyomtáv, LiDAR X offset | 0,3557 / −0,005 m | `fizika.json` |
-| Tartós kerékminimum | 0,15 m/s | `speed_map.json` |
-| L9 célminimum-tartalék | 0,19 m/s | `vezerles.json` |
+| Operatív kerékminimum | 0 m/s — letiltott alsó korlát | `speed_map.json` |
+| L9 célminimum-tartalék / L6 planner minimum | 0 / 0 m/s | `vezerles.json` |
 | L12 minimum test-clearance | 0,10 m | `layers.lidar_safety` |
 
 Ezek a jelenlegi kalibráció/config értékei, nem invariánsok és nem más robotra
 átvihető ajánlások. A mission-, platform-, ingress- és kerékkorlátok metszete
 határozza meg az engedélyezhető mozgást: [hangolási térkép](MOTION_TUNING.md).
+
+A nulla minimum nem új kalibráció: a négy görbe első tárolt pontja továbbra is
+0,08 m/s. Ez alatt a meglévő maintenance-PWM horgonyból történő extrapoláció
+érvényesül; a nulla cél külön letiltott kimeneti út. Az integrált Pico DRC1
+konfigurációjának revíziója **3**, és ugyanazt a nulla operatív minimumot kapja.
+A 0,13–0,15 m/s encoder-megbízhatósági sáv külön minőségi policy; nem
+mozgásengedélyezési alsó korlát. A Pico eredeti count/window, velocity-valid
+és uncertainty mezői megmaradnak, a GPIO-fit policy nem helyettesíti őket.
 
 ## Függőségek és telepítés
 

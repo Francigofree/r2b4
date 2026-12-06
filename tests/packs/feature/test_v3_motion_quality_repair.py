@@ -53,7 +53,9 @@ def plan(tick, candidates, config, *, displacement=.15):
 
 def test_joint_projection_preserves_pivot_and_counter_arc_with_degraded_caps():
     config = resolved_config().runtime.composition.live_control.control
-    limits = config.operational_constraints.wheel_limits
+    # Historical positive-floor projection remains available for replay.
+    limits = replace(config.operational_constraints.wheel_limits,
+                     minimum_mps=.15, target_minimum_mps=.19)
     cap = limits.degraded_angular_cap(config.operational_constraints.max_omega_rad_s,
                                       config.operational_constraints.degraded_velocity_scale)
     turn = 1.4*limits.track_width_m/2

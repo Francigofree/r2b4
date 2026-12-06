@@ -49,16 +49,18 @@ def _request(control, estimate, world, *, explore=True):
 
 
 def _straight_at_planning_floor(control, result):
-    return next(candidate for candidate in result.trajectory_candidates
+    return min((candidate for candidate in result.trajectory_candidates
                 if candidate.candidate_id.startswith("trajectory-")
                 and candidate.omega_rad_s == 0.
-                and candidate.v_mps == pytest.approx(control.navigation.minimum_planning_speed_mps))
+                and candidate.v_mps > 0.), key=lambda candidate: candidate.v_mps)
 
 
 def _front_approach_world(control, estimate, world):
     nav = control.navigation
     radius = .04
-    travel = nav.minimum_planning_speed_mps * nav.rollout_horizon_ns / 1e9
+    travel = nav.wheel_limits.linear_sample(1, nav.rollout_linear_samples,
+        control.mission.default_constraints.max_v_mps,
+        nav.minimum_planning_speed_mps) * nav.rollout_horizon_ns / 1e9
     final_clearance = (nav.footprint_safety_margin_m + nav.local_escape_trigger_clearance_m) / 2
     front_x = (nav.footprint_center_x_m + nav.footprint_length_m / 2
                + nav.localization_inflation_sigma * estimate.localization_quality.local_sigma_m
@@ -174,7 +176,9 @@ def test_recovery_forward_probe_uses_the_same_approach_policy(approaching_front)
     start_clearance = navigation._footprint_clearance(0., 0., 0., world, control.navigation, scene)
     potential = navigation._escape_unlock_potential(TrajectoryPose(0., 0., 0., 0),
         _request(control, estimate, world).goal, start_clearance,
-        control.navigation.minimum_planning_speed_mps, world, control.navigation,
+        control.navigation.wheel_limits.linear_sample(1, control.navigation.rollout_linear_samples,
+            control.mission.default_constraints.max_v_mps,
+            control.navigation.minimum_planning_speed_mps), world, control.navigation,
         scene, forward_only=True)
     assert (potential > 0.) is not approaching_front
 

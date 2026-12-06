@@ -102,8 +102,8 @@ class Candidate:
                 raise ValueError(f"{name} must be finite numeric")
         if self.command_max_v_mps <= 0.0 or self.command_max_omega_rad_s <= 0.0:
             raise ValueError("command envelope must be positive")
-        if self.minimum_planning_speed_mps <= 0.0:
-            raise ValueError("minimum planning speed must be positive")
+        if self.minimum_planning_speed_mps < 0.0:
+            raise ValueError("minimum planning speed must be nonnegative")
         if not 0.0 < self.localization_degraded_speed_scale <= 1.0:
             raise ValueError("degraded scale must be in (0,1]")
         if self.rollout_linear_samples < 2 or self.rollout_angular_samples < 3:
@@ -237,8 +237,7 @@ def _axis_specs(baseline: Candidate) -> tuple[_Axis, ...]:
             baseline.command_max_v_mps, 0.35, 0.45))),
         _Axis("command_max_omega_rad_s", tuple({"command_max_omega_rad_s": v} for v in _unique(
             baseline.command_max_omega_rad_s, 0.90, 1.20))),
-        _Axis("minimum_planning_speed_mps", tuple({"minimum_planning_speed_mps": v} for v in _unique(
-            baseline.minimum_planning_speed_mps, 0.17, 0.19))),
+        _Axis("minimum_planning_speed_mps", ({"minimum_planning_speed_mps": 0.0},)),
         _Axis("rollout_shape", tuple(
             {"rollout_linear_samples": linear, "rollout_angular_samples": angular}
             for linear, angular in _unique_pairs(

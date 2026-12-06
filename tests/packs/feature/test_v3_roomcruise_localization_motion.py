@@ -168,22 +168,27 @@ def test_localization_recovery_uses_robot_relative_geometry_not_pose_aligned_cos
     assert math.isclose(wheels.right_mps, expected_right)
     assert floor <= recovery_omega <= mission.constraints.max_omega_rad_s
 
-    # A cap below the physical floor remains HOLD; neither L6 nor L9 amplifies.
-    capped = replace(mission, constraints=replace(mission.constraints, max_omega_rad_s=floor * .95))
-    held = navigator.evaluate(capped, estimate, world)
-    assert held.reason == 'LOCALIZATION_HOLD'
-    limited = OperationalConstraintLayer(replace(config.operational_constraints, max_omega_rad_s=floor * .95))
+    # With no wheel floor, an arbitrarily smaller positive cap stays usable;
+    # neither recovery nor L9 amplifies it back to the recovery reference.
+    cap = recovery_omega / 10
+    capped = replace(mission, constraints=replace(mission.constraints, max_omega_rad_s=cap))
+    slow = navigator.evaluate(capped, estimate, world)
+    assert slow.reason == 'LOCALIZATION_REACQUIRE'
+    assert math.isclose(slow.velocity_target.omega_rad_s, cap)
+    limited = OperationalConstraintLayer(replace(config.operational_constraints, max_omega_rad_s=cap))
     motion = realizer.evaluate(selector.evaluate(recovered), estimate, world)
     denied = limited.evaluate(motion, estimate)
     assert denied.allowed_v_mps == denied.allowed_omega_rad_s == 0
     assert ConstraintCode.SPEED_LIMIT in denied.active_constraints
     next_estimate = replace(estimate, context=_scene(1)[0].context)
     denied = limited.evaluate(replace(motion, context=next_estimate.context), next_estimate)
-    assert denied.allowed_v_mps == denied.allowed_omega_rad_s == 0
+    assert denied.allowed_v_mps == 0
+    assert 0 < denied.allowed_omega_rad_s <= cap
 
-    # The old captured request still cannot turn this physical robot.
+    # Historical positive-floor policy still rejects its captured small spin.
     from v3.layers.l6_navigation import TrajectoryNavigator
-    legacy = TrajectoryNavigator(replace(config.navigation, localization_recovery_omega_rad_s=.2),
+    legacy = TrajectoryNavigator(replace(config.navigation, localization_recovery_omega_rad_s=.2,
+        wheel_limits=replace(config.navigation.wheel_limits, minimum_mps=.15, target_minimum_mps=.19)),
                                  async_config=config.async_l6)
     assert legacy.evaluate(mission, estimate, world).reason == 'LOCALIZATION_HOLD'
 

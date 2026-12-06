@@ -205,6 +205,39 @@ def test_stop_generation_revokes_each_pending_zero_permit_recovery_stage(motor_l
         pump.owner.close()
 
 
+def test_terminal_session_fault_still_delivers_stop_before_transport_close(motor_library,config):
+    pair = MotorPair(motor_library,config)
+    pump, stream = restart_pump(pair)
+    session = pair.session
+    pump.submit(final(pair.now,session.latest(pair.now).feedback),0)
+    advance_until(pair,pump,lambda:session.state==1 and session.pending is None)
+    pump.submit(final(pair.now,session.latest(pair.now).feedback,arm=False),0)
+    advance_until(pair,pump,lambda:session.state==2 and pair.lib.r2_control_fixture_applied(0)>0)
+    operations = len(sent(stream))
+    with pytest.raises(ProtocolFault,match='injected terminal session fault'):
+        session._fail('injected terminal session fault')
+    assert session.hello is None  # STOP uses only the prior validated identity.
+    assert pump.owner.stop_and_close(timeout_s=.1,poll_interval_s=.0001)
+    assert stream.closed
+    assert [frame.kind for frame in sent(stream)[operations:]] == [Kind.STOP]
+    assert_zero(pair)  # Stream.close has no native disconnect/zero side effect.
+
+
+def test_shutdown_finishes_only_the_existing_partial_frame_then_stops(motor_library,config):
+    pair = MotorPair(motor_library,config)
+    pump, stream = restart_pump(pair)
+    session = pair.session
+    pump.submit(final(pair.now,session.latest(pair.now).feedback),0)
+    advance_until(pair,pump,lambda:session.state==1 and session.pending is None)
+    session.final_request(final(pair.now,session.latest(pair.now).feedback,arm=False),now_ns=pair.now)
+    stream.write_limit = 5
+    pump.owner.poll()
+    assert pump.owner._offset == 5
+    assert pump.owner.stop_and_close(timeout_s=.1,poll_interval_s=.0001)
+    assert [frame.kind for frame in sent(stream)][-2:] == [Kind.GOAL,Kind.STOP]
+    assert_zero(pair)
+
+
 class RestartedMotorTransport(MemoryMotorTransport):
     """Two HELLO owners against one native MCU boot and retained CONFIG."""
     def __init__(self,library,blob,identity):
@@ -220,6 +253,79 @@ class RestartedMotorFactory:
 
     def __call__(self,config):
         return RestartedMotorTransport(self.library,self.blob,self.identity)
+
+
+class FailingActiveMotorTransport(MemoryMotorTransport):
+    """Record native STOP/application before close after an owner exception."""
+    def __init__(self,library,blob,identity,stopped_before_close):
+        super().__init__(library,blob,identity)
+        self.stopped_before_close = stopped_before_close
+        self.failed_once = False
+        self.parser = WireParser()
+        self.stop_seen = False
+        self.lib.r2_control_fixture_applied.argtypes = [ctypes.c_uint]
+        self.lib.r2_control_fixture_applied.restype = ctypes.c_double
+
+    def write(self,data):
+        result = super().write(data)
+        self.stop_seen |= any(frame.kind == Kind.STOP for frame in self.parser.feed(data))
+        return result
+
+    def read(self,size):
+        result = super().read(size)
+        if not self.failed_once and self.lib.r2_control_fixture_applied(0)>0:
+            self.failed_once = True
+            raise RuntimeError('injected active owner failure')
+        return result
+
+    def close(self):
+        self.stopped_before_close.value = int(self.failed_once and self.stop_seen
+            and self.lib.r2_control_fixture_applied(0)==0.
+            and self.lib.r2_control_fixture_applied(1)==0.)
+        super().close()
+
+
+class FailingActiveMotorFactory:
+    def __init__(self,library,blob,identity,stopped_before_close):
+        self.library,self.blob,self.identity = library,blob,identity
+        self.stopped_before_close = stopped_before_close
+
+    def __call__(self,config):
+        return FailingActiveMotorTransport(self.library,self.blob,self.identity,self.stopped_before_close)
+
+
+def test_spawn_exception_stops_before_close_preserves_original_error_and_rejects_more_motion(motor_library):
+    import multiprocessing as mp
+    h,p,s,c = pico_documents()
+    c['drive']['timing']['maximum_sample_gap_us'] = 100_000
+    cfg = ConfigResolver.from_documents(h,p,s,c)
+    inputs, provider = cfg.runtime.sensor_inputs.inputs, cfg.runtime.composition.motor_output
+    blob = drive_config(cfg,revision=provider.config_revision,timing=provider.timing)
+    proof = mp.get_context('spawn').RawValue('B',0)
+    process = PicoDriveProcess(provider,inputs,blob,transport_factory=FailingActiveMotorFactory(
+        motor_library,blob,encoder_identity(inputs),proof))
+    try:
+        feedback = process.latest_observation(time.monotonic_ns()).feedback
+        process.write(final(time.monotonic_ns(),feedback))
+        armed = wait_for(lambda:(o if (o:=process.latest_observation(time.monotonic_ns()))
+            and o.feedback.state==1 else None))
+        process.write(final(time.monotonic_ns(),armed.feedback,arm=False))
+        wait_for(lambda:process.failed)
+        process._process.join(1.)
+        assert not process._process.is_alive() and proof.value == 1
+        assert process.latest_observation(time.monotonic_ns()) is None
+        assert 'RuntimeError:injected active owner failure' in process.failure_reason
+        assert 'shutdown STOP acknowledged=True' in process.failure_reason
+        generation = process._stop_generation.value
+        now = time.monotonic_ns()
+        stop = FinalActuation(TickContext(now,now),0.,0.,False,SafetyDecision.STOP,'STOP','TEST_STOP')
+        with pytest.raises(OSError,match='injected active owner failure'):
+            process.write(stop)
+        assert process._stop_generation.value == generation+1
+        with pytest.raises(OSError,match='injected active owner failure'):
+            process.write(final(time.monotonic_ns(),armed.feedback,arm=False))
+    finally:
+        process.close()
 
 
 def test_spawn_restart_exposes_stopped_input_and_stale_epoch_failure_is_terminal(motor_library):

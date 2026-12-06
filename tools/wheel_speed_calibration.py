@@ -202,7 +202,7 @@ def fit_rows(rows, *, baseline: WheelSpeedMap, required_maximum_mps=.45,
                 groups.append([point])
         fitted = [{"speed_mps": statistics.median(p["speed_mps"] for p in group),
                    "pwm": statistics.median(p["pwm"] for p in group)} for group in groups]
-        if (len(fitted) < 2 or fitted[0]["speed_mps"] > minimum_mps * 1.05
+        if (len(fitted) < 2 or (minimum_mps > 0 and fitted[0]["speed_mps"] > minimum_mps * 1.05)
                 or fitted[-1]["speed_mps"] < required_maximum_mps):
             problems.append(name + ": INSUFFICIENT_RANGE")
             continue
@@ -239,7 +239,8 @@ def sweep_plan(speeds, duration_s, track_length_m, resolved, direction="both",
                   resolved.edges.command_ingress.maximum_linear_speed_mps, .5)
     if not 1.6 <= duration_s <= 20 or not math.isfinite(track_length_m) or track_length_m <= 0:
         raise ValueError("sweep needs finite duration 1.6..20 s and a measured positive free track length")
-    if not speeds or any(not math.isfinite(v) or not limits.wheel_limits.minimum_mps <= v <= maximum for v in speeds):
+    if not speeds or any(not math.isfinite(v) or v <= 0
+                        or not limits.wheel_limits.minimum_mps <= v <= maximum for v in speeds):
         raise ValueError(f"sweep speeds must be inside the currently executable calibrated range {limits.wheel_limits.minimum_mps}..{maximum} m/s")
     if not .5 <= settle_s <= 10:
         raise ValueError("settling time must be finite and inside 0.5..10 s")

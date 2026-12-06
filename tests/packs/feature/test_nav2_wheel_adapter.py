@@ -291,7 +291,7 @@ def test_projection_roundoff_cannot_amplify_body_axes_or_fault_l9(native_project
         assert abs(result.allowed_omega_rad_s) <= abs(w)
 
 
-def test_nav2_geometry_crosses_deadband_but_physical_l9_ramp_and_goal_contract_stay_bounded(tmp_path):
+def test_nav2_geometry_has_no_speed_floor_and_keeps_physical_ramp_and_goal_contract(tmp_path):
     control = resolved_config().runtime.composition.live_control.control
     physical = control.operational_constraints
     generated = tmp_path / "geometry.yaml"
@@ -308,12 +308,12 @@ def test_nav2_geometry_crosses_deadband_but_physical_l9_ramp_and_goal_contract_s
         -nav.footprint_width_m/2, nav.footprint_width_m/2), padding)
     assert footprints == [[list(p) for p in expected]]*2
     assert geometry.count("footprint_padding: 0.0") == 2
-    source = (ROOT / "conf" / "nav2_planner.yaml").read_text()
-    period = 1. / _scalar(source, "controller_frequency")
-    proposal_acceleration = _scalar(geometry, "az_max")
-    assert proposal_acceleration * period >= physical.wheel_limits.target_center_spin_rad_s
-    assert _scalar(geometry, "ax_max") * period >= physical.wheel_limits.target_minimum_mps
-    assert _scalar(geometry, "wz_max") >= physical.wheel_limits.target_center_spin_rad_s
+    assert _scalar(geometry, "az_max") == physical.max_angular_acceleration_rad_s2
+    assert _scalar(geometry, "ax_max") == physical.max_acceleration_mps2
+    assert _scalar(geometry, "ax_min") == -physical.max_acceleration_mps2
+    assert _scalar(geometry, "wheel_minimum_mps") == 0.
+    assert _scalar(geometry, "min_rotational_vel") == 0.
+    assert 0. < _scalar(geometry, "max_rotational_vel") <= physical.max_omega_rad_s
     assert _scalar(geometry, "vx_max") == physical.max_v_mps
     assert 0. < _scalar(geometry, "xy_goal_tolerance") <= control.mission.default_constraints.goal_tolerance_m
     assert 0. < _scalar(geometry, "yaw_goal_tolerance") <= control.mission.default_constraints.yaw_tolerance_rad
@@ -327,19 +327,43 @@ def test_nav2_geometry_crosses_deadband_but_physical_l9_ramp_and_goal_contract_s
     }.items():
         assert _scalar(geometry, key) == expected
 
-    # Feed the actual Nav2 startup proposal into canonical L9. Its physical
-    # acceleration remains bounded by V3's injected platform value.
+    # A small spin proposal enters canonical L9 without a minimum-speed jump.
+    # Its physical acceleration remains bounded by the injected platform value.
     limiter = OperationalConstraintLayer(physical)
     constraints = control.mission.default_constraints
-    for tick, requested in ((0, 0.), (1, physical.wheel_limits.target_center_spin_rad_s)):
+    for tick, requested in ((0, 0.), (1, .1)):
         context = TickContext(tick, 1_000_000_000 + tick * 20_000_000)
         estimate = RobotEstimate(context, LOCAL_FRAME_ID, 0., 0., 0., 0., 0.,
             (0.,) * 25, localization_quality=healthy_localization())
         motion = MotionIntent(context, 0., requested, 20_000_000, constraints,
             transition_allowed=True)
         allowed = limiter.evaluate(motion, estimate)
-    assert 0. < allowed.allowed_omega_rad_s <= physical.max_angular_acceleration_rad_s2 * .02
-    assert allowed.allowed_omega_rad_s < proposal_acceleration * .02
+    assert 0. < allowed.allowed_omega_rad_s <= min(.1, physical.max_angular_acceleration_rad_s2 * .02)
+
+
+def test_native_zero_floor_preserves_small_signed_targets_stop_and_upper_caps(native_projector):
+    limits = WheelMotionLimits(track_width_m=.3557, minimum_mps=0., maximum_mps=.582)
+    caps = (.45, 1.4, 32.)
+    small = [(sv * speed, sw * omega)
+             for speed, omega in ((1e-8, 0.), (.001, .01), (.05, .2), (.149, .4),
+                                  (0., 1e-8), (0., .05))
+             for sv in (-1., 1.) for sw in (-1., 1.)]
+    # Include exact one-wheel pivots and counter-rotating wheels below the
+    # retired floor, along with exact STOP and requests exceeding upper caps.
+    small += [(sign * .005, turn * .01 / limits.track_width_m)
+              for sign in (-1., 1.) for turn in (-1., 1.)]
+    cases = small + [(0., 0.), (.9, 0.), (-.9, 0.), (0., 3.), (.5, 2.)]
+    rows = [(limits.track_width_m, 0., limits.maximum_mps, *caps, v, w)
+            for v, w in cases]
+    for mppi in (False, True):
+        outputs = native_projector(rows, mppi=mppi)
+        assert outputs[:len(small)] == pytest.approx(small, abs=1e-15)
+        assert outputs[len(small)] == (0., 0.)
+        for (v, w), result in zip(cases, outputs):
+            expected = limits.constrain(v, w, max_v_mps=caps[0],
+                max_omega_rad_s=caps[1], max_curvature_rad_per_m=caps[2])
+            assert result == pytest.approx(expected, abs=2e-11)
+            _assert_envelope(limits, v, w, caps, result)
 
 
 def test_mppi_projection_retains_rolling_arcs_pivots_spin_and_reverse_within_body_envelope(native_projector):

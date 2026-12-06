@@ -249,11 +249,46 @@ def test_asymmetric_link_drift_and_deadline_against_independent_clock_oracle():
         assert clock.deadline_us(deadline, now_ns=received) <= mcu_ns(deadline)//1000-1200
     with pytest.raises(MappingUnavailable, match='stale'):
         clock.bounds(received+1_000_000_001, now_ns=received+1_000_000_001)
-    with pytest.raises(MappingUnavailable, match='uncertainty'):
-        clock.deadline_us(received+1_000_000_000_000, now_ns=received)
+    far_deadline = received+1_000_000_000_000
+    assert clock.deadline_us(far_deadline, now_ns=received) <= mcu_ns(far_deadline)//1000-1200
     with pytest.raises(ProtocolFault, match='inconsistent'):
         clock.observe(received+1_000_000, 1_000_000_000_000, 1_000_000_000_001, received+1_100_000)
     assert clock.anchor_ns is None
+
+
+@pytest.mark.parametrize('rate_ppm', (-100, 0, 100))
+def test_long_transition_deadline_uses_conservative_endpoint_without_rejecting_short_lease(rate_ppm):
+    clock = ClockInterval(drift_ppm=100)
+    sent, received = 10_000_000_000, 10_001_280_000
+    mcu = lambda ns: ns+3_000_000_000+ns*rate_ppm//1_000_000
+    evaluated = sent+600_000
+    clock.observe(sent, mcu(evaluated)//1000, mcu(evaluated)//1000, received)
+    transition_end = received+6_400_000_000
+    with pytest.raises(MappingUnavailable, match='uncertainty'):
+        clock.bounds(transition_end, now_ns=received)
+    assert clock.deadline_us(received+100_000_000, now_ns=received) > mcu(received)//1000
+    assert clock.deadline_us(transition_end, now_ns=received) <= mcu(transition_end)//1000-1200
+
+
+def test_closed_encoder_observation_survives_later_mapping_width_growth_until_original_expiry(device):
+    session = ready(device)
+    now = 1_002_100_000
+    session.ingest(telemetry(device), now)
+    observation = session.latest(now)
+    assert observation is not None
+    # A marginal later mapping is not permission to rewrite or revoke the
+    # earlier capture interval. New deadlines still fail closed.
+    session.clock.maximum_uncertainty_ns = 1
+    assert session.latest(now+20_000_000) is observation
+    with pytest.raises(MappingUnavailable, match='uncertainty'):
+        session.clock.deadline_us(now+90_000_000, now_ns=now+20_000_000)
+    assert session.latest(now+100_000_000) is None
+
+
+@pytest.mark.parametrize('deadline', (True, 1.5, -1, 1 << 64))
+def test_deadline_conversion_rejects_non_wire_timestamps(deadline):
+    with pytest.raises(ValueError, match='host deadline'):
+        ClockInterval().deadline_us(deadline, now_ns=0)
 
 
 def test_mcu_clock_regression_is_not_hidden_by_roundtrip_uncertainty():

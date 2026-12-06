@@ -133,8 +133,8 @@ class FollowPersonEvidence:
 @dataclass(frozen=True, slots=True)
 class NavigationConfig:
     localization_recovery_timeout_ns: int
-    # Live config derives the smallest centered spin from calibrated wheel
-    # limits. Keep captured numeric values for exact historical replay.
+    # Recovery turn reference is independent of a zero operational wheel floor.
+    # Keep captured numeric values for exact historical replay.
     localization_recovery_omega_rad_s: float
     localization_degraded_speed_scale: float
     localization_inflation_sigma: float
@@ -202,7 +202,7 @@ class NavigationConfig:
     local_goal_clearance_weight: float
     local_goal_forward_weight: float
     wheel_limits: WheelMotionLimits = WheelMotionLimits()
-    minimum_planning_speed_mps: float = 0.15
+    minimum_planning_speed_mps: float = 0.0
     # Derived from the existing L9 policy / control-gap owner by the resolver.
     # Infinity defaults decode historical configs predating this forward edge.
     operational_max_v_mps: float = math.inf
@@ -268,7 +268,6 @@ class NavigationConfig:
             "footprint_length_m",
             "footprint_width_m",
             "clearance_score_cap_m",
-            "minimum_planning_speed_mps",
         ):
             value = getattr(self, name)
             if (
@@ -278,6 +277,11 @@ class NavigationConfig:
                 or value <= 0.0
             ):
                 raise ValueError(f"{name} must be positive")
+        if (isinstance(self.minimum_planning_speed_mps, bool)
+                or not isinstance(self.minimum_planning_speed_mps, (int, float))
+                or not math.isfinite(self.minimum_planning_speed_mps)
+                or self.minimum_planning_speed_mps < 0.0):
+            raise ValueError("minimum_planning_speed_mps must be finite and nonnegative")
         if (isinstance(self.footprint_center_x_m, bool)
                 or not isinstance(self.footprint_center_x_m, (int, float))
                 or not math.isfinite(self.footprint_center_x_m)

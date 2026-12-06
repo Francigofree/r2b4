@@ -38,7 +38,9 @@ def test_live_config_preserves_robot_motion_feasibility():
 
     # Relationships are contracts; concrete tuning values are intentionally free.
     assert wheels.minimum_mps <= wheels.target_floor_mps <= wheels.maximum_mps
-    assert control.navigation.localization_recovery_omega_rad_s == wheels.target_center_spin_rad_s
+    recovery = control.navigation.localization_recovery_omega_rad_s
+    assert 0 < recovery <= effective_omega
+    assert wheels.constrain(0., recovery) == (0., recovery)
     assert effective_omega >= wheels.target_center_spin_rad_s
     assert effective_v >= wheels.target_floor_mps
     assert room.max_v_mps <= ingress.maximum_linear_speed_mps

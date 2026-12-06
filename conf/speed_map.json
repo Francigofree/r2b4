@@ -1,5 +1,5 @@
 {
-  "minimum_continuous_speed_mps": 0.15,
+  "minimum_continuous_speed_mps": 0.0,
   "curves": {
     "left_forward": {
       "maintenance_pwm": 0.1,

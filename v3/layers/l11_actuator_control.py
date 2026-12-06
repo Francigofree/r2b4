@@ -177,10 +177,10 @@ class WheelSpeedMap:
     schema: str
     map_state: str
     curves: tuple[WheelSpeedCurve, ...]
-    # V2 captures predate this explicit metadata.  The compatibility default
-    # preserves their historical 0.15 m/s continuous-speed boundary while new
-    # live configuration carries the value explicitly.
-    minimum_continuous_speed_mps: float = 0.15
+    # Calibration knots retain their measured domain; a zero operational floor
+    # permits the existing below-first-knot extrapolation without inventing
+    # new calibration points. Historical defaults are restored only by replay.
+    minimum_continuous_speed_mps: float = 0.0
 
     def __post_init__(self) -> None:
         if self.schema != WHEEL_SPEED_MAP_SCHEMA:
@@ -194,8 +194,8 @@ class WheelSpeedMap:
             self.minimum_continuous_speed_mps,
             "minimum_continuous_speed_mps",
         )
-        if minimum <= 0.0:
-            raise ValueError("minimum_continuous_speed_mps must be positive")
+        if minimum < 0.0:
+            raise ValueError("minimum_continuous_speed_mps must be nonnegative")
 
     @classmethod
     def from_mapping(cls, raw: Mapping[str, object]) -> "WheelSpeedMap":
@@ -241,7 +241,7 @@ class WheelSpeedMap:
             map_state=str(raw.get("map_state", "")).strip().upper(),
             curves=tuple(curves),
             minimum_continuous_speed_mps=_finite_float(
-                raw.get("minimum_continuous_speed_mps", 0.15),
+                raw.get("minimum_continuous_speed_mps", 0.0),
                 "minimum_continuous_speed_mps",
             ),
         )

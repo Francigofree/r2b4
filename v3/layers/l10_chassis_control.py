@@ -13,7 +13,7 @@ class ChassisControlConfig:
     """Immutable geometry and wheel realizability injected into L10."""
 
     track_width_m: float
-    minimum_continuous_wheel_speed_mps: float = 0.15
+    minimum_continuous_wheel_speed_mps: float = 0.0
 
     def __post_init__(self) -> None:
         for value, name in (
@@ -27,9 +27,10 @@ class ChassisControlConfig:
                 isinstance(value, bool)
                 or not isinstance(value, (int, float))
                 or not math.isfinite(value)
-                or value <= 0.0
+                or value < 0.0
+                or (name == "track_width_m" and value == 0.0)
             ):
-                raise ValueError(f"{name} must be finite and positive")
+                raise ValueError(f"{name} must be finite and {'positive' if name == 'track_width_m' else 'nonnegative'}")
 
 
 class DifferentialDriveKinematics:

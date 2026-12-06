@@ -822,6 +822,10 @@ def _migrate_legacy_resolved_config_snapshot(value: object) -> object:
             # immutable old captures instead of applying the new live tuning.
             migrated.setdefault("continuity_clearance_drop_tolerance_m", 1_000_000.0)
         kind = migrated.get("__type__")
+        if kind == "WheelSpeedMap":
+            # Missing V2 metadata meant a 0.15 m/s operational floor in the
+            # recorded session. Keep that policy out of new live defaults.
+            migrated.setdefault("minimum_continuous_speed_mps", 0.15)
         if kind == "GpioCounterChannelConfig":
             # Replay consumes recorded immutable counts/metres, never a GPIO
             # driver. Retire X1 acquisition policy without rescaling history.

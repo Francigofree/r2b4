@@ -131,13 +131,9 @@ def _write_geometry(paths, control):
                  f"      footprint: {json.dumps(json.dumps(footprint))}\n"
                  "      footprint_padding: 0.0\n")
     limits = control.operational_constraints
-    minimum = limits.wheel_limits.target_minimum_mps
     constraints = control.mission.default_constraints
-    # MPPI proposes steady targets from measured odometry. Its own startup ramp
-    # must cross the wheel deadband in one controller step; the physical ramp
-    # remains exclusively limited by V3 L9, using the unchanged platform limit.
-    proposal_acceleration = max(limits.max_angular_acceleration_rad_s2,
-                                limits.wheel_limits.target_center_spin_rad_s * 20.0 * 1.1)
+    # MPPI may propose arbitrarily small wheel speeds. Match its proposal ramp
+    # to the injected platform limits; V3 L9 still owns physical acceleration.
     text += ("controller_server:\n  ros__parameters:\n    goal_checker:\n"
              f"      xy_goal_tolerance: {constraints.goal_tolerance_m / 2}\n"
              f"      yaw_goal_tolerance: {constraints.yaw_tolerance_rad / 2}\n"
@@ -145,9 +141,9 @@ def _write_geometry(paths, control):
              f"      vx_max: {limits.max_v_mps}\n"
              f"      vx_min: {-min(.20, limits.max_v_mps)}\n"
              f"      wz_max: {limits.max_omega_rad_s}\n"
-             f"      ax_max: {max(limits.max_acceleration_mps2, minimum * 20.0 * 1.1)}\n"
-             f"      ax_min: {-max(limits.max_acceleration_mps2, minimum * 20.0 * 1.1)}\n"
-             f"      az_max: {proposal_acceleration}\n"
+             f"      ax_max: {limits.max_acceleration_mps2}\n"
+             f"      ax_min: {-limits.max_acceleration_mps2}\n"
+             f"      az_max: {limits.max_angular_acceleration_rad_s2}\n"
              f"      track_width_m: {limits.wheel_limits.track_width_m}\n"
              f"      wheel_minimum_mps: {limits.wheel_limits.minimum_mps}\n"
              f"      wheel_maximum_mps: {limits.wheel_limits.maximum_mps}\n"
@@ -156,8 +152,8 @@ def _write_geometry(paths, control):
              f"      max_curvature_rad_per_m: {limits.max_curvature_rad_per_m}\n")
     # Recovery proposals cross the same physical wheel and L9/L12 boundaries.
     text += ("behavior_server:\n  ros__parameters:\n"
-             f"    min_rotational_vel: {limits.wheel_limits.target_center_spin_rad_s}\n"
-             f"    max_rotational_vel: {max(limits.wheel_limits.target_center_spin_rad_s, min(1.2, limits.max_omega_rad_s))}\n"
+             "    min_rotational_vel: 0.0\n"
+             f"    max_rotational_vel: {min(1.2, limits.max_omega_rad_s)}\n"
              f"    rotational_acc_lim: {limits.max_angular_acceleration_rad_s2}\n")
     # Load the maintained tree during lifecycle activation, before admission.
     text += ("bt_navigator:\n  ros__parameters:\n"

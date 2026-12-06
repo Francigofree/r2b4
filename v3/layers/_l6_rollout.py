@@ -684,6 +684,10 @@ def _exploration_detours(
         return candidates
     horizon_s = config.rollout_horizon_ns / 1e9
     probe_speed = max(config.wheel_limits.target_floor_mps, config.minimum_planning_speed_mps)
+    if probe_speed == 0.0:
+        # Probe one existing positive grid step; no separate physical floor.
+        probe_speed = config.wheel_limits.linear_sample(
+            1, config.rollout_linear_samples, max_v_mps)
     if probe_speed > max_v_mps:
         probe_speed = 0.0
     result = []

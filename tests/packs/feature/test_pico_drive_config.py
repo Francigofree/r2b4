@@ -128,7 +128,7 @@ def test_full_config_uses_resolver_and_generator_provenance(config, tmp_path):
     control = ConfigResolver.for_project(ROOT).resolve().runtime.composition.live_control.control
     assert len(config.data) == 716
     assert struct.unpack_from('<3d', config.data, 16) == (.3557, .0001611073155807535, .0001611073155807535)
-    assert struct.unpack_from('<7d', config.data, 40) == (.25, .6, .75, .75, .582, .15, 1.5)
+    assert struct.unpack_from('<7d', config.data, 40) == (.25, .6, .75, .75, .582, 0., 1.5)
     assert struct.unpack_from('<2i5I', config.data, 96) == (-1, 1, 100000, 3000, 150000, 1000, 2000)
     cursor = 124
     for curve in control.speed_map.curves:
@@ -164,6 +164,33 @@ def test_atomic_ack_requires_new_measurement_and_explicit_arm(device):
     assert struct.unpack_from('<Q', feedback.payload, 24)[0] == sequence
     assert struct.unpack_from('<III', feedback.payload, 88) == (7, device.config.crc32, 716)
     assert struct.unpack_from('<I', feedback.payload, 80)[0] & 16 == 0
+
+
+@pytest.mark.parametrize('speed', (.05, -.05, .005, -.005))
+def test_zero_floor_real_c_core_preserves_low_target_feedforward_stop_and_lease(device, speed):
+    from v3.config import ConfigResolver
+    control = ConfigResolver.for_project(ROOT).resolve().runtime.composition.live_control.control
+    device.step()
+    device.transfer()
+    device.step()
+    assert device.status(device.command(Kind.ARM_ZERO))[3] == 0
+    # No special transition permit: this is a steady positive/negative target.
+    assert device.status(device.command(Kind.GOAL, left=round(speed*1e6), right=round(speed*1e6)))[3] == 0
+    device.step()
+    for side, index in (('left', 0), ('right', 1)):
+        assert device.lib.r2_control_fixture_output(index) == pytest.approx(control.speed_map.lookup(side, speed)[0])
+    device.stop()
+    assert device.lib.r2_control_fixture_output(0) == device.lib.r2_control_fixture_output(1) == 0
+    device.step()  # CLEAR requires fresh stopped acquisition, as in production.
+    assert device.status(device.send(Kind.CLEAR_STOP, device.prefix()))[3] == 0
+    device.confirm()
+    device.step()
+    assert device.status(device.command(Kind.ARM_ZERO))[3] == 0
+    assert device.status(device.command(Kind.GOAL, left=round(speed*1e6), right=round(speed*1e6)))[3] == 0
+    for _ in range(21):
+        device.step()
+    assert device.lib.r2_control_fixture_output(0) == device.lib.r2_control_fixture_output(1) == 0
+    assert device.feedback().payload[85] == 2  # unchanged latched lease expiry
 
 
 @pytest.mark.parametrize(('offset','fmt','value'), (
@@ -337,7 +364,7 @@ def test_sample_at_or_before_commit_cannot_become_new_baseline(device, boundary,
     assert device.lib.r2_control_fixture_output(0) == 0
 
 
-@pytest.mark.parametrize(('left','right'), ((200000,10000),(200000,2147483647),(-2147483648,200000)))
+@pytest.mark.parametrize(('left','right'), ((200000,2147483647),(-2147483648,200000)))
 def test_invalid_wheel_goal_never_partially_changes_pair(device,left,right):
     device.transfer(); device.step()
     assert device.status(device.command(Kind.ARM_ZERO))[3] == 0

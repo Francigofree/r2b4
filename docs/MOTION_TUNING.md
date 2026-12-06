@@ -26,8 +26,8 @@ Az utak a [vezerles.json](../conf/vezerles.json) fájlhoz tartoznak.
 | Nav2 planner/controller | Külön `conf/nav2_planner.yaml`; `_write_geometry` override | Aktív NAVIGATE/EXPLORE ROS út |
 | L8 feedback / waypoint | `layers.motion_realization.heading_gain/cross_track_gain/angular_velocity_gain/max_tracking_correction_rad_s`; cruise/distance | Natív realizáció, nem második Nav2 path tracking |
 | L9 fizikai rámpa | `layers.operational_constraints.max_v_mps/max_omega_rad_s/max_curvature_rad_per_m/max_acceleration_mps2/max_angular_acceleration_rad_s2` | Coupled kerék/body envelope; hard cap és STOP külön szemantika |
-| L9 gyengébb lokalizáció | `degraded_velocity_scale/degraded_acceleration_scale` | A kerékminimum mellett a végrehajtható tartomány ki is ürülhet |
-| Kerékcél-tartalék | `minimum_target_wheel_speed_mps` | Nem írja át a fizikai continuous minimumot |
+| L9 gyengébb lokalizáció | `degraded_velocity_scale/degraded_acceleration_scale` | Szűkíti a kért sebességet és a rámpát; nem vezet be minimumot |
+| Kerékcél-tartalék | `minimum_target_wheel_speed_mps` | Aktívan 0; a planner és kerékminimum is 0 |
 | L11 PI | `layers.wheel_pi.kp/ki/integrator_limit/max_normalized_output` | Minősített feedback mellett; nem új sebességrámpa |
 | Natív L6 pontozás | `layers.navigation.*weight`, rollout samples/horizon, progress/clearance | Natív út/FOLLOW/korábbi replay; nem full-Nav2 rollout |
 | Natív FOLLOW cél és keresés | `layers.navigation.follow_person_*` | Detection/target freshness, stand-off, heading és bounded search |
@@ -39,15 +39,23 @@ A konkrét mezőszemantika a [L6](../v3/layers/l6_navigation.py),
 [L11](../v3/layers/l11_actuator_control.py) és
 [WheelMotionLimits](../v3/wheel_motion.py) source-ában található.
 
-## Jelenleg látható korlát
+## Alacsony sebességű célok
 
-Az aktív 0,15 m/s tartós kerékminimum és 0,3557 m nyomtáv helyben fordulási
-minimuma körülbelül 0,8434 rad/s; a 0,19 m/s tervezett célminimumé 1,0683 rad/s.
-A FOLLOW alap angular cap 0,30 rad/s, ezért a centered pivot/search
-`PARTIAL_CAPABILITY`. Ez forrás/config alapján látható tartománykorlát,
-nem új fizikai mérés és nem felszólítás capemelésre.
+Az operatív kerékminimum, az L9 célminimum-tartalék és az L6 planner minimum
+egyaránt **0 m/s**. Nincs 0,15/0,19 m/s-os célvisszautasítás vagy ebből
+származtatott pozitív pivotminimum; a mission/platform felső korlátok és a
+rámpák változatlanul érvényesek. A Nav2 is nulla kerékminimumot és a fizikai
+gyorsulási korlátokat kapja. A lokalizációs recovery fordulási referenciája
+külön cél, a meglévő csökkentett szögsebesség-tartományból származik.
 
-Az alacsonyabb planner minimum nem csökkenti a fizikai minimumot.
+A tárolt kalibrációs pontok változatlanok: a 0,08 m/s-os első pont alatt a
+maintenance-PWM-ből extrapolálunk, nem hozunk létre új mért pontokat.
+A 0,13–0,15 m/s-os velocity-fit minőségi sáv nem sebességminimum. A régi GPIO
+host-PI liveness/uncertainty szabályai megmaradnak; az integrált Pico helyi
+szabályozása a saját eredeti count/window/velocity-valid evidence-ét használja.
+L3 az MCU sebességbizonytalanságát is megőrzi a korrekció varianciájában;
+ép, friss signed count alacsony sebességnél is odometriai evidence.
+
 `startup_pwm`, `corridor_radius_m` és `encoder_impulzus_per_fordulat` egyes
 útvonalakon metadata; a `follow_person_search_step_ns` compatibility mező.
 A completion-input mód release-tick mezői nem feltétlenül az aktív scheduler

@@ -276,9 +276,9 @@ def test_native_short_pulse_bursts_preserve_motion_and_independent_feedback(side
     reference = sign * {
         'low': control.wheel_pi.velocity_unreliable_below_mps * .6,
         'boundary': control.wheel_pi.minimum_reliable_speed_mps,
-        'normal': control.operational_constraints.wheel_limits.target_floor_mps,
+        'normal': .19,
     }[demand]
-    targets = {side: reference, other: control.operational_constraints.wheel_limits.target_floor_mps}
+    targets = {side: reference, other: .19}
     pulse_span = native.config.minimum_estimation_pulses
     edge_interval_ns = native.config.minimum_estimation_window_ns // (10 * pulse_span)
     period_ticks = (native.config.maximum_sample_interval_ns
@@ -608,7 +608,7 @@ def test_motion_native_degraded_start_hold_resume_and_edge_watchdogs():
     controller = WheelActuatorController(config.speed_map, config.wheel_pi)
     native = _NativeFeedback(resolved)
     restored = None
-    subfloor_after_watchdog = 0
+    low_speed_after_watchdog = 0
     saw_first_edge_without_fit = False
     previous = None
     # Both startup and HOLD recovery have a real DEGRADED L9 pivot ramp.
@@ -626,7 +626,7 @@ def test_motion_native_degraded_start_hold_resume_and_edge_watchdogs():
                                        global_position=QualityState.LOST)
         estimate = RobotEstimate(context, 'odom', 0., 0., 0., 0., 0., (0.,) * 25,
                                  localization_quality=quality)
-        motion = MotionIntent(context, 0., 0. if hold else config.operational_constraints.wheel_limits.target_center_spin_rad_s,
+        motion = MotionIntent(context, 0., 0. if hold else config.navigation.localization_recovery_omega_rad_s,
             config.motion_realization.horizon_ns, config.mission.default_constraints,
             stop_reason='LOCALIZATION_HOLD' if hold else None,
             transition_allowed=not hold,
@@ -647,8 +647,8 @@ def test_motion_native_degraded_start_hold_resume_and_edge_watchdogs():
                     config.chassis_control.track_width_m / 2) * config.operational_constraints.degraded_acceleration_scale * .02
                 assert abs(wheels.left_mps - previous.left_mps) <= budget + 1e-12
                 assert abs(wheels.right_mps - previous.right_mps) <= budget + 1e-12
-            if (tick > 13 and tick < 80 or tick > 98) and abs(wheels.left_mps) < config.speed_map.minimum_continuous_speed_mps:
-                subfloor_after_watchdog += 1
+            if (tick > 13 and tick < 80 or tick > 98) and abs(wheels.left_mps) < config.wheel_pi.velocity_unreliable_below_mps:
+                low_speed_after_watchdog += 1
             values = {v.key: v.value for v in frame.accepted[0].values}
             if (values['left_last_accepted_edge_timestamp_ns'] is not None
                     and abs(values['left_estimation_pulse_delta'] or 0) < native.config.minimum_estimation_pulses):
@@ -657,7 +657,7 @@ def test_motion_native_degraded_start_hold_resume_and_edge_watchdogs():
             restored = WheelActuatorController(config.speed_map, config.wheel_pi)
             restored.restore(controller.checkpoint())
         previous = None if hold else wheels
-    assert subfloor_after_watchdog > 40
+    assert low_speed_after_watchdog > 40
     assert saw_first_edge_without_fit
 
     # A stopped left wheel must fail at its own last accepted edge deadline.

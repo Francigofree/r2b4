@@ -17,18 +17,18 @@ controller_server:
       vx_max: 0.45
       vx_min: -0.2
       wz_max: 1.4
-      ax_max: 4.18
-      ax_min: -4.18
-      az_max: 23.502951925780152
+      ax_max: 0.6
+      ax_min: -0.6
+      az_max: 2.5
       track_width_m: 0.3557
-      wheel_minimum_mps: 0.15
+      wheel_minimum_mps: 0.0
       wheel_maximum_mps: 0.582
       platform_max_v_mps: 0.45
       platform_max_omega_rad_s: 1.4
       max_curvature_rad_per_m: 32.0
 behavior_server:
   ros__parameters:
-    min_rotational_vel: 1.0683159966263704
+    min_rotational_vel: 0.0
     max_rotational_vel: 1.2
     rotational_acc_lim: 2.5
 bt_navigator:

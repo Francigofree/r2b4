@@ -13,11 +13,11 @@ from v3.contracts import DataField
 from v3.layers.l3_state_estimation import NativeStateEstimator
 
 
-@pytest.mark.parametrize('motion', ('straight', 'arc', 'rotation', 'slip', 'drop', 'reset'))
+@pytest.mark.parametrize('motion', ('straight', 'slow', 'arc', 'rotation', 'slip', 'drop', 'reset'))
 def test_original_count_truth_fusion_covariance_drop_and_reset(motion):
     cfg = resolved_config().runtime.composition.live_control.control.estimation
     estimator = NativeStateEstimator(cfg)
-    left, right = (.15, .25) if motion == 'arc' else (-.2, .2) if motion == 'rotation' else (.2, .6) if motion == 'slip' else (.2, .2)
+    left, right = (.15, .25) if motion == 'arc' else (-.2, .2) if motion == 'rotation' else (.2, .6) if motion == 'slip' else (.05, .05) if motion == 'slow' else (.2, .2)
     omega = 0. if motion == 'slip' else (right-left)/cfg.track_width_m
     v = (left+right)/2
     src, cache = source()

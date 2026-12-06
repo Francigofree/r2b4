@@ -1,1 +1,1 @@
-{"command_id": "operator-stop-1796330054887486772-12503", "expires_monotonic_ns": 5802850943077, "issued_monotonic_ns": 5802850943076, "mode": "STOP", "revision": 34, "schema": "R2B4_V3_RESIDENT_COMMAND_V2"}
+{"command_id": "operator-stop-1796578045294731841-8305", "expires_monotonic_ns": 1324835647622, "issued_monotonic_ns": 1324835647621, "mode": "STOP", "revision": 10, "schema": "R2B4_V3_RESIDENT_COMMAND_V2"}

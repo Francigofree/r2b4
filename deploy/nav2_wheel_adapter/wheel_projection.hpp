@@ -102,7 +102,8 @@ struct WheelLimits {
     double score=v*v+turn*turn;
     auto offer=[&](std::pair<double,double> candidate) {
       const double value=std::pow(candidate.first-v,2)+std::pow((candidate.second-omega)*half,2);
-      if (value+1e-14<score) {score=value; best=candidate;}
+      // An absolute score threshold would impose a hidden low-speed floor.
+      if (value<score) {score=value; best=candidate;}
     };
     offer(project(v,omega));
     for (int branch=0;branch<4;++branch) offer(project(v,omega,branch));

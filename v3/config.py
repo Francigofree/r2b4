@@ -454,6 +454,15 @@ class ConfigResolver:
                             maximum_mps=min(curve.points[-1].speed_mps for curve in resolved_speed_map.curves),
                             target_minimum_mps=layers["operational_constraints"]["minimum_target_wheel_speed_mps"])
         recovery_omega = _typed(WheelMotionLimits, wheel_limits, "wheel_limits").target_center_spin_rad_s
+        if recovery_omega == 0.0:
+            # Recovery is an intentional turn reference, not a minimum wheel
+            # speed. Use the existing degraded angular envelope when the
+            # operational wheel deadband is disabled.
+            recovery_omega = min(
+                layers["operational_constraints"]["max_omega_rad_s"],
+                layers["mission"]["default_constraints"]["max_omega_rad_s"],
+                layers["motion_realization"]["max_requested_omega_rad_s"],
+            ) * layers["navigation"]["localization_degraded_speed_scale"]
         layers["estimation"] = {**layers["estimation"], "track_width_m":p["nyomtav_szelesseg_m"], "frame_id":POSE_FRAME_ID,
                                 "initial_map_pose": None,
                                 "global_pose_max_age_ns": layers["admission"]["global_pose_max_age_ns"],

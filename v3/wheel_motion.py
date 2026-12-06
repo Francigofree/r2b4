@@ -11,15 +11,18 @@ import math
 @dataclass(frozen=True, slots=True)
 class WheelMotionLimits:
     track_width_m: float = 0.3557
-    minimum_mps: float = 0.15
+    minimum_mps: float = 0.0
     maximum_mps: float = 0.582
     # Operating reserve, independent of calibration and encoder-fit quality.
     target_minimum_mps: float | None = None
 
     def __post_init__(self) -> None:
-        for value in (self.track_width_m, self.minimum_mps, self.maximum_mps):
+        for value in (self.track_width_m, self.maximum_mps):
             if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
                 raise ValueError("wheel motion limits must be finite and positive")
+        if (isinstance(self.minimum_mps, bool) or not math.isfinite(self.minimum_mps)
+                or self.minimum_mps < 0):
+            raise ValueError("wheel minimum must be finite and nonnegative")
         if self.minimum_mps > self.maximum_mps:
             raise ValueError("wheel minimum exceeds calibrated maximum")
         if self.target_minimum_mps is not None and (
@@ -52,6 +55,10 @@ class WheelMotionLimits:
         minimum = max(self.target_floor_mps, minimum_planning_mps)
         if index == 0 or maximum < minimum:
             return 0.0
+        if minimum == 0.0:
+            # With no deadband all nonzero cells remain positive and span the
+            # caller's envelope, including arbitrarily small requested caps.
+            return maximum * index / (count - 1)
         if count == 2:
             return maximum
         return minimum + (maximum-minimum) * (index-1) / (count-2)
@@ -146,9 +153,12 @@ class WheelMotionLimits:
                 if angular_index in (0, angular_count - 1):
                     direction = -1 if angular_index == 0 else 1
                     if linear_index in (1, 2) and single_max >= self.target_floor_mps:
-                        moving = self.target_floor_mps if linear_index == 1 else single_max
+                        moving = single_max
+                        if linear_index == 1:
+                            moving = self.target_floor_mps or min(single_max, 2 * nominal_v)
                         v, omega = moving / 2, direction * moving / self.track_width_m
-                    elif linear_index == 3 and max_omega > self.target_center_spin_rad_s:
+                    elif (linear_index == 3 and self.target_floor_mps > 0
+                          and max_omega > self.target_center_spin_rad_s):
                         v = min(max_v, (max_omega * self.track_width_m - 2 * self.target_floor_mps) / 2)
                         omega = direction * 2 * (v + self.target_floor_mps) / self.track_width_m
                 yield linear_index, angular_index, v, omega

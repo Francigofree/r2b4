@@ -399,7 +399,7 @@
       "planning_bucket_size_m": 0.3,
       "local_escape_trigger_clearance_m": 0.12,
       "local_escape_reverse_max_v_mps": 0.25,
-      "minimum_planning_speed_mps": 0.19,
+      "minimum_planning_speed_mps": 0.0,
       "localization_recovery_timeout_ns": 5000000000,
       "localization_degraded_speed_scale": 0.4,
       "localization_inflation_sigma": 2.0,
@@ -442,7 +442,7 @@
       "max_curvature_rad_per_m": 32.0,
       "degraded_velocity_scale": 0.4,
       "degraded_acceleration_scale": 0.3,
-      "minimum_target_wheel_speed_mps": 0.19
+      "minimum_target_wheel_speed_mps": 0.0
     },
     "wheel_pi": {
       "kp": 0.25,
@@ -592,7 +592,7 @@
       "servo_period_us": 1000,
       "reversal_hold_us": 2000
     },
-    "config_revision": 2,
+    "config_revision": 3,
     "maximum_feedback_age_ns": 100000000,
     "ready_timeout_s": 5.0,
     "stop_timeout_s": 1.0,

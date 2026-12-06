@@ -56,16 +56,31 @@ def test_motion_chain_keeps_wheel_acceleration_bounded_through_arcs_and_reversal
 def test_unrealizable_steady_motion_is_not_amplified_and_stop_is_exact():
     config = resolved_config().runtime.composition.live_control.control
     kinematics = DifferentialDriveKinematics(config.chassis_control)
-    for v, omega in ((.09, 0), (0, .2), (0, .6)):
-        limiter = OperationalConstraintLayer(config.operational_constraints)
-        for tick in range(20):
-            context = TickContext(tick, 1_000_000_000 + tick*20_000_000)
-            estimate = RobotEstimate(context, 'odom', 0, 0, 0, 0, 0, (0.,)*25,
-                                     localization_quality=healthy_localization())
-            motion = MotionIntent(context, v, omega, 100_000_000,
-                                  MissionConstraints(.3, .6, .08, .1, .3),
-                                  localization_requirement=LocalizationRequirement(True, True, False))
-            wheels = kinematics(limiter.evaluate(motion, estimate))
-            assert wheels.left_mps == wheels.right_mps == 0
-        stop = replace(motion, requested_v_mps=0., requested_omega_rad_s=0., stop_reason='OPERATOR_STOP')
-        assert kinematics(limiter.evaluate(stop, estimate)).left_mps == 0
+    # Historical positive-floor settings still reject unrealizable steady
+    # goals; zero-floor settings preserve small goals without amplification.
+    for floor in (0., .15):
+        constraints = replace(config.operational_constraints,
+            wheel_limits=replace(config.operational_constraints.wheel_limits,
+                                 minimum_mps=floor, target_minimum_mps=floor),
+            minimum_target_wheel_speed_mps=floor)
+        for v, omega in ((.005, 0), (.09, 0), (0, .2), (0, .6)):
+            limiter = OperationalConstraintLayer(constraints)
+            for tick in range(20):
+                context = TickContext(tick, 1_000_000_000 + tick*20_000_000)
+                estimate = RobotEstimate(context, 'odom', 0, 0, 0, 0, 0, (0.,)*25,
+                                         localization_quality=healthy_localization())
+                motion = MotionIntent(context, v, omega, 100_000_000,
+                                      MissionConstraints(.3, .6, .08, .1, .3),
+                                      localization_requirement=LocalizationRequirement(True, True, False))
+                allowed = limiter.evaluate(motion, estimate)
+                wheels = kinematics(allowed)
+                assert 0 <= allowed.allowed_v_mps <= v
+                assert 0 <= allowed.allowed_omega_rad_s <= omega
+                if floor:
+                    assert wheels.left_mps == wheels.right_mps == 0
+            if not floor:
+                assert math.isclose(allowed.allowed_v_mps, v)
+                assert math.isclose(allowed.allowed_omega_rad_s, omega)
+            stop = replace(motion, requested_v_mps=0., requested_omega_rad_s=0., stop_reason='OPERATOR_STOP')
+            stopped = kinematics(limiter.evaluate(stop, estimate))
+            assert stopped.left_mps == stopped.right_mps == 0

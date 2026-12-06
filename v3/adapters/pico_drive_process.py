@@ -160,6 +160,7 @@ def open_pico_transport(config: PicoDriveConfig):
 def _pico_process_main(config,identity,blob,encoder_settings,results,commands,
                        stop_generation,close_flag,transport_factory):
     owner=None
+    error_message=None
     try:
         transport=transport_factory(config)
         session=PicoMotorSession(bytes.fromhex(config.board_id_hex),identity)
@@ -193,20 +194,21 @@ def _pico_process_main(config,identity,blob,encoder_settings,results,commands,
             if encoder_config is not None:
                 results.publish(('feedback',encoder_config,observation))
             time.sleep(config.poll_interval_s)
-        # Bounded shutdown STOP. Failure/death still leaves the original MCU
-        # lease as the independent final bound; no physical ACK is invented.
-        owner.request_stop()
-        deadline=time.monotonic()+config.stop_timeout_s
-        while time.monotonic()<deadline:
-            owner.poll()
-            if session.state==3 and session.pending is None:
-                break
-            time.sleep(config.poll_interval_s)
     except BaseException as error:
-        results.publish(('error',f'{type(error).__name__}:{error}'))
+        error_message=f'{type(error).__name__}:{error}'
+        try:
+            results.publish(('error',error_message))
+        except BaseException:
+            raise error  # Preserve the primary failure if the error channel fails.
     finally:
         if owner is not None:
-            owner.close()
+            acknowledged=owner.stop_and_close(timeout_s=config.stop_timeout_s,
+                poll_interval_s=config.poll_interval_s)
+            if error_message is not None:
+                try:
+                    results.publish(('error',f'{error_message}; shutdown STOP acknowledged={acknowledged}'))
+                except BaseException:
+                    pass  # The first publication already carried the original cause.
 
 
 class PicoDriveProcess:
@@ -254,6 +256,8 @@ class PicoDriveProcess:
     def closed(self): return self._closed
     @property
     def failed(self): return self._error is not None or (not self._closed and not self._process.is_alive())
+    @property
+    def failure_reason(self): return self._error
     def owns_source(self,source): return source is self._source
     def set_timing_observer(self,observer): pass
 
@@ -277,16 +281,19 @@ class PicoDriveProcess:
         return result
 
     def write(self,command: FinalActuation):
-        if self.closed or self.failed:
-            raise OSError('Pico output process unavailable')
         if not isinstance(command,FinalActuation):
             raise TypeError('Pico output requires FinalActuation')
+        if not command.enabled:
+            # Restriction is independent of liveness and final-context errors.
+            self._stop_generation.value+=1
+        if self.closed or self.failed:
+            detail=f': {self._error}' if self._error else ''
+            raise OSError(f'Pico output process unavailable{detail}')
         if self._last_context is not None and (command.context.tick_id <= self._last_context.tick_id
                 or command.context.monotonic_ns <= self._last_context.monotonic_ns):
             raise ValueError('Pico final context must advance')
         self._last_context=command.context
         if not command.enabled:
-            self._stop_generation.value+=1  # Independent restrictive channel.
             return
         if command.wheel_servo is None:
             raise ValueError('Pico output cannot accept normalized duty')
@@ -299,8 +306,11 @@ class PicoDriveProcess:
     def close(self):
         if not self._closed:
             self._closed=True
+            self._stop_generation.value+=1
             self._close_flag.value=1
-            self._process.join(self._config.stop_timeout_s)
+            # The child's bounded STOP cleanup needs its full deadline before
+            # the parent's termination fallback, including process scheduling.
+            self._process.join(self._config.stop_timeout_s+.1)
             if self._process.is_alive():
                 self._process.terminate()
                 self._process.join(self._config.stop_timeout_s)

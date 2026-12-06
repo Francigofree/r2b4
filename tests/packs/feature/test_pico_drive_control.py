@@ -409,6 +409,123 @@ def test_owner_failure_closes_transport_without_reconnect_or_rearm(pair, failure
         owner.poll()
 
 
+def test_new_unmapped_feedback_keeps_original_qualified_snapshot_only_until_its_deadline(pair):
+    p, s = pair, pair.session
+    p.configure()
+    known = s.latest(p.now)
+    assert known is not None and known.config_confirmed
+    maximum = s.clock.maximum_uncertainty_ns
+    s.clock.maximum_uncertainty_ns = 1  # The next sample cannot be qualified.
+    p.step()  # Keep the actual C acquisition within its configured 3 ms bound.
+    assert s.feedback.sequence > known.feedback.sequence
+    assert s.latest(p.now) is known
+    for _ in range(100):
+        p.step()
+    assert s.latest(p.now) is None  # New RX never renews original measurement age.
+    s.clock.maximum_uncertainty_ns = maximum
+    p.step()
+    assert s.latest(p.now).earliest_capture_ns > known.earliest_capture_ns
+
+
+def test_repeated_pending_stop_preserves_only_read_only_stopped_encoder_evidence(pair):
+    p, s = pair, pair.session
+    p.configure()
+    p.exchange(s.stop_request(p.now))
+    p.step()
+    known = s.latest(p.now)
+    assert known is not None and known.feedback.state == 3
+    repeated = s.stop_request(p.now)
+    assert s.latest(p.now) is known
+    assert not known.config_confirmed and not known.post_commit_baseline
+    assert known.feedback.left_output_ppm == known.feedback.right_output_ppm == 0
+    p.exchange(repeated)
+    assert s.latest(p.now) is known
+    s.stop_request(p.now)
+    p.now = known.earliest_capture_ns+100_000_001
+    assert s.latest(p.now) is None  # Repeated STOP cannot renew capture freshness.
+
+
+@pytest.mark.parametrize('armed', (False,True))
+def test_first_pending_stop_never_preserves_disarmed_or_armed_authority(pair,armed):
+    p, s = pair, pair.session
+    p.configure()
+    if armed:
+        p.exchange(p.timed())
+        p.step()
+    assert s.latest(p.now) is not None
+    s.stop_request(p.now)
+    assert s.latest(p.now) is None and not s.config_confirmed
+
+
+@pytest.mark.parametrize('restriction', ('fault', 'stop', 'config_revoked'))
+def test_unmapped_restrictive_feedback_cannot_reuse_old_qualified_snapshot(pair, restriction):
+    p, s = pair, pair.session
+    p.configure()
+    known = s.latest(p.now)
+    s.clock.maximum_uncertainty_ns = 1
+    if restriction == 'stop':
+        p.exchange(s.stop_request(p.now))
+        p.step()
+    elif restriction == 'fault':
+        p.step(healthy=False)
+    else:
+        s.config_confirmed = False
+        p.step()
+    assert known is not None and s.observation is None
+    assert s.latest(p.now) is None
+
+
+def test_cleanup_failure_cannot_mask_original_transport_exception(pair):
+    p = pair
+    owner, stream = make_owner(p)
+    poll_until(p,owner,lambda:p.session.hello is not None)
+    def eof(_size):
+        raise ConnectionError('original EOF')
+    def failing_close():
+        stream.closed = True
+        raise OSError('cleanup close failed')
+    stream.read, stream.close = eof, failing_close
+    with pytest.raises(ConnectionError,match='original EOF'):
+        owner.poll()
+    assert stream.closed
+
+
+def test_shutdown_sequence_exhaustion_closes_without_reusing_a_request_identity(pair):
+    p = pair
+    owner, stream = make_owner(p)
+    poll_until(p,owner,lambda:p.session.hello is not None)
+    p.session.sequence = (1 << 64)-1
+    writes = len(stream.writes)
+    assert not owner.stop_and_close(timeout_s=.02,poll_interval_s=.0001)
+    assert stream.closed and len(stream.writes) == writes
+
+
+@pytest.mark.parametrize('bad', ('boot','session','epoch','state','fault','request_kind'))
+def test_shutdown_never_claims_an_unrelated_or_invalid_stop_ack(pair,bad):
+    from types import SimpleNamespace
+    p = pair
+    owner, stream = make_owner(p)
+    poll_until(p,owner,lambda:p.session.hello is not None)
+    parser = owner.parser
+    def tampered(data):
+        frames = []
+        for frame in parser.feed(data):
+            if frame.kind == Kind.ACK:
+                payload = bytearray(frame.payload)
+                if bad in ('boot','session','epoch'):
+                    struct.pack_into('<Q',payload,{'boot':0,'session':8,'epoch':16}[bad],0)
+                elif bad == 'request_kind':
+                    struct.pack_into('<I',payload,28,Kind.GOAL)
+                else:
+                    payload[56 if bad == 'state' else 57] = 0
+                frame = replace(frame,payload=bytes(payload))
+            frames.append(frame)
+        return frames
+    owner.parser = SimpleNamespace(feed=tampered)
+    assert not owner.stop_and_close(timeout_s=.02,poll_interval_s=.0001)
+    assert stream.closed
+
+
 def test_link_coalesces_multiple_stop_acknowledgments_but_never_releases_latch(pair):
     p, s = pair, pair.session
     stream = Stream(p)

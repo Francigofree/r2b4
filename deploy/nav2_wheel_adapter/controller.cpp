@@ -262,15 +262,15 @@ class WheelAwareMPPIController : public nav2_mppi_controller::MPPIController {
       std::shared_ptr<nav2_costmap_2d::Costmap2DROS> costmap) override {
     MPPIController::configure(parent,name,tf,costmap);
     const auto node=parent.lock();
-    auto value=[&](const char *key) {
+    auto value=[&](const char *key, bool allow_zero=false) {
       const auto parameter=name+"."+key;
       nav2_util::declare_parameter_if_not_declared(node,parameter,rclcpp::ParameterValue(0.));
       const double result=node->get_parameter(parameter).as_double();
-      if (!std::isfinite(result) || result<=0.)
+      if (!std::isfinite(result) || result<0. || (!allow_zero && result==0.))
         throw std::runtime_error("Missing/invalid wheel adapter parameter: "+parameter);
       return result;
     };
-    limits_={value("track_width_m"),value("wheel_minimum_mps"),value("wheel_maximum_mps"),
+    limits_={value("track_width_m"),value("wheel_minimum_mps",true),value("wheel_maximum_mps"),
         value("platform_max_v_mps"),value("platform_max_omega_rad_s"),value("max_curvature_rad_per_m")};
     if (limits_.minimum>limits_.maximum) throw std::runtime_error("Wheel minimum exceeds maximum");
     auto getParam=parameters_handler_->getParamGetter(name);

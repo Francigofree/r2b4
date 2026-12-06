@@ -213,7 +213,7 @@ class FiniteNavigationExecutor:
                         start_generation = self._generation(start_status) if frame_id == LOCAL_FRAME_ID else None
                         wheels, runtime_cap, yaw_tolerance, goal_tolerance, heading_stop = _navigation_envelope(start_status)
                         if max_omega is None:
-                            max_omega = min(runtime_cap, wheels.target_center_spin_rad_s)
+                            max_omega = min(runtime_cap, wheels.target_center_spin_rad_s or runtime_cap)
                         distance = _pose_distance(pose, target)
                         yaw_error = _pose_angle(pose, target)
                         if action != "v3.command.navigate":

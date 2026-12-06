@@ -186,10 +186,21 @@ class PicoControlSession(PicoProbeSession):
             self.transfer.abort('explicit STOP')
             self.transfer = None
         self.pending = self.pending_sync = None
+        stopped = self.observation if self._read_only_stopped(self.observation) else None
         self.config_confirmed = False
         self._armed_epoch = 0
-        self.observation = None
+        self.observation = stopped
         return self._command(Kind.STOP, self._identity(), now_ns)
+
+    def _read_only_stopped(self, observation: ControlObservation | None) -> bool:
+        if observation is None:
+            return False
+        f = observation.feedback
+        return bool(self.state == f.state == 3 and self.device_fault == f.fault == 1
+            and f.arm_epoch == self.epoch and f.flags & HEALTHY and f.measurement_metadata
+            and not f.left_output_ppm and not f.right_output_ppm
+            and not self.config_confirmed and not observation.config_confirmed
+            and not observation.post_commit_baseline)
 
     def clear_request(self, now_ns: int) -> Frame:
         self._idle(now_ns)
@@ -300,6 +311,7 @@ class PicoControlSession(PicoProbeSession):
             self._fail(str(error))
 
     def _feedback(self, frame: Frame, receipt_ns: int):
+        previous_observation = self.observation
         if len(frame.payload) not in (100, 156):
             self._fail('control feedback length')
         *values, reserved = _FEEDBACK.unpack(frame.payload[:88])
@@ -356,6 +368,26 @@ class PicoControlSession(PicoProbeSession):
         self.feedback, self.receipt_ns = fb, receipt_ns
         self.observation = None
         self._close_observation(receipt_ns)
+        if self.observation is None and previous_observation is not None:
+            old = previous_observation.feedback
+            # A newly received sample may await a usable clock mapping. Keep
+            # the already qualified snapshot only for its original age budget
+            # and unchanged health/permission; never retime it to the new RX.
+            unchanged = ('boot_id', 'session_id', 'arm_epoch', 'state', 'fault',
+                         'flags', 'config_revision', 'config_crc32', 'config_length',
+                         'measurement_metadata')
+            speed_valid = ((fb.left_speed_um_s, fb.right_speed_um_s)
+                           == (old.left_speed_um_s, old.right_speed_um_s)
+                           if self.config is None else
+                           max(abs(fb.left_speed_um_s), abs(fb.right_speed_um_s))
+                           <= struct.unpack_from('<d', self.config.data, 88)[0]*1_000_000)
+            if (fb.flags & HEALTHY
+                    and all(getattr(fb, name) == getattr(old, name) for name in unchanged)
+                    and speed_valid
+                    and self.config_confirmed == previous_observation.config_confirmed
+                    and previous_observation.receipt_ns <= receipt_ns
+                    and 0 <= receipt_ns-previous_observation.earliest_capture_ns <= 100_000_000):
+                self.observation = previous_observation
 
     def _expected_config(self) -> tuple[int, int, int]:
         if self.config is None:
@@ -441,7 +473,8 @@ class PicoControlSession(PicoProbeSession):
         result = super().latest(now_ns)
         if (result is None or result.feedback.arm_epoch != self.epoch
                 or (self.state in (1, 2) and now_ns >= self._lease_expires_ns)
-                or (self.pending and self.pending.frame.kind == Kind.STOP)):
+                or (self.pending and self.pending.frame.kind == Kind.STOP
+                    and not self._read_only_stopped(result))):
             return None
         return result
 
@@ -460,6 +493,9 @@ class PicoControlOwner:
         self._tx, self._offset, self._tx_since = b'', 0, 0
         self._started = self._closed = self._stop_requested = False
         self._sent_sequence = self._next_sync = 0
+        self._stop_identity = (None if session.hello is None else
+                               (session.hello.boot_id, session.session_id))
+        self._shutdown_stop_acknowledged = False
 
     def request_stop(self):
         self._stop_requested = True
@@ -469,13 +505,15 @@ class PicoControlOwner:
             raise ProtocolFault('owner closed')
         try:
             now = self.clock()
-            self.session.check_timeout(now)
+            if self.session.hello is not None:
+                self._stop_identity = (self.session.hello.boot_id, self.session.session_id)
             if self._stop_requested and self.session.hello:
                 if not (self.session.pending and self.session.pending.frame.kind == Kind.STOP):
                     self.session.stop_request(now)
                 self._stop_requested = False
                 if not self._offset and (self.session.pending.frame.sequence > self._sent_sequence):
                     self._tx = b''
+            self.session.check_timeout(now)
             if (self._tx and not self._offset and self.session.pending
                     and self.session.pending.frame.kind == Kind.STOP
                     and self.session.pending.frame.sequence > self._sent_sequence):
@@ -512,11 +550,80 @@ class PicoControlOwner:
             received = self.clock()
             for frame in self.parser.feed(data):
                 self.session.ingest(frame, received)
+                if self.session.hello is not None:
+                    self._stop_identity = (self.session.hello.boot_id, self.session.session_id)
             return self.session.latest(received)
         except (OSError, ValueError) as error:
             self.session.fault = str(error)
-            self.close()
+            self.stop_and_close(timeout_s=.1, poll_interval_s=.0001)
             raise
+
+    def stop_and_close(self, *, timeout_s: float, poll_interval_s: float) -> bool:
+        """Best-effort restrictive STOP, including after a session exception.
+
+        The previously validated HELLO identity is sufficient for STOP, which
+        requires neither clock mapping nor an armed permission. No session is
+        reopened and no positive request is generated. A correlated STOP ACK
+        confirms the latch, not physical output application.
+        """
+        if self._closed:
+            return self._shutdown_stop_acknowledged
+        try:
+            if (not math.isfinite(timeout_s) or timeout_s <= 0
+                    or not math.isfinite(poll_interval_s) or poll_interval_s <= 0
+                    or self._stop_identity is None):
+                return False
+            boot, session_id = self._stop_identity
+            last_sequence = max(self.session.sequence, self._sent_sequence)
+            if last_sequence >= (1 << 64)-1:
+                return False
+            sequence = last_sequence+1
+            minimum_epoch = (self.session.epoch+int(self.session.state != 3)
+                             if self.session.epoch else 1)
+            stop = Frame(Kind.STOP, sequence, struct.pack('<QQ', boot, session_id))
+            # Preserve framing only for a prefix already put on the wire.
+            # Unsent positive work is discarded before restrictive shutdown.
+            remaining = self._tx[self._offset:] if self._offset else b''
+            wire = remaining + encode_frame(stop)
+            self._tx, self._offset = b'', 0
+            self.session.config_confirmed = False
+            self.session.observation = None
+            self.session._armed_epoch = 0
+            offset = 0
+            deadline = time.monotonic()+timeout_s
+            while time.monotonic() < deadline:
+                if offset < len(wire):
+                    part = wire[offset:offset+64]
+                    written = self.transport.write(part)
+                    if type(written) is not int or not 0 <= written <= len(part):
+                        return False
+                    offset += written
+                data = self.transport.read(64)
+                if type(data) is not bytes or len(data) > 64:
+                    return False
+                for response in self.parser.feed(data):
+                    if response.kind != Kind.ACK or response.sequence != sequence:
+                        continue
+                    if len(response.payload) != _ACK.size:
+                        continue
+                    ack = ControlAck(*_ACK.unpack(response.payload))
+                    if (offset == len(wire) and (ack.boot_id, ack.session_id) == (boot, session_id)
+                            and ack.request_kind == Kind.STOP and not ack.result and not ack.reserved
+                            and ack.state == 3 and 1 <= ack.fault <= 7
+                            and ack.arm_epoch >= minimum_epoch and ack.baseline_ready in (0,1)
+                            and not ack.transaction_id and not ack.staged_bytes):
+                        self._shutdown_stop_acknowledged = True
+                        return True
+                time.sleep(min(poll_interval_s, max(0., deadline-time.monotonic())))
+            return False
+        except BaseException:
+            return False
+        finally:
+            # Cleanup must not mask the error that caused shutdown.
+            try:
+                self.close()
+            except BaseException:
+                pass
 
     def close(self):
         if not self._closed:

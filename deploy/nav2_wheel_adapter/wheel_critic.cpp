@@ -13,7 +13,7 @@ class R2B4WheelCritic : public CriticFunction {
     get(weight_,"cost_weight",10.0f);
     auto physical=parameters_handler_->getParamGetter(parent_name_);
     physical(track_,"track_width_m",0.3557f);
-    physical(minimum_,"wheel_minimum_mps",0.15f);
+    physical(minimum_,"wheel_minimum_mps",0.f);
   }
   void score(CriticData &data) override {
     if (!enabled_ || minimum_<=0.) return;
@@ -32,7 +32,7 @@ class R2B4WheelCritic : public CriticFunction {
     }
   }
  private:
-  float weight_=10.f,track_=.3557f,minimum_=.15f;
+  float weight_=10.f,track_=.3557f,minimum_=0.f;
 };
 }
 PLUGINLIB_EXPORT_CLASS(mppi::critics::R2B4WheelCritic,mppi::critics::CriticFunction)

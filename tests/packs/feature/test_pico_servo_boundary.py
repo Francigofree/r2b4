@@ -65,7 +65,12 @@ def test_revoked_or_expired_authority_produces_one_disabled_final(servo,why):
     w = wheels()
     if why == 'expired': w = wheels(now=1_180_000_000)
     elif why == 'revoked': w = replace(w,left_mps=0.,right_mps=0.,motion_revoked=True)
-    else: w = replace(w,left_mps=.01)
+    else:
+        # Explicit historical positive-floor policy; live zero-floor targets
+        # no longer need a transition permit.
+        servo = WheelServoController(replace(servo._config,
+            wheel_limits=replace(servo._config.wheel_limits, minimum_mps=.15, target_minimum_mps=.19)))
+        w = replace(w,left_mps=.01)
     out = request(servo,w)
     sink = OfflineMotorSink()
     final = FinalSafetyGate(sink,servo_targets=True).finalize(w.context,out,(),LifecycleState.ACTIVE,None)
@@ -201,6 +206,8 @@ def test_canonical_l12_target_reaches_real_c_core_and_transition_expires(pair,se
 @pytest.mark.parametrize('failure',('absent','expired','too_short'))
 def test_c_core_rejects_unbounded_subfloor_pair_even_if_host_is_bypassed(pair,failure):
     p,s=pair,pair.session
+    from test_pico_drive_config import mutate
+    p.config = mutate(p.config, 80, '<d', .15)
     p.configure(); p.exchange(p.timed())
     p.exchange(p.timed(Kind.GOAL)); p.step()
     assert p.lib.r2_control_fixture_output(0)>0

@@ -179,10 +179,17 @@ class ClockInterval:
         return lower, upper
 
     def deadline_us(self, host_deadline_ns: int, *, now_ns: int, reaction_guard_us: int = DEADLINE_REACTION_GUARD_US) -> int:
+        _u64(host_deadline_ns, 'host deadline')
         _u64(reaction_guard_us, 'reaction guard')
         if host_deadline_ns <= now_ns:
             raise MappingUnavailable('host deadline expired')
-        lower, _ = self.bounds(host_deadline_ns, now_ns=now_ns)
+        # Qualify the current clock mapping. A long transition deadline can
+        # have a wider future interval than a fresh measurement permits; its
+        # conservative LOWER endpoint still expires the MCU permission early.
+        # Applying the measurement-width gate at that future horizon used to
+        # reject otherwise valid short leases carrying a longer transition.
+        lower, _ = self.bounds(now_ns, now_ns=now_ns)
+        lower -= self._drift(host_deadline_ns-now_ns)
         result = (host_deadline_ns+lower)//1000-reaction_guard_us
         if not 0 < result <= _U64_MAX:
             raise MappingUnavailable('deadline outside MCU clock range')
@@ -422,10 +429,9 @@ class PicoProbeSession:
         result = self.observation
         if result is None or now_ns-result.earliest_capture_ns > 100_000_000:
             return None
-        try:
-            self.clock.bounds(now_ns, now_ns=now_ns)
-        except MappingUnavailable:
-            return None
+        # This immutable observation was qualified at acquisition closure.
+        # Later sync uncertainty does not change that original evidence. New
+        # motor deadlines separately require a qualified CURRENT mapping.
         return result
 
 

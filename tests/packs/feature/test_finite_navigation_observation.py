@@ -204,7 +204,7 @@ def test_default_turn_uses_running_config_spin_envelope_and_signed_final_evidenc
                            admission_sink=controller.observations.append)
     wheels = controller.resolved.runtime.composition.live_control.control.motion_realization.wheel_limits
     assert controller.navigate_parameters["max_omega_rad_s"] >= wheels.minimum_center_spin_rad_s
-    assert controller.navigate_parameters["max_omega_rad_s"] == wheels.target_center_spin_rad_s
+    assert 0 < controller.navigate_parameters["max_omega_rad_s"] <= 1.2
     assert result["status"] == "COMPLETED"
     assert result["angle_requested_rad"] < 0
     assert result["angle_executed_rad"] == result["angle_requested_rad"]
@@ -221,9 +221,11 @@ def test_default_turn_uses_running_config_spin_envelope_and_signed_final_evidenc
 ])
 def test_explicit_unrealizable_spin_cap_stops_before_admission(action, parameters):
     controller = Controller()
+    raw = controller.effective_config["runtime"]["composition"]["live_control"]["control"]["motion_realization"]["wheel_limits"]
+    raw.update(minimum_mps=.15, target_minimum_mps=.19)
     robot = RobotInterface(controller=controller, adapters=(V3ControlInterfaceAdapter(controller),), upper_runtime=False)
     wheels = controller.resolved.runtime.composition.live_control.control.motion_realization.wheel_limits
-    result = robot.execute(action, **parameters, max_omega_rad_s=wheels.minimum_center_spin_rad_s / 2,
+    result = robot.execute(action, **parameters, max_omega_rad_s=(2*.15/wheels.track_width_m) / 2,
                            admission_sink=controller.observations.append)
     assert result["status"] == "INTERRUPTED"
     assert result["reason"] == "ANGULAR_LIMIT_UNREALIZABLE"
@@ -235,6 +237,7 @@ def test_explicit_unrealizable_spin_cap_stops_before_admission(action, parameter
 def test_default_turn_respects_unrealizable_running_platform_cap():
     controller = Controller()
     control = controller.effective_config["runtime"]["composition"]["live_control"]["control"]
+    control["motion_realization"]["wheel_limits"].update(minimum_mps=.15, target_minimum_mps=.19)
     control["operational_constraints"]["max_omega_rad_s"] = .1
     robot = RobotInterface(controller=controller, adapters=(V3ControlInterfaceAdapter(controller),), upper_runtime=False)
     result = robot.execute("v3.command.turn_by", angle_deg=-90)
