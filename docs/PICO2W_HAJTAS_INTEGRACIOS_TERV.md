@@ -2091,3 +2091,79 @@ USB-kihúzás és gombnyomás ehhez a ciklushoz nem kellett.
 Ez firmware által igazolt, végrehajtott kimeneti letiltás. A regisztercommit
 telemetriája nem oszcilloszkópos bizonyíték a reset/ROM teljes villamos
 átmenetére, és nem igazolja a mozgásból történő STOP-ot.
+
+### 23.19 Pico időszinkron, kivétel utáni STOP és nulla sebességminimum — 2026-12-06
+
+Az aktuális feladatban a korábbi bakos motorpróba folytatódik, külön kézi
+encoderforgatás nélkül. Az engedély továbbra is rövid, alacsony sebességű,
+bakon végzett mozgásra és kijavított hibák utáni ismétlésre szól.
+A canonical OperatorController → CommandGateway → V3 → L12 → Pico út maradt;
+nincs külön bakos üzemmód vagy motor/GPIO kerülőút.
+
+**Konkrét javítások:**
+
+- A `ClockInterval.deadline_us` a jelenlegi óraillesztést minősíti, majd a
+  jövőbeli határidő konzervatív alsó korlátját propagálja. Egy hosszabb,
+  korábban kb. 6,4 s-os átmeneti határidő bizonytalansága így nem dobja el
+  az egyébként friss mappinget és a rövid motorlease-t. A 2 ms-os jelenlegi
+  mappingkorlát, driftfeltételezés és lejárati védőtartalék megmaradt.
+- A már lezárt encodermegfigyelést egy későbbi sync nem érvényteleníti
+  visszamenőleg. Ha új egészséges feedback időben még nem zárható, csak
+  változatlan MCU-identitás, epoch, állapot, fault, flags és CONFIG mellett
+  maradhat meg az eredeti observation, eredeti időbélyeggel és legfeljebb
+  az eredeti 100 ms-os frissességi kereten belül.
+- Az ismételt STOP nem törli a már igazolt, egészséges STOP_LATCHED,
+  fault=STOP_REQUESTED, nulla kimenetű, read-only encoderadatot. DISARMED vagy
+  ARMED állapotból az első STOP továbbra is azonnal visszavonja a korábbi
+  engedélyt; az álló megfigyelés nem kap CONFIG-confirmation/baseline authorityt.
+- Owner/session kivételnél a korábban validált HELLO-identitással,
+  óraillesztéstől független canonical STOP megy ki a transport lezárása előtt,
+  korlátos várakozással. A már részben elküldött keret befejeződik, az el nem
+  küldött pozitív munka eldobódik. Csak az új STOP szekvenciájához és
+  identitásához illeszkedő ACK fogadható el. Az eredeti hiba és a shutdown
+  STOP ACK eredménye megmarad; nincs reconnect, automatikus ARM vagy
+  szekvencia-újrafelhasználás. A független MCU-lease/watchdog változatlan.
+- A parent restrictive STOP-generációja processhiba vagy hibás final-context
+  esetén is előrelép, mielőtt a tényleges writerhibát jelenti.
+
+**Sebességpolicy:** az aktív kerék-, cél- és planner minimum **0 m/s**.
+Ez végigmegy a Python-validátorokon, L6/L8–L11-en, a Nav2 natív wheel adapteren
+és a Pico DRC1 CONFIG-on. A kalibráció mért pontjai nem változtak; kis pozitív
+célra a meglévő maintenance-horgonyú extrapoláció érvényes. A 0,13–0,15 m/s
+velocity-quality sáv külön megmaradt, nem permission floor. Történeti replay
+hiányzó minimummezője továbbra is a történeti 0,15 m/s-ra migrál.
+
+Az aktív CONFIG revision **3**, hossz **716**, CRC32 **1766946066**;
+snapshot `603a7a41df963e0bdd858b4f5f389ff549cd91d0fa2365c30c9b9115f23d05b7`.
+Az új generált bootstrap-pal készült motoros UF2 SHA256:
+`76697afccb5412070486069835a6a70e66e08622021a42f75609d2fff1c3ac92`.
+A saját Nav2 wheel adapter overlay újrafordítva és telepítve;
+ROS/Nav2 alapcsomag-újrafordítás nem kellett.
+
+**Offline validáció:** `./r test` **18 PASS**, `./r test release` **28 PASS**;
+a Pico protocol/window ellenőrzés **78 PASS**, a határidő wire-tartomány
+ellenőrzés további **4 PASS**; a STOP/exception/provider csomag a read-only
+STOP-javítással **93 PASS**. A nulla minimumot valódi C motor endpointon
+±0,05 és ±0,005 m/s cél, feed-forward, STOP és lease expiry is ellenőrzi;
+a 2 s-os L8→L11 lassú cél és Pico L3 signed-count út külön célzott evidence.
+Ezek a fizikai forgást önmagukban nem bizonyítják.
+
+**Élő előkészítés és feltárt akadályok:** artifactgyökér
+`tmp/pico_fix_20261206_0um_8tp7/`. Az `update_1/` és `update_2/` teljes
+alkalmazás → szoftveres BOOTSEL → load/verify → CONFIG3 → friss STOP ciklus
+PASS, kézi USB/gomb nélkül. A második ciklus előtt acquisition fault=3
+volt reteszelve, utána az új boot egészséges, STOP_REQUESTED és kimenet 0/0.
+Az első `zero_preflight/` MCAP 521 tickjében az ismételt STOP miatti
+125 encoderkiesés vezetett a fenti szűk javításhoz. A LiDAR 114 induló
+stale tick után mind a 407 további tickben OK volt; nem igényelt új drivert.
+A következő indulást BNO055 chip-ID hiba blokkolta, nulla control tickkel;
+ezt a felhasználó IMU-újraindítása oldotta fel.
+
+A `trial_2/` 47 egymást követő motormentes ready megfigyelés után kiadta
+a 0,08 m/s-os, 2 s watchdoggal védett előremeneti kérést. Mind a 483
+control tickben volt MCU-minta, de az L12 a fal közelsége miatt tiltott:
+front BODY_OUTLINE clearance 0 m a szükséges 0,1 m helyett. Sem CLEAR,
+sem ARM/GOAL, sem pozitív kimenet nem jutott a Picóhoz; count és kimenet 0/0.
+Az eredeti capture: `runtime/captures/v3_20261206_182817_8658_capture.mcap`.
+A felhasználó visszaigazolta a közeli falat, arrébb tette a bakon maradó
+robotot, és engedélyezte az ismétlést. A biztonsági küszöb nem változott.
