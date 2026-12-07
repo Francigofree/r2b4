@@ -7,6 +7,13 @@ A konkrét async API a [robot_sdk.py](../r2b4_orchestration/robot_sdk.py);
 a hostprotokoll és limitek a [robot_runtime.py](../r2b4_orchestration/robot_runtime.py)
 fájlban vannak. Az SDK hostkliens, nem control worker vagy motor-driver.
 
+A [robotalkotmány](../ROBOT_ALKOTMANY.md) szerint a szemantikus SDK a
+technológiafüggetlen klienshatár. A jelenlegi `v3.command.*` nevek kompatibilitási
+API-k; eltávolításuk és a providerfüggetlen capability-routolás a
+[decentralizálási terv](DECENTRALIZACIO.md) további fázisa. Az első fázisban a
+skillek ugyanazt a canonical motion/STOP utat használják. A friss Pico-mérés
+nem ad új motorjogot; typed final és fizikai alkalmazás külön visszaigazolás.
+
 ## Felület
 
 | API | Használat |

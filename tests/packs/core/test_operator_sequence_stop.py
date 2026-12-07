@@ -158,6 +158,12 @@ def test_motion_ack_rejects_allow_when_poll_itself_exhausts_deadline(acknowledge
     assert clock.reads == 1
 
 
+def test_finite_motion_ack_cannot_outlive_its_session_budget(acknowledgement_clock):
+    controller, status, clock, fresh_status = acknowledgement_clock
+    assert not controller._wait_allow(456, 1, 'forward', acknowledgement_deadline=103.)
+    assert 103. <= clock.now < 103.1
+
+
 def test_roomcruise_start_uses_mission_acknowledgement(roomcruise_ack_status, monkeypatch):
     from v3.config import ConfigResolver
     from v3.contracts import ExplorePreferences

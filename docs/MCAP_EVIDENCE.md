@@ -104,6 +104,12 @@ A DIAG producer forráslenyomata a közös MCAP-olvasó teljes csomagját is lef
 
 ## Natív replay és bizonyítási határ
 
+Az L2 `mcu_feedback` a friss MCU latest-state külön nézete. Nem következik az
+`accepted_sample_indices` listából, mert friss duplicate is szerepelhet benne;
+capture külön rögzíti, checkpoint az azonosságellenőrzés szükséges mintáját őrzi.
+L3 továbbra is csak az egyszer elfogadott mérési eseményt integrálja. A régi
+hibás döntést tároló capture új kód mellett eltérhet; ezt nem írjuk át MATCH-re.
+
 A typed kerékszervó m/s célja, eredeti `MotionValidity`-je és lease-e a
 canonical capture codec része. A duty/servo payload egysége nem cserélhető fel.
 Régi duty capture-ben a hiányzó új L9/L10 validity-mező kizárólag az ugyanott

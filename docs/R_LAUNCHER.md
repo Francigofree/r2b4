@@ -24,6 +24,11 @@ A mentett skilleket AST discovery követi. A `commands` nem live readiness;
 a `caps` az adott host állapotát is mutatja.
 A help/discovery nem indít skillt, fizikai runtime-ot, authot vagy evidence-feldolgozást.
 
+Véges manual mozgásnál a parancsproducer a kért másodpercben lejáró abszolút
+sessionhatárt ad minden heartbeatnek. ACK-várakozás nem indít új teljes
+mozgásablakot. Pico-ágban ALLOW + saját mission + friss, azonos permithez kötött
+nem nulla MCU-alkalmazás a mozgás-visszaigazolás; az ARM-zero önmagában nem az.
+
 | Feladat | Belépési pont / részletek |
 | --- | --- |
 | Állapot / STOP / shutdown | `s`, `d`, `x`, `sd`, `panic`; a saját súgó szerint |

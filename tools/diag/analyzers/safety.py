@@ -7,6 +7,7 @@ from ..basis import view_scan
 from ..contracts import AnalyzerContract, AnalyzerOutput, DiagnosticObservation, ObservationKind
 from ..episodes import contiguous_field_episodes
 from ..profiling import evidence_ref, profile_views
+from ..tick_evidence import actuation_target_pair
 
 VIEWS = ("layers/L8", "layers/L9", "layers/L10", "layers/L11", "layers/L12")
 TOKENS = (
@@ -85,6 +86,12 @@ def run(context, registry) -> AnalyzerOutput:
             output["enabled_true"] += 1
         elif payload.get("enabled") is False:
             output["enabled_false"] += 1
+        if isinstance(payload.get('wheel_servo'), dict):
+            pair = actuation_target_pair(payload)
+            if pair is not None:
+                output['servo_target_pairs_mps'] += 1
+                output['nonzero_servo_target_rows' if any(abs(v) > eps for v in pair)
+                       else 'zero_servo_target_rows'] += 1
         left = _number(payload.get("left_output"))
         right = _number(payload.get("right_output"))
         if left is not None and right is not None:

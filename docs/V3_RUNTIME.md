@@ -2,7 +2,8 @@
 
 [Dokumentációs térkép](README.md). Ez megvalósítási térkép, 2026-11-25-i
 source/config állapot. A [rétegcontract](../STRUKTURALIS_RETEGEK_V3.md) és az
-[async contract](../ASZINKRON_RUNTIME_CONTRACT_V3.md) a meglévő authority;
+[async contract](../ASZINKRON_RUNTIME_CONTRACT_V3.md) a
+[robotalkotmánynak](../ROBOT_ALKOTMANY.md) alárendelt V3 részletspecifikáció;
 ez a lap nem rögzít új algoritmust vagy processz-topológiát.
 
 ## Production út
@@ -44,6 +45,13 @@ végzi a preflight/lifecycle és a tick inputjainak lezárását. A
 | L10 | Differenciális kinematika | [l10_chassis_control](../v3/layers/l10_chassis_control.py) |
 | L11 | Speed Map feed-forward, minősített encoder PI, actuator request | [l11_actuator_control](../v3/layers/l11_actuator_control.py) |
 | L12 | Végső health/safety/latch döntés és normál motorírás | [l12_safety_final](../v3/layers/l12_safety_final.py) |
+
+A 2026-12-07-i aktív Pico-ágban L11 a
+[WheelServoController](../v3/layers/l11_servo_control.py), FF/PI/PWM a Pico
+ownere. L2 `accepted` csak egyszer integrálható adat, `mcu_feedback` a még
+friss latest-state. A Pico owner `latest_measurement()` útja STOP/CLEAR/ARM és
+lease mellett is szolgáltat mérési evidence-t; motortranzakcióhoz külön,
+szigorú permission-qualified `latest()` kell. Részletek: [első fázis](DECENTRALIZACIO.md).
 
 Teljes Nav2 módban a composition `mapping_enabled=False` értékkel építi L4-et,
 és nem engedélyezi a régi L6 rollout backendet. L4 ekkor bounded health/person

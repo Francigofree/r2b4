@@ -1,5 +1,10 @@
 # R2B4 V3 robotarchitektúra — egyszerű rétegcontract
 
+**Hatókör 2026-12-07-től:** a [robotalkotmány](ROBOT_ALKOTMANY.md) alárendelt
+V3 végrehajtási specifikációja. A dokumentum egészében a production/réteg/
+TickEngine-szabályok a V3 végrehajtón belül értendők; nem korlátozzák az önálló
+alrendszerek saját állapotát vagy közvetlen, V3-n kívüli adatútját.
+
 **Contract:** `R2B4_ARCH_LAYER_CONTRACT_V3`
 
 **Szerep:** normatív V3 architektúra-SSOT. Nem eseménynapló, roadmap, tuningjegyzet, fájlformátum-leírás vagy formális proof rendszer.
@@ -33,6 +38,9 @@ Source-first hibakeresésnél a tényleges viselkedést a source-ból kell megé
 * Azonos lezárt input + konfiguráció + szükséges induló state + kód azonos typed layer-outputot ad.
 * Replay eltérésnél a legelső eltérő tick, réteg és mező megnevezhető.
 * Egy fizikai szenzor több független szemantikai capabilityt szolgáltathat; egy ág hibája nem érvénytelenítheti automatikusan a többit.
+* L2 egyszeri mérési admissionje és friss legutóbbi MCU-state nézete külön
+  contract. Encoder-duplicate nem integrálható újra, de változatlan és még
+  friss állapotként L11 fogyaszthatja; stale/invalid/hiányzó nem ad engedélyt.
 * Nincs alternatív normál motorút, safety-bypass vagy tool-specifikus control authority.
 * Passzív observation/capture/telemetry consumer fogyasztói szerepében nem lehet production döntési input vagy control authority. Ugyanaz a GUI, agent vagy külső eszköz külön command kliensként kizárólag a canonical `CommandGateway` úton kérhet robotműveletet. Explicit lifecycle/health gate fail-safe STOP/SHUTDOWN-t kérhet, de pozitív actuation authorityt nem kaphat.
 

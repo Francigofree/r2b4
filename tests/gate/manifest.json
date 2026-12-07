@@ -59,6 +59,10 @@
     {
       "id": "tests/packs/core/test_robot_contract_config.py::test_live_config_preserves_robot_motion_feasibility",
       "contract": "Resolved live config keeps recovery, mission, operational and ingress envelopes physically consistent."
+    },
+    {
+      "id": "tests/packs/feature/test_pico_decentralized_feedback.py::test_cached_acquisition_never_renews_or_bypasses_admission",
+      "contract": "Fresh unchanged MCU state is independent of once-only integration; stale, changed, missing, failed or regressed evidence never authorizes actuation."
     }
   ]
 }

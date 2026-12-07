@@ -5,8 +5,9 @@
 - Source-first: érintett symbol → közvetlen hívó → production wiring → aktív
   config → célzott teszt. A [dokumentációs térkép](docs/README.md) segít odatalálni;
   test/mock/történeti jelentés nem bizonyít live bekötést.
-- A robotarchitektúra authorityja a [V3 rétegcontract](STRUKTURALIS_RETEGEK_V3.md),
-  az async/process elhelyezésé az [async contract](ASZINKRON_RUNTIME_CONTRACT_V3.md).
+- A robotarchitektúra authorityja a [robotalkotmány](ROBOT_ALKOTMANY.md).
+  A [V3 rétegcontract](STRUKTURALIS_RETEGEK_V3.md) és az
+  [async contract](ASZINKRON_RUNTIME_CONTRACT_V3.md) a V3 végrehajtó részletszabálya.
   Konkrét adaptert, algoritmust és konfigurációt a forrásból ellenőrizz.
 - Jelentősebb új robotikai funkció, driver vagy algoritmus előtt vizsgáld meg a meglévő, karbantartott megoldásokat és az adott hardver aktuális natív képességeit. Elsődleges, hivatalos és megbízható források alapján válassz újrafelhasználás, adaptáció és saját implementáció között. Ne vezess be szükségtelen függőséget.
 - A legkisebb teljes változtatást végezd. Stabil kódot ne refaktorálj mellékesen;

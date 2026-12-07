@@ -1,5 +1,9 @@
 # R2B4 V3 — Aszinkron runtime contract
 
+**Hatókör 2026-12-07-től:** a [robotalkotmány](ROBOT_ALKOTMANY.md) alárendelt
+V3 runtime-specifikációja. Az input closure a V3-ba belépés kizárólagos kapuja,
+nem az önálló alrendszerek közötti kommunikáció kötelező központja.
+
 **Contract:** `R2B4_ASYNC_RUNTIME_CONTRACT_V3`
 
 **Szerep:** a `STRUKTURALIS_RETEGEK_V3.md` rövid normatív kiegészítése a live runtime végrehajtási elhelyezéséhez. Nem új rétegrend, nem L0–L12 helyettesítő, nem IPC-framework és nem processz-topológia leírás.

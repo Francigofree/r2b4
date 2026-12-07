@@ -1,6 +1,7 @@
 """Independent acquisition, permission and finite command lifetime regressions."""
 from dataclasses import replace
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -121,3 +122,27 @@ def test_cli_ack_requires_real_current_pico_application():
             'mcu_feedback':{**status['mcu_feedback'], **patch}})
     assert not OperatorController._status_has_real_allow({**status,
         'wheel_servo':{**status['wheel_servo'], 'arm_zero':True}})
+
+
+def test_finite_cli_ack_wait_consumes_requested_interval(monkeypatch):
+    from v3 import interface_cli
+    now = [100.]
+    stopped = []
+    parameters = []
+    class Interface:
+        def read(self, resource):
+            return dict(runtime_running=True, capture_mode='full', capture_hz=50)
+        def execute(self, action, **kwargs):
+            parameters.append(kwargs)
+            now[0] += 1.5  # Includes command publication and delayed physical ACK.
+            return dict(lifecycle='ACTIVE')
+        def stop(self):
+            stopped.append(now[0])
+    monkeypatch.setattr(interface_cli, 'time', SimpleNamespace(
+        monotonic=lambda:now[0], sleep=lambda dt:now.__setitem__(0, now[0]+dt)))
+    result = interface_cli._run_timed_motion(Interface(),
+        SimpleNamespace(command='forward', seconds=3., speed=.08),
+        capture_mode='full', capture_hz=50, no_trigger=False)
+    assert result['status'] == 'FINISHED'
+    assert stopped == [103.]
+    assert parameters[0]['session_watchdog_s'] == 3.

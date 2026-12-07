@@ -6,6 +6,13 @@ Ez a lap a 2026-11-25-i source/config működését írja le; a korábbi fizikai
 mérések [külön történeti lapon](history/20261116_19_pwm_encoder_validation.md) vannak.
 A konkrét backend és gain nem architekturális előírás.
 
+**Aktuális kiegészítés, 2026-12-07:** a kiválasztott provider Pico 2 W.
+L11 [typed m/s célt](../v3/layers/l11_servo_control.py), L12 végső engedélyt
+ad; helyi FF/PI/PWM a Picón fut. Host final duty mezői ebben az ágban `None`;
+fizikai kimenetet az MCU `applied_sequence/output_applied_us` és output-ppm
+visszajelzése bizonyít. A lent leírt RP1 külön alternatív provider, nem az aktív
+konfiguráció. [P0 javítás és további terv](DECENTRALIZACIO.md).
+
 Fejlesztési irány: [Pico → LiDAR → AMR terv](PICO2W_HAJTAS_INTEGRACIOS_TERV.md),
 2026-11-29. Az alább leírt RP1-út az átállás előtti baseline; további
 RP1-fejlesztés nincs. A teljes kétkerék-szervó egy Pico 2 W-re kerül,
@@ -31,10 +38,9 @@ megoldani. A `startup_pwm` kalibrációs metadata, nem automatikus indulási boo
 Gyenge encoder velocity-fit és accepted edge-liveness külön tény;
 ebből nem következik automatikus PI-emelés vagy watchdog-lazítás.
 
-## Aktív RP1 output
+## Alternatív RP1 output
 
-A [motorconfig](../conf/vezerles.json) RP1, 8 kHz, brake PWM-et választ.
-A [hardverconfig](../conf/hardver.json) négy pinje 12/13/18/19; az
+RP1 választásakor 8 kHz, brake PWM és négy hostpin (12/13/18/19) használható; az
 [overlay](../deploy/r2b4-pwm-overlay.dts) a PWM0 négy csatornájához rendeli őket.
 A sink DT identityt és pinmuxot ellenőriz, ownership lockot tart, előre megnyitott
 duty FD-ket használ. STOP/close: normal polarity, enabled, zero duty.

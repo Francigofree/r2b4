@@ -12,6 +12,7 @@ le, nem friss live elfogadást. A konkrét plugin, algoritmus, tuning, processzs
 
 | Kérdés | Első olvasás | Következő source |
 | --- | --- | --- |
+| Merre tart a decentralizálás, mi az első fázis eredménye? | [Robotalkotmány](../ROBOT_ALKOTMANY.md), [fázisterv és P0 bizonyíték](DECENTRALIZACIO.md) | [Pico owner](../v3/adapters/pico_drive_process.py), [L11 servo](../v3/layers/l11_servo_control.py) |
 | Mi ez a robot? | [README](../README.hu.md) | [konfiguráció/hardver](CONFIGURATION.md) |
 | Hogyan fut az L0–L12? | [V3 runtime](V3_RUNTIME.md) | [resident belépő](../v3_process_runtime.py), [composition](../v3/composition/native_control.py) |
 | Mit jelentenek a réteghatárok? | [Rétegcontract](../STRUKTURALIS_RETEGEK_V3.md) | [typed contracts](../v3/contracts/) |
@@ -42,8 +43,9 @@ Markdownot is megtalálhatja: a lap eleji státuszt mindig együtt kell olvasni 
 
 ## Működés, szabály, bizonyíték, terv
 
-- **Meglévő normatív contract:** a két gyökérbeli V3 dokumentum. Ez a refaktor
-  nem hoz létre új authorityt vagy fejlesztési szabályrendszert.
+- **Egész-robot authority:** a [robotalkotmány](../ROBOT_ALKOTMANY.md).
+  A két gyökérbeli V3 contract az aktuális végrehajtó alárendelt részletszabálya;
+  nem az önálló alrendszerek általános futtatási modellje.
 - **Jelenlegi implementáció:** a fenti célzott lapok, forrás/config hivatkozásokkal.
 - **Bizonyítási korlát:** a mérés/replay/test scope-ja; összefoglaló a
   [validációs lapon](DEVELOPMENT.md). A beállított érték nem mért teljesítménygarancia.
