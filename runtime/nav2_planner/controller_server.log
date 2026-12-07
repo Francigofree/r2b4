@@ -27215,3 +27215,11 @@ terminate called without an active exception
 [WARN] [1796668720.899314813] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
 [INFO] [1796668739.918381660] [local_costmap.local_costmap]: Destroying
 [INFO] [1796668739.927270956] [controller_server]: Destroying
+[WARN] [1796669015.739583427] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796669015.739651094] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796669039.266020076] [local_costmap.local_costmap]: Destroying
+[INFO] [1796669039.276681510] [controller_server]: Destroying
+[WARN] [1796669291.472282093] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796669291.472329038] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796669313.810691244] [local_costmap.local_costmap]: Destroying
+[INFO] [1796669313.819404628] [controller_server]: Destroying

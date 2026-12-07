@@ -194,6 +194,7 @@ def _pico_process_main(config,identity,blob,encoder_settings,results,commands,
         pump=PicoFinalPump(owner,blob)
         revision=0
         encoder_config=None
+        published_observation=object()
         while not close_flag.value:
             now=time.monotonic_ns()
             pump.restrict(stop_generation.value)
@@ -217,8 +218,11 @@ def _pico_process_main(config,identity,blob,encoder_settings,results,commands,
                     h.boot_id,h.session_id,blob.revision,blob.crc32,len(blob.data),
                     h.left_step_pm,h.right_step_pm,struct.unpack_from('<d',blob.data,88)[0],
                     maximum_age_ns=config.maximum_feedback_age_ns,**encoder_settings)
-            if encoder_config is not None:
-                results.publish(('feedback',encoder_config,observation))
+            if encoder_config is not None and observation is not published_observation:
+                # Poll USB promptly, but publish each immutable measurement or
+                # loss only once. A busy nonblocking mailbox is retried.
+                if results.publish(('feedback',encoder_config,observation)):
+                    published_observation=observation
             time.sleep(config.poll_interval_s)
     except BaseException as error:
         error_message=f'{type(error).__name__}:{error}'

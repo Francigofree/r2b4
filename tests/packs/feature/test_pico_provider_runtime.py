@@ -220,6 +220,51 @@ class MemoryMotorFactory:
         return MemoryMotorTransport(self.library,self.blob,self.identity)
 
 
+class SparseFeedbackTransport(MemoryMotorTransport):
+    def read(self,size):
+        import time
+        now=time.monotonic_ns()//1000
+        self.lib.r2_control_fixture_step(0,0,now,True)
+        if now-getattr(self,'last_feedback_us',0)>=20_000:
+            self.sequence+=1
+            self.lib.r2_control_fixture_link_publish(self.sequence,now)
+            self.last_feedback_us=now
+        out=self.ctypes.create_string_buffer(64)
+        length=self.lib.r2_control_fixture_link_tx(out)
+        return out.raw[:length]
+
+
+class SparseFeedbackFactory(MemoryMotorFactory):
+    def __call__(self,config):
+        return SparseFeedbackTransport(self.library,self.blob,self.identity)
+
+
+def test_spawn_publishes_measurements_rather_than_each_usb_poll(motor_library):
+    import time
+    from v3.adapters.pico_drive_process import PicoDriveProcess
+    h,p,s,c=pico_documents()
+    c['drive']['poll_interval_s']=.0001
+    resolved=ConfigResolver.from_documents(h,p,s,c)
+    provider=resolved.runtime.composition.motor_output
+    inputs=resolved.runtime.sensor_inputs.inputs
+    blob=drive_config(resolved,revision=provider.config_revision,timing=provider.timing)
+    process=PicoDriveProcess(provider,inputs,blob,transport_factory=SparseFeedbackFactory(
+        str(motor_library),blob,encoder_identity(inputs)))
+    try:
+        first=process.latest_observation(time.monotonic_ns())
+        before=process._revision
+        time.sleep(.15)
+        last=process.latest_observation(time.monotonic_ns())
+        assert first is not None and last is not None
+        measurements=last.feedback.sequence-first.feedback.sequence
+        publications=process._revision-before
+        assert measurements>0
+        assert 0<publications<=measurements+2
+        assert not process.failed
+    finally:
+        process.close()
+
+
 def wait_for(predicate,timeout=2.):
     import time
     deadline=time.monotonic()+timeout

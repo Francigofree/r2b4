@@ -497,6 +497,7 @@ class NativeLidarPort:
         self._monotonic_ns = monotonic_ns
         self._sleep = sleep
         self._lock = threading.Lock()
+        self._raw_projection_lock = threading.Lock()
         self._running = False
         self._thread: threading.Thread | None = None
         self._process: Any | None = None
@@ -752,9 +753,21 @@ class NativeLidarPort:
                 return
             self._sleep(self._config.poll_interval_s)
 
-    def _poll_once(self) -> None:
+    def poll_raw_once(self) -> None:
+        """Project a cached physical scan without waiting for relative work.
+
+        Called only by the acquisition owner, outside the control interpreter.
+        The driver getter performs no device read. A concurrent projection is
+        never waited for; the previous snapshot keeps its original age.
+        """
         scan = self._driver.get_latest_scan()
-        if scan is not None and scan.revision > self._last_queued_scan_revision:
+        if scan is not None:
+            self._publish_raw_scan(scan)
+
+    def _publish_raw_scan(self, scan: RplidarScan) -> None:
+        if not self._raw_projection_lock.acquire(False):
+            return
+        try:
             with self._lock:
                 observed_revision = (
                     self._raw_snapshot.raw_scan_id
@@ -789,7 +802,15 @@ class NativeLidarPort:
                     summary=_freeze(summary),
                 )
                 with self._lock:
-                    self._raw_snapshot = snapshot
+                    if self._raw_snapshot is None or scan.revision > self._raw_snapshot.raw_scan_id:
+                        self._raw_snapshot = snapshot
+        finally:
+            self._raw_projection_lock.release()
+
+    def _poll_once(self) -> None:
+        scan = self._driver.get_latest_scan()
+        if scan is not None and scan.revision > self._last_queued_scan_revision:
+            self._publish_raw_scan(scan)
             if scan.time_source!='HOST_PACKET_RECEIPT' and (
                     scan.timestamp_uncertainty_ns is None
                     or (self._config.global_backend == "slam_toolbox"

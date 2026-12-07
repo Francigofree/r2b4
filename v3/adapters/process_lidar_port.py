@@ -30,6 +30,7 @@ from v3.navigation_map_capture import navigation_map_observation
 from .latest_lidar import MATCHER_CONFIDENCE_MODEL, MATCHER_CONTRACT_ID, MATCHER_TRANSPORT
 from .live_lidar import LidarRelativeMotionReading
 from .native_lidar_port import (
+    NativeLidarPort,
     NativeLidarPortConfig,
     NativeMatcherResult,
     NativeRawLidarSnapshot,
@@ -558,6 +559,7 @@ def _lidar_owner_process_main(
     deskew_model = "UNAVAILABLE"
 
     pending_geometry = None
+    pipeline_timing = {}
     geometry_maximum_age_ns = min(config.maximum_input_age_ns, config.maximum_result_age_ns)
 
     def derived_scan(raw):
@@ -708,7 +710,13 @@ def _lidar_owner_process_main(
             observation["deskew_odom_generation"] = compact[7].get("deskew_odom_generation")
             payload = ("navigation_map", observation)
         else:
-            payload = ("raw", _wire_raw(raw))
+            wire = _wire_raw(raw)
+            # Passive SDK evidence only; _wire_control_raw excludes this
+            # metadata. Stage clocks never change physical sample times.
+            if ("driver_metadata" in wire[7]
+                    and pipeline_timing.get("raw_scan_id")==raw.raw_scan_id):
+                wire[7]["driver_metadata"]["pipeline_timing"] = dict(pipeline_timing)
+            payload = ("raw", wire)
         raw_produced_count += 1
         raw_superseded_count = _put_raw_evidence(raw_queue, payload, raw_superseded_count)
     try:
@@ -755,6 +763,8 @@ def _lidar_owner_process_main(
         last_relative_revision = int(getattr(initial_relative, "source_sequence", 0) or 0)
         last_status_ns = time.monotonic_ns()
         while not stop_event.is_set():
+            if isinstance(port, NativeLidarPort):
+                port.poll_raw_once()
             raw = port.get_raw_scan_snapshot(after_revision=last_raw_revision)
             matcher = slam_result if slam_enabled else port.get_matcher_result()
             relative = port.get_relative_result()
@@ -765,6 +775,9 @@ def _lidar_owner_process_main(
             raw_changed = raw_revision != last_raw_revision
             geometry_changed = False
             if raw_changed and raw is not None:
+                pipeline_timing = {"raw_scan_id": raw.raw_scan_id,
+                    "scan_end_ns": raw.scan_end_monotonic_ns,
+                    "owner_observed_ns": now_ns}
                 if slam_enabled:
                     # Original directional safety is already reduced at the
                     # acquisition edge. Do not hold it behind SE2 deskew, ROS
@@ -780,7 +793,9 @@ def _lidar_owner_process_main(
                         maximum_points=control_maximum_points)
                     _put_latest(state_queue, ("state", immediate,
                         _wire_matcher(matcher), runtime_status(), _wire_relative(relative)))
+                    pipeline_timing["safety_submitted_ns"] = time.monotonic_ns()
                 geometry, geometry_pending = derived_scan(raw)
+                pipeline_timing["geometry_completed_ns"] = time.monotonic_ns()
                 pending_geometry = raw if geometry_pending else None
                 publish_slam_scan(geometry, now_ns)
                 control_raw = _wire_control_raw(

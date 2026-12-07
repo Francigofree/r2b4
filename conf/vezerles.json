@@ -518,7 +518,7 @@
         },
         {
           "device_id": "RPLIDAR_C1",
-          "period_ns": 20000000
+          "period_ns": 5000000
         },
         {
           "device_id": "CAMERA_FRONT",
