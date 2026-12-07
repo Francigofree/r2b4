@@ -150,5 +150,95 @@ nem írjuk át az új döntésekre.
 
 ## Validáció és fizikai eredmény
 
-A futtatások, artifactok, nyitott fizikai kapuk és az erőforrásmérés eredménye
-a munka lezárásakor ebben a szakaszban szerepel.
+**Állapot: a szoftveres javítások elkészültek, az első fázis fizikai elfogadása
+nyitott. Padlós navigációs próbára még nincs elegendő bizonyíték.**
+
+A célzott regresszió kiterjedt a friss/duplicate/stale/failed/missing/changed/
+regressed MCU-bemenetre, checkpoint/capture/replay-re, STOP–CLEAR–ARM és
+lease/epoch/config kapukra, a produkciós C motor-modellre külön szimulált
+planttel, CLI-ACK-ra, producerhalálra és az abszolút véges időkorlátra.
+A negatív esetekben a korábbi safety-korlátok megmaradtak. Firmware-flash,
+aktív konfigurációváltás és ROS EKF-átállás nem történt.
+
+Utolsó ellenőrzések:
+
+- `./r test`: 24 PASS a Pico-ACK időrendjének véglegesítése után.
+- `./r test release`: 34 PASS a végső forrásállapoton; napló:
+  [`release_final.log`](../tmp/decentralization_20261207/release_final.log).
+- IMU processzhiba, mérési idő és szenzorrecovery célzott pack: 55 PASS,
+  beleértve a valódi spawnolt, mintát nem adó és hirtelen kilépő owner
+  hibájának megkülönböztetését és teljes cleanupját, fizikai I2C nélkül.
+- Pico/P0 és operator célzott regresszió: 70 PASS az ACK-időrend javítása után;
+  korábban a Pico process/runtime/recovery/szimulátor/DIAG és perifériaizoláció
+  ellenőrzései is sikeresek voltak.
+- `git diff --check`: PASS; a replay eredményének külön checksum- és
+  trace-ellenőrzése: PASS.
+
+Az eredeti MCAP azonos raw bemenetével, rögzített L10 kimenetével és aktív
+konfigurációjával az új L2+L11 a 21 aktív `DUPLICATE`-eredetű
+`ACTUATION_REVOKED` esetet megszünteti. Példa: tick 422, eredeti encoderkor
+30,713 ms; az új kerékcélok 0,079940 / 0,080060 m/s. Ez célzott source-first
+ellenpróba, nem a teljes régi fizikai futás újrajátszott mozgásbizonyítéka.
+
+### Élő próbák, 2026-12-07
+
+1. Az első új runtime motormentes readiness-e 20 egymást követő mintában
+   megfelelő volt: friss encoder/IMU/LiDAR, nulla kimenet. A canonical
+   `./r f 3 0.08 --capture-mode full --capture-hz 50` parancs körülbelül
+   1,35 s után CLI-ACK hibával kilépett. Az egész MCAP-ban STOP maradt;
+   CLEAR/ARM/GOAL és tényleges nem nulla motoralkalmazás nem igazolható.
+   A producer logja üres; a korai CLI-kilépés konkrét oka nem bizonyított.
+   Az érintett várakozás most külön jelzi a producer/resident eltűnését és
+   az ACK-határidő lejártát.
+2. Külön felhasználói újraengedélyezés után a második próba már a motormentes
+   startupnál megállt: `BNO055 acquisition process failed during startup:
+   owner closed, silent or exited`. Mozgásparancsig nem jutott el.
+   Runtime log: `/tmp/r2b4-runtime.hwg7ph66.log`.
+   Az általános üzenetből timeout, processzhalál és hardverhiba nem
+   különböztethető meg. A startup-hibajelzés most az eredeti gyermekhiba
+   megtartása mellett külön timeout/exit okot, pid/exitcode/ready/failed és
+   mintaszámot ad, a határidő vagy readiness feltételeinek módosítása nélkül.
+
+Mindkét futás után leállítás történt. Új élő indítás nem történt automatikusan.
+Az állapot elfogadása helyett a következő lépés újonnan engedélyezett,
+motormentes IMU-startup diagnosztika; a hiba oka alapján következhet javítás.
+Sikeres readiness után is új, engedélyezett bakos mozgás kell a 3 s / 0,08 m/s,
+folytonosság és megállás fizikai elfogadásához.
+
+### MCAP és replay
+
+Az első új futás eredeti mérési forrása:
+[`v3_20261207_190032_4931_capture.mcap`](../runtime/captures/v3_20261207_190032_4931_capture.mcap),
+183 707 477 byte; SHA256
+`be7274d9cb85478fb3f207a551b09256905e54a067d3ec9864c76bbea6619ccf`.
+5044 tick, mind STOP; encoderhiány 0; 249 duplicate mindegyike rendelkezik
+eredeti időbélyegű, minősített MCU-state-tel. MCU nem nulla kimeneti minták
+száma 0, encoder-count változás 0 / 0. Ez a mérés folytonosságát STOP alatt
+igazolja; a mozgás alatti STOP–CLEAR–ARM ciklust még nem.
+
+A natív replay mind az 5044 ticken `MATCH`, hat egymástól független
+checkpoint-ablakban, ismételt trace-egyezéssel. A hat ablak közötti folytonos
+állapotlánc nincs összehasonlítva (`continuous_state_comparison=false`).
+Eredmény és checksum-ellenőrzés:
+[`live_replay.json`](../tmp/decentralization_20261207/live_replay.json).
+A további helyi evidence a
+[`tmp/decentralization_20261207/`](../tmp/decentralization_20261207/) könyvtárban
+van: readiness- és próbanaplók, tömörített mezőszintű összesítés, eredeti
+capture-referenciák és a második startup hibája. Az MCAP marad a mérési forrás.
+
+### Erőforrás és timing: kiinduló mérés, nem A/B eredmény
+
+| Mérőszám | Eredeti futás | Új STOP-futás |
+| --- | ---: | ---: |
+| Host CPU minták átlaga | 42,42% (26 minta) | 52,40% (105 minta) |
+| Control p99 / maximum | 6,2 / 11,14 ms | 5,1 / 23,49 ms |
+| Tickperiódus p99 / maximum | 25,6 / 39,61 ms | 24,3 / 59,37 ms |
+| 40 ms feletti periódusok | 0 | 5 |
+| Control work > 20 ms | 0 | 1 |
+
+A futások hossza, mozgásállapota és háttérterhelése különbözik. Ezekből
+hatékonyságjavulás vagy -romlás nem tulajdonítható a refaktornak. Az új capture
+után az L2 fölösleges második Observation-konstrukcióját megszüntettük; ennek
+élő hatása még nincs mérve. A timingcsúcsok oka és a mozgás alatti időzítés
+elfogadása nyitott. Következő elfogadáshoz azonos konfigurációjú/aktív
+képességű mérés, CPU/RSS és motoralkalmazás/STOP időbizonyíték szükséges.

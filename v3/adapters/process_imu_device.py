@@ -182,7 +182,17 @@ class ProcessBno055Device:
             if self._supervisor_stop.wait(.005):
                 raise RuntimeError("BNO055 acquisition stopped during startup")
         if not state.ready.value or state.failed.value or not state.process.is_alive():
-            raise RuntimeError("BNO055 acquisition process failed during startup:" + self._error_detail(state))
+            detail = self._error_detail(state)
+            if not state.failed.value:
+                # Read-only diagnostics before __init__ closes the owner. These
+                # scalars are not atomic and never participate in readiness.
+                alive = state.process.is_alive()
+                cause = "READY_TIMEOUT" if alive else "OWNER_EXITED"
+                detail = (f"{cause};pid={state.process.pid};exitcode={state.process.exitcode}"
+                          f";alive={alive};ready={bool(state.ready.value)}"
+                          f";failed={bool(state.failed.value)};samples={int(state.sequence.value)}"
+                          f";ready_timeout_s={self._process_config.ready_timeout_s}")
+            raise RuntimeError("BNO055 acquisition process failed during startup:" + detail)
 
     def _stop_owner(self) -> None:
         state = self._state

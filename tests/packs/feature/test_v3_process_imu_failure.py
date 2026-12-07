@@ -2,8 +2,10 @@
 
 import errno
 import multiprocessing
+import os
 import re
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -163,6 +165,14 @@ def _open_unavailable_bus(bus_number):
     raise OSError(errno.EIO, "injected startup bus unavailable")
 
 
+def _open_exiting_bus(bus_number):
+    os._exit(17)
+
+
+def _open_silent_bus(bus_number):
+    time.sleep(30)
+
+
 def test_spawned_owner_failure_rejects_cached_sample_and_retains_original_errno():
     device = process_imu.ProcessBno055Device(
         NativeBno055DeviceConfig(), open_bus=_open_failing_register_bus,
@@ -190,6 +200,33 @@ def test_spawned_startup_failure_preserves_original_errno():
             NativeBno055DeviceConfig(), open_bus=_open_unavailable_bus,
             process_config=_process_config(),
         )
+
+
+@pytest.mark.parametrize("open_bus, expected", (
+    (_open_exiting_bus, "OWNER_EXITED;pid="),
+    (_open_silent_bus, "READY_TIMEOUT;pid="),
+))
+def test_silent_startup_reports_pre_cleanup_owner_state_and_stops(monkeypatch, open_bus, expected):
+    states = []
+    original = process_imu.ProcessBno055Device._start_owner
+
+    def remember_owner(device):
+        original(device)
+        states.append(device._state)
+
+    monkeypatch.setattr(process_imu.ProcessBno055Device, "_start_owner", remember_owner)
+    with pytest.raises(RuntimeError, match=expected) as failure:
+        process_imu.ProcessBno055Device(
+            NativeBno055DeviceConfig(), open_bus=open_bus,
+            process_config=replace(_process_config(), stop_timeout_s=.05),
+        )
+
+    detail = str(failure.value)
+    assert ";ready=False;failed=False;samples=0;ready_timeout_s=3.0" in detail
+    assert (";exitcode=17;alive=False" if open_bus is _open_exiting_bus
+            else ";exitcode=None;alive=True") in detail
+    assert len(states) == 1  # No restart or new readiness allowance.
+    assert not states[0].process.is_alive()
 
 
 def test_native_source_failure_keeps_specific_health_reason_and_no_positive_sample():
