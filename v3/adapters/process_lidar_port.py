@@ -765,6 +765,21 @@ def _lidar_owner_process_main(
             raw_changed = raw_revision != last_raw_revision
             geometry_changed = False
             if raw_changed and raw is not None:
+                if slam_enabled:
+                    # Original directional safety is already reduced at the
+                    # acquisition edge. Do not hold it behind SE2 deskew, ROS
+                    # publication or raw capture serialization. The existing
+                    # pending->ready projection later supplies local geometry
+                    # under this same physical scan identity and time.
+                    from dataclasses import replace
+                    safety_only = replace(raw, raw_scan=(), summary=MappingProxyType({
+                        **raw.summary, "local_geometry_pending": True}))
+                    immediate = _wire_control_raw(safety_only,
+                        minimum_range_m=control_minimum_range_m,
+                        maximum_range_m=control_maximum_range_m,
+                        maximum_points=control_maximum_points)
+                    _put_latest(state_queue, ("state", immediate,
+                        _wire_matcher(matcher), runtime_status(), _wire_relative(relative)))
                 geometry, geometry_pending = derived_scan(raw)
                 pending_geometry = raw if geometry_pending else None
                 publish_slam_scan(geometry, now_ns)

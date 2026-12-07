@@ -231,6 +231,65 @@ def test_production_common_geometry_reaches_local_and_ros_once_preserving_raw_sa
             assert compact.summary["rotation_deskew"] == "ODOMETRY_BRACKET_TIMEOUT"
 
 
+def test_new_scan_safety_is_visible_before_any_deskew_work(monkeypatch):
+    import v3.adapters.process_lidar_port as owner
+    config, _, raw = _raw(_wall_scan())
+    stop = threading.Event()
+    history = _shared_history()
+    for pose in _history():
+        history.publish(pose)
+
+    class Port:
+        calls = 0
+        def get_raw_scan_snapshot(self, *, after_revision=None):
+            self.calls += 1
+            if self.calls == 1:
+                return None
+            stop.set()
+            return raw
+        def get_matcher_result(self): return None
+        def get_relative_result(self): return None
+        def get_runtime_status(self):
+            return dict(running=True, health="OK", driver_connected=True, matcher_process_alive=True)
+        def stop(self): pass
+
+    class Sender:
+        sent_packets, dropped_packets = 0, 0
+        def __init__(self, *args, **kwargs): pass
+        def publish_scan(self, snapshot, **kwargs): return True
+        def receive(self): return ()
+        def close(self): pass
+
+    output, evidence = queue.Queue(8), queue.Queue(8)
+    visible_before_compute = []
+
+    def deskew(*args, **kwargs):
+        assert output.get_nowait()[1] is None  # Initial, empty startup state.
+        early = _unwire_raw(output.get_nowait()[1])
+        assert early.raw_scan_id == raw.raw_scan_id
+        assert early.measurement_monotonic_ns == raw.measurement_monotonic_ns
+        assert early.summary["lidar_safety_evidence"] == raw.summary["lidar_safety_evidence"]
+        assert early.raw_scan == () and early.summary["local_geometry_pending"] is True
+        visible_before_compute.append(early)
+        return se2_deskew_points(*args, **kwargs)
+
+    monkeypatch.setattr(owner, "_SharedPoseHistory", lambda *args: history)
+    monkeypatch.setattr(owner, "SlamToolboxSender", Sender)
+    monkeypatch.setattr(owner, "se2_deskew_points", deskew)
+    monkeypatch.setattr(owner, "open_native_lidar_port", lambda *args, **kwargs: Port())
+    monkeypatch.setattr(owner.time, "monotonic_ns", lambda: END+60_000_000)
+    owner._lidar_owner_process_main(config, None, None, None, None, output, evidence,
+        threading.Event(), stop, None, None, False, .05, 12., 96,
+        resolved_config().edges.lidar_process, slam_session_id=11)
+
+    assert len(visible_before_compute) == 1
+    complete = _unwire_raw(output.get_nowait()[1])
+    assert complete.raw_scan_id == raw.raw_scan_id
+    assert complete.summary["local_geometry_pending"] is False
+    assert _errors(complete.raw_scan)[-1] < .00004
+    assert _unwire_raw(evidence.get_nowait()[1]) == raw
+
+
 def test_relative_matcher_uses_measurement_time_and_keeps_translation_independent():
     points = _wall_scan("straight")
     config, scan, _ = _raw(points)

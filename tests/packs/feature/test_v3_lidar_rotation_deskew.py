@@ -180,6 +180,10 @@ def test_production_process_publishes_safety_before_bracket_then_completes_or_ex
         threading.Event(), stop, None, None, False, .08, 6., 96,
         resolved.edges.lidar_process, capture_map_hz=5, slam_session_id=11)
     initial, ready = output.get_nowait(), output.get_nowait()
+    # A superseding physical scan can publish safety before geometry. Consume
+    # the final latest state rather than assuming one publication per scan.
+    while not output.empty():
+        ready = output.get_nowait()
     # The bracket is still absent on a retry after the former 40 ms deadline.
     # Becoming ready on the *first* attempt after 40 ms would miss that bug.
     assert END+60_000_000 in History.attempted_at
