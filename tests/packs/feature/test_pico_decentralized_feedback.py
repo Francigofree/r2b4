@@ -106,7 +106,7 @@ def test_heartbeat_expiry_cannot_outlive_absolute_session_even_if_stop_producer_
 def test_cli_ack_requires_real_current_pico_application():
     src, cache = source()
     cache[0] = replace(cache[0], feedback=replace(cache[0].feedback,
-        state=2, applied_sequence=7, output_applied_us=999_000,
+        state=2, applied_sequence=7, output_applied_us=1_000_050,
         left_output_ppm=100_000, right_output_ppm=100_000))
     m = read(src).samples[0].mcu_wheel
     status = dict(state='RUNNING', safety_decision='ALLOW', enabled=True,
@@ -117,6 +117,7 @@ def test_cli_ack_requires_real_current_pico_application():
     assert OperatorController._status_has_real_allow(status)
     for patch in ({'state':1}, {'applied_sequence':0}, {'config_confirmed':False},
                   {'arm_epoch':m.arm_epoch+1}, {'earliest_capture_ns':1},
+                  {'output_applied_us':m.capture_us+100_000},
                   {'left_output_ppm':0,'right_output_ppm':0}):
         assert not OperatorController._status_has_real_allow({**status,
             'mcu_feedback':{**status['mcu_feedback'], **patch}})

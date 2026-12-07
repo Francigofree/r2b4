@@ -171,9 +171,10 @@ class InputAdmission:
             elif previous_sequence is not None and sample.sequence < previous_sequence:
                 reason = RejectionReason.OUT_OF_ORDER
 
-            observation = Observation(sample.kind, sample.device_id, sample.sequence,
-                sample.captured_monotonic_ns, sample.values, sample.mcu_wheel, sample.lidar_safety)
+            observation = None
             if sample.mcu_wheel is not None:
+                observation = Observation(sample.kind, sample.device_id, sample.sequence,
+                    sample.captured_monotonic_ns, sample.values, sample.mcu_wheel, sample.lidar_safety)
                 previous = self._mcu_samples.get(key)
                 if reason is RejectionReason.DUPLICATE and observation != previous:
                     reason = RejectionReason.UNTRUSTED
@@ -214,7 +215,7 @@ class InputAdmission:
                     rejection_keys.add(rejection_key)
                 continue
             accepted.append(
-                Observation(
+                observation if observation is not None else Observation(
                     kind=sample.kind,
                     source_device_id=sample.device_id,
                     source_sequence=sample.sequence,

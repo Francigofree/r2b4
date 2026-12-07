@@ -1,7 +1,8 @@
-"""Motor-disabled CONFIG/control session and bounded stream owner.
+"""Shared CONFIG/control session and bounded stream owner.
 
-The exact CONTROL_MODEL capability is required. This adapter cannot connect a
-motor-enabled firmware and is not a production V3 command ingress/provider.
+The base session requires the exact motor-disabled CONTROL_MODEL capability;
+the production PicoMotorSession supplies its separate motor-enabled profile.
+This protocol owner is not a production command ingress.
 The caller supplies original decision/deadline times; no automatic ARM, retry,
 reconnect, fault clearing, device discovery or opening occurs here.
 """

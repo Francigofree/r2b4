@@ -1420,9 +1420,11 @@ class OperatorController:
             if time.monotonic() >= deadline:
                 break
             if not self._pid_matches(pid, ("v3.control_cli",)):
+                self._emit('error', f'{label}: command producer unavailable before acknowledgement (PID {pid})')
                 self._failure_report(label, last)
                 return False
             if self._runtime_pid() is None:
+                self._emit('error', f'{label}: resident process unavailable before acknowledgement')
                 self._failure_report(label, last)
                 return False
             last = self.live_runtime_status()
@@ -1485,6 +1487,7 @@ class OperatorController:
                 if allowed:
                     return True
             self._transition_sleep(0.05)
+        self._emit('error', f'{label}: acknowledgement deadline expired')
         self._failure_report(label, last)
         return False
 
@@ -1827,7 +1830,11 @@ class OperatorController:
                     or type(feedback.get('applied_sequence')) is not int or feedback['applied_sequence'] <= 0
                     or type(feedback.get('output_applied_us')) is not int
                     or type(feedback.get('capture_us')) is not int
-                    or not 0 < feedback['output_applied_us'] <= feedback['capture_us']):
+                    or feedback['output_applied_us'] <= 0
+                    # Encoder acquisition precedes the same-cycle motor write.
+                    # Application may follow capture_us; it may not be in the
+                    # future even under the earliest qualified clock bound.
+                    or captured+(feedback['output_applied_us']-feedback['capture_us'])*1000 > receipt):
                 return False
             outputs = [feedback.get('left_output_ppm'), feedback.get('right_output_ppm')]
             return (all(type(v) is int and abs(v) <= 1_000_000 for v in outputs)
