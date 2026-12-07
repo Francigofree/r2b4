@@ -863,6 +863,11 @@ def main(argv: list[str] | None = None) -> int:
         return report.status or 1
         return report.status
     except Exception as exc:
+        causes = []
+        cause = exc.__cause__
+        while cause is not None and len(causes) < 4:
+            causes.append(f"{type(cause).__name__}:{cause}"[:256])
+            cause = cause.__cause__
         print(
             json.dumps(
                 {
@@ -870,6 +875,7 @@ def main(argv: list[str] | None = None) -> int:
                     "status": "ERROR",
                     "error_type": type(exc).__name__,
                     "error": str(exc),
+                    "error_causes": causes,
                 },
                 sort_keys=True,
             )

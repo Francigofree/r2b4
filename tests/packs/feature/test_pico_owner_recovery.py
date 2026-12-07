@@ -205,6 +205,65 @@ def test_stop_generation_revokes_each_pending_zero_permit_recovery_stage(motor_l
         pump.owner.close()
 
 
+@pytest.mark.parametrize('arm', (False, True))
+def test_own_acknowledged_stop_discards_retired_host_permit_without_rearming(motor_library,config,arm):
+    pair=MotorPair(motor_library,config)
+    pump,stream=restart_pump(pair)
+    session=pair.session
+    pump.submit(final(pair.now,session.latest(pair.now).feedback),0)
+    advance_until(pair,pump,lambda:session.state==1 and session.pending is None)
+    pump.submit(final(pair.now,session.latest(pair.now).feedback,arm=False),0)
+    advance_until(pair,pump,lambda:session.state==2 and pair.lib.r2_control_fixture_applied(0)>0)
+    old_feedback=session.latest(pair.now).feedback
+    pump.restrict(1)
+    advance_until(pair,pump,lambda:session.state==3 and session.pending is None)
+    assert session.epoch==old_feedback.arm_epoch+1
+    operations=len(sent(stream))
+    try:
+        # L12 may recover from a one-tick safety STOP before the host receives
+        # the STOP ACK's new epoch. Neither old GOAL nor old zero permit is work.
+        for _ in range(3):
+            pump.submit(final(pair.now,old_feedback,arm=arm),1)
+            advance_until(pair,pump,lambda:pump._command is None)
+            assert session.state==3 and session.device_fault==1
+            assert_zero(pair)
+        assert all(frame.kind in (Kind.HELLO,Kind.TIME_SYNC) for frame in sent(stream)[operations:])
+        # Fresh L12 zero authority must still take the full normal recovery.
+        pump.submit(final(pair.now,session.latest(pair.now).feedback),1)
+        advance_until(pair,pump,lambda:session.state==1 and session.pending is None)
+        assert_zero(pair)
+        assert [f.kind for f in sent(stream)[operations:] if f.kind not in (Kind.HELLO,Kind.TIME_SYNC)] == [
+            Kind.CLEAR_STOP,Kind.CONFIG,Kind.ARM_ZERO]
+    finally:
+        pump.owner.close()
+
+
+@pytest.mark.parametrize('changed,delta', (
+    ('boot_id',1), ('session_id',1), ('config_revision',1), ('config_crc32',1),
+    ('arm_epoch',-1), ('arm_epoch',2),
+))
+def test_own_stop_never_hides_unrelated_permission_mismatch(motor_library,config,changed,delta):
+    pair=MotorPair(motor_library,config)
+    pump,stream=restart_pump(pair)
+    session=pair.session
+    pump.submit(final(pair.now,session.latest(pair.now).feedback),0)
+    advance_until(pair,pump,lambda:session.state==1 and session.pending is None)
+    old_feedback=session.latest(pair.now).feedback
+    pump.restrict(1)
+    advance_until(pair,pump,lambda:session.state==3 and session.pending is None)
+    operations=len(sent(stream))
+    old=permit(old_feedback)
+    permission=replace(old,**{changed:getattr(old,changed)+delta})
+    pump.submit(final(pair.now,old_feedback,permission=permission),1)
+    try:
+        with pytest.raises(ProtocolFault,match='generation changed|identity/configuration changed'):
+            advance_until(pair,pump,lambda:pump._command is None)
+        assert_zero(pair)
+        assert all(f.kind not in (Kind.CLEAR_STOP,Kind.ARM_ZERO,Kind.GOAL) for f in sent(stream)[operations:])
+    finally:
+        pump.owner.close()
+
+
 def test_terminal_session_fault_still_delivers_stop_before_transport_close(motor_library,config):
     pair = MotorPair(motor_library,config)
     pump, stream = restart_pump(pair)

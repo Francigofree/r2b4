@@ -15,7 +15,7 @@ import time
 
 from v3.contracts import FinalActuation
 from v3.pico_config import PicoDriveConfig, encoder_identity
-from .pico_drive import FdTransport, MappingUnavailable, ProtocolFault
+from .pico_drive import FdTransport, Kind, MappingUnavailable, ProtocolFault
 from .pico_drive_config import DriveConfigBlob
 from .pico_drive_control import PicoControlOwner, PicoControlSession
 from .pico_encoder import PicoEncoderConfig, PicoEncoderSource
@@ -47,6 +47,15 @@ class PicoFinalPump:
         self._configured_once=False
         self._last_issue=-1
         self._clear_from=None
+        self._stop_from_epoch=None
+        self._retired_stop_epoch=None
+
+    def _request_stop(self):
+        session=self.owner.session
+        if session.state != 3 and self._stop_from_epoch is None:
+            self._stop_from_epoch=session.epoch
+            self._retired_stop_epoch=None
+        self.owner.request_stop()
 
     def submit(self, command: FinalActuation, stop_generation: int):
         if not isinstance(command,FinalActuation):
@@ -74,10 +83,19 @@ class PicoFinalPump:
     def poll(self, now_ns):
         s=self.owner.session
         if self._stop_pending and s.hello is not None:
-            self.owner.request_stop()
+            self._request_stop()
             self._stop_pending=False
         observation=self.owner.poll()
         now_ns=self.owner.clock()
+        if (self._stop_from_epoch is not None and s.last_ack is not None
+                and s.last_ack.request_kind==Kind.STOP and s.state==3
+                and s.last_ack.arm_epoch==s.epoch==self._stop_from_epoch+1
+                and s.device_fault==1):
+            # Only our validated STOP ACK explains this retired epoch. A host
+            # tick may still close against the pre-STOP feedback. Its old work
+            # is discarded, never retagged or used to initiate CLEAR/ARM.
+            self._retired_stop_epoch=self._stop_from_epoch
+            self._stop_from_epoch=None
         if not s.hello or s.pending or s.pending_sync or s.pending_hello:
             return observation
         if (not self._configured_once and observation is not None and s.state==3
@@ -99,7 +117,7 @@ class PicoFinalPump:
         target=command.wheel_servo
         if now_ns >= target.valid_until_ns:
             self._command=None
-            self.owner.request_stop()
+            self._request_stop()
             return observation
         # The returned sensor stream survives STOP/CLEAR ACK gaps. Only the
         # separate permission-qualified view may progress a motor transaction.
@@ -117,7 +135,12 @@ class PicoFinalPump:
             if target.arm_zero and self._clear_from==permit.arm_epoch:
                 expected_epoch+=1
             if expected_epoch != s.epoch:
+                if (permit.arm_epoch==self._retired_stop_epoch
+                        and s.epoch==permit.arm_epoch+1 and s.state==3 and s.device_fault==1):
+                    self._command=None
+                    return observation
                 raise ProtocolFault('final MCU permission generation changed')
+            self._retired_stop_epoch=None
         if target.arm_zero:
             if s.state==3:
                 if s.device_fault != 1:

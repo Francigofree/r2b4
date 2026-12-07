@@ -131,7 +131,10 @@ hiányzó wheel sample. Nem nulla szervócél első/utolsó tickje 406/711, köz
   health-STOP-ot generált, ami újabb engedélyezést szakított félbe. A külön
   `latest_measurement()` csak mérési érvényességhez és eredeti időhöz kötött.
   Motortranzakcióhoz a pump továbbra is a szigorú `latest()` kaput és az eredeti
-  L12 permit/epoch/config/lease-t kéri.
+  L12 permit/epoch/config/lease-t kéri. A saját STOP pontos ACK-ja által
+  visszavont előző epochból késve érkező host-munka STOP alatt eldobódik;
+  epochátírás, implicit CLEAR/ARM vagy sikeres alkalmazás-visszaigazolás nincs.
+  Ismeretlen epoch, boot/session/config eltérés továbbra is terminális hiba.
 - **P0.3:** a CLI csak `left_output/right_output != 0` értéket fogadott el,
   typed Pico servo esetén mindkettő `None`. Status most servo célt és eredeti
   MCU-visszajelzést publikál. ACK: saját mission, ALLOW, nem ARM-zero cél,
@@ -171,6 +174,11 @@ Utolsó ellenőrzések:
 - Pico/P0 és operator célzott regresszió: 70 PASS az ACK-időrend javítása után;
   korábban a Pico process/runtime/recovery/szimulátor/DIAG és perifériaizoláció
   ellenőrzései is sikeresek voltak.
+- A saját STOP-ACK utáni, későn érkező régi host-permit reprodukciója javítás
+  előtt mindkét változatban `ProtocolFault`; javítás után a teljes release és
+  a Pico owner/runtime/P0 pack együttesen 71 PASS. Az eldobás mellett az új
+  zero-permit teljes CLEAR/CONFIG/ARM útja és hat idegen/ismeretlen identity/
+  epoch/config negatív eset is ellenőrzött.
 - `git diff --check`: PASS; a replay eredményének külön checksum- és
   trace-ellenőrzése: PASS.
 
@@ -199,11 +207,35 @@ ellenpróba, nem a teljes régi fizikai futás újrajátszott mozgásbizonyíté
    megtartása mellett külön timeout/exit okot, pid/exitcode/ready/failed és
    mintaszámot ad, a határidő vagy readiness feltételeinek módosítása nélkül.
 
-Mindkét futás után leállítás történt. Új élő indítás nem történt automatikusan.
-Az állapot elfogadása helyett a következő lépés újonnan engedélyezett,
-motormentes IMU-startup diagnosztika; a hiba oka alapján következhet javítás.
-Sikeres readiness után is új, engedélyezett bakos mozgás kell a 3 s / 0,08 m/s,
-folytonosság és megállás fizikai elfogadásához.
+Ezt követően a felhasználó újraindította az IMU-t, és kifejezetten
+engedélyezte a többszöri próbát. A következő motormentes futásban az IMU és
+a V3 readiness megfelelő lett, de a Nav2 lifecycle 25 s után timeoutolt.
+A canonical startup leállította a runtime-ot. Az ismételt motormentes futás
+Nav2-vel együtt sikeres volt: 99 readiness-minta, friss kritikus szenzorok,
+nulla MCU-output, szabályos leállítás. A Nav2-timeout konkrét oka nyitott;
+timeout-emelés vagy safety-lazítás nem történt.
+
+A két következő mozgáspróba CLI-je már Pico-visszajelzés alapján `motor:
+ALLOW confirmed` állapotot adott. Mindkét kerék countja és utolsó encoderéle
+végig nulla maradt. Az elsőben egy LiDAR-stale STOP után megszűnt a Pico-owner;
+az akkori log a belső okot nem őrizte meg. Az ennek megfelelő saját STOP → régi
+host-permit átmenet a C modellen terminális hibát reprodukált, ez külön javult.
+A runtime terminális logja most a korlátos eredeti exception-cause láncot is
+megőrzi.
+
+A második mozgáspróba pontos oka már bizonyított:
+`control ACK rejected or invalid (result=2, kind=8, state=3, fault=5)`;
+`fault=5` a produkciós firmware-ben `R2_MISSING_EDGE`. Nyolc nem nulla
+output-minta 0,140 s mintatartományban, count 0 / 0, utolsó él 0 / 0.
+A gyermek cleanup STOP-jának visszaigazolása igaz. A felhasználó megerősítette,
+hogy a kerekek álltak, majd újracsatlakoztatta a motortápot. A következő
+motormentes startup helyesen elutasította a még reteszelt 5-ös MCU-faultot.
+Ezután a felhasználó a Picót is újraindította; a folytató próba külön artifactba
+kerül. A motorengedély és a hiányzó encoderél védelme végig változatlan.
+
+Ezek a köztes futások nem fizikai mozgás-elfogadások. Az eredménylap az
+eredeti és a sikertelen futásokat is megőrzi; a folytatáshoz adott felhasználói
+engedély nem alakítja azokat sikeres tesztté.
 
 ### MCAP és replay
 
