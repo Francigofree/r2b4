@@ -58,6 +58,13 @@ elfogadás határát; a történeti evidence önmagában nem teljesíti az új k
 
 ## Live és történeti evidence
 
+A 2026-12-07-i [decentralizálási első fázis](DECENTRALIZACIO.md#validáció-és-fizikai-eredmény)
+Pico/encoder/CLI/időkorlát javításait a normál és release kapu, célzott packok,
+motormentes readiness, 50 Hz MCAP és natív replay ellenőrizte. Az utolsó
+előremeneti bakos próbán nem volt köztes safety-STOP vagy nulla motoroutput;
+a felhasználó nem látott megakadást. Ez nem padlós navigációs elfogadás;
+a részletes mérés, sebességtartási és fizikai korlátok a fázislapon vannak.
+
 ### Automatizált és explicit integrációs ellenőrzés
 
 A [Robot contract workflow](../.github/workflows/robot-contract.yml) hardvermentes

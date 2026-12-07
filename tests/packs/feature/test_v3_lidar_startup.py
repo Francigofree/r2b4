@@ -42,7 +42,9 @@ class _Context:
 
 def _config():
     config = resolved_config().lidar
-    return replace(config, driver=replace(config.driver, port="/dev/test-lidar"),
+    return replace(config, driver=replace(config.driver, port="/dev/test-lidar",
+                   provider="python_standard", sdk_library_path=None,
+                   sdk_timestamp_uncertainty_ns=None),
                    process_ready_timeout_s=.001)
 
 

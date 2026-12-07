@@ -44,7 +44,7 @@ létezik, az aktív Pico-út nem használja.
 | L11 | `WheelServoController` a Pico-ágban | Cél/lease/feedback validáció; nincs host encoder-estimator, FF, PI vagy PWM |
 | L12 | `FinalSafetyGate.finalize` | Egyetlen végső V3 pozitív mozgásengedélyező; health/LiDAR/latch/STOP megmarad |
 | Pico | `PicoControlOwner`, `PicoFinalPump`, `PicoDriveProcess` | Folyamatos mérés külön a permission-qualified sessiontől; restrictive STOP generációt von vissza |
-| Perifériák | `process_imu_port`, `process_lidar_port`, `vision_owner` | Meglévő külön ownerek; kamera demand-driven, stabil driverek megmaradnak |
+| Perifériák | `process_imu_port`, `process_lidar_port`, `vision_owner` | Nyers LiDAR-safety a relatív lokalizációtól független cache-projekció; kamera demand-driven, stabil driverek megmaradnak |
 | SDK / skills | `AsyncRobotSDK`, `robot_runtime`, `skill_worker` | Meglévő async képesség/megfigyelés/megszakítás; motor csak canonical gateway |
 | CLI / evidence | `interface_cli`, `operator_controller`, `resident_status`, capture/replay/DIAG | Typed servo/apply ACK és abszolút időkorlát; m/s és legacy duty külön jelentés |
 
@@ -153,21 +153,24 @@ nem írjuk át az új döntésekre.
 
 ## Validáció és fizikai eredmény
 
-**Állapot: a szoftveres javítások elkészültek, az első fázis fizikai elfogadása
-nyitott. Padlós navigációs próbára még nincs elegendő bizonyíték.**
+**Állapot: a négy P0 szoftveres javítása és a megakadás nélküli előremeneti
+bakos próba igazolt. A teljes hajtás- és padlós navigációs elfogadás nyitott.**
 
 A célzott regresszió kiterjedt a friss/duplicate/stale/failed/missing/changed/
 regressed MCU-bemenetre, checkpoint/capture/replay-re, STOP–CLEAR–ARM és
 lease/epoch/config kapukra, a produkciós C motor-modellre külön szimulált
 planttel, CLI-ACK-ra, producerhalálra és az abszolút véges időkorlátra.
-A negatív esetekben a korábbi safety-korlátok megmaradtak. Firmware-flash,
-aktív konfigurációváltás és ROS EKF-átállás nem történt.
+A negatív esetekben a korábbi safety-korlátok megmaradtak. A LiDAR cached
+snapshot L0-forrásperiódusa 20 ms-ról 5 ms-ra változott; ez nem a fizikai
+szenzorfrekvencia vagy a safety-frissességi határ módosítása. Firmware-flash,
+motorconfig-váltás és ROS EKF-átállás nem történt.
 
 Utolsó ellenőrzések:
 
-- `./r test`: 24 PASS a Pico-ACK időrendjének véglegesítése után.
+- `./r test`: 24 PASS a végső nyers-LiDAR útvonalon; napló:
+  [`gate_direct_raw.log`](../tmp/decentralization_20261207/gate_direct_raw.log).
 - `./r test release`: 34 PASS a végső forrásállapoton; napló:
-  [`release_final.log`](../tmp/decentralization_20261207/release_final.log).
+  [`release_direct_raw_final.log`](../tmp/decentralization_20261207/release_direct_raw_final.log).
 - IMU processzhiba, mérési idő és szenzorrecovery célzott pack: 55 PASS,
   beleértve a valódi spawnolt, mintát nem adó és hirtelen kilépő owner
   hibájának megkülönböztetését és teljes cleanupját, fizikai I2C nélkül.
@@ -179,6 +182,14 @@ Utolsó ellenőrzések:
   a Pico owner/runtime/P0 pack együttesen 71 PASS. Az eldobás mellett az új
   zero-permit teljes CLEAR/CONFIG/ARM útja és hat idegen/ismeretlen identity/
   epoch/config negatív eset is ellenőrzött.
+- A nyers-LiDAR leválasztás célzott tesztjei ellenőrzik a relatív packet
+  egyszeri megőrzését, az eredeti safety-időt/adatot, a nem várakozó párhuzamos
+  projekciót, a régi revision elutasítását és a leállítás közbeni publikáció
+  tiltását. A szélesebb release+LiDAR futás 107 PASS / 2 FAIL / 29 SKIP volt;
+  a két hiba régi, generáció nélküli heading-fixture miatt keletkezett.
+  A javított teljes relatív-budget fájl külön 10/10 PASS. A korábbi receipt-only
+  és legacy-driver fixture-öket szintén explicit, érvényes bemenetre javítottuk;
+  production safety-feltétel nem változott.
 - `git diff --check`: PASS; a replay eredményének külön checksum- és
   trace-ellenőrzése: PASS.
 
@@ -230,12 +241,48 @@ output-minta 0,140 s mintatartományban, count 0 / 0, utolsó él 0 / 0.
 A gyermek cleanup STOP-jának visszaigazolása igaz. A felhasználó megerősítette,
 hogy a kerekek álltak, majd újracsatlakoztatta a motortápot. A következő
 motormentes startup helyesen elutasította a még reteszelt 5-ös MCU-faultot.
-Ezután a felhasználó a Picót is újraindította; a folytató próba külön artifactba
-kerül. A motorengedély és a hiányzó encoderél védelme végig változatlan.
+Ezután a felhasználó a Picót is újraindította. A motorengedély és a hiányzó
+encoderél védelme végig változatlan.
 
 Ezek a köztes futások nem fizikai mozgás-elfogadások. Az eredménylap az
 eredeti és a sikertelen futásokat is megőrzi; a folytatáshoz adott felhasználói
 engedély nem alakítja azokat sikeres tesztté.
+
+A táp és Pico helyreállítása után a következő bakos futások minden esetben
+friss motormentes readiness után, canonical runtime/CLI úton, full 50 Hz MCAP-pal
+és szabályos STOP/runtime shutdown mellett történtek:
+
+| Capture időpont / változás | Mozgás közbeni LiDAR-stale epizód / tick | Köztes nulla MCU-output minták | Encoder-count Δ bal / jobb |
+| --- | ---: | ---: | ---: |
+| 19:32:49, táp/Pico helyreállítva | 2 / 2 | 10 | 956 / 1040 |
+| 19:38:30, safety a SE(2) geometria előtt | 2 / 2 | 11 | 1092 / 1076 |
+| 19:43:22, 5 ms cache-olvasás és ritkított azonos Pico IPC | 1 / 2 | 5 | 1176 / 1183 |
+| **19:57:25, raw frissítés a relatív munkától leválasztva** | **0 / 0** | **0** | **1211 / 1209** |
+
+A felhasználó az első két futásban lassú, azonos irányú kerékforgást és
+megakadást látott; a másodikban többet. Az utolsó futásra visszajelzése:
+„Egyenletesebb, nem láttam akadást”. Ez egy sikeres előremeneti próba,
+nem tartós megbízhatóság- vagy padlós navigációs bizonyíték.
+
+A késés source-first vizsgálata szerint a `NativeLidarPort` korábbi pumpja
+a raw safety-projekció és a relatív lokalizáció előkészítését sorban végezte.
+Most a meglévő acquisition child saját ciklusa is frissítheti az immutable SDK
+scan cache-ből a raw projekciót, eszköz-I/O és relatív számítás nélkül.
+A projekció egyszerre csak egy helyen készül, busy esetben nem vár;
+régi revision vagy lezárt lifecycle nem telepíthet új snapshotot. A relatív
+matcher külön cursora és aktív L3 bekötése megmarad. Nincs új busz vagy thread.
+Az SDK polling és a 250 ms LiDAR-safety korhatár változatlan.
+
+Az utolsó futásban a CLI `ALLOW confirmed`, 792 tick, 37 qualified duplicate,
+0 encoderhiány, 0 mozgás közbeni safety-STOP. A nem nulla MCU-output első–utolsó
+mintája között 2,161 s telt el; az előtte/utána lévő nulla mintákkal képzett
+külső időkorlát **2,201 s**, így a 3 s korlát teljesül. A CLI 3 s parancsablaka
+az indulás/ACK idejét is tartalmazza: ez nem három teljes másodperc fizikai
+forgás bizonyítéka. A két belső MCU-sebesség átlaga a nem nulla mintatartományban
+0,0922 / 0,0943 m/s volt a 0,08 m/s kérés mellett; pontos sebességtartás és
+kalibráció elfogadására ez még nem elegendő. Független fizikai sebességmérés
+nincs. Padló előtt hátra/fordulás, akadály-STOP, kifutás és terhelt tracking
+ellenőrzése is szükséges.
 
 ### MCAP és replay
 
@@ -258,6 +305,18 @@ A további helyi evidence a
 van: readiness- és próbanaplók, tömörített mezőszintű összesítés, eredeti
 capture-referenciák és a második startup hibája. Az MCAP marad a mérési forrás.
 
+Az utolsó sikeres mozgás eredeti forrása:
+[`v3_20261207_195725_12179_capture.mcap`](../runtime/captures/v3_20261207_195725_12179_capture.mcap),
+29 020 413 byte, SHA256
+`3afd033d7848b396273970ab5550100ba5a955d0c75d9e9917fb111f767c58fb`.
+Mind a 792 tick natív replayje `MATCH`; az ismételt trace és a külön
+`verify-result` checksum-ellenőrzése PASS. Evidence:
+[`replay.json`](../tmp/decentralization_20261207/stand_trial_direct_raw/replay.json),
+[`capture_summary.json`](../tmp/decentralization_20261207/stand_trial_direct_raw/capture_summary.json),
+[`motion_performance.json`](../tmp/decentralization_20261207/stand_trial_direct_raw/motion_performance.json).
+A DIAG a forrás integritását/teljességét PASS-ként ellenőrizte, a fizikai
+ground truth hiányát külön jelzi. A runtime a próba után STOPPED.
+
 ### Erőforrás és timing: kiinduló mérés, nem A/B eredmény
 
 | Mérőszám | Eredeti futás | Új STOP-futás |
@@ -269,8 +328,25 @@ capture-referenciák és a második startup hibája. Az MCAP marad a mérési fo
 | Control work > 20 ms | 0 | 1 |
 
 A futások hossza, mozgásállapota és háttérterhelése különbözik. Ezekből
-hatékonyságjavulás vagy -romlás nem tulajdonítható a refaktornak. Az új capture
-után az L2 fölösleges második Observation-konstrukcióját megszüntettük; ennek
-élő hatása még nincs mérve. A timingcsúcsok oka és a mozgás alatti időzítés
-elfogadása nyitott. Következő elfogadáshoz azonos konfigurációjú/aktív
-képességű mérés, CPU/RSS és motoralkalmazás/STOP időbizonyíték szükséges.
+hatékonyságjavulás vagy -romlás nem tulajdonítható a refaktornak. Az L2
+fölösleges második Observation-konstrukciója megszűnt; a Pico-owner pedig
+csak változott fizikai feedbacket publikál, az USB polling megtartásával.
+
+A két egymást követő, 10 s motormentes megfigyelés raw-only sidecar timingja:
+
+| Scan vége → child owner olvasás | Korábbi pump (162 scan) | Leválasztott raw poll (167 scan) |
+| --- | ---: | ---: |
+| Átlag | 11,684 ms | 7,558 ms |
+| p95 | 16,782 ms | 12,881 ms |
+| Maximum | 59,254 ms | 20,032 ms |
+
+Ez helyi késésmérés, nem azonos terhelésű teljes erőforrás-A/B. A timing
+metadata a raw sidecarban marad, nem pozitív control evidence. Források:
+[`korábbi mérés`](../tmp/decentralization_20261207/lidar_pipeline_measurement/timing_summary.json),
+[`leválasztott mérés`](../tmp/decentralization_20261207/lidar_direct_raw_measurement/timing_summary.json).
+Mindkét motormentes mérés 99 readiness-mintával és nulla outputtal PASS.
+
+Az utolsó bakos futás control p99/max 5,7/10,690 ms, tickperiódus p99/max
+24,2/26,852 ms; 40 ms feletti periódus és 20 ms feletti control work nem volt.
+A host CPU átlaga 45,38%; külön mért processz-RSS és azonos terhelésű CPU/RSS
+A/B továbbra sincs, ezért erőforrás-hatékonysági cél még nem zárható le.

@@ -16,10 +16,10 @@ START, MID, END = 2_000_000_000, 2_050_000_000, 2_100_000_000
 
 def _relative_owner(input_budget_ns, result_budget_ns):
     scan = RplidarScan(7, END, START, END, MID, (
-        RplidarPoint(0., 1., 15, START),
-        RplidarPoint(90., 1., 15, MID),
-        RplidarPoint(180., 1., 15, END),
-    ))
+        RplidarPoint(0., 1., 15, END, START),
+        RplidarPoint(90., 1., 15, END, MID),
+        RplidarPoint(180., 1., 15, END, END),
+    ), time_source="MEASUREMENT_MONOTONIC", timestamp_uncertainty_ns=0)
     state = SimpleNamespace(now=END+10_000_000, heading_ready=False,
                             midpoint_ready=True, heading_reads=0, advance_on_heading=False)
     budget = min(input_budget_ns, result_budget_ns)
@@ -33,7 +33,8 @@ def _relative_owner(input_budget_ns, result_budget_ns):
                 return None
             if state.advance_on_heading:
                 state.now = MID+budget+1
-        return TimedPoseReference(timestamp, 0., 0., (timestamp-MID)/1e9)
+        return TimedPoseReference(timestamp, 0., 0., (timestamp-MID)/1e9,
+                                  generation=1, heading_valid=True)
 
     class Driver:
         def start(self): return True

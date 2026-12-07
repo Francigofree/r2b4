@@ -498,6 +498,7 @@ class NativeLidarPort:
         self._sleep = sleep
         self._lock = threading.Lock()
         self._raw_projection_lock = threading.Lock()
+        self._raw_generation = 0
         self._running = False
         self._thread: threading.Thread | None = None
         self._process: Any | None = None
@@ -598,6 +599,7 @@ class NativeLidarPort:
             # A fresh worker owns fresh queues and source history. No cached
             # completion from the previous process lifetime can resume motion.
             self._raw_snapshot = None
+            self._raw_generation += 1
             self._matcher_result = None
             self._relative_result = None
             self._last_queued_scan_revision = 0
@@ -618,6 +620,7 @@ class NativeLidarPort:
     def stop(self) -> None:
         with self._lock:
             self._running = False
+            self._raw_generation += 1
             process = self._process
             input_queue = self._input_queue
             stop_event = self._stop_event
@@ -760,15 +763,21 @@ class NativeLidarPort:
         The driver getter performs no device read. A concurrent projection is
         never waited for; the previous snapshot keeps its original age.
         """
+        with self._lock:
+            if not self._running:
+                return
+            generation = self._raw_generation
         scan = self._driver.get_latest_scan()
         if scan is not None:
-            self._publish_raw_scan(scan)
+            self._publish_raw_scan(scan, generation)
 
-    def _publish_raw_scan(self, scan: RplidarScan) -> None:
+    def _publish_raw_scan(self, scan: RplidarScan, generation: int) -> None:
         if not self._raw_projection_lock.acquire(False):
             return
         try:
             with self._lock:
+                if not self._running or generation != self._raw_generation:
+                    return
                 observed_revision = (
                     self._raw_snapshot.raw_scan_id
                     if self._raw_snapshot is not None
@@ -802,15 +811,19 @@ class NativeLidarPort:
                     summary=_freeze(summary),
                 )
                 with self._lock:
-                    if self._raw_snapshot is None or scan.revision > self._raw_snapshot.raw_scan_id:
+                    if (self._running and generation == self._raw_generation
+                            and (self._raw_snapshot is None
+                                 or scan.revision > self._raw_snapshot.raw_scan_id)):
                         self._raw_snapshot = snapshot
         finally:
             self._raw_projection_lock.release()
 
     def _poll_once(self) -> None:
+        with self._lock:
+            generation = self._raw_generation
         scan = self._driver.get_latest_scan()
         if scan is not None and scan.revision > self._last_queued_scan_revision:
-            self._publish_raw_scan(scan)
+            self._publish_raw_scan(scan, generation)
             if scan.time_source!='HOST_PACKET_RECEIPT' and (
                     scan.timestamp_uncertainty_ns is None
                     or (self._config.global_backend == "slam_toolbox"

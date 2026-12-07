@@ -303,8 +303,89 @@ def test_relative_matcher_uses_measurement_time_and_keeps_translation_independen
     port._running = True
     port._input_queue, port._result_queue = queue.Queue(1), queue.Queue(1)
     port._process = type("Process", (), {"is_alive": lambda self: True})()
+    port.poll_raw_once()
+    assert port.get_raw_scan_snapshot().raw_scan == points
+    assert port._input_queue.empty()
     port.poll_once_for_test()
     packet = port._input_queue.get_nowait()
     assert [p["dist"] for p in packet["scan"]] == pytest.approx([p.distance_m*1000 for p in points])
     assert port.get_raw_scan_snapshot().raw_scan == points
+    port.poll_once_for_test()
+    assert port._input_queue.empty()
     assert _errors(points)[50] > .002
+
+
+def test_raw_safety_refresh_does_not_wait_for_relative_work_or_republish_older_scan():
+    config, scan, _ = _raw(_wall_scan())
+    class Driver:
+        latest = scan
+        def start(self): return True
+        def stop(self): pass
+        def get_latest_scan(self): return self.latest
+        def get_runtime_status(self): return {"connected": True}
+    driver = Driver()
+    def unavailable_pose(timestamp):
+        raise AssertionError("raw safety must not call relative localization")
+    port = NativeLidarPort(config, unavailable_pose, driver=driver,
+        monotonic_ns=lambda: END+10_000_000)
+    port._running = True
+    port.poll_raw_once()
+    original = port.get_raw_scan_snapshot()
+    assert original.raw_scan_id == scan.revision
+    assert original.measurement_monotonic_ns == scan.measurement_monotonic_ns
+    assert original.summary["lidar_safety_evidence"] == _sector_summary(scan, config)["lidar_safety_evidence"]
+    driver.latest = replace(scan, revision=scan.revision+1)
+    port._raw_projection_lock.acquire()
+    reader = threading.Thread(target=port.poll_raw_once, daemon=True)
+    try:
+        reader.start()
+        reader.join(timeout=1)
+        assert not reader.is_alive(), "busy projection must preserve the aged snapshot without waiting"
+        assert port.get_raw_scan_snapshot().raw_scan_id == scan.revision
+    finally:
+        port._raw_projection_lock.release()
+    port.poll_raw_once()
+    assert port.get_raw_scan_snapshot().raw_scan_id == scan.revision+1
+    driver.latest = scan
+    port.poll_raw_once()
+    assert port.get_raw_scan_snapshot().raw_scan_id == scan.revision+1
+
+
+def test_stop_during_raw_projection_cannot_publish_after_shutdown(monkeypatch):
+    import v3.adapters.native_lidar_port as native
+    config, scan, _ = _raw(_wall_scan())
+    class Driver:
+        def start(self): return True
+        def stop(self): pass
+        def get_latest_scan(self): return scan
+        def get_runtime_status(self): return {"connected": True}
+    port = NativeLidarPort(config, lambda timestamp: None, driver=Driver())
+    port._running = True
+    def stop_during_reduction(*args):
+        port.stop()
+        return _sector_summary(*args)
+    monkeypatch.setattr(native, "_sector_summary", stop_during_reduction)
+    port.poll_raw_once()
+    assert port.get_raw_scan_snapshot() is None
+    port.poll_raw_once()
+    assert port.get_raw_scan_snapshot() is None
+
+
+def test_scan_read_from_previous_lifecycle_cannot_enter_restarted_raw_cache():
+    config, scan, _ = _raw(_wall_scan())
+    class Driver:
+        def start(self): return True
+        def stop(self): pass
+        def get_latest_scan(self):
+            # The cached read completes after a STOP/start boundary. It still
+            # returns the old immutable scan, while the port is running again.
+            port.stop()
+            with port._lock:
+                port._raw_generation += 1
+                port._running = True
+            return scan
+        def get_runtime_status(self): return {"connected": True}
+    port = NativeLidarPort(config, lambda timestamp: None, driver=Driver())
+    port._running = True
+    port.poll_raw_once()
+    assert port.get_raw_scan_snapshot() is None
