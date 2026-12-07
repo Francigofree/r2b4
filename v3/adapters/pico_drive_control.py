@@ -108,8 +108,10 @@ class PicoControlSession(PicoProbeSession):
         self._last_goal_sequence = 0
         self._armed_epoch = 0
         self._lease_expires_ns = 0
+        self._measurement: ControlObservation | None = None
 
     def _fail(self, reason: str):
+        self._measurement = None
         self.pending = None
         if self.transfer is not None:
             self.transfer.abort(reason)
@@ -388,6 +390,10 @@ class PicoControlSession(PicoProbeSession):
                     and previous_observation.receipt_ns <= receipt_ns
                     and 0 <= receipt_ns-previous_observation.earliest_capture_ns <= 100_000_000):
                 self.observation = previous_observation
+        # Acquisition is independent of permission. ACKs, STOP and lease
+        # changes may revoke command readiness, never the encoder count stream.
+        # A newly invalid/unmapped measurement revokes the sensor cache too.
+        self._measurement = self.observation
 
     def _expected_config(self) -> tuple[int, int, int]:
         if self.config is None:
@@ -478,6 +484,15 @@ class PicoControlSession(PicoProbeSession):
             return None
         return result
 
+    def latest_measurement(self, now_ns: int) -> ControlObservation | None:
+        """Original healthy acquisition; never a command/ARM readiness check."""
+        self._now(now_ns)
+        result = self._measurement
+        if (self.fault or self.hello is None or result is None
+                or not 0 <= now_ns-result.earliest_capture_ns <= 100_000_000):
+            return None
+        return result
+
 
 class PicoControlOwner:
     """A 64-byte/poll pump for an already supplied nonblocking transport.
@@ -552,7 +567,7 @@ class PicoControlOwner:
                 self.session.ingest(frame, received)
                 if self.session.hello is not None:
                     self._stop_identity = (self.session.hello.boot_id, self.session.session_id)
-            return self.session.latest(received)
+            return self.session.latest_measurement(received)
         except (OSError, ValueError) as error:
             self.session.fault = str(error)
             self.stop_and_close(timeout_s=.1, poll_interval_s=.0001)
@@ -635,5 +650,6 @@ class PicoControlOwner:
             self.session.pending_hello = self.session.pending_sync = self.session.pending_stop = None
             self.session.config_confirmed = False
             self.session.hello = self.session.feedback = self.session.observation = None
+            self.session._measurement = None
             self.session.fault = self.session.fault or 'owner closed'
             self.transport.close()

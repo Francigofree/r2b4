@@ -403,7 +403,7 @@ def _run_timed_motion(
     })
     if seconds > 0.0:
         parameters["session_owner_pid"] = os.getpid()
-        parameters["session_watchdog_s"] = seconds + (30.0 if command == "roomcruise" else 5.0)
+        parameters["session_watchdog_s"] = seconds + (30.0 if command == "roomcruise" else 0.0)
         if command == "roomcruise":
             parameters.update(max_duration_s=seconds, completion_on_duration=True)
 
@@ -411,12 +411,16 @@ def _run_timed_motion(
         f"R2B4: {command} | {'continuous' if seconds == 0 else f'{seconds:g} s'}"
         f" | capture {effective_mode} @ {effective_hz} Hz"
     )
+    deadline = None
     try:
-        if command == "roomcruise" and not runtime_preexisting:
+        if seconds > 0 and not runtime_preexisting:
             # Cold SLAM/runtime/Nav2 preparation precedes behavior admission
             # and the requested interval of actual navigation.
             interface.execute("operator.runtime.start", capture_mode=effective_mode,
                               capture_hz=effective_hz)
+        # ACK/RPC time consumes the finite motion budget. Never start a second
+        # full interval after a slow acknowledgement.
+        deadline = time.monotonic() + seconds + (30.0 if command == "roomcruise" else 0.0)
         handle = interface.execute(action, **parameters)
         # Behavior start returns its terminal state when the underlying action
         # fails. A successful RPC alone is not a successful motion admission.
@@ -438,7 +442,6 @@ def _run_timed_motion(
         print(f"command {status}; runtime remains running.  STOP: ./r x   shutdown: ./r sd")
         return {"status": status, "command": command, "handle": str(handle)}
 
-    deadline = time.monotonic() + seconds + (30.0 if command == "roomcruise" else 0.0)
     last_bucket: int | None = None
     interrupted = False
     final: Mapping[str, object] = {"state": "RUNTIME_REUSED", "runtime_kept_running": True}

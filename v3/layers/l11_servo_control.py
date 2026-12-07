@@ -76,7 +76,7 @@ class WheelServoController:
         arm_zero = False
         permit = None
         if self._config.require_mcu_feedback:
-            measurements = [x.mcu_wheel for x in frame.accepted if x.mcu_wheel is not None]
+            measurements = [x.mcu_wheel for x in frame.mcu_feedback]
             if len(measurements) != 1:
                 return ActuatorRequest(wheels.context,0.,0.,motion_revoked=True)
             feedback = measurements[0]

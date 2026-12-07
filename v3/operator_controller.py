@@ -1304,6 +1304,8 @@ class OperatorController:
         baseline = self._tick(status) if status else -1
         try:
             self._check_transition_budget()
+            acknowledgement_deadline = (None if session_watchdog_s is None else
+                time.monotonic()+session_watchdog_s)
             if session_owner_pid is None and session_watchdog_s is None:
                 pid = self._spawn_control_process(command)
             else:
@@ -1322,7 +1324,10 @@ class OperatorController:
                     mission_command_id=mission_command_id, mission_mode=mission_mode,
                 )
             elif require_real_motion:
-                accepted = self._wait_allow(pid, baseline, label)
+                motion_id = command[command.index('--command-id')+1] if '--command-id' in command else None
+                accepted = self._wait_allow(pid, baseline, label,
+                    motion_command_id=motion_id,
+                    acknowledgement_deadline=acknowledgement_deadline)
             else:
                 accepted = self._wait_allow(pid, baseline, label, require_real_motion=False)
             if not accepted:
@@ -1401,12 +1406,16 @@ class OperatorController:
         navigate_command_id: str | None = None,
         mission_command_id: str | None = None,
         mission_mode: str | None = None,
+        motion_command_id: str | None = None,
+        acknowledgement_deadline: float | None = None,
     ) -> bool:
         last: Mapping[str, object] | None = None
         # A cold command interpreter can spend several seconds importing and
         # resolving config before its first publication. Keep that startup
         # inside a bounded host wait, without changing the command's own TTL.
         deadline = time.monotonic() + 10.0
+        if acknowledgement_deadline is not None:
+            deadline = min(deadline, acknowledgement_deadline)
         for _ in range(200):
             if time.monotonic() >= deadline:
                 break
@@ -1469,6 +1478,10 @@ class OperatorController:
                     if require_real_motion
                     else self._status_has_allow(last)
                 )
+                if allowed and motion_command_id is not None:
+                    mission = last.get('mission')
+                    allowed = (isinstance(mission, Mapping)
+                        and mission.get('mission_id') == f'mission-{motion_command_id}')
                 if allowed:
                     return True
             self._transition_sleep(0.05)
@@ -1790,11 +1803,40 @@ class OperatorController:
     def _status_has_real_allow(status: Mapping[str, object]) -> bool:
         if not OperatorController._status_has_allow(status):
             return False
+        servo = status.get('wheel_servo')
+        if servo is not None:
+            feedback = status.get('mcu_feedback')
+            if not isinstance(servo, Mapping) or not isinstance(feedback, Mapping):
+                return False
+            permit = servo.get('mcu_permit')
+            if not isinstance(permit, Mapping) or servo.get('arm_zero') is True:
+                return False
+            speeds = [servo.get('left_mps'), servo.get('right_mps')]
+            if (any(type(v) not in (int, float) or not math.isfinite(v) for v in speeds)
+                    or not any(abs(v) > 1e-9 for v in speeds)):
+                return False
+            keys = ('boot_id', 'session_id', 'arm_epoch', 'config_revision', 'config_crc32')
+            if any(type(permit.get(k)) is not int or permit[k] != feedback.get(k) for k in keys):
+                return False
+            now, captured = status.get('monotonic_ns'), feedback.get('earliest_capture_ns')
+            receipt = feedback.get('receipt_ns')
+            if (type(now) is not int or type(captured) is not int or type(receipt) is not int
+                    or not 0 <= now-captured <= 100_000_000 or not captured <= receipt <= now
+                    or feedback.get('state') != 2 or feedback.get('fault') != 0
+                    or feedback.get('config_confirmed') is not True
+                    or type(feedback.get('applied_sequence')) is not int or feedback['applied_sequence'] <= 0
+                    or type(feedback.get('output_applied_us')) is not int
+                    or type(feedback.get('capture_us')) is not int
+                    or not 0 < feedback['output_applied_us'] <= feedback['capture_us']):
+                return False
+            outputs = [feedback.get('left_output_ppm'), feedback.get('right_output_ppm')]
+            return (all(type(v) is int and abs(v) <= 1_000_000 for v in outputs)
+                    and any(v != 0 for v in outputs))
         left = status.get("left_output")
         right = status.get("right_output")
         return (
-            isinstance(left, (int, float))
-            and isinstance(right, (int, float))
+            type(left) in (int, float) and math.isfinite(left)
+            and type(right) in (int, float) and math.isfinite(right)
             and (abs(float(left)) > 1e-9 or abs(float(right)) > 1e-9)
         )
 

@@ -173,7 +173,7 @@ def test_command_issue_follows_staging_and_publication_timing_cannot_refresh_ttl
     def delayed_stage(path, flags, *args, **kwargs):
         nonlocal now
         descriptor = real_open(path, flags, *args, **kwargs)
-        if flags & os.O_CREAT:
+        if flags & os.O_CREAT and '.tmp.' in str(path):
             now += 600_000_000  # Metadata delay before the new heartbeat exists.
         return descriptor
 

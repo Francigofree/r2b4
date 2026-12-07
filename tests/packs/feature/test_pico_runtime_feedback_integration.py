@@ -91,10 +91,11 @@ def test_full_native_mcu_feedback_zero_permit_count_lineage_checkpoint_and_repla
                 moving+=bool(target.left_mps or target.right_mps)
                 assert target.motion_validity==layers['L8'].motion_validity==layers['L9'].motion_validity==layers['L10'].motion_validity
                 assert target.valid_until_ns<=target.motion_validity.valid_until_ns
-                m=wheel[0].mcu_wheel
+                m=layers['L2'].mcu_feedback[0].mcu_wheel
                 permit=target.mcu_permit
                 assert (permit.boot_id,permit.session_id,permit.arm_epoch,permit.config_revision,permit.config_crc32)==(m.boot_id,m.session_id,m.arm_epoch,m.config_revision,m.config_crc32)
-            if tick==7 or tick>=10 or (scenario!='startup_stop_clear_arm' and tick>=6):
+            if (tick==7 or tick>=10 or (scenario in ('lease_fault','feedback_loss') and tick>=6)
+                    or (scenario=='duplicate_feedback' and tick>=6 and not layers['L2'].mcu_feedback)):
                 assert not final.enabled
                 assert final.wheel_servo is None
                 assert final.left_output==final.right_output==0.

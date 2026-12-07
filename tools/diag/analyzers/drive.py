@@ -28,10 +28,12 @@ def _number(value):
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def _pair_activity(context, view: str, left_key: str, right_key: str, epsilon: float = 1e-9):
+def _pair_activity(context, view: str, left_key: str, right_key: str, epsilon: float = 1e-9, *, nested=None):
     counts = Counter({"pairs": 0, "missing_pair": 0, "both_zero": 0, "any_nonzero": 0, "opposite_sign": 0, "same_nonzero_sign": 0})
     for row in context.bundle.iter_view(view):
         payload = row.payload if isinstance(row.payload, dict) else {}
+        if nested:
+            payload = payload.get(nested) or {}
         left, right = _number(payload.get(left_key)), _number(payload.get(right_key))
         if left is None or right is None:
             counts["missing_pair"] += 1
@@ -60,6 +62,8 @@ def run(context, registry) -> AnalyzerOutput:
         "l10_wheel_targets": _pair_activity(context, "layers/L10", "left_mps", "right_mps"),
         "l11_normalized": _pair_activity(context, "layers/L11", "left_normalized", "right_normalized"),
         "l12_outputs": _pair_activity(context, "layers/L12", "left_output", "right_output"),
+        "l11_servo_targets_mps": _pair_activity(context, "layers/L11", "left_mps", "right_mps", nested='wheel_servo'),
+        "l12_servo_targets_mps": _pair_activity(context, "layers/L12", "left_mps", "right_mps", nested='wheel_servo'),
     }
     feedback = wheel_feedback_summary(context.bundle)
     coverage = {
@@ -72,7 +76,7 @@ def run(context, registry) -> AnalyzerOutput:
         DiagnosticObservation(
             kind=ObservationKind.DERIVED_MEASUREMENT,
             code="DRIVE_COMMAND_ACTIVITY_COUNTS",
-            message="Wheel-target, normalized-actuator and final-output zero/nonzero/sign relationships are counted independently per layer.",
+            message="Wheel targets (m/s), legacy duty and final servo targets (m/s) are counted separately. A servo target is not physical output application evidence.",
             values=activity,
             evidence_basis=(view_scan(*LAYERS, *sensor_views, fields=(
                 "/left_mps", "/right_mps", "/left_normalized", "/right_normalized", "/left_output", "/right_output",

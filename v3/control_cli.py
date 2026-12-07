@@ -134,6 +134,7 @@ def _run_active(
 
     started_ns = monotonic_ns()
     deadline_ns = started_ns + watchdog_ns if watchdog_ns is not None else None
+    client.set_active_deadline(deadline_ns)
 
     def stop_with_reason(reason: str, returncode: int) -> int:
         stop_id = _logical_id("stop")
@@ -174,6 +175,8 @@ def _run_active(
                 return stop_with_reason(reason, 0)
             remaining_ns = next_heartbeat_ns - monotonic_ns()
             if remaining_ns > 0:
+                if deadline_ns is not None:
+                    remaining_ns = min(remaining_ns, max(0, deadline_ns-monotonic_ns()))
                 sleep(remaining_ns / 1e9)
             reason = guard_reason()
             if reason is not None:
@@ -196,6 +199,7 @@ def _run_active(
         raise
     finally:
         client.set_active_guard(None)
+        client.set_active_deadline(None)
 
 
 def _parser() -> argparse.ArgumentParser:

@@ -220,6 +220,9 @@ def _tick_status(
         }
 
     final = result.final_actuation
+    from v3.capture_encoding import encode_value
+    mcu = ([] if not isinstance(acquisition, AcquisitionFrame) else
+           [sample.mcu_wheel for sample in acquisition.samples if sample.mcu_wheel is not None])
     return {
         "schema": RESIDENT_PROCESS_STATUS_SCHEMA,
         "state": "RUNNING",
@@ -231,6 +234,8 @@ def _tick_status(
         "enabled": final.enabled,
         "left_output": final.left_output,
         "right_output": final.right_output,
+        "wheel_servo": encode_value(final.wheel_servo),
+        "mcu_feedback": encode_value(mcu[0]) if len(mcu) == 1 else None,
         "ready_for_active": ready_for_active,
         "source_health": health,
         "estimate": estimate_payload,

@@ -15,6 +15,7 @@ from statistics import median
 from ..basis import view_scan
 from ..contracts import AnalyzerContract, AnalyzerOutput, DiagnosticObservation, ObservationKind
 from ..profiling import evidence_ref
+from ..tick_evidence import actuation_target_pair
 
 VIEWS = ("layers/L3", "layers/L8", "layers/L9", "layers/L11", "layers/L12")
 OPTIONAL = ("layers/L5", "layers/L6", "ticks")
@@ -226,7 +227,7 @@ class _MotionContinuity:
         requested = _pair(_payload(rows["layers/L8"]), "requested_v_mps", "requested_omega_rad_s")
         allowed = _pair(_payload(rows["layers/L9"]), "allowed_v_mps", "allowed_omega_rad_s")
         final = _payload(rows["layers/L12"])
-        output = _pair(final, "left_output", "right_output")
+        output = actuation_target_pair(final)
         # Upstream zero is reported before a downstream safety consequence.
         # A nonzero final output always remains visible, even if inconsistent.
         if output is not None and any(abs(value) > 1e-9 for value in output):
@@ -321,7 +322,7 @@ class _SampledNoProgress:
     def add(self, prior, start_ns, prior_local, rows, end_ns, local, allowed):
         mission = _payload(prior.get("layers/L5"))
         final = _payload(prior["layers/L12"])
-        output = _pair(final, "left_output", "right_output")
+        output = actuation_target_pair(final)
         if (_time(prior.get("layers/L5")) != start_ns or mission.get("lifecycle") != "ACTIVE"
                 or allowed is None or not _moving(allowed) or final.get("safety_decision") != "ALLOW"
                 or output is None or not any(abs(value) > 1e-9 for value in output)):
@@ -353,7 +354,7 @@ class _SampledNoProgress:
     def metrics(self):
         self.close()
         return {
-            "semantics": "ACTIVE_ALLOWED_MOTION_AND_FINAL_OUTPUT_WITH_STATIONARY_QUALIFIED_LOCAL_ESTIMATE",
+            "semantics": "ACTIVE_ALLOWED_MOTION_AND_FINAL_TARGET_WITH_STATIONARY_QUALIFIED_LOCAL_ESTIMATE",
             "qualified_active_motion_s": self.observed_s, "stationary_estimate_s": self.stationary_s,
             "stationary_estimate_fraction": self.stationary_s / self.observed_s if self.observed_s else None,
             "minimum_episode_s": 2.0, "linear_epsilon_mps": LINEAR_EPS, "angular_epsilon_rad_s": ANGULAR_EPS,

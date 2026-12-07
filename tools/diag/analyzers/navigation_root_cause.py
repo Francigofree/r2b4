@@ -5,6 +5,7 @@ It never proves physical obstruction, a bad goal, or why an upstream producer
 became stale. Sparse samples cannot prove continuous physical stalling.
 """
 from __future__ import annotations
+from ..tick_evidence import actuation_target_pair
 
 from collections import Counter
 from dataclasses import dataclass
@@ -168,7 +169,7 @@ def _cause(sample):
     plan, selection, motion, constrained, final = (layers[name] for name in ("L6", "L7", "L8", "L9", "L12"))
     requested = _pair(motion, "requested_v_mps", "requested_omega_rad_s")
     allowed = _pair(constrained, "allowed_v_mps", "allowed_omega_rad_s")
-    output = _pair(final, "left_output", "right_output")
+    output = actuation_target_pair(final)
     if None in (requested, allowed, output):
         return None
     zero_downstream = not _output_active(allowed) and not _output_active(output)
@@ -262,7 +263,7 @@ class _DenseNavigation:
         self.durations["active_navigation_ns"] += duration
         requested = _pair(prior.layers["L8"], "requested_v_mps", "requested_omega_rad_s")
         allowed = _pair(prior.layers["L9"], "allowed_v_mps", "allowed_omega_rad_s")
-        output = _pair(prior.layers["L12"], "left_output", "right_output")
+        output = actuation_target_pair(prior.layers["L12"])
         if None in (requested, allowed, output):
             self.counts["missing_motion_fields_intervals"] += 1
             self.close()
@@ -334,7 +335,7 @@ class _WeakTranslation:
         self.counts["weak_translation_intervals"] += 1
         self.durations["weak_translation_ns"] += duration
         self.weak_yaw += yaw
-        output = _pair(prior.layers["L12"], "left_output", "right_output")
+        output = actuation_target_pair(prior.layers["L12"])
         if output is not None and _output_active(output):
             self.durations["weak_translation_with_nonzero_output_ns"] += duration
         if self.active is None:
@@ -367,7 +368,7 @@ def _stage(prior, current):
     requested = _pair(prior.layers["L8"], "requested_v_mps", "requested_omega_rad_s")
     allowed = _pair(prior.layers["L9"], "allowed_v_mps", "allowed_omega_rad_s")
     final = prior.layers["L12"]
-    output = _pair(final, "left_output", "right_output")
+    output = actuation_target_pair(final)
     if None in (requested, allowed, output):
         return None
     if _output_active(output) and (not _output_active(requested) or not _output_active(allowed)):

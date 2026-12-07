@@ -200,7 +200,7 @@ class NativeControlCompositionConfig:
                 or limits.minimum_mps != self.chassis_control.minimum_continuous_wheel_speed_mps
                 or limits.maximum_mps != min(curve.points[-1].speed_mps for curve in self.speed_map.curves)):
             raise ValueError("motion layers must share calibrated wheel limits and geometry")
-        if (self.wheel_pi.minimum_reliable_speed_mps != self.estimation.minimum_reliable_wheel_speed_mps
+        if self.servo_control is None and (self.wheel_pi.minimum_reliable_speed_mps != self.estimation.minimum_reliable_wheel_speed_mps
                 or self.wheel_pi.velocity_unreliable_below_mps != self.estimation.wheel_velocity_unreliable_below_mps):
             raise ValueError("L3 and L11 must share encoder velocity quality thresholds")
         # Historical capture configs predate the derived forward envelope.
@@ -210,7 +210,8 @@ class NativeControlCompositionConfig:
             or self.navigation.operational_max_omega_rad_s != self.operational_constraints.max_omega_rad_s
             or self.navigation.operational_max_curvature_rad_per_m != self.operational_constraints.max_curvature_rad_per_m
             or self.navigation.motion_proof_horizon_ns < max(
-                self.motion_realization.max_control_gap_ns, self.wheel_pi.max_control_gap_ns)
+                self.motion_realization.max_control_gap_ns,
+                self.wheel_pi.max_control_gap_ns if self.servo_control is None else 0)
         ):
             raise ValueError("navigation must consume the derived operational motion envelope")
         if self.lidar_safety is not None and not isinstance(

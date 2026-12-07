@@ -250,6 +250,9 @@ class AdmittedFrame:
     rejected: tuple[RejectedObservation, ...]
     degraded_sources: tuple[str, ...] = ()
     device_health: tuple[DeviceHealth, ...] = ()
+    # Latest qualified MCU state, including unchanged fresh acquisitions.
+    # `accepted` remains the once-only integration stream for L3.
+    mcu_feedback: tuple[Observation, ...] = ()
 
     def __post_init__(self) -> None:
         accepted_keys = tuple((item.source_device_id, item.kind, item.source_sequence) for item in self.accepted)
@@ -267,6 +270,10 @@ class AdmittedFrame:
             require_token(source, "AdmittedFrame.degraded_sources")
         health_keys = tuple(item.device_id for item in self.device_health)
         _require_unique(self.device_health, health_keys, "AdmittedFrame.device_health")
+        feedback_keys = tuple(item.source_device_id for item in self.mcu_feedback)
+        _require_unique(self.mcu_feedback, feedback_keys, "AdmittedFrame.mcu_feedback")
+        if any(item.mcu_wheel is None for item in self.mcu_feedback):
+            raise ContractValidationError("MCU feedback requires original typed measurement")
 
 
 @dataclass(frozen=True, slots=True)

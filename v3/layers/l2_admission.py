@@ -36,6 +36,7 @@ class AdmissionConfig:
 class AdmissionStateCheckpoint:
     last_sequences: tuple[tuple[str, str, int], ...]
     source_generations: tuple[tuple[str, str, str, int], ...] = ()
+    mcu_samples: tuple[Observation, ...] = ()
 
     def __post_init__(self) -> None:
         for device_id, kind, sequence in self.last_sequences:
@@ -44,17 +45,21 @@ class AdmissionStateCheckpoint:
         for device_id, kind, generation, measured_ns in self.source_generations:
             if not device_id or not kind or not generation or measured_ns < 0:
                 raise ValueError("admission checkpoint contains invalid vision lineage")
+        keys = [(item.source_device_id, item.kind) for item in self.mcu_samples]
+        if len(keys) != len(set(keys)) or any(item.mcu_wheel is None for item in self.mcu_samples):
+            raise ValueError('admission checkpoint contains invalid MCU sample identity')
 
 
 class InputAdmission:
     """Own per-source sequence history and close L2 admission deterministically."""
 
-    __slots__ = ("_config", "_last_sequences", "_source_generations")
+    __slots__ = ("_config", "_last_sequences", "_source_generations", "_mcu_samples")
 
     def __init__(self, config: AdmissionConfig) -> None:
         self._config = config
         self._last_sequences: dict[tuple[str, str], int] = {}
         self._source_generations: dict[tuple[str, str], tuple[str, int]] = {}
+        self._mcu_samples: dict[tuple[str, str], Observation] = {}
 
     def checkpoint(self) -> AdmissionStateCheckpoint:
         return AdmissionStateCheckpoint(
@@ -65,6 +70,7 @@ class InputAdmission:
             tuple((device_id, kind, generation, measured_ns)
                   for (device_id, kind), (generation, measured_ns)
                   in sorted(self._source_generations.items())),
+            tuple(value for _, value in sorted(self._mcu_samples.items())),
         )
 
     def restore(self, checkpoint: AdmissionStateCheckpoint) -> None:
@@ -78,8 +84,12 @@ class InputAdmission:
             (device_id, kind): (generation, measured_ns)
             for device_id, kind, generation, measured_ns in checkpoint.source_generations
         }
+        self._mcu_samples = {(item.source_device_id, item.kind): item
+                             for item in checkpoint.mcu_samples}
 
     def __call__(self, frame: AcquisitionFrame) -> AdmittedFrame:
+        present = {(sample.device_id, sample.kind) for sample in frame.samples if sample.mcu_wheel is not None}
+        self._mcu_samples = {key: value for key, value in self._mcu_samples.items() if key in present}
         health_by_device = {item.device_id: item.state for item in frame.io_health}
         degraded = {
             item.device_id
@@ -88,6 +98,7 @@ class InputAdmission:
         }
         accepted: list[Observation] = []
         rejected: list[RejectedObservation] = []
+        mcu_feedback: dict[str, Observation] = {}
         rejection_keys: set[tuple[str, int, RejectionReason]] = set()
 
         for sample in frame.samples:
@@ -143,10 +154,6 @@ class InputAdmission:
                 reason = RejectionReason.TIME_ALIGNMENT_FAILED
             elif measurement_stale or age_ns > maximum_age_ns:
                 reason = RejectionReason.STALE
-            elif previous_sequence is not None and sample.sequence == previous_sequence:
-                reason = RejectionReason.DUPLICATE
-            elif previous_sequence is not None and sample.sequence < previous_sequence:
-                reason = RejectionReason.OUT_OF_ORDER
             elif (
                 sample.captured_monotonic_ns
                 > frame.context.monotonic_ns + self._config.max_future_skew_ns
@@ -159,6 +166,27 @@ class InputAdmission:
             }:
                 degraded.add(sample.device_id)
                 reason = RejectionReason.UNTRUSTED
+            elif previous_sequence is not None and sample.sequence == previous_sequence:
+                reason = RejectionReason.DUPLICATE
+            elif previous_sequence is not None and sample.sequence < previous_sequence:
+                reason = RejectionReason.OUT_OF_ORDER
+
+            observation = Observation(sample.kind, sample.device_id, sample.sequence,
+                sample.captured_monotonic_ns, sample.values, sample.mcu_wheel, sample.lidar_safety)
+            if sample.mcu_wheel is not None:
+                previous = self._mcu_samples.get(key)
+                if reason is RejectionReason.DUPLICATE and observation != previous:
+                    reason = RejectionReason.UNTRUSTED
+                    degraded.add(sample.device_id)
+                if reason is None:
+                    self._mcu_samples[key] = observation
+                if (reason in (None, RejectionReason.DUPLICATE)
+                        and health_by_device.get(sample.device_id) is DeviceHealthState.OK):
+                    mcu_feedback[sample.device_id] = observation
+                else:
+                    # A published loss cannot be healed by replaying the old sample.
+                    self._mcu_samples.pop(key, None)
+                    mcu_feedback.pop(sample.device_id, None)
 
             if (
                 generation_error is None
@@ -203,6 +231,7 @@ class InputAdmission:
             tuple(rejected),
             tuple(sorted(degraded)),
             frame.io_health,
+            tuple(mcu_feedback.values()),
         )
 
 

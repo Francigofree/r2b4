@@ -80,7 +80,7 @@ class PicoServoSink:
             for ns in range(now_ns-60_000_000,now_ns+1,1_000_000):
                 self.advance(ns,(0.,0.))
             cfg=PicoEncoderConfig.from_session('ENCODER',self.owner.session)
-            self._source=PicoEncoderSource(cfg,self.owner.session.latest)
+            self._source=PicoEncoderSource(cfg,self.owner.session.latest_measurement)
             if self.owner.session.latest(now_ns) is None:
                 raise RuntimeError('native Pico model did not establish disarmed feedback')
         except BaseException:

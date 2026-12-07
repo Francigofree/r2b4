@@ -101,7 +101,10 @@ class PicoFinalPump:
             self._command=None
             self.owner.request_stop()
             return observation
-        if observation is None:
+        # The returned sensor stream survives STOP/CLEAR ACK gaps. Only the
+        # separate permission-qualified view may progress a motor transaction.
+        control_observation=s.latest(now_ns)
+        if control_observation is None:
             return observation
         permit=target.mcu_permit
         if self.owner.session.EXPECTED_CAPABILITIES & 1:
@@ -124,7 +127,7 @@ class PicoFinalPump:
             elif s.state==0:
                 if not s.config_confirmed:
                     s.confirm_request(self.config,now_ns)
-                elif observation.post_commit_baseline:
+                elif control_observation.post_commit_baseline:
                     s.arm_request(issued_ns=target.issued_monotonic_ns,
                         expires_ns=target.valid_until_ns,now_ns=now_ns)
                     self._command=None  # One ARM identity, never retried.

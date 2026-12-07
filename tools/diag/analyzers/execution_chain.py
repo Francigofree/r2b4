@@ -6,6 +6,7 @@ from collections import Counter
 from ..basis import index_query, view_scan
 from ..contracts import AnalyzerContract, AnalyzerOutput, DiagnosticObservation, ObservationKind
 from ..profiling import profile_views
+from ..tick_evidence import actuation_target_pair
 
 LAYERS = tuple(f"layers/L{i}" for i in range(5, 13))
 TOKENS = (
@@ -84,8 +85,10 @@ def _cross_layer_flow(context) -> dict[str, object]:
         requested = _motion_nonzero(payloads["layers/L8"], "requested_v_mps", "requested_omega_rad_s", eps)
         allowed = _motion_nonzero(payloads["layers/L9"], "allowed_v_mps", "allowed_omega_rad_s", eps)
         wheel = _pair_nonzero(payloads["layers/L10"], "left_mps", "right_mps", eps)
-        normalized = _pair_nonzero(payloads["layers/L11"], "left_normalized", "right_normalized", eps)
-        output = _pair_nonzero(payloads["layers/L12"], "left_output", "right_output", eps)
+        request_pair = actuation_target_pair(payloads['layers/L11'], request=True)
+        final_pair = actuation_target_pair(payloads['layers/L12'])
+        normalized = None if request_pair is None else any(abs(v) > eps for v in request_pair)
+        output = None if final_pair is None else any(abs(v) > eps for v in final_pair)
         if None in (requested, allowed, wheel, normalized, output):
             zero_stage["UNCLASSIFIED_MISSING_FIELDS"] += 1
         elif not requested:
@@ -109,6 +112,7 @@ def _cross_layer_flow(context) -> dict[str, object]:
     ]
     return {
         "epsilon": eps,
+        "actuation_semantics": "SERVO_MPS_OR_LEGACY_DUTY_TARGETS_NOT_PHYSICAL_APPLICATION",
         "common_messages_evaluated": common_count,
         "first_observed_zero_stage_counts": dict(zero_stage),
         "top_state_chains": top_state_chains,

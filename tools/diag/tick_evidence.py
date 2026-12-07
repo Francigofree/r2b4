@@ -15,6 +15,18 @@ def _number(value):
     return float(value) if type(value) in (int, float) and math.isfinite(value) else None
 
 
+def actuation_target_pair(payload, *, request=False):
+    """Recorded targets: servo m/s or legacy duty, never physical MCU output."""
+    servo = payload.get('wheel_servo')
+    if isinstance(servo, dict):
+        value, keys = servo, ('left_mps', 'right_mps')
+    else:
+        value = payload
+        keys = ('left_normalized', 'right_normalized') if request else ('left_output', 'right_output')
+    pair = tuple(_number(value.get(key)) for key in keys)
+    return None if None in pair else pair
+
+
 class _Numbers:
     def __init__(self):
         self.count = 0

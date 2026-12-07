@@ -95,6 +95,8 @@ def _encode_value(value: object, compact_data_fields: bool) -> object:
 
 
 def _legacy_absent_field(value: object, name: str) -> bool:
+    if name in ('mcu_feedback', 'mcu_samples') and not getattr(value, name):
+        return type(value).__name__ in ('AdmittedFrame', 'AdmissionStateCheckpoint')
     if type(value).__name__ == 'McuWheelMeasurement' and name in (
             'left_window_host_ns', 'right_window_host_ns'):
         return getattr(value, name) is None
@@ -280,6 +282,8 @@ def _compact_admitted_frame(output: object, inputs: object, *,
         "accepted_sample_indices": accepted_indices,
         "rejected": _encode_value(output.rejected, compact_data_fields),
         "degraded_sources": _encode_value(output.degraded_sources, compact_data_fields),
+        **({"mcu_feedback": _encode_value(output.mcu_feedback, compact_data_fields)}
+           if output.mcu_feedback else {}),
     }
 
 

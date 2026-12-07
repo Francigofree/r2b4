@@ -23,6 +23,8 @@ def plant(tmp_path, *, pico=True, observe=lambda *args: None, rolling=False):
         cfg=replace(cfg,servo_control=WheelServoConfig(cfg.operational_constraints.wheel_limits,
             100_000_000,require_mcu_feedback=True,
             minimum_lease_ns=resolved.runtime.tick_period_ns+CLOCK_MAXIMUM_UNCERTAINTY_NS+DEADLINE_REACTION_GUARD_US*1000))
+    else:
+        cfg=replace(cfg,servo_control=None)
     sink=PicoServoSink(ROOT,tmp_path,resolved) if pico else VirtualMotorSink()
     control=NativeControlComposition(sink,cfg)
     scene=builtin('room')

@@ -480,7 +480,7 @@ class ResidentCommandClient:
     canonical L5-L12 path remains the sole control authority.
     """
 
-    __slots__ = ("_config", "_monotonic_ns", "_revision", "_publication_timing", "_active_guard")
+    __slots__ = ("_config", "_monotonic_ns", "_revision", "_publication_timing", "_active_guard", "_active_deadline_ns")
 
     def __init__(
         self,
@@ -500,6 +500,13 @@ class ResidentCommandClient:
         self._revision = self._existing_revision()
         self._publication_timing: dict[str, int] = {}
         self._active_guard: Callable[[], str | None] | None = None
+        self._active_deadline_ns: int | None = None
+
+    def set_active_deadline(self, deadline_ns: int | None) -> None:
+        """An absolute session ceiling; heartbeats may only shorten authority."""
+        if deadline_ns is not None:
+            _positive_int(deadline_ns, 'active_deadline_ns')
+        self._active_deadline_ns = deadline_ns
 
     def set_active_guard(self, guard: Callable[[], str | None] | None) -> None:
         """Recheck the producer's owner/watchdog around staging I/O; STOP bypasses it."""
@@ -825,6 +832,10 @@ class ResidentCommandClient:
             issued_ns = _nonnegative_int(self._monotonic_ns(), "issued_monotonic_ns")
             payload["issued_monotonic_ns"] = issued_ns
             payload["expires_monotonic_ns"] = issued_ns + ttl_ns
+            if payload['mode'] != CommandMode.STOP.value and self._active_deadline_ns is not None:
+                if issued_ns >= self._active_deadline_ns:
+                    raise CommandPublicationRejected('WATCHDOG_TIMEOUT')
+                payload['expires_monotonic_ns'] = min(issued_ns+ttl_ns, self._active_deadline_ns)
             encoded = (json.dumps(payload, sort_keys=True) + "\n").encode("utf-8")
             if len(encoded) > self._config.maximum_file_bytes and _PUBLICATION_TIMING_KEYS.intersection(payload):
                 # Optional diagnostics must not make a previously valid command

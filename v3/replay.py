@@ -1373,6 +1373,8 @@ def _expanded_expected_layers(
             "rejected": copy.deepcopy(value.get("rejected")),
             "degraded_sources": copy.deepcopy(value.get("degraded_sources")),
             "device_health": copy.deepcopy(raw.get("device_health")),
+            **({"mcu_feedback": copy.deepcopy(value['mcu_feedback'])}
+               if 'mcu_feedback' in value else {}),
         }
     return expanded
 
