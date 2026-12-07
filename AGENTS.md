@@ -25,7 +25,15 @@
 - Fizikai robotmozgást csak az aktuális feladatban adott kifejezett felhasználói
   engedéllyel indíts. Runtime approval ezt nem helyettesíti. Canonical runtime,
   command és safety út; motor/GPIO kerülőút nincs. Elsőként motormentes mérést
-  használj. Váratlan safety/health/fault/process-death/timing után ne próbáld újra automatikusan.
+  használj. 
 - Ideiglenes diagnosztikai output: egyedi cél a projekt `tmp/` könyvtárában.
+- Minden jelentős fejlesztési lépés végén aktualizáld az érintett dokumentációt
+  a tényleges forráskód alapján. Az aktuális rendszerleírások és fejlesztési
+  tervek maradjanak tömörek, redundanciamentesek és naprakészek. A tervekben
+  csak a cél, a fázisok, az aktuális állapot és az elfogadási feltételek
+  szerepeljenek. A részletes hibaanalízisek, mérési eredmények és validációk
+  dátumozott dokumentumokba kerüljenek a `docs/analysis/` alatt, az aktív
+  dokumentációból rövid hivatkozással. Az elavult tartalmat aktualizáld
+  vagy archiváld, ne újabb kiegészítésekkel halmozd.
 - Záráskor röviden: változás, validáció/eredmény, replay/live evidence, mi nem
   bizonyított, konkrét fennmaradó probléma.
