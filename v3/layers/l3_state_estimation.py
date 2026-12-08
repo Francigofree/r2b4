@@ -1705,7 +1705,18 @@ class NativeStateEstimator:
         fresh = tuple(o for o in frame.accepted if 0 <= now-o.captured_monotonic_ns <= (
             global_pose_age_ns if o.kind == "lidar_pose" else self._config.max_measurement_age_ns))
         frame = replace(frame, accepted=fresh)
+        external_bootstrap = (self._config.local_provider == "robot_localization"
+                              and self._local._external_odometry is None)
         local = self._local(replace(frame, accepted=tuple(o for o in fresh if o.kind != "lidar_pose")))
+        if external_bootstrap and self._local._external_odometry is not None:
+            # Startup PENDING never established a local trajectory to lose.
+            # This one-time origin is equivalent to native wheel/IMU bootstrap;
+            # outages after it retain the normal independent recovery gates.
+            self._history.clear()
+            previous_pose = None
+            self._local_translation_state = QualityState.GOOD
+            self._local_loss_relative_ns = None
+            self._unverified_sigma_m = .01
         current_encoder = self._local._encoder_anchor
         if (previous_encoder is not None and current_encoder is not None
                 and current_encoder.counter_generation != previous_encoder.counter_generation):

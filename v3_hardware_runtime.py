@@ -354,6 +354,8 @@ class NativeHardwareSensorOwner:
         "_pose_feedback",
         "_vision_port",
         "_vision_terminal_mission_id",
+        "_external_localization",
+        "_last_local_state_ns",
     )
 
     def __init__(
@@ -369,6 +371,7 @@ class NativeHardwareSensorOwner:
         affinity_config: RuntimeAffinityConfig | None = None,
         runtime_edges=None,
         encoder_source=None,
+        local_provider="native",
         monotonic_ns: Callable[[], int] = time.monotonic_ns,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -501,6 +504,8 @@ class NativeHardwareSensorOwner:
             raise
         assert lidar is not None
         self._inputs = inputs
+        self._external_localization = local_provider == "robot_localization"
+        self._last_local_state_ns = None
         self._lidar_port = lidar
         self._pose_feedback = pose_feedback
         self._person_evidence = person_evidence
@@ -525,13 +530,18 @@ class NativeHardwareSensorOwner:
             raise TypeError("result must be TickResult")
         estimate = _layer_output(result, "L3")
         if isinstance(estimate, RobotEstimate):
-            self._pose_feedback.publish(estimate)
+            state_ns = estimate.local_state_monotonic_ns
+            new_pose = (not self._external_localization or (state_ns is not None
+                and (self._last_local_state_ns is None or state_ns > self._last_local_state_ns)))
+            if new_pose:
+                self._pose_feedback.publish(estimate)
+                self._last_local_state_ns = state_ns
             publish_pose_reference = getattr(
                 self._lidar_port,
                 "publish_pose_reference",
                 None,
             )
-            if callable(publish_pose_reference):
+            if new_pose and callable(publish_pose_reference):
                 # SLAM scan alignment uses continuous local odometry. Global
                 # map corrections must never become apparent motion within a
                 # scan. The native scan-to-map matcher retains its map prior.
@@ -558,7 +568,7 @@ class NativeHardwareSensorOwner:
                     )
                 )
             publish_slam_odometry = getattr(self._lidar_port, "publish_slam_odometry", None)
-            if callable(publish_slam_odometry):
+            if new_pose and callable(publish_slam_odometry):
                 publish_slam_odometry(estimate)
         admitted = _layer_output(result, "L2")
         mission = _layer_output(result, "L5")
@@ -698,6 +708,8 @@ def run_native_hardware_bounded_physical_control(
         raise PermissionError("explicit raised-stand bounded V3 approval is required")
     if not isinstance(config, BoundedPhysicalRuntimeConfig):
         raise TypeError("config must be BoundedPhysicalRuntimeConfig")
+    if config.composition.live_control.control.estimation.local_provider == "robot_localization":
+        raise ValueError("robot_localization uses the canonical resident multirate runtime")
     if config.sensor_inputs is None:
         raise ValueError("runtime config does not close native sensor inputs")
     for callback, name in (
@@ -835,6 +847,7 @@ def run_native_hardware_resident_control(
             config.sensor_inputs,
             runtime_edges=runtime_edges,
             affinity_config=affinity_config,
+            local_provider=config.composition.live_control.control.estimation.local_provider,
             open_imu_device=open_imu_device,
             monotonic_ns=monotonic_ns,
             sleep=sleep,
