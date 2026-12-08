@@ -55,7 +55,8 @@ def test_cached_acquisition_never_renews_or_bypasses_admission(condition):
     assert not frame.accepted
     if condition == 'fresh':
         assert frame.mcu_feedback == first.mcu_feedback
-        assert not request.motion_revoked and request.wheel_servo.arm_zero
+        assert not request.motion_revoked and not request.wheel_servo.arm_zero
+        assert request.wheel_servo.left_mps == request.wheel_servo.right_mps == .08
         assert frame.mcu_feedback[0].captured_monotonic_ns == first.accepted[0].captured_monotonic_ns
     else:
         assert not frame.mcu_feedback and request.motion_revoked
@@ -81,6 +82,22 @@ def test_stop_clear_ack_and_lease_revoke_permission_without_erasing_acquisition(
     assert s.latest(s._lease_expires_ns) is None
     assert s.latest_measurement(s._lease_expires_ns) is armed
     assert s.latest_measurement(armed.earliest_capture_ns+100_000_001) is None
+
+
+def test_firmware_stop_clear_preserve_original_acquisition_without_new_servo_step(pair):
+    p,s=pair,pair.session
+    p.configure()
+    capture=s.feedback.capture_us
+    counts=(s.feedback.left_count,s.feedback.right_count)
+    p.exchange(s.stop_request(p.now))
+    p.feedback()  # No acquisition/servo step occurred after STOP.
+    assert s.latest_measurement(p.now).feedback.capture_us==capture
+    assert (s.feedback.left_count,s.feedback.right_count)==counts
+    p.exchange(s.clear_request(p.now))
+    p.feedback()  # CLEAR also cannot manufacture or erase a measurement.
+    assert s.latest_measurement(p.now).feedback.capture_us==capture
+    assert (s.feedback.left_count,s.feedback.right_count)==counts
+    assert not s.latest(p.now).post_commit_baseline
 
 
 def test_heartbeat_expiry_cannot_outlive_absolute_session_even_if_stop_producer_dies(tmp_path):

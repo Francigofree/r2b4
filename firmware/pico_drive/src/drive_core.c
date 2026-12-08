@@ -99,8 +99,9 @@ void r2_drive_stop(r2_drive *d, r2_drive_fault reason) {
     if (!d) return;
     if (d->state != R2_STOP_LATCHED && d->arm_epoch != UINT64_MAX) ++d->arm_epoch;
     d->state = R2_STOP_LATCHED;
-    /* A requested STOP cannot hide the first later acquisition/timing fault. */
-    if (d->fault == R2_FAULT_NONE || (d->fault == R2_STOP_REQUESTED && reason != R2_STOP_REQUESTED))
+    /* A recoverable command revocation cannot hide a later hardware fault. */
+    if (d->fault == R2_FAULT_NONE || (d->fault == R2_STOP_REQUESTED && reason != R2_STOP_REQUESTED)
+            || (d->fault == R2_LEASE_EXPIRED && reason != R2_STOP_REQUESTED && reason != R2_LEASE_EXPIRED))
         d->fault = reason;
     d->have_goal = false;
     d->deadline_us = 0;
@@ -207,9 +208,15 @@ void r2_drive_step(r2_drive *d, const uint32_t raw[2], const uint64_t edge[2],
         r2_drive_record_acquisition_fault(d,R2_ACQ_UNSPECIFIED);
         r2_drive_stop(d, R2_ACQUISITION_FAULT); return;
     }
-    if (d->time_initialized && (now <= d->now_us || now < d->last_call_us
-            || now - d->now_us > d->config.maximum_sample_gap_us)) {
+    if (d->time_initialized && (now <= d->now_us || now < d->last_call_us)) {
         r2_drive_stop(d, R2_TIMING_FAULT); return;
+    }
+    if (d->time_initialized && now - d->now_us > d->config.maximum_sample_gap_us
+            && (d->state==R2_ACTIVE || d->state==R2_ARMED_ZERO)) {
+        /* Revoke motor authority on a missed control deadline, but acquire
+         * the real paired counts at their real time. Returning here would
+         * make every subsequent sample exceed the same old timestamp forever. */
+        r2_drive_stop(d, R2_TIMING_FAULT);
     }
     d->now_us = now;
     d->last_call_us = now;

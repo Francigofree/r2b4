@@ -1,7 +1,8 @@
 """Single Pico USB process: paired cached input and bounded L12 final handoff.
 
-No reconnect, automatic ARM or fault retry. Only a canonical final zero permit
-can request the CLEAR/CONFIRM/ARM sequence; technical CONFIG never enables PWM.
+No reconnect or hardware-fault retry. A fresh canonical final motion permit
+can progress the owner's zero-only CLEAR/CONFIRM/ARM sequence; CONFIG never
+enables PWM. A retired or expired permit cannot resume motion.
 """
 from __future__ import annotations
 
@@ -81,14 +82,14 @@ class PicoFinalPump:
         self._configured_once=False
         self._last_issue=-1
         self._clear_from=None
-        self._stop_from_epoch=None
-        self._retired_stop_epoch=None
 
     def _request_stop(self):
         session=self.owner.session
-        if session.state != 3 and self._stop_from_epoch is None:
-            self._stop_from_epoch=session.epoch
-            self._retired_stop_epoch=None
+        if session.state==3 and session.pending is None:
+            # Already restrictive, with no pending CLEAR/ARM/GOAL to cancel.
+            # Repeated host STOP ticks must not supersede TIME_SYNC forever
+            # and consequently starve the independent measurement clock.
+            return
         self.owner.request_stop()
 
     def submit(self, command: FinalActuation, stop_generation: int):
@@ -121,19 +122,15 @@ class PicoFinalPump:
             self._stop_pending=False
         observation=self.owner.poll()
         now_ns=self.owner.clock()
-        if (self._stop_from_epoch is not None and s.last_ack is not None
-                and s.last_ack.request_kind==Kind.STOP and s.state==3
-                and s.last_ack.arm_epoch==s.epoch==self._stop_from_epoch+1
-                and s.device_fault==1):
-            # Only our validated STOP ACK explains this retired epoch. A host
-            # tick may still close against the pre-STOP feedback. Its old work
-            # is discarded, never retagged or used to initiate CLEAR/ARM.
-            self._retired_stop_epoch=self._stop_from_epoch
-            self._stop_from_epoch=None
+        if (s.state in (1,2) and now_ns >= s._lease_expires_ns
+                and not (s.pending and s.pending.frame.kind==Kind.STOP)):
+            self._command=None
+            self._request_stop()
+            return observation
         if not s.hello or s.pending or s.pending_sync or s.pending_hello:
             return observation
         if (not self._configured_once and observation is not None and s.state==3
-                and s.device_fault==1 and (observation.feedback.config_revision,
+                and s.device_fault in (1,2) and (observation.feedback.config_revision,
                 observation.feedback.config_crc32,observation.feedback.config_length)
                 == (self.config.revision,self.config.crc32,len(self.config.data))):
             # A cleanly stopped MCU retains its applied configuration. This
@@ -166,18 +163,19 @@ class PicoFinalPump:
                     != (s.hello.boot_id,s.session_id,self.config.revision,self.config.crc32)):
                 raise ProtocolFault('final MCU identity/configuration changed')
             expected_epoch=permit.arm_epoch
-            if target.arm_zero and self._clear_from==permit.arm_epoch:
+            if s.state==0 and self._clear_from==permit.arm_epoch:
                 expected_epoch+=1
-            if expected_epoch != s.epoch:
-                if (permit.arm_epoch==self._retired_stop_epoch
-                        and s.epoch==permit.arm_epoch+1 and s.state==3 and s.device_fault==1):
-                    self._command=None
-                    return observation
+            if expected_epoch < s.epoch:
+                # The MCU epoch never wraps. Older same-identity work is a
+                # revoked goal, not a sensor/session failure, at any drive
+                # state. Only our correlated CLEAR can progress a zero stage.
+                self._command=None
+                return observation
+            if expected_epoch > s.epoch:
                 raise ProtocolFault('final MCU permission generation changed')
-            self._retired_stop_epoch=None
-        if target.arm_zero:
+        if s.state in (0,3):
             if s.state==3:
-                if s.device_fault != 1:
+                if s.device_fault not in (1,2):
                     raise ProtocolFault('latched MCU fault requires explicit recovery outside this session')
                 s.clear_request(now_ns)
                 self._clear_from=s.epoch
@@ -185,11 +183,17 @@ class PicoFinalPump:
                 if not s.config_confirmed:
                     s.confirm_request(self.config,now_ns)
                 elif control_observation.post_commit_baseline:
-                    s.arm_request(issued_ns=target.issued_monotonic_ns,
-                        expires_ns=target.valid_until_ns,now_ns=now_ns)
+                    try:
+                        s.arm_request(issued_ns=target.issued_monotonic_ns,
+                            expires_ns=target.valid_until_ns,now_ns=now_ns)
+                    except MappingUnavailable:
+                        self._request_stop()
                     self._command=None  # One ARM identity, never retried.
-        elif s.state in (1,2):
-            s.final_request(command,now_ns=now_ns)
+        elif s.state in (1,2) and not target.arm_zero:
+            try:
+                s.final_request(command,now_ns=now_ns)
+            except MappingUnavailable:
+                self._request_stop()
             self._command=None
         return observation
 
@@ -244,14 +248,14 @@ def _pico_process_main(config,identity,blob,encoder_settings,results,commands,
                 # generic feedback-unavailable state that hides the latch.
                 detail = acquisition_fault_description(session.feedback.acquisition_fault_detail)
                 raise ProtocolFault(f'MCU acquisition fault 3 ({detail}); explicit recovery required')
-            if encoder_config is None and session.state==3 and session.device_fault not in (0,1):
+            if encoder_config is None and session.state==3 and session.device_fault not in (0,1,2):
                 detail = acquisition_fault_description(session.feedback.acquisition_fault_detail)
                 raise ProtocolFault(f'MCU startup fault {session.device_fault} ({detail}); explicit recovery required')
             if encoder_config is None and session.config_confirmed and observation is not None and observation.post_commit_baseline:
                 encoder_config=PicoEncoderConfig.from_session('WHEEL_ENCODERS',session,
                     maximum_age_ns=config.maximum_feedback_age_ns,**encoder_settings)
             elif (encoder_config is None and observation is not None and session.state==3
-                    and session.device_fault==1 and observation.feedback.measurement_metadata):
+                    and session.device_fault in (1,2) and observation.feedback.measurement_metadata):
                 f,h=observation.feedback,session.hello
                 if (f.config_revision,f.config_crc32,f.config_length)!=(blob.revision,blob.crc32,len(blob.data)):
                     raise ProtocolFault('stopped MCU CONFIG differs; explicit disarmed CONFIG required')

@@ -87,7 +87,9 @@ kapja a plantből kvantált X4 countokat, ugyanott fut az encoder-becslés, FF/P
 motor-plan. A bounded memóriakapcsolaton a production codec/session/clock-mapping,
 `PicoFinalPump` és `PicoEncoderSource` marad; a V3 a valódi typed MCU-feedbacket
 és eredeti ablakhatárokat kapja. Inicializáláskor csak DISARMED acquisition/CONFIG
-fut; ARM-ot kizárólag canonical L12 nulla permit indíthat. A firmware lease-e
+fut; ARM-ot kizárólag friss canonical L12 motion permit indíthat az owner
+zéró helyreállítási lépéseként. Nemnulla GOAL-hoz új, aktuális MCU-epochra
+lezárt permit kell. A firmware lease-e
 host tick nélkül is lejár. Nincs második host PI vagy m/s-ként értelmezett duty.
 A sebességzajt (`encoder_noise_mps != 0`) ez a count-alapú modell elutasítja.
 

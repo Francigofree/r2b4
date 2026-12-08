@@ -149,10 +149,13 @@ class PicoControlSession(PicoProbeSession):
         starts = [p[1] for p in (self.pending_hello, self.pending_sync) if p is not None]
         if self.pending:
             starts.append(self.pending.since_ns)
-            if self.pending.expires_ns is not None and now_ns >= self.pending.expires_ns:
-                self._fail('original command expired before ACK')
         if any(now_ns-start >= 500_000_000 for start in starts):
             self._fail('request response timeout')
+        if (self.pending and self.pending.expires_ns is not None
+                and now_ns >= self.pending.expires_ns):
+            # A finite motion request is now unusable. Supersede its ACK and
+            # unsent work with STOP, retaining the independent encoder cache.
+            self.stop_request(now_ns)
         if self.transfer and not self.transfer.applied and now_ns-self._transfer_since_ns >= 1_000_000_000:
             self._fail('CONFIG total transfer timeout')
 
@@ -208,7 +211,8 @@ class PicoControlSession(PicoProbeSession):
         if observation is None:
             return False
         f = observation.feedback
-        return bool(self.state == f.state == 3 and self.device_fault == f.fault == 1
+        return bool(self.state == f.state == 3 and self.device_fault == f.fault
+            and f.fault in (1, 2)
             and f.arm_epoch == self.epoch and f.flags & HEALTHY and f.measurement_metadata
             and not f.left_output_ppm and not f.right_output_ppm
             and not self.config_confirmed and not observation.config_confirmed
@@ -420,6 +424,18 @@ class PicoControlSession(PicoProbeSession):
         if pending is None or frame.sequence != pending.frame.sequence:
             return  # Includes the ACK superseded by a restrictive STOP.
         ack = ControlAck(*_ACK.unpack(frame.payload))
+        if (pending.frame.kind in (Kind.ARM_ZERO, Kind.GOAL)
+                and ack.request_kind == pending.frame.kind and ack.result in (2, 3)
+                and not ack.reserved and ack.baseline_ready in (0, 1)
+                and not ack.staged_bytes and not ack.transaction_id
+                and ack.state == 3 and ack.fault == 2
+                and ack.arm_epoch == pending.epoch+1
+                and (ack.revision, ack.crc32, ack.length) == self._expected_config()):
+            # The MCU can expire the previous lease while this request is in
+            # flight. Its rejection is restrictive, never an accepted goal.
+            # Keep the old epoch until STOP/feedback proves the new generation.
+            self.stop_request(receipt_ns)
+            return
         if (ack.result or ack.request_kind != pending.frame.kind or ack.reserved
                 or ack.baseline_ready not in (0, 1) or not ack.arm_epoch
                 or ack.arm_epoch < self.epoch):

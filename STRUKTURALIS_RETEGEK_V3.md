@@ -319,13 +319,19 @@ eredeti, minősített mérési időket fogyasztja, hostoldali második keréksze
 nélkül. A kiválasztott külső lokalizációs provider saját acquisition-edge-en
 kapja a méréseket; L3 annak lezárt eredményét fogadja el.
 
-A DISARMED vagy szabályosan STOP-olt MCU egészséges mérési readiness-t adhat;
-ez önmagában nem hajtásengedély. L11 ilyenkor zéró `arm_zero` célt adhat,
-amely csak ACTIVE lifecycle és L12 ALLOW után válhat ARM-kéréssé. A
+A DISARMED, szabályosan STOP-olt vagy parancslejárat miatt leállt MCU
+egészséges mérési readiness-t adhat; ez önmagában nem hajtásengedély.
+L11 az eredeti kerékcélt és lejáratot őrzi meg; L12 erre a tényleges mozgásra
+ellenőrzi a safetyt. A Pico-owner kezeli a zéró CLEAR→CONFIRM→ARM lépéseket,
+kizárólag friss ACTIVE lifecycle és L12 ALLOW engedélyből. A
 `McuActuatorPermit` az inputban lezárt boot/session/arm-epoch/config azonosságot
 őrzi; az owner azt aktuális receiptből nem cserélheti le. CLEAR→CONFIRM→ARM
-csak e permitből, korrelált állapotátmenettel haladhat. Valódi MCU-fault,
-lejárt cél vagy ownerhiba után nincs automatikus retry/reconnect/rearm.
+csak e permitből, korrelált állapotátmenettel haladhat. ARM elfogyasztja ezt
+a célt; nemnulla GOAL-hoz új, az aktuális epochra lezárt L12-engedély kell.
+Lejárt cél, késői ACK vagy MCU-lease-lejárat visszavonja a mozgást, de nem
+az ép encoder-akvizíciót vagy a sessiont. A régi epoch munkája eldobandó;
+csak új, friss engedély indíthat helyreállítást. Valódi MCU-hardver-/időzítési
+fault vagy owner-/transporthiba után nincs automatikus retry/reconnect/rearm.
 
 A motorletiltott modell és az explicit PWM-image külön capability. A provider
 szoftveres bekötése, natív tesztje és firmware-buildje nem fizikai elfogadás;

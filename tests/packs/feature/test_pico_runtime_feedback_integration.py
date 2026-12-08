@@ -39,7 +39,7 @@ def inputs_from_source(cfg,tick,guidance,src,*,obstacle=False):
 
 
 @pytest.mark.parametrize('scenario',('startup_stop_clear_arm','lease_fault','feedback_loss','duplicate_feedback'))
-def test_full_native_mcu_feedback_zero_permit_count_lineage_checkpoint_and_replay(tmp_path,scenario):
+def test_full_native_mcu_feedback_motion_permit_count_lineage_checkpoint_and_replay(tmp_path,scenario):
     cfg=_config()
     cfg=replace(cfg,servo_control=WheelServoConfig(cfg.operational_constraints.wheel_limits,
         100_000_000,require_mcu_feedback=True))
@@ -84,7 +84,8 @@ def test_full_native_mcu_feedback_zero_permit_count_lineage_checkpoint_and_repla
                 assert layers['L3'].localization_quality.generation==0  # Permission epoch is not a count reset.
             if tick in (1,2,3) and final.enabled:
                 target=final.wheel_servo
-                assert target.arm_zero and target.left_mps==target.right_mps==0.
+                assert not target.arm_zero
+                assert (target.left_mps, target.right_mps) == (layers['L10'].left_mps, layers['L10'].right_mps)
                 arm_permits+=1
             if final.enabled and final.wheel_servo is not None:
                 target=final.wheel_servo
@@ -94,7 +95,7 @@ def test_full_native_mcu_feedback_zero_permit_count_lineage_checkpoint_and_repla
                 m=layers['L2'].mcu_feedback[0].mcu_wheel
                 permit=target.mcu_permit
                 assert (permit.boot_id,permit.session_id,permit.arm_epoch,permit.config_revision,permit.config_crc32)==(m.boot_id,m.session_id,m.arm_epoch,m.config_revision,m.config_crc32)
-            if (tick==7 or tick>=10 or (scenario in ('lease_fault','feedback_loss') and tick>=6)
+            if (tick==7 or tick>=10 or (scenario=='feedback_loss' and tick>=6)
                     or (scenario=='duplicate_feedback' and tick>=6 and not layers['L2'].mcu_feedback)):
                 assert not final.enabled
                 assert final.wheel_servo is None
@@ -124,7 +125,7 @@ def test_full_native_mcu_feedback_zero_permit_count_lineage_checkpoint_and_repla
 
 
 @pytest.mark.parametrize('lifecycle',(LifecycleState.IDLE,LifecycleState.BOOTING,LifecycleState.ACTIVE))
-def test_canonical_zero_arm_permit_requires_l12_active_lifecycle(lifecycle):
+def test_canonical_motion_permit_requires_l12_active_lifecycle(lifecycle):
     cfg=_config()
     cfg=replace(cfg,servo_control=WheelServoConfig(cfg.operational_constraints.wheel_limits,
         100_000_000,require_mcu_feedback=True))
@@ -139,10 +140,11 @@ def test_canonical_zero_arm_permit_requires_l12_active_lifecycle(lifecycle):
         result=control.run_tick(inputs)
         layers={row.layer:row.output for row in result.trace.layers}
         request=layers['L11'].wheel_servo
-        assert request.arm_zero and request.left_mps==request.right_mps==0.
+        assert not request.arm_zero
+        assert (request.left_mps, request.right_mps) == (layers['L10'].left_mps, layers['L10'].right_mps)
         if lifecycle is LifecycleState.ACTIVE:
             assert result.final_actuation.enabled
-            assert result.final_actuation.wheel_servo.arm_zero
+            assert result.final_actuation.wheel_servo == request
         else:
             assert not result.final_actuation.enabled
             assert result.final_actuation.wheel_servo is None

@@ -75,7 +75,9 @@ static void sync_state(r2_control_protocol *e) {
 }
 static void stop(r2_control_protocol *e, r2_drive_fault fault) {
     r2_drive_stop(&e->drive,fault);
-    e->drive.acquisition_valid=false;
+    /* Motion revocation does not invalidate the last paired acquisition. */
+    if (fault!=R2_STOP_REQUESTED && fault!=R2_LEASE_EXPIRED)
+        e->drive.acquisition_valid=false;
     e->baseline_pending=true; e->baseline_after_us=e->last_time_us;
     e->session_configured=false;
     sync_state(e);
@@ -120,7 +122,7 @@ static void ack(const r2_control_protocol *e, const r2_frame *q, uint32_t result
     r2_put_u32(r->payload+36,e->applied_crc); r2_put_u32(r->payload+40,e->applied_length);
     r2_put_u32(r->payload+44,e->stage_used); r2_put_u64(r->payload+48,e->stage_id);
     r->payload[56]=(uint8_t)e->drive.state; r->payload[57]=(uint8_t)e->drive.fault;
-    bool fresh=e->drive.acquisition_valid && e->drive.time_initialized
+    bool fresh=!e->baseline_pending && e->drive.acquisition_valid && e->drive.time_initialized
         && e->last_time_us>=e->drive.now_us
         && e->last_time_us-e->drive.now_us<=e->drive.config.maximum_sample_gap_us;
     r->payload[58]=(uint8_t)fresh; /* baseline-ready, reserved byte 59 stays zero */
@@ -247,7 +249,6 @@ bool r2_control_handle(r2_control_protocol *e, const r2_frame *q,
             ? R2_CONTROL_OK : R2_CONTROL_STATE;
         if (result==R2_CONTROL_OK) {
             ++e->drive.arm_epoch; /* revoke anything queued for the stopped epoch */
-            e->drive.acquisition_valid=false;
             e->baseline_pending=true; e->baseline_after_us=sent;
         }
         /* Explicit CONFIG CONFIRM may restore approval without retransmission. */
@@ -258,7 +259,7 @@ bool r2_control_handle(r2_control_protocol *e, const r2_frame *q,
                 || r2_get_u32(q->payload+28)!=e->applied_crc) result=R2_CONTROL_STATE;
         else if (q->type==R2_ARM_ZERO) {
             uint64_t issued=r2_get_u64(q->payload+32), expires=r2_get_u64(q->payload+40);
-            bool valid=issued<=sent && sent<expires && expires>issued
+            bool valid=!e->baseline_pending && issued<=sent && sent<expires && expires>issued
                 && expires-issued<=e->drive.config.maximum_lease_us;
             result=valid && r2_drive_arm(&e->drive,e->probe.boot_id,e->probe.session_id,
                 e->drive.arm_epoch,e->drive.config.revision,sent) ? R2_CONTROL_OK : R2_CONTROL_STATE;

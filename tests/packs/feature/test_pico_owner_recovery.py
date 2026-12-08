@@ -136,6 +136,64 @@ def assert_zero(pair):
     assert pair.lib.r2_control_fixture_applied(0)==pair.lib.r2_control_fixture_applied(1)==0.
 
 
+def test_motion_target_owns_no_drive_state_and_lease_expiry_keeps_acquisition(motor_library,config):
+    pair=MotorPair(motor_library,config)
+    pump,stream=restart_pump(pair)
+    session=pair.session
+    try:
+        # A normal L12 motion target authorizes only the zero recovery stages.
+        # The owner consumes it at ARM; a new generation-qualified target is
+        # required before any nonzero GOAL can be transmitted.
+        stopped=session.latest(pair.now).feedback
+        pump.submit(final(pair.now,stopped,arm=False),0)
+        advance_until(pair,pump,lambda:session.state==1 and session.pending is None)
+        assert_zero(pair)
+        assert Kind.GOAL not in [f.kind for f in sent(stream)]
+        # A delayed pre-CLEAR host snapshot after ARM is restrictive old work.
+        pump.submit(final(pair.now,stopped,arm=False),0)
+        advance_until(pair,pump,lambda:pump._command is None)
+        assert_zero(pair)
+        pump.submit(final(pair.now,session.latest(pair.now).feedback,arm=False),0)
+        advance_until(pair,pump,lambda:session.state==2 and pair.lib.r2_control_fixture_applied(0)>0)
+        old=session.latest(pair.now).feedback
+        for _ in range(120):
+            advance(pair,pump)
+        assert session.state==3 and session.device_fault==2 and not session.fault
+        assert session.latest_measurement(pair.now) is not None
+        assert session.latest_measurement(pair.now).feedback.capture_us>old.capture_us
+        assert_zero(pair)
+        operations=len(sent(stream))
+        pump.submit(final(pair.now,old,arm=False),0)
+        advance_until(pair,pump,lambda:pump._command is None)
+        assert all(f.kind not in (Kind.CLEAR_STOP,Kind.ARM_ZERO,Kind.GOAL) for f in sent(stream)[operations:])
+        fresh=session.latest(pair.now).feedback
+        pump.submit(final(pair.now,fresh,arm=False),0)
+        advance_until(pair,pump,lambda:session.state==1 and session.pending is None)
+        assert_zero(pair)
+        pump.submit(final(pair.now,session.latest(pair.now).feedback,arm=False),0)
+        advance_until(pair,pump,lambda:session.state==2 and pair.lib.r2_control_fixture_applied(0)>0)
+        assert not session.fault
+    finally:
+        pump.owner.close()
+
+
+def test_repeated_stopped_ticks_do_not_cancel_clock_sync(motor_library,config):
+    pair=MotorPair(motor_library,config)
+    pump,stream=restart_pump(pair)
+    session=pair.session
+    operations=len(sent(stream))
+    try:
+        for generation in range(1,1501):
+            pump.restrict(generation)
+            observation=advance(pair,pump)
+        assert session.latest_measurement(pair.now) is not None
+        assert session.clock.revision>3 and not session.fault
+        assert all(f.kind in (Kind.HELLO,Kind.TIME_SYNC) for f in sent(stream)[operations:])
+        assert_zero(pair)
+    finally:
+        pump.owner.close()
+
+
 def test_clean_disconnect_new_hello_retains_read_only_input_until_explicit_zero_permit(motor_library,config):
     pair=MotorPair(motor_library,config)
     pump,stream=restart_pump(pair)
@@ -206,7 +264,8 @@ def test_stop_generation_revokes_each_pending_zero_permit_recovery_stage(motor_l
 
 
 @pytest.mark.parametrize('arm', (False, True))
-def test_own_acknowledged_stop_discards_retired_host_permit_without_rearming(motor_library,config,arm):
+@pytest.mark.parametrize('older', (False, True))
+def test_own_acknowledged_stop_discards_retired_host_permit_without_rearming(motor_library,config,arm,older):
     pair=MotorPair(motor_library,config)
     pump,stream=restart_pump(pair)
     session=pair.session
@@ -223,7 +282,10 @@ def test_own_acknowledged_stop_discards_retired_host_permit_without_rearming(mot
         # L12 may recover from a one-tick safety STOP before the host receives
         # the STOP ACK's new epoch. Neither old GOAL nor old zero permit is work.
         for _ in range(3):
-            pump.submit(final(pair.now,old_feedback,arm=arm),1)
+            permission=permit(old_feedback)
+            if older:
+                permission=replace(permission,arm_epoch=permission.arm_epoch-1)
+            pump.submit(final(pair.now,old_feedback,arm=arm,permission=permission),1)
             advance_until(pair,pump,lambda:pump._command is None)
             assert session.state==3 and session.device_fault==1
             assert_zero(pair)
@@ -240,7 +302,7 @@ def test_own_acknowledged_stop_discards_retired_host_permit_without_rearming(mot
 
 @pytest.mark.parametrize('changed,delta', (
     ('boot_id',1), ('session_id',1), ('config_revision',1), ('config_crc32',1),
-    ('arm_epoch',-1), ('arm_epoch',2),
+    ('arm_epoch',2),
 ))
 def test_own_stop_never_hides_unrelated_permission_mismatch(motor_library,config,changed,delta):
     pair=MotorPair(motor_library,config)
@@ -387,7 +449,7 @@ def test_spawn_exception_stops_before_close_preserves_original_error_and_rejects
         process.close()
 
 
-def test_spawn_restart_exposes_stopped_input_and_stale_epoch_failure_is_terminal(motor_library):
+def test_spawn_restart_exposes_stopped_input_and_discards_retired_clear_epoch(motor_library):
     h,p,s,c=pico_documents()
     c['drive']['timing']['maximum_sample_gap_us']=100_000
     cfg=ConfigResolver.from_documents(h,p,s,c)
@@ -413,11 +475,14 @@ def test_spawn_restart_exposes_stopped_input_and_stale_epoch_failure_is_terminal
         # A later canonical target with the prior MCU epoch cannot become GOAL.
         stale=replace(permit(armed.feedback),arm_epoch=first.feedback.arm_epoch)
         process.write(final(time.monotonic_ns(),armed.feedback,arm=False,permission=stale))
-        wait_for(lambda:process.failed)
-        process._process.join(1.)
-        assert not process._process.is_alive()
-        assert process.latest_observation(time.monotonic_ns()) is None
-        with pytest.raises(OSError):
-            process.write(final(time.monotonic_ns(),armed.feedback,arm=False))
+        time.sleep(.025)
+        current=process.latest_observation(time.monotonic_ns())
+        assert not process.failed and current is not None
+        assert current.feedback.state==1
+        assert current.feedback.left_output_ppm==current.feedback.right_output_ppm==0
+        process.write(final(time.monotonic_ns(),current.feedback,arm=False))
+        active=wait_for(lambda:(o if (o:=process.latest_observation(time.monotonic_ns()))
+            and o.feedback.state==2 else None))
+        assert active.feedback.applied_sequence>0
     finally:
         process.close()

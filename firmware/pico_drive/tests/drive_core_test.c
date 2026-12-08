@@ -132,6 +132,24 @@ static void faults_and_pairing(void) {
     assert(!r2_drive_arm(&d,123,456,epoch,7,1001000)); /* no fresh healthy acquisition */
     d=armed(); step(&d,1004000,0,0);
     assert(d.fault==R2_TIMING_FAULT);
+    assert(d.acquisition_valid && d.now_us==1004000);
+    step(&d,1005000,1,1);
+    assert(d.fault==R2_TIMING_FAULT && d.acquisition_valid);
+    assert(d.encoders[0].count==1 && d.encoders[1].count==1);
+    assert(d.output[0]==0 && d.output[1]==0);
+    d=armed(); r2_drive_stop(&d,R2_LEASE_EXPIRED);
+    step(&d,1004000,1,1);
+    assert(d.fault==R2_LEASE_EXPIRED && d.acquisition_valid);
+    assert(d.encoders[0].count==1 && d.encoders[1].count==1);
+    r2_drive_stop(&d,R2_TIMING_FAULT);
+    assert(d.fault==R2_TIMING_FAULT);
+    epoch=d.arm_epoch;
+    assert(r2_drive_clear_stop(&d,123,epoch));
+    assert(r2_drive_arm(&d,123,456,epoch,7,1004000));
+    step(&d,1005000,2,2);
+    assert(d.state==R2_ARMED_ZERO && d.fault==R2_FAULT_NONE);
+    assert(d.acquisition_valid && d.encoders[0].count==2 && d.encoders[1].count==2);
+    assert(d.output[0]==0 && d.output[1]==0);
     d=armed(); g=goal(&d,1000000,1,NAN);
     assert(!r2_drive_goal_accept(&d,&g,1000000));
     assert(d.state==R2_STOP_LATCHED && d.output[0]==0);

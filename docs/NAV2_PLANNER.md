@@ -33,6 +33,15 @@ sebességet/gyorsulást, L12 közvetlen LiDAR safetyt és health-et ellenőriz.
 A tényleges `cmd_vel` fogyasztó a [ROS bridge](../v3/nav2_navigation_bridge.py),
 nem a GPIO-driver.
 
+A navigációs cél lejárata mozgás-visszavonás, nem encoder- vagy USB-sessionhiba.
+L11 megtartja a kerékcélt; a Pico-owner a saját állapotából választja a
+zéró CLEAR/CONFIRM/ARM lépéseket. Lejárt pending ARM/GOAL és a korábbi lease
+lejárata miatt elutasított parancs STOP-ra fut ki. Késői ACK nem éleszti
+vissza a célt. Új GOAL-hoz friss, aktuális MCU-epochra lezárt L12-engedély
+kell; valódi acquisition-, timing- és transporthiba továbbra is fail closed.
+STOP/CLEAR nem törli a folyamatos count-mérés eredeti időpontját vagy
+érvényességét; a következő ARM-hoz külön új baseline szükséges.
+
 ## Geometria és controller
 
 A [launcher `_write_geometry`](../tools/nav2_planner.py) a feloldott robotconfigból

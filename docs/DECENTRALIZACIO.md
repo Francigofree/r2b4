@@ -1,11 +1,12 @@
 # Decentralizálás: aktív terv és állapot
 
-2026-12-08. Normatív alap: [robotalkotmány](../ROBOT_ALKOTMANY.md).
+2026-12-09. Normatív alap: [robotalkotmány](../ROBOT_ALKOTMANY.md).
 Ez source-bound terv. A Pico és a külső lokális becslő szoftveresen be van
 kötve; a teljes padlós mozgás/navigáció elfogadása még nyitott. Részletes
 bizonyíték: [Pico első fázis](analysis/20261207_decentralization_pico.md),
 [ROS lokalizáció és padlós próbák](analysis/20261208_robot_localization_floor.md),
-[Room Cruise folytatás és encoder-tápellátási blokkoló](analysis/20261208_room_cruise_decentralization.md).
+[Room Cruise folytatás](analysis/20261208_room_cruise_decentralization.md),
+[mozgáscél/drive-state/acquisition szétválasztás és új élő próbák](analysis/20261209_nav_drive_acquisition.md).
 
 ## A két contract felülvizsgálata
 
@@ -44,7 +45,7 @@ létezik, az aktív Pico-út nem használja.
 | L8 | `MotionRealizer.evaluate` | Szándék/authority; nincs új Nav2 path tracker |
 | L9 | `OperationalConstraintLayer.evaluate` | Fizikai envelope/rampa, MCU PI-vel nem duplázódik |
 | L10 | `DifferentialDriveKinematics` | Kis twist → wheel transzformáció marad |
-| L11 | `WheelServoController` a Pico-ágban | Cél/lease/feedback validáció; nincs host encoder-estimator, FF, PI vagy PWM |
+| L11 | `WheelServoController` a Pico-ágban | Eredeti kerékcél/lease/identity validáció; CLEAR/CONFIRM/ARM a Pico-ownerben; nincs host encoder-estimator, FF, PI vagy PWM |
 | L12 | `FinalSafetyGate.finalize` | Egyetlen végső V3 pozitív mozgásengedélyező; health/LiDAR/latch/STOP megmarad |
 | Pico | `PicoControlOwner`, `PicoFinalPump`, `PicoDriveProcess` | Folyamatos mérés külön a permission-qualified sessiontől; restrictive STOP generációt von vissza |
 | Perifériák | `process_imu_port`, `process_lidar_port`, `vision_owner` | Nyers LiDAR-safety a relatív lokalizációtól független cache-projekció; kamera demand-driven, stabil driverek megmaradnak |
@@ -127,9 +128,11 @@ a ROS algoritmus újrafuttatása külön shadow-bizonyíték.
 3. **Rövid, felügyelt padlós teszt és hangolás.** Előre, hátra, kétirányú
    fordulás, sebességtartás, STOP és véges Nav2 cél→STOP együtt ellenőrzendő.
    A felhasználó ehhez a feladathoz kifejezett mozgásengedélyt adott.
-   A rövid Room Cruise próbák után ismét acquisition fault 3 / maszk 5
-   jelent meg; a felhasználó encoder-tápellátási hibát azonosított. A runtime
-   áll, nulla MCU-kimenet és STOP-ACK igazolt; a javításig nincs új motoros próba.
+   A felhasználó encoderjavítást jelzett; a december 9-i új próbában ismét
+   acquisition fault 3 / maszk 5 jelent meg, bal counter és Gray IRQ-val.
+   A runtime áll, nulla MCU-kimenet és STOP-ACK igazolt; az új encoder-integritási
+   hiba okának tisztázásáig nincs új motoros próba. A 20 s hibamentes Room Cruise
+   és az utána élő count-méréssel is igazolt STOP továbbra is nyitott.
    Rövid/lassú egyenesből a tracking bolygókerék miatt nem állítunk chassis
    iránytartási vagy kalibrációs eredményt. Akadály-STOP és kifutás külön kapu.
 4. **További refaktor konkrét hibára.** Elsősorban a feltárt adat-/lifecycle-
@@ -139,29 +142,29 @@ a ROS algoritmus újrafuttatása külön shadow-bizonyíték.
 
 ## Jelenlegi bizonyíték és fennmaradó probléma
 
-- Végső `./r test`: **24 PASS**, `./r test release`: **34 PASS**.
-  A célzott behavior-, Nav2-, deskew- és szimulátor-ellenőrzések is PASS;
-  [pontos scope és naplók](analysis/20261208_room_cruise_decentralization.md).
-- A felhasználói kábelcsere és kézi kalibráció eredménye 1,46 m, egyenletes
-  futás. A megadott MCAP-ban 953 nem nulla MCU-output minta és köztes
-  safety-STOP nélküli TELEOP van; a mért countút e minták között 1,455/1,450 m.
-- Room Cruise: az ismert L6-hold nem terminálja a host behaviort; az indulás
-  és a kért végrehajtási ablak külön bounded időt kap. A LiDAR megtart egy
-  eredeti pending scant a külső odometriai bracketig; az új nyers safety
-  továbbra is azonnali. A Nav2-acceptance a meglévő L11 minimum lease-énél
-  rövidebb javaslatot `NAV2_STALE` holdként zárja ki.
-- Az 1206 tickes padlós capture replaye **MATCH**, count-középút 0,533 m;
-  rövid megállások maradtak. A következő próba acquisition faulttal zárult:
-  a felhasználó mozgást látott, külső érintés nélkül. Külön motormentes
-  olvasás: **fault 3 / maszk 5**, bal/jobb output 0/0, sikeres STOP-ACK.
-  Faulttörlés, firmware- vagy encoder-integritás-módosítás nem történt.
-- Az aktív ROS EKF a Pico-szimulátorban is valóban fut. Véges Nav2-cél és
-  12 s Room Cruise: **PASS**, nulla virtuális ütközés, végső STOP/testnyugalom,
-  **505**, illetve **855 tick MATCH**. A FAULT padlós capture is
-  **1006 tick MATCH**; ez a writer-failure reprodukciója, nem robotfeladatsiker.
+- `./r test`: **24 PASS**, `./r test release`: **34 PASS**;
+  a végső célzott Pico/owner/acquisition ellenőrzés **124 PASS**, natív C **4 PASS**.
+- A végleges hosttal, aktív ROS EKF-fel és valódi Nav2-vel végzett,
+  fizikai eszköz nélküli Pico-szimuláció **25 s Room Cruise PASS**:
+  nulla virtuális ütközés, végső STOP/testnyugalom, **1413 tick MATCH**.
+- Az eredeti nav-lease lejárat nem teljes USB/session-hiba. A késői ACK,
+  lejárat miatt elutasított GOAL és ismert korábbi MCU-epoch munkája
+  restrictive STOP/eldobás; új mozgáshoz új L12-engedély kell.
+- STOP/CLEAR nem törli az ép acquisitiont. Egy motor-control mintavételi rés
+  nem fagyasztja örökre a count-mérést; aktív motor mellett a timing-fault
+  megmarad. Már leállított motor ismételt STOP-ja nem éhezteti a TIME_SYNC-et.
+- Három 25 s-ra kért, 50 Hz-es padlós próba készült; egyik sem sikeres
+  fizikai elfogadás. Az alapmérés lease→ACK→L12 hibáját és az első javított
+  mérés count-idő befagyását szűk source-javítás követte. A végső firmware
+  próbáját valódi bal encoder-integritási jelzés szakította meg.
+- A végső **869 tick replay MATCH**, a lezárt capture állapota **FAULT**.
+  A közvetlen Pico-diagnosztika **fault 3 / maszk 5**, STOP-ACK és friss
+  MCU-zero-output commit; az encoder HEALTHY hiányzik. Ez nem igazol
+  hibamentes 20 s navigációt vagy encoderrel bizonyított chassis-megnyugvást.
 
-A következő fizikai kapu az encoder tápellátás javítása, friss motormentes
-mérés/STOP, majd ismét rövid padlós próba. Hosszabb hibamentes navigáció,
-kétirányú fordulás, akadály-STOP/kifutás, drift és azonos feltételű CPU/RSS A–B
-még nincs igazolva. A teljes mozgási stabilizálás nyitott; addig általános
-L5–L11 átrendezés helyett a mért konkrét hibák szűk javítása indokolt.
+A pontos source, MCAP/runtime/Pico artifactok és bizonyítási korlátok a
+[december 9-i jelentésben](analysis/20261209_nav_drive_acquisition.md) vannak.
+A felhasználó az új fault után további élő próbát megtiltott; a folytatás
+offline refaktor és szimuláció. Későbbi élő elfogadáshoz új kifejezett
+engedély, a bal encoder ellenőrzése és friss readiness kell. A fizikai
+stabilitás, drift, akadály-STOP és CPU/RSS A–B külön nyitott kérdés.

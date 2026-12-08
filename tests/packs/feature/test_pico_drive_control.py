@@ -184,7 +184,7 @@ def test_correlated_invalid_ack_never_grants_arm(pair, field):
     reply = replace(reply, payload=bytes(data))
     if field == 'session':
         s.ingest(reply, p.now)  # A previous connection's ACK cannot complete this request.
-        with pytest.raises(ProtocolFault, match='expired'):
+        with pytest.raises(ProtocolFault, match='response timeout'):
             s.check_timeout(p.now+500_000_000)
     else:
         with pytest.raises(ProtocolFault):
@@ -263,9 +263,44 @@ def test_ack_after_original_expiry_cannot_restore_active_state(pair, kind):
     out, wire = ctypes.create_string_buffer(254), encode_frame(q)
     length = p.lib.r2_control_fixture_feed(wire,len(wire),p.now//1000,p.now//1000,out)
     reply = decode_frame(out.raw[:length])
-    with pytest.raises(ProtocolFault,match='expired'):
-        s.ingest(reply,p.now+50_000_000)
-    assert s.fault and not s.config_confirmed and s.observation is None
+    original = s.latest_measurement(p.now)
+    s.ingest(reply,p.now+50_000_000)
+    assert not s.fault and not s.config_confirmed
+    assert s.pending.frame.kind == Kind.STOP
+    assert s.latest_measurement(p.now+50_000_000) is original
+    # The superseded ACK cannot restore ARM/GOAL authority, even if repeated.
+    s.ingest(reply,p.now+50_000_001)
+    assert s.pending.frame.kind == Kind.STOP
+
+
+@pytest.mark.parametrize('expiry_observed', (False, True))
+def test_mcu_previous_lease_expiring_in_flight_revokes_goal_without_losing_encoder(pair,expiry_observed):
+    p,s=pair,pair.session
+    p.configure()
+    p.exchange(p.timed())
+    goal=s.goal_request(.2,.2,issued_ns=p.now,expires_ns=p.now+100_000_000,now_ns=p.now)
+    # Expiry either precedes dispatch (INVALID epoch), or is detected during
+    # goal acceptance (STATE). Neither rejection is a session/sensor failure.
+    if expiry_observed:
+        for _ in range(60): p.step()
+    else:
+        p.now+=60_000_000
+    original=s.latest_measurement(p.now)
+    p.exchange(goal)
+    assert not s.fault and not s.config_confirmed
+    assert s.pending.frame.kind==Kind.STOP
+    assert s.latest_measurement(p.now) is original
+    p.exchange(s.pending.frame)
+    p.step()
+    assert s.state==3 and s.device_fault==2
+    assert s.latest_measurement(p.now).feedback.capture_us>original.feedback.capture_us
+    p.exchange(s.clear_request(p.now))
+    p.exchange(s.confirm_request(p.config,p.now))
+    p.step()
+    p.exchange(p.timed())
+    p.exchange(p.timed(Kind.GOAL))
+    p.step()
+    assert s.state==2 and not s.fault
 
 
 def test_cached_observation_expires_with_original_lease_without_feedback(pair):

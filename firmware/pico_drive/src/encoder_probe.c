@@ -187,7 +187,8 @@ int main(void) {
         uint64_t now=time_us_64();
         if (now < deadline) { tight_loop_contents(); continue; }
         if (now-deadline > 1000) {
-            r2_control_fault(&endpoint,R2_TIMING_FAULT);
+            if (endpoint.drive.state==R2_ACTIVE || endpoint.drive.state==R2_ARMED_ZERO)
+                r2_control_fault(&endpoint,R2_TIMING_FAULT);
             motor_low();
         }
         uint32_t raw[2] = {0};

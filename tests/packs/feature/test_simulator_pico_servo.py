@@ -18,6 +18,9 @@ from v3.replay import replay_capture
 def plant(tmp_path, *, pico=True, observe=lambda *args: None, rolling=False):
     resolved=resolved_config()
     cfg=resolved.runtime.composition.live_control.control
+    # These pure plant tests do not start ROS. The separate full simulator
+    # integration exercises the active external robot_localization provider.
+    cfg=replace(cfg,estimation=replace(cfg.estimation,local_provider='native'))
     if pico:
         from v3.adapters.pico_drive import CLOCK_MAXIMUM_UNCERTAINTY_NS, DEADLINE_REACTION_GUARD_US
         cfg=replace(cfg,servo_control=WheelServoConfig(cfg.operational_constraints.wheel_limits,
@@ -111,7 +114,7 @@ def test_virtual_sensor_time_directional_safety_and_closed_loop_stop_replay(tmp_
             assert any(m.left_output_ppm>0 and m.applied_sequence>0 for m in wheels)
             assert all(m.latest_capture_ns<=m.receipt_ns for m in wheels)
             finals=[r.result.final_actuation for r in records if r.result.final_actuation.enabled]
-            assert any(f.wheel_servo and f.wheel_servo.arm_zero for f in finals)
+            assert any(m.state==1 for m in wheels)  # Owner's zero-only ARM stage.
             assert all(f.left_output is None and f.right_output is None for f in finals)
     finally:
         control.close()

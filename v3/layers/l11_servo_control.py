@@ -73,7 +73,6 @@ class WheelServoController:
         # This narrows the original authority; it never manufactures a lease.
         if expiry <= now+self._config.minimum_lease_ns:
             return ActuatorRequest(wheels.context, 0., 0., motion_revoked=True)
-        arm_zero = False
         permit = None
         if self._config.require_mcu_feedback:
             measurements = [x.mcu_wheel for x in frame.mcu_feedback]
@@ -82,13 +81,14 @@ class WheelServoController:
             feedback = measurements[0]
             if not 0 <= now-feedback.earliest_capture_ns <= self._config.maximum_feedback_age_ns:
                 return ActuatorRequest(wheels.context,0.,0.,motion_revoked=True)
-            # Only an ordinary host-requested STOP is recoverable through a
-            # fresh canonical zero permit. Device/timing/lease faults stay shut.
-            arm_zero = feedback.state == 0 or (feedback.state == 3 and feedback.fault == 1)
-            if not arm_zero and (feedback.state not in (1,2) or not feedback.config_confirmed):
+            # Command expiry revokes motion, not acquisition. The USB owner
+            # owns CLEAR/CONFIRM/ARM; L11 preserves the requested motion so L12
+            # checks its real directions even while the drive is stopped.
+            if ((feedback.state == 3 and feedback.fault not in (1, 2))
+                    or (feedback.state in (1, 2) and not feedback.config_confirmed)):
                 return ActuatorRequest(wheels.context,0.,0.,motion_revoked=True)
             permit=McuActuatorPermit(feedback.boot_id,feedback.session_id,feedback.arm_epoch,
                 feedback.config_revision,feedback.config_crc32)
-        target = WheelServoTarget(0. if arm_zero else wheels.left_mps,
-            0. if arm_zero else wheels.right_mps,now,expiry,validity,transition,arm_zero,permit)
+        target = WheelServoTarget(wheels.left_mps, wheels.right_mps, now,
+            expiry, validity, transition, mcu_permit=permit)
         return ActuatorRequest(wheels.context, None, None, wheel_servo=target)
