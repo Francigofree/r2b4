@@ -155,8 +155,63 @@ A rövid/lassú egyenesből a tracking bolygókerék miatt iránytartási minős
 nem adunk. A kézi kerékmozgatás működési követelmény: szabályos A/B count és
 irányváltás DISARMED/STOP alatt is mérés marad, nem motorengedély és nem fault.
 
+## Kézi mozgatás és a részok igazolása
+
+A diagnosztikai firmware az első acquisition hibaciklus passzív részokát
+őrzi meg (counter/Gray IRQ, FIFO-timeout vagy encoder-update elutasítás,
+oldalanként). Normál feedback továbbra is 156 byte, részletezett fault3-nál
+160 byte; a host csak ismert maszkot és STOP/fault3 állapotot fogad el.
+A normál műveletek és safety-kapuk változatlanok. Natív CTest **4/4 PASS**,
+kézi kétirányú mozgással és count-wrap/reversal esettel DISARMED/STOP alatt:
+[napló](../../tmp/fault_detail_20261208_XQNomB/native_ctest.log).
+A host/config/provider/updater kör **111 PASS + 1 timing-failure** eredményt
+adott párhuzamos build/release terhelés mellett; az érintett spawn-publication
+eset önállóan **PASS**. Nem növeltünk timeouthatárt.
+A végső gate **24 PASS**, release **34 PASS**:
+[gate](../../tmp/localization_20261208/gate_diagnostic.log),
+[release](../../tmp/localization_20261208/release_diagnostic.log).
+
+Guarded update/load-verify/új boot/CONFIG/egészséges mérés/STOP **PASS**,
+ARM/GOAL/CLEAR nélkül. Telepített UF2 SHA256:
+`8dd698f709dbff8e89a2076efc789b637dd34fe5b770fb364e70afc9918d63f1`.
+[Eredmény és eredeti wire](../../tmp/localization_20261208/diagnostic_update/report.json).
+
+A felhasználó a motormentes, egészséges full runtime alatt kézzel
+megmozgatta a robotot/kerekeket. Utána encoder/IMU/LiDAR/local_odometry OK,
+lokális/heading/globális GOOD, runtime RUNNING és ready, motorkimenetek nulla.
+A count 0/0-ról −135/−151-re változott; a kézi mozgatás nem váltott faultot
+vagy motorengedélyt. [Előtte](../../tmp/localization_20261208/manual_before_status.json),
+[utána](../../tmp/localization_20261208/manual_after_status.json),
+[MCAP-összesítés](../../tmp/localization_20261208/manual_motion_summary.json).
+A 1192–2932. tick 1741 mintájában nulla nem-STOP parancs és nulla nem nulla
+MCU-output volt. A count pozitív összege 407/399, negatív összege −542/−550:
+mindkét kézi irány ténylegesen mérve. Lokális és heading végig GOOD;
+a globális pozíció 192 ticken DEGRADED, a runtime nem állt le.
+
+Az ezután indított balfordulás ismét fault3-at váltott ki. A cleanup
+STOP-ACK sikeres; a külön read-only HELLO/TIME_SYNC/STOP ellenőrzésben
+**acquisition_fault_detail=5**, azaz **bal counter IRQ + bal Gray IRQ**.
+Nem FIFO-timeout vagy encoder-update elutasítás volt az első részok.
+Mindkét monitor tiltott kétbites bal A/B átmenetet észlelt. A konkrét fizikai
+ok (jelvezeték, táp/GND, zavar, jelmeghajtás) ebből még nem azonosítható.
+Nincs automatikus IRQ-törlés, countpótlás vagy érvénytelen jel elfogadása.
+[Eredeti válasz](../../tmp/localization_20261208/diagnostic_fault_read/application.json).
+
+Eredeti capture:
+`runtime/captures/v3_20261208_183403_13547_capture.mcap`, 3432 tick,
+SHA256 `32e8e85b50043f4a1a2ee056c3f7141b6f1f68feedb1cb22e0902c1c210c9eab`.
+A motoros rész csupán két nem nulla MCU-output mintát tartalmaz; ez nem
+elfogadott forduláspróba. A runtime lezárva, a motorok nulla kimenettel.
+
+A gyártói [FIT0277 leírás](https://wiki.dfrobot.com/fit0277) és az
+[RP2350 dokumentáció](https://www.raspberrypi.com/documentation/microcontrollers/rp2350.html)
+alapján nem következik bizonyított szoftveres javítás a konkrét tiltott
+átmenetre. Az aktív `input_pull_up=false`; mérés nélkül ezt nem minősítjük
+oknak, és nem cseréljük le a Gray-integritás védelmét. A következő döntő adat
+GP0/GP1, encoder 3,3 V és közös GND motorindítás alatti vizsgálata.
+
 ## Nyitott fizikai kapuk
 
-A visszatérő acquisition fault3 részoka, jobbfordulás, véges Nav2 cél→STOP,
+A bal A/B tiltott átmenet fizikai oka, jobbfordulás, véges Nav2 cél→STOP,
 akadály-STOP/kifutás, hosszabb pálya és terheléses hangolás még nyitott.
 Az encoder-integritás, lease és L12 freshness kapui nem lazultak.

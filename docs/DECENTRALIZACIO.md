@@ -149,7 +149,7 @@ a ROS algoritmus újrafuttatása külön shadow-bizonyíték.
   szakította meg. A rendszer elvette a mozgásengedélyt.
 - A felhasználói reset után új bootban is fault 3 jelent meg, motorparancs
   nélkül; a read-only HELLO/TIME_SYNC/STOP út friss nulla kimenetet és
-  STOP-ACK-ot igazolt. A pontos firmware/acquisition részok nem ismert,
+  STOP-ACK-ot igazolt. Ekkor a firmware/acquisition részok még nem volt ismert;
   csatlakozási hibát nem állítunk bizonyítottnak. Újabb felhasználói reset
   után a tolatás sikerült, a balfordulást ismét fault 3 szakította meg.
   A felhasználó hiteles közelítő mérése: 0,41 m tolatás, 10–15° balfordulás.
@@ -158,6 +158,11 @@ a ROS algoritmus újrafuttatása külön shadow-bizonyíték.
   acquisition hibaciklus passzív bitmaszkja különíti el. A diagnosztikai kép
   guarded load/verify, CONFIG, egészséges mérés és STOP ellenőrzése PASS;
   nincs új ARM/GOAL vagy safety-lazítás a frissítési úton.
+  Ezzel a kézi előre/hátra mozgatás élőben is friss countot és nulla
+  motorkimenetet adott, a runtime működőképes maradt. A következő motoros
+  balfordulás fault3 részoka **bal counter IRQ + bal Gray IRQ (maszk5)**:
+  tiltott bal A/B állapotátmenet, nem FIFO-timeout vagy count-idő elutasítás.
+  A fizikai jelhiba eredete még nyitott; új motoros próba előtt tisztázandó.
 
 A teljes mozgási és navigációs stabilizálás nem zárható le az acquisition
 hiba tisztázása és a hiányzó fizikai kapuk nélkül. A részletes, eredeti
