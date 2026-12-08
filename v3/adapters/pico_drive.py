@@ -38,6 +38,7 @@ class Kind(IntEnum):
     ARM_ZERO = 7
     GOAL = 8
     CLEAR_STOP = 9
+    TRACE = 10
 
 
 class ProtocolFault(ValueError):
