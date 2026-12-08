@@ -42,8 +42,7 @@ futtatási modellje.
   STOP, CLEAR, ARM vagy ACK nem hoz létre mérési időpontot és önmagában nem
   törölhet érvényes count-adatot. Mérési evidence önmagában nem motorjog.
 - Fizikai mozgáshoz az aktuális feladatban adott felhasználói engedély kell.
-  Váratlan safety/health/fault/process/timing hiba után nincs automatikus élő
-  új próba; elsőként motormentes okvizsgálat szükséges.
+  
 
 ## Adatok, idő és erőforrás
 

@@ -1,7 +1,7 @@
 # R2B4 — agent belépő
 
 - Dolgozz az aktuális working tree-ben; kezdéskor `git status --short`, a meglévő
-  felhasználói módosításokat őrizd meg. Commit/push csak kifejezett kérésre.
+  felhasználói módosításokat őrizd meg. Commit/push csak kifejezett kérésre. (Felhasználó néha pusholhat)
 - Source-first: érintett symbol → közvetlen hívó → production wiring → aktív
   config → célzott teszt. A [dokumentációs térkép](docs/README.md) segít odatalálni;
   test/mock/történeti jelentés nem bizonyít live bekötést.
@@ -24,16 +24,12 @@
   Sikeres, azóta változatlan ellenőrzést ne futtass újra konkrét ok nélkül.
 - Fizikai robotmozgást csak az aktuális feladatban adott kifejezett felhasználói
   engedéllyel indíts. Runtime approval ezt nem helyettesíti. Canonical runtime,
-  command és safety út; motor/GPIO kerülőút nincs. Elsőként motormentes mérést
-  használj. 
+  command és safety út; motor/GPIO kerülőút nincs. 
 - Ideiglenes diagnosztikai output: egyedi cél a projekt `tmp/` könyvtárában.
-- Minden jelentős fejlesztési lépés végén aktualizáld az érintett dokumentációt
-  a tényleges forráskód alapján. Az aktuális rendszerleírások és fejlesztési
-  tervek maradjanak tömörek, redundanciamentesek és naprakészek. A tervekben
-  csak a cél, a fázisok, az aktuális állapot és az elfogadási feltételek
-  szerepeljenek. A részletes hibaanalízisek, mérési eredmények és validációk
-  dátumozott dokumentumokba kerüljenek a `docs/analysis/` alatt, az aktív
-  dokumentációból rövid hivatkozással. Az elavult tartalmat aktualizáld
-  vagy archiváld, ne újabb kiegészítésekkel halmozd.
+- Dokumentációt érdemi működési vagy architekturális változás esetén
+  aktualizálj, célzottan, source-first. Az aktív tervek és rendszerleírások
+  maradjanak tömörek; az elavult tartalmat cseréld, ne halmozd.
+  A megőrzésre érdemes részletes elemzések és mérési eredmények a
+  `docs/analysis/` alá kerüljenek, szükség esetén rövid hivatkozással.
 - Záráskor röviden: változás, validáció/eredmény, replay/live evidence, mi nem
   bizonyított, konkrét fennmaradó probléma.
