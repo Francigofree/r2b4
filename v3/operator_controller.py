@@ -186,6 +186,7 @@ class OperatorController:
         self._transition_deadline = None
         self._transition_cancel_event = None
         self._runtime_start_identity: tuple[int, int | None] = (0, None)
+        self._command_process: subprocess.Popen | None = None
 
     # ------------------------------------------------------------------
     # Public API: status / lifecycle
@@ -1393,6 +1394,7 @@ class OperatorController:
                 stdout=log, stderr=subprocess.STDOUT,
                 start_new_session=True, close_fds=True,
             )
+        self._command_process = proc
         self._write_private_text(self.command_pid_file, str(proc.pid))
         return proc.pid
 
@@ -1420,7 +1422,16 @@ class OperatorController:
             if time.monotonic() >= deadline:
                 break
             if not self._pid_matches(pid, ("v3.control_cli",)):
-                self._emit('error', f'{label}: command producer unavailable before acknowledgement (PID {pid})')
+                process = self._command_process
+                code = process.poll() if process is not None and process.pid == pid else None
+                if process is not None and process.pid == pid and code is None:
+                    # The child handle establishes ownership/liveness while
+                    # /proc may briefly lack a readable exec identity. Wait
+                    # inside the original absolute ACK budget; do not accept
+                    # any status until the canonical identity is visible.
+                    self._transition_sleep(.01)
+                    continue
+                self._emit('error', f'{label}: command producer unavailable before acknowledgement (PID {pid}, returncode={code})')
                 self._failure_report(label, last)
                 return False
             if self._runtime_pid() is None:

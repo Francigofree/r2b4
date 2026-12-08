@@ -22,6 +22,40 @@ from .pico_encoder import PicoEncoderConfig, PicoEncoderSource
 from .process_encoder_backend import _EncoderMailbox
 
 
+class _PicoFinalMailbox:
+    """Single-producer final handoff; a paused reader cannot block publishing.
+
+    The reader locks at most one scalar slot, so the sole writer always has
+    another. Publication token and embedded revision must agree before a
+    complete value is returned. STOP generation and original permits remain
+    outside/inside this transport exactly as before; no retry extends a lease.
+    """
+    def __init__(self, context):
+        self._slots = (_EncoderMailbox(context), _EncoderMailbox(context))
+        self._published = context.RawValue("Q", 0)
+        self._write_revision = 0
+
+    def publish(self, payload):
+        revision = self._write_revision+1
+        preferred = revision % 2
+        for index in (preferred, 1-preferred):
+            if self._slots[index].publish((revision, payload)):
+                self._write_revision = revision
+                self._published.value = revision*2+index
+                return True
+        return False
+
+    def latest(self, after_revision):
+        token = self._published.value
+        revision, index = divmod(token, 2)
+        if revision <= after_revision:
+            return after_revision, None
+        _, message = self._slots[index].latest(0)
+        if message is None or self._published.value != token or message[0] != revision:
+            return after_revision, None
+        return revision, message[1]
+
+
 class PicoMotorSession(PicoControlSession):
     """Exact motor image handshake, distinct from the motor-disabled model."""
     EXPECTED_CAPABILITIES = 7
@@ -247,7 +281,7 @@ class PicoDriveProcess:
         if not isinstance(config,PicoDriveConfig) or not isinstance(blob,DriveConfigBlob):
             raise TypeError('typed Pico provider and CONFIG required')
         context=mp.get_context('spawn')
-        self._results,self._commands=_EncoderMailbox(context),_EncoderMailbox(context)
+        self._results,self._commands=_EncoderMailbox(context),_PicoFinalMailbox(context)
         self._stop_generation=context.RawValue('Q',0)
         self._close_flag=context.RawValue('B',0)
         self._revision=0

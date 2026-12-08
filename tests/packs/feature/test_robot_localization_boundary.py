@@ -73,6 +73,23 @@ def test_failed_owner_revokes_cached_pose_without_selecting_native_ekf():
     assert actual.v_mps == 0
 
 
+def test_accumulated_coordinate_covariance_does_not_replace_current_motion_quality():
+    estimator = NativeStateEstimator(config())
+    measured = 1_000_000_000
+    wheel = Observation("wheel_velocity", "WHEEL_ENCODERS", 1, measured,
+        (DataField("left_mps", 0.), DataField("right_mps", 0.), DataField("trust", 1.)))
+    imu = Observation("ekf_heading", "BNO055_IMU", 1, measured,
+        (DataField("confidence", 1.), DataField("omega_confidence", 1.)))
+    actual = estimator(frame(0, external(cov_0_0=.1, cov_1_1=.1, v_mps=0., omega_rad_s=0.), wheel, imu))
+    assert actual.localization_quality.local_translation is QualityState.GOOD
+    assert actual.localization_quality.heading is QualityState.GOOD
+    # Cumulative/map uncertainty remains in the estimate, not erased to make
+    # local quality GOOD. Staleness still independently revokes capability.
+    assert actual.covariance_5x5[0] >= .1
+    lost = estimator(frame(15))
+    assert lost.localization_quality.local_translation is QualityState.LOST
+
+
 def test_ros_output_preserves_planar_covariance_indices_and_measurement_time():
     pose_cov = [0.]*36
     twist_cov = [0.]*36

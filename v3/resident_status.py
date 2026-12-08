@@ -103,6 +103,7 @@ def _tick_status(
             "map_to_odom": encode_value(estimate.map_to_odom),
             "localization_quality": encode_value(estimate.localization_quality),
             "transform_revision": estimate.transform_revision,
+            "local_state_monotonic_ns": estimate.local_state_monotonic_ns,
             "frame_id": estimate.frame_id,
             "x_m": estimate.x_m,
             "y_m": estimate.y_m,

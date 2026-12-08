@@ -90,6 +90,26 @@ def _zero(result):
     assert result.final_actuation.left_output == result.final_actuation.right_output == 0.
 
 
+def test_external_localization_loss_revokes_accepted_nav2_motion():
+    config = _config()
+    config = replace(config, estimation=replace(config.estimation, local_provider="robot_localization"))
+    control = NativeControlComposition(OfflineMotorSink(), config)
+    control.run_tick(_inputs(config, 0))
+    proposal = _guidance(control._navigation.pending_navigation_request)
+    active = control.run_tick(_inputs(config, 1, proposal))
+    assert any(abs(value) > 0 for value in (
+        _layers(active)["L10"].left_mps, _layers(active)["L10"].right_mps))
+    missing = _inputs(config, 2, proposal)
+    missing = replace(missing, raw_devices=replace(missing.raw_devices,
+        samples=tuple(s for s in missing.raw_devices.samples if s.kind != "local_odometry"),
+        device_health=tuple(replace(h, state=DeviceHealthState.DEGRADED, reason="OWNER_EXITED")
+            if h.device_id == "LOCAL_ODOMETRY" else h for h in missing.raw_devices.device_health)))
+    stopped = control.run_tick(missing)
+    assert _layers(stopped)["L3"].localization_quality.local_translation is QualityState.LOST
+    _zero(stopped)
+    control.close()
+
+
 @pytest.mark.parametrize("v,omega", [(1.2, 1.8), (.08, 0.), (.25, .3)])
 def test_nav2_l8_preserves_proposal_and_l9_owns_physical_constraints(v, omega):
     config = _config()
@@ -426,10 +446,11 @@ def test_nav2_recovery_proposals_keep_final_directional_lidar_safety(v, omega, s
             sequence=tick, v_mps=v, omega_rad_s=omega)
         inputs = _inputs(config, tick, proposal, mode=CommandMode.EXPLORE)
         if evidence != "clear":
-            samples = tuple(replace(sample, values=tuple(
-                DataField(field.key, .01 if evidence == "blocked" else 0)
-                if field.key == sector+("_clearance_m" if evidence == "blocked" else "_observation_count")
-                else field for field in sample.values))
+            samples = tuple(lidar_safety_sample(config.lidar_safety, sample.sequence,
+                sample.captured_monotonic_ns, {
+                    field.key: (.01 if evidence == "blocked" else 0)
+                    if field.key == sector+("_clearance_m" if evidence == "blocked" else "_observation_count")
+                    else field.value for field in sample.values})
                 if sample.kind == "lidar_safety_clearance" else sample
                 for sample in inputs.raw_devices.samples)
             inputs = replace(inputs, raw_devices=replace(inputs.raw_devices, samples=samples))

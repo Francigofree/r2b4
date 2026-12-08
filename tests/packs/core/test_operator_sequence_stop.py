@@ -120,6 +120,19 @@ def test_motion_ack_accepts_fresh_allow_after_cold_producer_start(acknowledgemen
     assert clock.now < 110.0
 
 
+def test_motion_ack_waits_for_owned_child_exec_identity_within_original_budget(acknowledgement_clock, monkeypatch):
+    controller, status, clock, fresh_status = acknowledgement_clock
+    controller._command_process = SimpleNamespace(pid=456, poll=lambda: None)
+    monkeypatch.setattr(controller, "_pid_matches", lambda *args: clock.now >= 100.03)
+    status.update(safety_decision="ALLOW", enabled=True, left_output=.15, right_output=.15)
+    assert controller._wait_allow(456, 1, "forward", acknowledgement_deadline=100.1)
+    assert 100.03 <= clock.now < 100.1
+    clock.now = 100.0
+    monkeypatch.setattr(controller, "_pid_matches", lambda *args: False)
+    assert not controller._wait_allow(456, 1, "forward", acknowledgement_deadline=100.1)
+    assert clock.now <= 100.11
+
+
 @pytest.mark.parametrize("boundary", ["deadline", "producer_death", "runtime_death", "fault", "stale"])
 def test_motion_ack_remains_bounded_and_fails_closed(acknowledgement_clock, monkeypatch, boundary):
     controller, status, clock, fresh_status = acknowledgement_clock

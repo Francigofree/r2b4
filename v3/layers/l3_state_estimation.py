@@ -1899,9 +1899,7 @@ class NativeStateEstimator:
         # current scan interval. Keep it as a passive warning; current quality
         # still follows interval error, missing evidence and unverified motion.
         sigma = max(self._unverified_sigma_m, self._relative_translation_error_m,
-                    self._relative_rmse_m or 0.0,
-                    math.sqrt(max(local.covariance_5x5[0], local.covariance_5x5[6]))
-                    if self._config.local_provider == "robot_localization" else 0.0)
+                    self._relative_rmse_m or 0.0)
         local_state = QualityState.GOOD if sigma <= cfg.local_good_sigma_m else QualityState.DEGRADED
         if sigma >= cfg.local_lost_sigma_m or self._slip_suspected:
             local_state = QualityState.LOST
