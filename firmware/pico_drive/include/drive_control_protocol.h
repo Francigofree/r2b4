@@ -47,6 +47,8 @@ void r2_control_step(r2_control_protocol *endpoint, const uint32_t raw[2],
 /* 100-byte legacy prefix plus per-wheel qualified edge windows (4*u64),
  * conservative speed uncertainty (2*u32 um/s), actual adapter output
  * (2*i32 ppm) and output-register commit MCU time (u64): 156 bytes. Model
- * output is NOT physical output and therefore remains zero in the probe. */
+ * output is NOT physical output and therefore remains zero in the probe.
+ * Fault 3 with a nonzero acquisition_fault_detail alone appends that LE u32
+ * at offset 156 (160 bytes total); bit meanings are in drive_core.h. */
 void r2_control_feedback(const r2_control_protocol *endpoint, uint64_t sequence, r2_frame *reply);
 #endif

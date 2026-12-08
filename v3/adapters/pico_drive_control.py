@@ -8,7 +8,7 @@ reconnect, fault clearing, device discovery or opening occurs here.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 import struct
 import time
@@ -26,6 +26,14 @@ _CONFIG = struct.Struct('<III')
 _MEASUREMENT = struct.Struct('<QQQQIIiiQ')
 
 
+def acquisition_fault_description(detail: int) -> str:
+    """Firmware-owned passive subcause; it never grants health or recovery."""
+    names = ('left_counter_irq', 'right_counter_irq', 'left_gray_irq', 'right_gray_irq',
+             'left_fifo_timeout', 'right_fifo_timeout', 'left_encoder_update',
+             'right_encoder_update', 'unspecified_acquisition')
+    return '|'.join(name for bit, name in enumerate(names) if detail & (1 << bit)) or 'unreported'
+
+
 @dataclass(frozen=True, slots=True)
 class ControlFeedback(Feedback):
     config_revision: int
@@ -41,6 +49,7 @@ class ControlFeedback(Feedback):
     right_output_ppm: int = 0
     output_applied_us: int = 0
     measurement_metadata: bool = False
+    acquisition_fault_detail: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -315,12 +324,17 @@ class PicoControlSession(PicoProbeSession):
 
     def _feedback(self, frame: Frame, receipt_ns: int):
         previous_observation = self.observation
-        if len(frame.payload) not in (100, 156):
+        if len(frame.payload) not in (100, 156, 160):
             self._fail('control feedback length')
         *values, reserved = _FEEDBACK.unpack(frame.payload[:88])
         extension = (() if len(frame.payload) == 100
-                     else (*_MEASUREMENT.unpack(frame.payload[100:]), True))
+                     else (*_MEASUREMENT.unpack(frame.payload[100:156]), True))
         fb = ControlFeedback(frame.sequence, *values, *_CONFIG.unpack(frame.payload[88:100]), *extension)
+        if len(frame.payload) == 160:
+            detail, = struct.unpack('<I', frame.payload[156:160])
+            if not 0 < detail < 512 or fb.fault != 3 or fb.state != 3:
+                self._fail('invalid acquisition fault detail')
+            fb = replace(fb, acquisition_fault_detail=detail)
         allowed_flags = 31 if self.EXPECTED_CAPABILITIES & 1 else 15
         if (reserved or not fb.arm_epoch or fb.flags & ~allowed_flags or not fb.flags & GRAY_MONITOR
                 or fb.state not in (0, 1, 2, 3) or not 0 <= fb.fault <= 7

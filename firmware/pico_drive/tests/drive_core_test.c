@@ -124,6 +124,7 @@ static void faults_and_pairing(void) {
     const uint64_t edges[2]={1001000,1002000};
     r2_drive_step(&d,raw,edges,1001000,true);
     assert(d.fault==R2_ACQUISITION_FAULT);
+    assert(d.acquisition_fault_detail==R2_ACQ_UPDATE_REJECTED_RIGHT);
     assert(d.encoders[0].count==0 && d.encoders[1].count==0); /* atomic pair */
     assert(d.output[0]==0 && d.output[1]==0);
     uint64_t epoch=d.arm_epoch;
@@ -143,6 +144,71 @@ static void faults_and_pairing(void) {
         step(&d,now,(uint32_t)((now-1000000)/1000),0); /* only right wheel stalls */
     }
     assert(d.fault==R2_MISSING_EDGE && d.output[0]==0 && d.output[1]==0);
+}
+static void manual_motion_while_disabled(void) {
+    /* Physical hand movement remains valid acquisition while DISARMED or
+     * explicitly stopped. Reversals and signed wrap never grant PWM. */
+    const uint32_t positions[]={0,1,2,1,0,UINT32_MAX,UINT32_MAX-1,UINT32_MAX,0};
+    const int64_t counts[]={0,1,2,1,0,-1,-2,-1,0};
+    for (unsigned stopped=0;stopped<2;++stopped) {
+        r2_drive d;
+        r2_drive_config c=config();
+        assert(r2_drive_init(&d,&c,123));
+        if (stopped) r2_drive_stop(&d,R2_STOP_REQUESTED);
+        for (size_t i=0;i<sizeof(positions)/sizeof(positions[0]);++i) {
+            uint64_t now=1000000+1000*i;
+            uint32_t raw[2]={positions[i],0u-positions[i]};
+            uint64_t edge[2]={i ? now-50:0,i ? now-50:0};
+            r2_drive_step(&d,raw,edge,now,true);
+            assert(d.acquisition_valid && d.time_initialized && d.now_us==now);
+            assert(d.encoders[0].count==counts[i] && d.encoders[1].count==-counts[i]);
+            assert(d.state==(stopped ? R2_STOP_LATCHED:R2_DISARMED));
+            assert(d.fault==(stopped ? R2_STOP_REQUESTED:R2_FAULT_NONE));
+            assert(!d.acquisition_fault_detail && !d.have_goal);
+            assert(d.output[0]==0 && d.output[1]==0);
+        }
+    }
+}
+static void acquisition_diagnostics(void) {
+    r2_drive d=armed();
+    const uint32_t raw[2]={1,1};
+    const uint64_t edge[2]={1001000,1001000};
+    uint32_t detail=R2_ACQ_COUNTER_IRQ_LEFT|R2_ACQ_GRAY_IRQ_RIGHT;
+    r2_drive_record_acquisition_fault(&d,detail);
+    r2_drive_step(&d,raw,edge,1001000,false);
+    assert(d.fault==R2_ACQUISITION_FAULT && !d.acquisition_valid);
+    assert(d.acquisition_fault_detail==detail);
+    assert(!d.encoders[0].count && !d.encoders[1].count);
+    r2_drive_record_acquisition_fault(&d,R2_ACQ_FIFO_TIMEOUT_LEFT);
+    r2_drive_step(&d,raw,edge,1002000,false);
+    assert(d.acquisition_fault_detail==detail); /* Preserve first failed cycle. */
+    r2_drive_step(&d,raw,edge,1002000,true);
+    assert(d.acquisition_valid && d.encoders[0].count==1 && d.encoders[1].count==1);
+    assert(d.fault==R2_ACQUISITION_FAULT && d.acquisition_fault_detail==detail);
+    r2_drive_stop(&d,R2_STOP_REQUESTED);
+    assert(d.fault==R2_ACQUISITION_FAULT && d.acquisition_fault_detail==detail);
+    assert(d.output[0]==0 && d.output[1]==0);
+    assert(!r2_drive_clear_stop(&d,124,d.arm_epoch));
+    assert(!r2_drive_clear_stop(&d,123,d.arm_epoch+1));
+    assert(d.acquisition_fault_detail==detail);
+    assert(r2_drive_clear_stop(&d,123,d.arm_epoch));
+    assert(d.fault==R2_FAULT_NONE && !d.acquisition_fault_detail);
+    for (size_t side=0;side<2;++side) {
+        d=armed();
+        uint64_t invalid_edge[2]={1001000,1001000};
+        invalid_edge[side]=1002000;
+        r2_drive_step(&d,raw,invalid_edge,1001000,true);
+        assert(d.acquisition_fault_detail==(side ? R2_ACQ_UPDATE_REJECTED_RIGHT
+                                                 :R2_ACQ_UPDATE_REJECTED_LEFT));
+        assert(d.fault==R2_ACQUISITION_FAULT && !d.acquisition_valid);
+        assert(!d.encoders[0].count && !d.encoders[1].count);
+    }
+    d=armed();
+    r2_drive_step(&d,raw,edge,1001000,false);
+    assert(d.acquisition_fault_detail==R2_ACQ_UNSPECIFIED);
+    r2_drive_config c=config();
+    assert(r2_drive_init(&d,&c,124));
+    assert(!d.acquisition_fault_detail);
 }
 static void closed_loop(void) {
     r2_drive d=armed();
@@ -202,7 +268,8 @@ static void bounded_subfloor(void) {
 }
 int main(void) {
     encoders(); leases_and_epoch(); clock_order_and_first_delta();
-    faults_and_pairing(); closed_loop(); bounded_subfloor();
+    faults_and_pairing(); manual_motion_while_disabled(); acquisition_diagnostics();
+    closed_loop(); bounded_subfloor();
     r2_drive d;
     r2_drive_config c=config(); c.curves[0].count=33;
     assert(!r2_drive_init(&d,&c,123));

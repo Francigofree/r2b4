@@ -47,6 +47,18 @@ typedef enum {
     R2_ACQUISITION_FAULT, R2_TIMING_FAULT, R2_MISSING_EDGE, R2_INVALID_GOAL,
     R2_ENCODER_OVERSPEED
 } r2_drive_fault;
+/* First failed paired acquisition only; diagnostic evidence never permission.
+ * Bits 0/1: PIO0 counter IRQ left/right; 2/3: PIO1 Gray IRQ left/right;
+ * 4/5: FIFO-pair timeout left/right; 6/7: encoder update rejected left/right;
+ * 8: acquisition failed without a more specific producer-side reason.
+ * Multiple simultaneous causes may share that first cycle's bitmask. */
+enum {
+    R2_ACQ_COUNTER_IRQ_LEFT=1u<<0, R2_ACQ_COUNTER_IRQ_RIGHT=1u<<1,
+    R2_ACQ_GRAY_IRQ_LEFT=1u<<2, R2_ACQ_GRAY_IRQ_RIGHT=1u<<3,
+    R2_ACQ_FIFO_TIMEOUT_LEFT=1u<<4, R2_ACQ_FIFO_TIMEOUT_RIGHT=1u<<5,
+    R2_ACQ_UPDATE_REJECTED_LEFT=1u<<6, R2_ACQ_UPDATE_REJECTED_RIGHT=1u<<7,
+    R2_ACQ_UNSPECIFIED=1u<<8
+};
 typedef struct {
     uint64_t boot_id, session_id, arm_epoch, sequence, issued_us, expires_us;
     uint32_t config_revision;
@@ -60,6 +72,7 @@ typedef struct {
     bool time_initialized, have_goal, acquisition_valid;
     r2_drive_state state;
     r2_drive_fault fault;
+    uint32_t acquisition_fault_detail;
     r2_encoder encoders[2];
     double target[2], integral[2], output[2];
     int last_direction[2];
@@ -71,6 +84,9 @@ bool r2_drive_arm(r2_drive *drive, uint64_t boot_id, uint64_t session_id,
                   uint64_t arm_epoch, uint32_t config_revision, uint64_t now_us);
 bool r2_drive_goal_accept(r2_drive *drive, const r2_drive_goal *goal, uint64_t now_us);
 void r2_drive_stop(r2_drive *drive, r2_drive_fault reason);
+/* Record before the safety step; later failures cannot replace first cause.
+ * Init or accepted explicit CLEAR retires this evidence. */
+void r2_drive_record_acquisition_fault(r2_drive *drive, uint32_t detail);
 bool r2_drive_clear_stop(r2_drive *drive, uint64_t boot_id, uint64_t epoch);
 /* One paired acquisition and safety cycle. No allocation, I/O or wall clock.
  * This core has no physical writer. The Pico adapter separately commits a

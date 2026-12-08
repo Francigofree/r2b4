@@ -102,6 +102,46 @@ def test_model_continues_safety_without_host_requests_and_never_rearms(pair):
     assert s.state == 0 and not s.config_confirmed
 
 
+def test_manual_wheel_reversals_keep_measurement_alive_without_motor_permission(pair):
+    p, s = pair, pair.session
+    for stopped in (False, True):
+        if stopped:
+            p.exchange(s.stop_request(p.now))
+        baseline = s.feedback.left_count
+        for raw in (1, 2, 1, 0, (1 << 32)-1, 0):
+            p.now += 1_000_000
+            p.lib.r2_control_fixture_step(raw, 0, p.now//1000, True)
+            p.feedback()
+            assert s.latest_measurement(p.now) is not None
+            assert s.feedback.flags & 1
+            assert s.state == (3 if stopped else 0)
+            assert s.device_fault == (1 if stopped else 0)
+            assert p.lib.r2_control_fixture_output(0) == p.lib.r2_control_fixture_output(1) == 0
+        assert s.feedback.left_count == baseline
+
+
+def test_acquisition_subcause_survives_wire_without_making_bad_measurement_healthy(pair):
+    p, s = pair, pair.session
+    packet = p.step(healthy=False)
+    assert s.device_fault == 3 and not s.feedback.flags & 1
+    assert s.feedback.acquisition_fault_detail == 256
+    assert s.latest_measurement(p.now) is None
+    # Existing motor images without the passive extension remain readable.
+    s.ingest(replace(packet, sequence=packet.sequence+1, payload=packet.payload[:156]), p.now)
+    assert s.feedback.acquisition_fault_detail == 0
+    assert s.latest_measurement(p.now) is None
+
+
+@pytest.mark.parametrize('bad', ('healthy_state', 'unknown_bit', 'zero_detail'))
+def test_invalid_acquisition_diagnostic_extension_is_fail_closed(pair, bad):
+    p, s = pair, pair.session
+    packet = p.step(healthy=bad == 'healthy_state')
+    detail = 512 if bad == 'unknown_bit' else 0 if bad == 'zero_detail' else 1
+    data = packet.payload[:156] + struct.pack('<I', detail)
+    with pytest.raises(ProtocolFault, match='acquisition fault detail'):
+        s.ingest(replace(packet, sequence=packet.sequence+1, payload=data), p.now)
+
+
 @pytest.mark.parametrize('bad', ('expired', 'future', 'too_long', 'mapping_stale'))
 def test_original_deadline_is_never_recreated_at_send_time(pair, bad):
     p, s = pair, pair.session

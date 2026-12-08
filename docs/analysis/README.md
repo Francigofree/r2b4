@@ -10,6 +10,8 @@ minősíti át az eredeti mérési állítást újonnan ellenőrzött bizonyít�
 
 | Idő / fájl | Téma |
 | --- | --- |
+| [20261208_robot_localization_floor](20261208_robot_localization_floor.md) | Aktív ROS lokális EKF, padlós előre/hátra/fordulás, emberi mérés és Pico acquisition fault |
+| [20261207_decentralization_pico](20261207_decentralization_pico.md) | Pico integráció első fázis, raw safety leválasztása, eredeti bakos MCAP/replay és timing |
 | [20261129_agent_infrastructure_refactor](20261129_agent_infrastructure_refactor.md) | F1–F6 megvalósítás, összehasonlító offline mérések, interop és integrációs validáció |
 | [20261129_agent_infrastructure_audit](20261129_agent_infrastructure_audit.md) | Agentikus infrastruktúra: AGENTS, toolok, MCAP–DIAG–Replay–Simulator, forrásalapú audit és rangsorolt javaslatok |
 | [20261119_encoder_minimal_probes](20261119_encoder_minimal_probes.md) | Encoder: minimális production szondázás |

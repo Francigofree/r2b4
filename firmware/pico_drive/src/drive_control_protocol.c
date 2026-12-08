@@ -326,4 +326,8 @@ void r2_control_feedback(const r2_control_protocol *e, uint64_t sequence, r2_fra
     }
     r2_put_u32(r->payload+80,flags);
     r2_put_u64(r->payload+148,e->motor_capable ? e->applied_output_us:0);
+    if (e->drive.fault==R2_ACQUISITION_FAULT && e->drive.acquisition_fault_detail) {
+        r2_put_u32(r->payload+156,e->drive.acquisition_fault_detail);
+        r->length=160;
+    }
 }

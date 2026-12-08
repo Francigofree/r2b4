@@ -111,11 +111,17 @@ void r2_drive_stop(r2_drive *d, r2_drive_fault reason) {
     }
 }
 
+void r2_drive_record_acquisition_fault(r2_drive *d, uint32_t detail) {
+    if (d && !d->acquisition_fault_detail && detail)
+        d->acquisition_fault_detail=detail;
+}
+
 bool r2_drive_clear_stop(r2_drive *d, uint64_t boot, uint64_t epoch) {
     if (!d || !d->boot_id || boot != d->boot_id || epoch != d->arm_epoch
             || epoch == UINT64_MAX || d->state != R2_STOP_LATCHED) return false;
     d->state = R2_DISARMED;
     d->fault = R2_FAULT_NONE;
+    d->acquisition_fault_detail = 0;
     d->session_id = 0;
     return true;
 }
@@ -197,7 +203,10 @@ void r2_drive_step(r2_drive *d, const uint32_t raw[2], const uint64_t edge[2],
                    uint64_t now, bool healthy) {
     if (!d || !d->boot_id) return;
     d->acquisition_valid = false;
-    if (!healthy || !raw || !edge) { r2_drive_stop(d, R2_ACQUISITION_FAULT); return; }
+    if (!healthy || !raw || !edge) {
+        r2_drive_record_acquisition_fault(d,R2_ACQ_UNSPECIFIED);
+        r2_drive_stop(d, R2_ACQUISITION_FAULT); return;
+    }
     if (d->time_initialized && (now <= d->now_us || now < d->last_call_us
             || now - d->now_us > d->config.maximum_sample_gap_us)) {
         r2_drive_stop(d, R2_TIMING_FAULT); return;
@@ -210,6 +219,8 @@ void r2_drive_step(r2_drive *d, const uint32_t raw[2], const uint64_t edge[2],
     for (size_t i=0; i<2; ++i) {
         if (!r2_encoder_update(&paired[i], raw[i], now, edge[i],
                 d->config.metres_per_count[i], d->config.polarity[i])) {
+            r2_drive_record_acquisition_fault(d,
+                i ? R2_ACQ_UPDATE_REJECTED_RIGHT : R2_ACQ_UPDATE_REJECTED_LEFT);
             r2_drive_stop(d, R2_ACQUISITION_FAULT); return;
         }
         if (fabs(paired[i].speed_mps) > d->config.maximum_observed_speed_mps) {

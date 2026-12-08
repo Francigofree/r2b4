@@ -3,7 +3,7 @@
 [Dokumentációs térkép](README.md) · [Nav2 adatút](NAV2_PLANNER.md) ·
 [SLAM adatút](SLAM_TOOLBOX_INTEGRACIO.md)
 
-Ez a leltár a 2026-11-25-i production launchert és repository-konfigurációt írja
+Ez a leltár a 2026-12-08-i production launchert és repository-konfigurációt írja
 le. A beállított komponens nem feltétlenül fut; a readiness és az elfogadott
 adatfrissesség az adott session állapota. A plugin- és verzióválasztás jelenlegi
 implementáció, nem architekturális előírás.
@@ -12,6 +12,7 @@ implementáció, nem architekturális előírás.
 
 | Komponens | Jelenlegi szerep | Közvetlen source/config |
 | --- | --- | --- |
+| `robot_localization/ekf_node` 3.8.3 | Aktív lokális állapotbecslő a resident runtime-ban; kerékből test-vx és vy=0, IMU-ból gyro wz; saját TF nélkül | [owner](../v3/adapters/robot_localization.py), [ROS bridge](../v3/robot_localization_bridge.py), [paraméterek](../conf/robot_localization.yaml), [provider](../conf/vezerles.json) |
 | SLAM Toolbox `async_slam_toolbox_node` / `localization_slam_toolbox_node` | Online/folytatott mapping vagy mentett posegraph lokalizáció, occupancy map és scanhez kötött globális pose | [launcher](../tools/slam_toolbox.py), [paraméterek](../conf/slam_toolbox.yaml) |
 | Karto + Ceres solver plugin | SLAM scan matching/posegraph optimalizálás; saját overlay a solver szálkorlátjához | [build](../deploy/build_slam_toolbox_solver.sh), [patch](../deploy/slam_toolbox-solver-thread-limit.patch) |
 | `v3.slam_toolbox_bridge` | Native scan/odom ↔ ROS LaserScan/TF/pose, map mentés és lineage | [bridge](../v3/slam_toolbox_bridge.py), [transport](../v3/adapters/slam_toolbox_transport.py) |
@@ -53,7 +54,9 @@ indított production node-ok.
 | ROS adat | Forrás / jelentés |
 | --- | --- |
 | `/r2b4/slam/scan`, `r2b4_laser` | Fizikai scan midpoint-idővel, feloldott extrinsicből |
-| `/r2b4/odom`, `R2B4_ODOM_LOCAL` | Completed L3 lokális odometria; nem visszacsatolt globális pose |
+| `/r2b4/localization/wheel_twist`, `/r2b4/localization/imu` | A localization bridge eredeti időhöz kötött kerék/gyro bemenete; a count-intervallum vx-időpontja annak közepe |
+| `/r2b4/localization/filtered` | A `robot_localization` kimenete; bounded snapshotként kerül L0/L2/L3-ba, nincs párhuzamos aktív natív lokális EKF |
+| `/r2b4/odom`, `R2B4_ODOM_LOCAL` | L3 által elfogadott lokális odometria eredeti állapotidővel, a SLAM bridge ROS-publikációja; nem visszacsatolt globális pose |
 | `/map`, `R2B4_BOOT_ROBOT_MAP` | Futási frame; a tartós geometria külön `map_id`/mentett gráfverzióval kapcsolódik, friss lokalizáció után |
 | `base_link` és TF | Robotbázis, odom és map kapcsolata; a név önmagában nem frissességbizonyíték |
 | `/r2b4/nav2/cmd_vel` | Controller/behavior stamped velocity; a bridge fogyasztja, közvetlen motorbekötése nincs |
@@ -67,8 +70,8 @@ A Jazzy/RoboStack prefixek a `runtime/deps/slam-toolbox` és
 [Nav2 env](../deploy/nav2-planner-environment.yml). A teljes aarch64 artifact-lista
 a [SLAM lock](../deploy/slam_toolbox-linux-aarch64.lock) és
 [Nav2 lock](../deploy/nav2-planner-linux-aarch64.lock). A deklarált SLAM 2.8.5,
-a rögzített fő Nav2-csomagok 1.3.13 verziójúak; ez nem a jelen sessionben
-ellenőrzött telepített binárisállapot.
+a rögzített fő Nav2-csomagok 1.3.13 verziójúak. A `robot_localization` 3.8.3
+pin ugyanebben a Nav2-prefixben van; az owner a telepített verziót is ellenőrzi.
 
 ```bash
 micromamba create --prefix runtime/deps/slam-toolbox --file deploy/slam_toolbox-linux-aarch64.lock
@@ -78,7 +81,7 @@ bash deploy/build_nav2_wheel_adapter.sh
 bash deploy/build_frontier_exploration.sh
 ```
 
-Ezek telepítési/build parancsok, itt nem futtattuk őket. A solver- és frontier-build
+Ezek reprodukciós telepítési/build parancsok. A solver- és frontier-build
 pinnelt upstream source-ot használ; a wheel adapter a repo saját C++ forrása.
 A solver szálkorlátja nem jelenti az összes ROS-szál megszüntetését. OMP/BLAS
 korlátok és nice prioritás a [ROS környezet](../tools/slam_toolbox.py) részei;

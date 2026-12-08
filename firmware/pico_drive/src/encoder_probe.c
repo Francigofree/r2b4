@@ -85,8 +85,19 @@ static void usb_service(uint64_t sequence, uint64_t now) {
     }
 }
 
-static bool snapshot(PIO pio, uint sm, uint32_t *raw, uint64_t *edge_us) {
-    if (pio_interrupt_get(pio, sm) || pio_interrupt_get(pio1,sm)) return false;
+static uint32_t encoder_irq_detail(PIO pio, uint sm) {
+    uint32_t detail=0;
+    if (pio_interrupt_get(pio,sm))
+        detail|=sm ? R2_ACQ_COUNTER_IRQ_RIGHT : R2_ACQ_COUNTER_IRQ_LEFT;
+    if (pio_interrupt_get(pio1,sm))
+        detail|=sm ? R2_ACQ_GRAY_IRQ_RIGHT : R2_ACQ_GRAY_IRQ_LEFT;
+    return detail;
+}
+
+static bool snapshot(PIO pio, uint sm, uint32_t *raw, uint64_t *edge_us,
+                     uint32_t *failure_detail) {
+    uint32_t interrupts=encoder_irq_detail(pio,sm);
+    if (interrupts) { *failure_detail|=interrupts; return false; }
     /* Discard only COMPLETE old pairs. Never clear a half-pushed FIFO pair. */
     for (uint i=0; i<2 && pio_sm_get_rx_fifo_level(pio, sm)>=2; ++i) {
         (void)pio_sm_get(pio, sm);
@@ -94,8 +105,12 @@ static bool snapshot(PIO pio, uint sm, uint32_t *raw, uint64_t *edge_us) {
     }
     uint64_t start = time_us_64();
     while (pio_sm_get_rx_fifo_level(pio, sm)<2) {
-        if (pio_interrupt_get(pio, sm) || pio_interrupt_get(pio1,sm)
-                || time_us_64()-start >= 50) return false;
+        interrupts=encoder_irq_detail(pio,sm);
+        if (interrupts) { *failure_detail|=interrupts; return false; }
+        if (time_us_64()-start >= 50) {
+            *failure_detail|=sm ? R2_ACQ_FIFO_TIMEOUT_RIGHT : R2_ACQ_FIFO_TIMEOUT_LEFT;
+            return false;
+        }
         tight_loop_contents();
     }
     uint32_t cycles = pio_sm_get(pio, sm);
@@ -105,7 +120,9 @@ static bool snapshot(PIO pio, uint sm, uint32_t *raw, uint64_t *edge_us) {
         ? (uint32_t)(0u-cycles) : UINT32_C(0x80000000)-cycles;
     uint64_t age = (uint64_t)loops * 13 * UINT64_C(1000000) / clock_get_hz(clk_sys);
     *edge_us = age <= now ? now-age : 0;
-    return !pio_interrupt_get(pio, sm) && !pio_interrupt_get(pio1,sm);
+    interrupts=encoder_irq_detail(pio,sm);
+    *failure_detail|=interrupts;
+    return interrupts==0;
 }
 
 int main(void) {
@@ -175,11 +192,13 @@ int main(void) {
         }
         uint32_t raw[2] = {0};
         uint64_t edge[2] = {0};
-        bool healthy = snapshot(pio, 0, &raw[0], &edge[0]);
-        healthy = snapshot(pio, 1, &raw[1], &edge[1]) && healthy;
-        healthy = healthy && !pio_interrupt_get(pio,0) && !pio_interrupt_get(pio,1)
-            && !pio_interrupt_get(pio1,0) && !pio_interrupt_get(pio1,1);
+        uint32_t acquisition_detail=0;
+        bool healthy = snapshot(pio, 0, &raw[0], &edge[0], &acquisition_detail);
+        healthy = snapshot(pio, 1, &raw[1], &edge[1], &acquisition_detail) && healthy;
+        acquisition_detail|=encoder_irq_detail(pio,0)|encoder_irq_detail(pio,1);
+        healthy=healthy && !acquisition_detail;
         uint64_t captured=time_us_64();
+        r2_drive_record_acquisition_fault(&endpoint.drive,acquisition_detail);
         r2_control_step(&endpoint,raw,edge,captured,healthy);
 #ifdef R2B4_MOTOR_OUTPUT
         /* CONFIG is legal only while disarmed. Reconfigure behind paired

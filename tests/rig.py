@@ -42,7 +42,9 @@ def lidar_safety_sample(config, sequence, captured_ns, values):
         evidence = LidarSafetyEvidence(sequence, 1, captured_ns, captured_ns,
             "MEASUREMENT_MONOTONIC", 0, config.clearance_basis, config.directional_policy,
             tuple(LidarSectorEvidence(direction, values[f"{direction}_observation_count"],
-                0., values[f"{direction}_clearance_m"], captured_ns, captured_ns)
+                0., values[f"{direction}_clearance_m"],
+                captured_ns if values[f"{direction}_observation_count"] else None,
+                captured_ns if values[f"{direction}_observation_count"] else None)
                 for direction in LIDAR_DIRECTIONS))
     return DeviceSample(config.device_id, "lidar_safety_clearance", sequence,
         captured_ns, tuple(DataField(k, v) for k, v in values.items()), lidar_safety=evidence)

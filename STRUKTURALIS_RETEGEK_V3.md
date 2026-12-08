@@ -314,8 +314,10 @@ Az MCU hurok ismételt PWM-frissítése nem új hostoldali mozgási döntés.
 A strict Pico-provider együtt választja az encoder- és motorportot, egyetlen
 USB owner-processszel; a GPIO/RP1 writerrel nem kombinálható. A lezárt
 `McuWheelMeasurement` az eredeti boot/config/count/clock lineage-et hordozza.
-ARM-epoch változása nem encoder-reset. L3 MCU módban a countot és az eredeti,
-minősített sebességablakot fogyasztja, hostoldali második becslő nélkül.
+ARM-epoch változása nem encoder-reset. A lokális becslő a countot és az
+eredeti, minősített mérési időket fogyasztja, hostoldali második kerékszervó
+nélkül. A kiválasztott külső lokalizációs provider saját acquisition-edge-en
+kapja a méréseket; L3 annak lezárt eredményét fogadja el.
 
 A DISARMED vagy szabályosan STOP-olt MCU egészséges mérési readiness-t adhat;
 ez önmagában nem hajtásengedély. L11 ilyenkor zéró `arm_zero` célt adhat,
@@ -327,7 +329,7 @@ lejárt cél vagy ownerhiba után nincs automatikus retry/reconnect/rearm.
 
 A motorletiltott modell és az explicit PWM-image külön capability. A provider
 szoftveres bekötése, natív tesztje és firmware-buildje nem fizikai elfogadás;
-az aktív repository-konfiguráció egyelőre a korábbi RP1 út.
+az aktív provider a repository feloldott konfigurációjából ellenőrzendő.
 
 ## 7. Szenzoradat és capability-függetlenség
 
@@ -335,7 +337,18 @@ Külön kezelendő: (1) fizikai device/stream health, (2) measurement validity/f
 
 Live multi-rate acquisitionnél a source `TickContext` az acquisition saját monoton időpontja, nem egy későbbi control tick kölcsönvett ideje. A measurement timestamp és a snapshot publication/visibility idő külön fogalom; egy measurement csak olyan control tickben válhat láthatóvá, amelynek döntési ideje nem korábbi a publikációnál.
 
-A multi-rate út event-szemantikájú: ugyanazon `(device_id, kind, sequence)` ismételt snapshotja ugyanaz a measurement, ezért L2 `DUPLICATE` és nem alkalmazható újra csak azért, hogy kitöltse a control tick frekvenciáját. A natív L3 EKF bootstrapkor egy friss `wheel_velocity` + `ekf_heading` párból indul; bootstrap után control tickenként forrásonként `0..1` friss admitted measurement érkezhet. L3 minden érvényes control tickben predikál, de encoder-, IMU- és LiDAR measurement correctiont kizárólag friss admitted observationre végez. Egyetlen tickben hiányzó új measurement önmagában nem exception/fault; a tartós hiány, stale állapot és fizikai device health továbbra is L1/L2/L12 freshness/safety contract szerint fail-closed kezelendő.
+A multi-rate út event-szemantikájú: ugyanazon `(device_id, kind, sequence)`
+ismételt snapshotja ugyanaz a measurement, ezért L2 `DUPLICATE`, nem új
+integráció. A natív lokális EKF provider tickenként predikál és csak friss
+admitted observationre korrigál. Külső provider mellett ez az ág nem fut:
+L3 a lezárt `local_odometry` frame/owner-generation/idő/kovariancia adatait
+validálja és checkpointolja. A map–odom illesztés és a lokális/globális
+minőség külön adapterfelelősség marad. Cache-olvasás és ROS predikció nem
+fiatalítja meg az eredeti kerék/IMU evidence-t. A továbbadott pose-feedback
+az állapot eredeti idejét használja; ugyanaz az állapotidő nem új scan-pose
+referencia. Replay a rögzített külső snapshotból fut, ROS nélkül. Egy tickben
+hiányzó új measurement önmagában nem fault; tartós hiány, stale állapot és
+fizikai device health továbbra is L1/L2/L12 szerint fail-closed.
 
 A host IMU-olvasási intervallum nem bizonyított fizikai sample-time. Explicit
 időminősítés esetén az eredeti konzervatív alsó/felső mintaidő megmarad L2/L3
@@ -399,7 +412,7 @@ L6/L8/L9 ugyanabból a keréktartományból és nyomtávból állít elő realiz
 
 A kalibráció tárolt mérési tartománya, az operatív kerékminimum és L6 transzlációs mintavételezésének minimuma külön fogalom. A tervezett mozgó kerék célminimum-tartalékának konfigurációs ownere L9 operational policy; L6 ezt a közös származtatott keréktartományból fogyasztja. A tartalék nem felfelé clamp: a mission/platform capen belül nem realizálható cél továbbra is elutasítandó. Az encoder velocity-fit bizonytalan és megbízható sávhatárai külön szenzorpolicyból származnak; módosításuk nem következik az operatív minimum megszüntetéséből. A planner-policy nem írhatja felül a fizikai realizálhatóságot vagy a mission capet, és nem korlátozhat térképet nem igénylő közvetlen mozgást.
 
-Az integrált Pico eredeti signed countjai, minősített velocity-window-ja, velocity-valid jelzői és explicit sebességbizonytalansága önálló mérési evidence. A 0,13–0,15 m/s-os örökölt GPIO-fit sáv nem MCU readiness- vagy mozgásengedélyezési minimum. L3 a friss ép countot alacsony sebességnél is odometriaként használja, a velocity scalar korrekcióban a konzervatív varianciát és az MCU bizonytalanságát is megtartja. A Pico-út L11-e m/s-célt validál, helyi PI-jét az MCU végzi; a host GPIO-PI szabályai az alábbiakban külön örökölt út policyjai.
+Az integrált Pico eredeti signed countjai, minősített velocity-window-ja, velocity-valid jelzői és explicit sebességbizonytalansága önálló mérési evidence. A 0,13–0,15 m/s-os örökölt GPIO-fit sáv nem MCU readiness- vagy mozgásengedélyezési minimum. A lokális becslő a friss ép countot alacsony sebességnél is használhatja: külső ROS-provider esetén a kinematikai adapter MCU count-időközből képez vx-mérést, az intervallum közepére és countkvantálási varianciával; pózt nem integrál. A Pico-út L11-e m/s-célt validál, helyi PI-jét az MCU végzi; a host GPIO-PI szabályai az alábbiakban külön örökölt út policyjai.
 
 Az encoder pulse-integritása és a velocity estimate megbízhatósága külön evidence. 0,13–0,15 m/s a bizonytalan sáv; alatta a fit nem control-grade. Az ép signed displacement lokális odometria marad, velocity/yaw scalar korrekció nem adhat hozzá második X/Y elmozdulást. L11 friss, ép és a kért irányú accepted GPIO-élekkel kerékenként bizonyított mozgás mellett tartósan használhat kalibrált feed-forwardot, megbízhatatlan velocity-fitből PI-korrekció nélkül. A liveness-budgetet kizárólag a saját kerék accepted edge-időbélyege újíthatja meg; snapshot/callback publikálás, elutasított pulse és a másik kerék nem. Ha ez a bizonyíték hiányzik, a meglévő uncertainty watchdog és a bizonyított, véges L9 átmenet eredeti lejárata alkalmazandó, nem megújítható. Hiányzó/stale/hibás encoderre a tartós tolerancia nem alkalmazható. Az összegzett transzlációs pozícióeltérés önmagában passzív WARNING evidence, nem csökkenti az aktuális lokális mozgásképességet. Az aktuális intervalhiba, bizonytalanság, observability, slip, freshness/integrity és folytonosság továbbra is a lokális minőség kapuja; LOST-ból recoveryhez új relatív mérés kell. Az irányszög minőségi kapui ettől függetlenek.
 

@@ -82,11 +82,54 @@ static void response_behind_telemetry(const r2_drive_settings *settings, uint8_t
     }
     assert(frames==(partial ? 2:1));
 }
+static void acquisition_diagnostic_feedback(const r2_drive_settings *settings) {
+    static r2_control_protocol endpoint;
+    const uint8_t board[8]={1}, hash[32]={2};
+    assert(r2_control_init(&endpoint,123,board,hash,settings));
+    endpoint.probe.session_id=456;
+    const uint32_t raw[2]={0};
+    const uint64_t edge[2]={0};
+    r2_frame reply;
+    r2_control_step(&endpoint,raw,edge,1000,true);
+    r2_control_feedback(&endpoint,1,&reply);
+    assert(reply.length==156 && (r2_get_u32(reply.payload+80)&R2_FB_HEALTHY));
+    uint32_t detail=R2_ACQ_FIFO_TIMEOUT_RIGHT|R2_ACQ_GRAY_IRQ_LEFT;
+    r2_drive_record_acquisition_fault(&endpoint.drive,detail);
+    r2_control_step(&endpoint,raw,edge,2000,false);
+    r2_control_feedback(&endpoint,2,&reply);
+    assert(reply.length==160 && r2_get_u32(reply.payload+156)==detail);
+    assert(reply.payload[85]==R2_ACQUISITION_FAULT);
+    assert(!(r2_get_u32(reply.payload+80)&R2_FB_HEALTHY));
+    uint8_t wire[R2_WIRE_MAX];
+    size_t size=r2_wire_encode(&reply,wire);
+    r2_wire_parser parser={0};
+    r2_frame decoded;
+    for (size_t i=0;i<size;++i) {
+        bool complete=r2_wire_feed(&parser,wire[i],&decoded);
+        assert(complete==(i==size-1));
+    }
+    assert(decoded.length==160 && r2_get_u32(decoded.payload+156)==detail);
+    /* A later good pair restores health but leaves cause and STOP latched. */
+    r2_control_step(&endpoint,raw,edge,3000,true);
+    r2_control_feedback(&endpoint,3,&reply);
+    assert(reply.length==160 && (r2_get_u32(reply.payload+80)&R2_FB_HEALTHY));
+    assert(reply.payload[85]==R2_ACQUISITION_FAULT);
+    assert(r2_get_u32(reply.payload+156)==detail);
+    r2_frame clear={.type=R2_CLEAR_STOP,.sequence=1,.length=24};
+    r2_put_u64(clear.payload,123); r2_put_u64(clear.payload+8,456);
+    r2_put_u64(clear.payload+16,endpoint.drive.arm_epoch);
+    assert(r2_control_handle(&endpoint,&clear,3001,3001,&reply));
+    assert(r2_get_u32(reply.payload+24)==R2_CONTROL_OK);
+    assert(!endpoint.drive.acquisition_fault_detail);
+    r2_control_feedback(&endpoint,4,&reply);
+    assert(reply.length==156 && reply.payload[85]==R2_FAULT_NONE);
+}
 int main(void) {
     uint8_t original[R2_CONFIG_BLOB_MAX], data[R2_CONFIG_BLOB_MAX];
     size_t length=blob(original);
     r2_drive_settings settings;
     assert(r2_settings_decode(original,length,&settings));
+    acquisition_diagnostic_feedback(&settings);
     response_behind_telemetry(&settings,R2_TIME_SYNC,true,false);
     response_behind_telemetry(&settings,R2_CONFIG,true,false);
     response_behind_telemetry(&settings,R2_TIME_SYNC,false,false);

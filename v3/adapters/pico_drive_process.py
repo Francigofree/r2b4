@@ -17,7 +17,7 @@ from v3.contracts import FinalActuation
 from v3.pico_config import PicoDriveConfig, encoder_identity
 from .pico_drive import FdTransport, Kind, MappingUnavailable, ProtocolFault
 from .pico_drive_config import DriveConfigBlob
-from .pico_drive_control import PicoControlOwner, PicoControlSession
+from .pico_drive_control import PicoControlOwner, PicoControlSession, acquisition_fault_description
 from .pico_encoder import PicoEncoderConfig, PicoEncoderSource
 from .process_encoder_backend import _EncoderMailbox
 
@@ -61,7 +61,7 @@ class PicoMotorSession(PicoControlSession):
     EXPECTED_CAPABILITIES = 7
 
     def _feedback(self, frame, receipt_ns):
-        if len(frame.payload) != 156:
+        if len(frame.payload) not in (156, 160):
             self._fail('motor firmware requires complete measurement/output evidence')
         super()._feedback(frame,receipt_ns)
         f=self.feedback
@@ -242,9 +242,11 @@ def _pico_process_main(config,identity,blob,encoder_settings,results,commands,
                 # The MCU has revoked acquisition itself. Preserve that actual
                 # cause and close via STOP, rather than publishing an endless
                 # generic feedback-unavailable state that hides the latch.
-                raise ProtocolFault('MCU acquisition fault 3; explicit recovery required')
+                detail = acquisition_fault_description(session.feedback.acquisition_fault_detail)
+                raise ProtocolFault(f'MCU acquisition fault 3 ({detail}); explicit recovery required')
             if encoder_config is None and session.state==3 and session.device_fault not in (0,1):
-                raise ProtocolFault(f'MCU startup fault {session.device_fault}; explicit recovery required')
+                detail = acquisition_fault_description(session.feedback.acquisition_fault_detail)
+                raise ProtocolFault(f'MCU startup fault {session.device_fault} ({detail}); explicit recovery required')
             if encoder_config is None and session.config_confirmed and observation is not None and observation.post_commit_baseline:
                 encoder_config=PicoEncoderConfig.from_session('WHEEL_ENCODERS',session,
                     maximum_age_ns=config.maximum_feedback_age_ns,**encoder_settings)
