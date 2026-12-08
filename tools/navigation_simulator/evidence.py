@@ -40,6 +40,8 @@ def source_snapshot(root):
                   "v3/nav2_navigation_bridge.py", "v3/slam_toolbox_bridge.py",
                   "v3/adapters/room_cruise.py", "v3/adapters/room_cruise_recovery.py",
                   "v3/adapters/ros2_frontier.py",
+                  "v3/adapters/robot_localization.py", "v3/robot_localization_bridge.py",
+                  "conf/robot_localization.yaml",
                   "r2b4_orchestration/motion_simulation.py", "tools/tuners/r2b4_navigation_autotuner.py",
                   "tools/tuners/r2b4_motion_tuner.py", "conf/nav2_planner.yaml", "conf/slam_toolbox.yaml",
                   "conf/nav2_navigate.xml", "conf/frontier_exploration.yaml", "conf/nav2_fastdds.xml"))
@@ -53,6 +55,7 @@ def source_snapshot(root):
                      "runtime/deps/slam-toolbox/lib/liblocalization_slam_toolbox.so",
                      "runtime/deps/nav2-planner/lib/nav2_controller/controller_server",
                      "runtime/deps/nav2-planner/lib/nav2_planner/planner_server",
+                     "runtime/deps/nav2-planner/lib/robot_localization/ekf_node",
                      "runtime/deps/slam-toolbox/lib/slam_toolbox/async_slam_toolbox_node",
                      "runtime/deps/slam-toolbox/lib/slam_toolbox/localization_slam_toolbox_node",
                      "runtime/deps/frontier-exploration/lib/explore_lite/explore"):

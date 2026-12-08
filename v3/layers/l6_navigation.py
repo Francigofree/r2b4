@@ -1132,12 +1132,13 @@ class TrajectoryNavigator:
     def pending_navigation_request(self):
         return self._nav2_state.request
 
-    def evaluate_with_nav2(self, mission, estimate, world, navigation_input):
+    def evaluate_with_nav2(self, mission, estimate, world, navigation_input, *, minimum_motion_horizon_ns=0):
         if mission.mode in (CommandMode.NAVIGATE, CommandMode.EXPLORE, CommandMode.STOP):
             plan, self._nav2_state = accept_nav2_guidance(mission,
                 estimate.in_local_frame(), world, navigation_input, self._nav2_state,
                 max_scan_age_ns=self._config.max_world_freshness_ns,
-                max_odom_age_ns=self._config.max_world_freshness_ns)
+                max_odom_age_ns=self._config.max_world_freshness_ns,
+                minimum_motion_horizon_ns=minimum_motion_horizon_ns)
             return plan
         self._nav2_state = Nav2GuidanceState()
         return self.evaluate(mission, estimate, world)

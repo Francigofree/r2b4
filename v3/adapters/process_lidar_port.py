@@ -779,11 +779,7 @@ def _lidar_owner_process_main(
                     "scan_end_ns": raw.scan_end_monotonic_ns,
                     "owner_observed_ns": now_ns}
                 if slam_enabled:
-                    # Original directional safety is already reduced at the
-                    # acquisition edge. Do not hold it behind SE2 deskew, ROS
-                    # publication or raw capture serialization. The existing
-                    # pending->ready projection later supplies local geometry
-                    # under this same physical scan identity and time.
+                    # Safety always precedes either pending or new deskew work.
                     from dataclasses import replace
                     safety_only = replace(raw, raw_scan=(), summary=MappingProxyType({
                         **raw.summary, "local_geometry_pending": True}))
@@ -794,9 +790,29 @@ def _lidar_owner_process_main(
                     _put_latest(state_queue, ("state", immediate,
                         _wire_matcher(matcher), runtime_status(), _wire_relative(relative)))
                     pipeline_timing["safety_submitted_ns"] = time.monotonic_ns()
+            if pending_geometry is not None:
+                # External odometry can arrive after the next physical scan.
+                # Finish the bounded pending scan before considering its
+                # replacement, otherwise latest-only acquisition starves ROS.
+                geometry, geometry_pending = derived_scan(pending_geometry)
+                if not geometry_pending:
+                    pending_control = _wire_control_raw(
+                        geometry, minimum_range_m=control_minimum_range_m,
+                        maximum_range_m=control_maximum_range_m,
+                        maximum_points=control_maximum_points)
+                    publish_slam_scan(geometry, now_ns)
+                    if capture_map_hz:
+                        publish_evidence(pending_geometry, pending_control)
+                    # Completion must never replace a newer safety snapshot.
+                    if not raw_changed and pending_geometry.raw_scan_id == last_raw_revision:
+                        control_raw = pending_control
+                        geometry_changed = True
+                    pending_geometry = None
+            if raw_changed and raw is not None:
                 geometry, geometry_pending = derived_scan(raw)
                 pipeline_timing["geometry_completed_ns"] = time.monotonic_ns()
-                pending_geometry = raw if geometry_pending else None
+                if geometry_pending and pending_geometry is None:
+                    pending_geometry = raw
                 publish_slam_scan(geometry, now_ns)
                 control_raw = _wire_control_raw(
                     geometry,
@@ -805,18 +821,6 @@ def _lidar_owner_process_main(
                     maximum_points=control_maximum_points,
                 )
                 publish_evidence(raw, control_raw)
-            elif pending_geometry is not None:
-                geometry, geometry_pending = derived_scan(pending_geometry)
-                if not geometry_pending:
-                    control_raw = _wire_control_raw(
-                        geometry, minimum_range_m=control_minimum_range_m,
-                        maximum_range_m=control_maximum_range_m,
-                        maximum_points=control_maximum_points)
-                    geometry_changed = True
-                    publish_slam_scan(geometry, now_ns)
-                    if capture_map_hz:
-                        publish_evidence(pending_geometry, control_raw)
-                    pending_geometry = None
             receive_slam_pose(now_ns)
             if slam_enabled:
                 matcher = slam_result

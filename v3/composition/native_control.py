@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
 import math
 
 from v3.contracts.planner import PlannerInput, TrajectoryRolloutRequest
@@ -359,7 +360,9 @@ class NativeControlComposition:
                 command_mission=mission.evaluate,
                 navigation=navigation.evaluate,
                 navigation_with_completion=navigation.evaluate if self._closed_planner_mode else None,
-                navigation_with_nav2=navigation.evaluate_with_nav2 if self._full_nav2_enabled else None,
+                navigation_with_nav2=partial(navigation.evaluate_with_nav2,
+                    minimum_motion_horizon_ns=(0 if config.servo_control is None
+                        else config.servo_control.minimum_lease_ns)) if self._full_nav2_enabled else None,
                 motion_selection=motion_selection.evaluate,
                 motion_realization=motion_realization.evaluate,
                 constraints=operational_constraints.evaluate,

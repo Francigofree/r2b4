@@ -273,9 +273,10 @@ def parameter_overlay(document, patch, path=""):
 
 
 class Plant(DifferentialDriveExperiment):
-    def __init__(self, *args, world, resolved, sender, receiver, **kwargs):
+    def __init__(self, *args, world, resolved, sender, receiver, local_source=None, **kwargs):
         from v3.lidar_relative_odometry import RelativeLidarOdometry
         self.world, self.resolved, self.sender, self.receiver = world, resolved, sender, receiver
+        self.local_source = local_source
         self.relative_odometry = RelativeLidarOdometry(resolved.lidar.matcher)
         self.encoder_edges = {side: dict(pulse=0, timestamp=None, direction=0,
             confirmed=0) for side in ("left", "right")}
@@ -485,8 +486,22 @@ class Plant(DifferentialDriveExperiment):
         if self.rolling_lidar:
             self._complete_geometry()
             rows.extend(self.latest_geometry)
-        rows = [row for row in rows if not ("imu_drop" in self.faults and row.device_id == "IMU")
-                and not ("encoder_drop" in self.faults and row.device_id == "ENCODER")]
+        rows = [row for row in rows if not ("imu_drop" in self.faults and row.kind == "ekf_heading")
+                and not ("encoder_drop" in self.faults and row.kind == "wheel_velocity")]
+        if self.local_source is not None:
+            from v3.adapters.live_inputs import LiveDeviceSnapshot
+            from v3.adapters.robot_localization import sensor_packet
+            from v3.contracts import DeviceHealth, DeviceHealthState, TickContext
+            context = TickContext(self.tick, self.now_ns)
+            for row in rows:
+                if row.kind in {"wheel_velocity", "ekf_heading"}:
+                    packet = sensor_packet(LiveDeviceSnapshot(context,
+                        DeviceHealth(row.device_id, DeviceHealthState.OK), (row,)))
+                    if packet is not None:
+                        self.local_source.send(packet)
+            # The real isolated ROS estimator consumes virtual sensors. Truth
+            # never supplies the estimate; original source times stay intact.
+            rows.extend(self.local_source.read(context).samples)
         estimate = self.status.get("estimate", {})
         quality = estimate.get("localization_quality", {})
         odom = estimate.get("local_pose", {})
@@ -559,7 +574,9 @@ def slam_odometry(estimate, session_id, source_pid):
     pose, quality = estimate.local_pose, estimate.localization_quality
     continuous = quality.local_pose_continuous and not quality.pose_discontinuity
     return SlamOdometryPacket(session_id, source_pid, estimate.context.tick_id,
-        estimate.context.monotonic_ns, quality.generation, pose.x_m, pose.y_m, pose.yaw_rad,
+        estimate.local_state_monotonic_ns if estimate.local_state_monotonic_ns is not None
+            else estimate.context.monotonic_ns,
+        quality.generation, pose.x_m, pose.y_m, pose.yaw_rad,
         continuous and quality.local_translation.value != "LOST",
         continuous and quality.heading.value != "LOST")
 
@@ -635,6 +652,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     timeline_capacity = math.ceil((scenario["duration_s"] + startup_s
         + 6*scenario["plant"]["response_tau_s"] + 2.) * 50)
     plant = None
+    local_source = None
     active = False
     active_start = None
     stationary = longest_stationary = 0.
@@ -754,6 +772,12 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
 
     try:
         stack.start()
+        if config.estimation.local_provider == 'robot_localization':
+            from v3.adapters.robot_localization import RobotLocalizationSource
+            local_source = RobotLocalizationSource(config.estimation, project_root=root, domain_id=domain)
+            stack.extra_pids.append(local_source.process.pid)
+            children = Path(f'/proc/{local_source.process.pid}/task/{local_source.process.pid}/children')
+            stack.extra_pids.extend(int(pid) for pid in children.read_text().split())
         session.start()
         capture_started = True
         stack.extra_pids.append(session._process.pid)
@@ -762,7 +786,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
         ingress = resolved.edges.command_ingress
         plant = Plant(scenario,config,composition,sink,directory,time.monotonic_ns(),observe,lambda *args:None,
             command_directory=Path(command_directory.name),
-            world=world,resolved=resolved,sender=sender,receiver=receiver,
+            world=world,resolved=resolved,sender=sender,receiver=receiver,local_source=local_source,
             tick_period_ns=resolved.runtime.tick_period_ns,lidar_ray_count=360,
             local_perception_config=resolved.runtime.sensor_inputs.inputs.lidar_source,
             maximum_linear_speed_mps=ingress.maximum_linear_speed_mps,maximum_angular_speed_rad_s=ingress.maximum_angular_speed_rad_s)
@@ -866,6 +890,11 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
         except BaseException as exc:
             error=error or exc
         finally:
+            if local_source is not None:
+                try:
+                    local_source.close()
+                except BaseException as exc:
+                    error = error or exc
             if drive_model=='pico':
                 sink.close()
             backend.close()

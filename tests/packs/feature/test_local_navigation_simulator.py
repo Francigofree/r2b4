@@ -84,7 +84,8 @@ def test_source_snapshot_tracks_ros_edge_goal_policy_and_bridge(tmp_path, monkey
     ("LOST", "GOOD", True, False), ("GOOD", "LOST", True, False),
     ("GOOD", "GOOD", False, False), ("GOOD", "GOOD", True, True),
 ])
-def test_simulator_slam_odometry_matches_production_export(translation, heading, continuous, discontinuity):
+@pytest.mark.parametrize("state_ns", [None, 2_000_000_000])
+def test_simulator_slam_odometry_matches_production_export(translation, heading, continuous, discontinuity, state_ns):
     from collections import deque
     from v3.adapters.process_lidar_port import ProcessLidarPort
     from v3.contracts import (GLOBAL_FRAME_ID, LOCAL_FRAME_ID, LocalizationQuality,
@@ -97,7 +98,8 @@ def test_simulator_slam_odometry_matches_production_export(translation, heading,
         100., 200., 1., 0., 0., (0.,)*25,
         local_pose=Pose2D(LOCAL_FRAME_ID, 1., 2., .3),
         global_pose=Pose2D(GLOBAL_FRAME_ID, 100., 200., 1.),
-        map_to_odom=Pose2D(GLOBAL_FRAME_ID, 99., 198., .7), localization_quality=quality)
+        map_to_odom=Pose2D(GLOBAL_FRAME_ID, 99., 198., .7), localization_quality=quality,
+        local_state_monotonic_ns=state_ns)
     port = ProcessLidarPort.__new__(ProcessLidarPort)
     port._stopped, port._slam_active, port._slam_enabled = False, True, True
     port._pending_slam_odometry = deque(maxlen=1)

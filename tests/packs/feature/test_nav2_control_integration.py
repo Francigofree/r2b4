@@ -127,6 +127,41 @@ def test_nav2_l8_preserves_proposal_and_l9_owns_physical_constraints(v, omega):
     control.close()
 
 
+def test_nav2_servo_horizon_holds_before_l11_then_fresh_guidance_resumes_and_replays(tmp_path):
+    config = _config()
+    servo = replace(resolved_config().runtime.composition.live_control.control.servo_control,
+                    require_mcu_feedback=False)
+    config = replace(config, servo_control=servo)
+    control = NativeControlComposition(OfflineMotorSink(), config)
+    sink = CaptureSink("nav2-servo-expiry", configuration={"production_control": config})
+    guidance = None
+    try:
+        for tick in range(3):
+            inputs = _inputs(config, tick, guidance, mode=CommandMode.EXPLORE)
+            result = control.run_tick(inputs)
+            layers = _layers(result)
+            if tick == 0:
+                guidance = _guidance(control._navigation.pending_navigation_request,
+                    valid_until_ns=1_020_000_000+servo.minimum_lease_ns)
+            elif tick == 1:
+                assert layers['L6'].reason == 'NAV2_STALE'
+                assert layers['L6'].velocity_target is None
+                assert control._navigation.pending_navigation_request.mission_id == layers['L5'].mission_id
+                _zero(result)
+                guidance = _guidance(control._navigation.pending_navigation_request, sequence=2,
+                                     produced_ns=1_030_000_000)
+            else:
+                assert layers['L6'].status is NavigationStatus.ACTIVE
+                assert result.final_actuation.safety_decision is SafetyDecision.ALLOW
+                assert result.final_actuation.wheel_servo.motion_validity.valid_until_ns == guidance.valid_until_ns-1
+            sink.write(ExecutionRecord(inputs, result))
+    finally:
+        control.close()
+    capture = sink.finalize('PASS', tmp_path/'servo-horizon.json')
+    replay = replay_capture(capture, project_root=ROOT)
+    assert replay['status'] == 'MATCH', replay['diagnostics']
+
+
 @pytest.mark.parametrize("mode", [CommandMode.NAVIGATE, CommandMode.EXPLORE])
 def test_nav2_native_chain_expiry_safety_no_local_compute_and_persisted_replay(tmp_path, monkeypatch, mode):
     config = _config()

@@ -215,6 +215,7 @@ def test_geometry_freshness_hold_preserves_host_command_until_resume_or_deadline
     robot.observe(state, mode=mode)
     active = system.step()
     robot.observe(active, mode=mode, navigation="INVALIDATED", reason=reason)
+    robot.status.update(safety_decision="STOP", safety_reason="ACTUATION_REVOKED")
     held = system.step()
     assert held.lifecycle is BehaviorLifecycle.ACTIVE and held.reason == reason
     assert held.mission_id == active.mission_id
@@ -423,16 +424,114 @@ def test_room_cruise_hold_can_resume_but_cannot_prove_duration_completion(reason
     active = system.step()
     clock.now += 5_000_000_000
     robot.observe(active, navigation="IDLE", reason=reason)
+    robot.status.update(safety_decision="STOP", safety_reason="ACTUATION_REVOKED")
     assert system.step().lifecycle is BehaviorLifecycle.ACTIVE
     clock.now += 5_000_000_000
     robot.observe(active)
     assert system.step().lifecycle is BehaviorLifecycle.ACTIVE
     clock.now = active.deadline_ns
     robot.observe(active, navigation="IDLE", reason=reason)
+    robot.status.update(safety_decision="STOP", safety_reason="ACTUATION_REVOKED")
     failed = system.step()
     assert failed.lifecycle is BehaviorLifecycle.FAILED
     assert failed.reason == "REQUESTED_EXECUTION_UNPROVEN"
     assert robot.stops == 1
+
+
+def test_room_cruise_pending_actuation_hold_can_start_then_resume():
+    clock, robot, system = setup_system()
+    state = system.start("room_cruise", max_duration_s=5, completion_on_duration=True)
+    robot.observe(state, navigation="IDLE", reason="NAV2_PENDING")
+    robot.status.update(safety_decision="STOP", safety_reason="ACTUATION_REVOKED")
+    held = system.step()
+    assert held.lifecycle is BehaviorLifecycle.ACTIVE
+    assert held.execution_started_ns is None and robot.stops == 0
+    clock.now += 1_000_000_000
+    robot.observe(held)
+    resumed = system.step()
+    assert resumed.mission_id == state.mission_id
+    assert resumed.execution_started_ns == clock.now - 1 and robot.stops == 0
+
+
+@pytest.mark.parametrize("admitted_after_s", [7, 29])
+def test_finite_cruise_reserves_existing_watchdog_for_admission(admitted_after_s):
+    clock, robot, system = setup_system()
+    state = system.start("room_cruise", {"session_watchdog_s": 35},
+                         max_duration_s=5, completion_on_duration=True)
+    clock.now += 6_000_000_000
+    robot.observe(state, navigation="IDLE", reason="NAV2_PENDING")
+    robot.status.update(safety_decision="STOP", safety_reason="ACTUATION_REVOKED")
+    assert system.step().lifecycle is BehaviorLifecycle.ACTIVE
+    clock.now = state.started_ns + admitted_after_s*1_000_000_000
+    robot.observe(state)
+    active = system.step()
+    assert active.execution_started_ns == clock.now-1
+    assert active.deadline_ns == active.execution_started_ns+5_000_000_000
+    clock.now = active.deadline_ns
+    robot.observe(active)
+    assert system.step().lifecycle is BehaviorLifecycle.COMPLETED
+    assert robot.stops == 1
+
+
+def test_finite_cruise_admission_and_absolute_watchdog_cannot_report_success():
+    clock, robot, system = setup_system()
+    state = system.start("room_cruise", {"session_watchdog_s": 35},
+                         max_duration_s=5, completion_on_duration=True)
+    clock.now = state.started_ns+30_000_000_000
+    robot.observe(state, navigation="IDLE", reason="NAV2_PENDING")
+    robot.status.update(safety_decision="STOP", safety_reason="ACTUATION_REVOKED")
+    assert system.step().reason == "REQUESTED_EXECUTION_UNPROVEN"
+    assert robot.stops == 1
+
+    clock, robot, system = setup_system()
+    state = system.start("room_cruise", {"session_watchdog_s": 35},
+                         max_duration_s=5, completion_on_duration=True)
+    robot.observe(state)
+    system.step()
+    clock.now = state.started_ns+35_000_000_000
+    robot.observe(state)
+    assert system.step().reason == "DURATION_LIMIT"
+    assert system.snapshot().lifecycle is BehaviorLifecycle.FAILED
+
+
+@pytest.mark.parametrize("resumes", [True, False])
+def test_finite_cruise_final_hold_waits_only_inside_absolute_watchdog(resumes):
+    clock, robot, system = setup_system()
+    state = system.start("room_cruise", {"session_watchdog_s": 35},
+                         max_duration_s=5, completion_on_duration=True)
+    robot.observe(state)
+    active = system.step()
+    clock.now = active.deadline_ns
+    robot.observe(active, navigation="IDLE", reason="NAV2_LOCALIZATION_HOLD")
+    robot.status.update(safety_decision="STOP", safety_reason="ACTUATION_REVOKED")
+    held = system.step()
+    assert held.lifecycle is BehaviorLifecycle.ACTIVE and robot.stops == 0
+    assert held.deadline_ns == active.deadline_ns
+    if resumes:
+        clock.now += 20_000_000
+        robot.observe(held)
+        assert system.step().lifecycle is BehaviorLifecycle.COMPLETED
+    else:
+        clock.now = state.started_ns+35_000_000_000
+        robot.observe(held)
+        assert system.step().reason == "DURATION_LIMIT"
+        assert system.snapshot().lifecycle is BehaviorLifecycle.FAILED
+    assert robot.stops == 1
+
+
+@pytest.mark.parametrize("navigation,reason,safety_reason", [
+    ("ACTIVE", "NAV2_ACTIVE", "ACTUATION_REVOKED"),
+    ("IDLE", "NAV2_IDENTITY_MISMATCH", "ACTUATION_REVOKED"),
+    ("IDLE", "NAV2_PENDING", "LIDAR_SAFETY_STALE"),
+    ("IDLE", "NAV2_PENDING", "CRITICAL_DEVICE_DEGRADED"),
+])
+def test_navigation_hold_never_masks_other_actuation_rejections(navigation, reason, safety_reason):
+    _, robot, system = setup_system()
+    state = system.start("room_cruise")
+    robot.observe(state, navigation=navigation, reason=reason)
+    robot.status.update(safety_decision="STOP", safety_reason=safety_reason)
+    assert system.step().lifecycle is BehaviorLifecycle.FAILED
+    assert system.snapshot().reason == safety_reason and robot.stops == 1
 
 
 def test_program_terminal_result_is_preserved_without_parallel_mutable_world():

@@ -77,6 +77,10 @@ def doctor(root):
         ("nav2_planner","planner_server"),("nav2_controller","controller_server"),
         ("nav2_behaviors","behavior_server"),("nav2_bt_navigator","bt_navigator"),
         ("nav2_lifecycle_manager","lifecycle_manager")))
+    if resolved.runtime.composition.live_control.control.estimation.local_provider == 'robot_localization':
+        required.extend((paths['prefix']/'lib/robot_localization/ekf_node',
+                         paths['prefix']/'share/robot_localization/package.xml',
+                         root/'conf/robot_localization.yaml'))
     missing=[str(path) for path in required if not path.is_file()]
     interfaces={"navigation_backend" in inspect.signature(NativeControlComposition).parameters,
                 callable(getattr(SlamToolboxSender,"publish_scan",None)),callable(getattr(SlamLocalizationReceiver,"accept",None))}

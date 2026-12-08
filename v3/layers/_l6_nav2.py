@@ -29,7 +29,8 @@ class Nav2GuidanceState:
 def accept_nav2_guidance(mission: MissionIntent, estimate: RobotEstimate,
         world: WorldSnapshot, event: Nav2NavigationInput | None,
         state: Nav2GuidanceState, *, max_scan_age_ns: int,
-        max_odom_age_ns: int) -> tuple[NavigationPlan, Nav2GuidanceState]:
+        max_odom_age_ns: int, minimum_motion_horizon_ns: int = 0
+        ) -> tuple[NavigationPlan, Nav2GuidanceState]:
     """No ROS, transport polling, local mapping, planning or wall clock."""
     now = mission.context.monotonic_ns
 
@@ -157,6 +158,11 @@ def accept_nav2_guidance(mission: MissionIntent, estimate: RobotEstimate,
     until = min(guidance.valid_until_ns - 1,
         guidance.scan_measurement_ns + max_scan_age_ns,
         guidance.odom_measurement_ns + max_odom_age_ns)
+    # A proposal too close to its original expiry cannot span the servo's
+    # next decision. Report a recoverable navigation hold before L11 has to
+    # revoke it, preserving the mission without extending any authority.
+    if until <= now + minimum_motion_horizon_ns:
+        return hold("NAV2_STALE"), state
     validity = MotionValidity(guidance.source_context, until, LOCAL_FRAME_ID,
         f"NAV2:{mission.mode.value}:odom{quality.generation}:edge{guidance.worker_generation}",
         LocalizationRequirement(True, True, True))

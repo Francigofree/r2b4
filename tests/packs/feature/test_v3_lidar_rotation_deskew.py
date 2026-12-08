@@ -200,18 +200,18 @@ def test_production_process_publishes_safety_before_bracket_then_completes_or_ex
         return
     assert ready[1][7]["local_geometry_pending"] is False
     assert _wall_error(_unwire_raw(ready[1]).raw_scan) < 1e-12
-    assert ready[3]["rotation_deskew_applied_scans"] == 1
+    expected_scans = 2 if outcome == "superseded" else 1
+    assert ready[3]["rotation_deskew_applied_scans"] == expected_scans
     assert ready[3]["rotation_deskew_time_basis"] == "HOST_PACKET_RECEIPT"
-    assert len(exported) == 1
+    assert len(exported) == expected_scans
     assert _wall_error(exported[0].raw_scan) < 1e-12
     observation = evidence.get_nowait()
     assert observation[0] == "navigation_map"
     assert observation[1]["rotation_deskew"] == "APPLIED"
-    assert observation[1]["measurement_monotonic_ns"] == (replacement.measurement_monotonic_ns
-        if outcome == "superseded" else MID)
+    assert observation[1]["measurement_monotonic_ns"] == MID
     if outcome == "superseded":
         assert ready[1][0] == replacement.raw_scan_id
-        assert exported[0].raw_scan_id == replacement.raw_scan_id
+        assert [scan.raw_scan_id for scan in exported] == [raw.raw_scan_id, replacement.raw_scan_id]
         assert output.empty()
         return
     assert ready[1][0] == raw.raw_scan_id

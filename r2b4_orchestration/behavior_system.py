@@ -97,6 +97,7 @@ class BehaviorSnapshot:
     completion_on_duration: bool = False
     result: tuple[tuple[str, object], ...] = ()
     execution_started_ns: int | None = None
+    requested_duration_ns: int | None = None
 
     def to_jsonable(self) -> dict[str, object]:
         return {
@@ -122,6 +123,7 @@ class BehaviorSnapshot:
             "result": {key: list(value) if isinstance(value, tuple) else value
                        for key, value in self.result},
             "execution_started_ns": self.execution_started_ns,
+            "requested_duration_ns": self.requested_duration_ns,
             "confidence": 1.0,
             "source": "host.behavior_system",
             "lineage": {"behavior_id": self.behavior_id, "command_id": self.command_id,
@@ -228,16 +230,27 @@ class _MissionProgram:
         safety = status.get("safety_decision")
         if safety not in {"ALLOW", "STOP"}:
             return BehaviorUpdate(BehaviorLifecycle.FAILED, "SAFETY_STATUS_UNAVAILABLE")
-        if safety == "STOP" and status.get("safety_reason") != "NOT_ACTIVE":
+        geometry_hold = nav_status == "INVALIDATED" and reason in {
+            "PERSON_TARGET_NOT_AVAILABLE", "WORLD_STALE", "LOCAL_COSTMAP_STALE",
+        }
+        navigation_hold = nav_status == "IDLE" and reason in {
+            "NAV2_PENDING", "NAV2_UNAVAILABLE", "NAV2_STALE", "NAV2_SENSOR_STALE",
+            "NAV2_LOCALIZATION_HOLD", "NAV2_SUPERSEDED", "NAV2_EXPLORE_NEXT_GOAL",
+            "NAV2_SUCCESS_UNCONFIRMED", "NAV2_EXPLORE_GOAL_UNAVAILABLE",
+        }
+        # A nonterminal L6 hold deliberately revokes actuation. Keep its
+        # command alive so fresh guidance can resume; L12 still owns permission.
+        # An ACTIVE proposal rejected downstream or any other safety STOP fails.
+        held_actuation = (status.get("safety_reason") == "ACTUATION_REVOKED"
+                          and (geometry_hold or navigation_hold))
+        if safety == "STOP" and status.get("safety_reason") != "NOT_ACTIVE" and not held_actuation:
             return BehaviorUpdate(BehaviorLifecycle.FAILED, str(status.get("safety_reason") or "SAFETY_STOP"))
         if nav_status == "NO_PATH":
             return BehaviorUpdate(BehaviorLifecycle.FAILED, str(reason or "NO_PATH"))
         # L6 revokes guidance while waiting for fresh geometry, preserving the
         # mission identity. Do not turn that recoverable hold into a host STOP
         # that kills its command heartbeat before L6 can resume.
-        if nav_status == "INVALIDATED" and reason not in {
-            "PERSON_TARGET_NOT_AVAILABLE", "WORLD_STALE", "LOCAL_COSTMAP_STALE",
-        }:
+        if nav_status == "INVALIDATED" and not geometry_hold:
             return BehaviorUpdate(BehaviorLifecycle.FAILED, str(reason or "NAVIGATION_INVALIDATED"))
         return BehaviorUpdate(BehaviorLifecycle.ACTIVE, str(reason or nav_status or "MISSION_ACCEPTED"))
 
@@ -468,6 +481,14 @@ class BehaviorSystem:
             if self._state.lifecycle in _RUNNING:
                 raise RuntimeError("active behavior must be explicitly preempted")
             now = self._clock_ns()
+            requested_duration_ns = int(max_duration_s * 1e9)
+            admission_ns = requested_duration_ns
+            if completion_on_duration and watchdog_s is not None:
+                # The CLI already reserves watchdog time for admission. Keep
+                # it separate from the requested interval of execution.
+                admission_ns = max(0, int(watchdog_s * 1e9)-requested_duration_ns)
+                if admission_ns == 0:
+                    admission_ns = requested_duration_ns
             self._generation += 1
             generation = self._generation
             self._world_revision = self._world_epoch = None
@@ -477,7 +498,8 @@ class BehaviorSystem:
             self._state = BehaviorSnapshot(
                 behavior_id=f"behavior-{generation}-{now}", name=name,
                 lifecycle=BehaviorLifecycle.STARTING, reason="ACTION_STARTING",
-                started_ns=now, deadline_ns=now + int(max_duration_s * 1e9),
+                started_ns=now, deadline_ns=now + admission_ns,
+                requested_duration_ns=requested_duration_ns,
                 measurement_time_ns=now, observation_time_ns=now, revision=self._state.revision + 1,
                 parameters=tuple(sorted(params.items())),
                 completion_on_duration=completion_on_duration, **identity,
@@ -528,6 +550,11 @@ class BehaviorSystem:
             state, generation, program = self._state, self._generation, self._program
         if state.lifecycle not in _RUNNING:
             return state
+        watchdog_s = dict(state.parameters).get("session_watchdog_s")
+        session_deadline_ns = (None if watchdog_s is None else
+                               state.started_ns + int(watchdog_s * 1e9))
+        if session_deadline_ns is not None and now >= session_deadline_ns:
+            return self._finish(BehaviorLifecycle.FAILED, "DURATION_LIMIT", generation=generation, stop=True)
         duration_reached = now >= state.deadline_ns
         if duration_reached and not state.completion_on_duration:
             return self._finish(BehaviorLifecycle.FAILED, "DURATION_LIMIT", generation=generation, stop=True)
@@ -547,6 +574,9 @@ class BehaviorSystem:
             if now_ns is None:
                 now = self._clock_ns()
                 duration_reached = now >= state.deadline_ns
+                if session_deadline_ns is not None and now >= session_deadline_ns:
+                    return self._finish(BehaviorLifecycle.FAILED, "DURATION_LIMIT",
+                                        generation=generation, stop=True)
             stamp = status.get("monotonic_ns")
             if type(stamp) is not int or not 0 <= now - stamp < self._status_max_age_ns:
                 diagnostics = {
@@ -593,22 +623,29 @@ class BehaviorSystem:
                           and (navigation.get("status") == "ACTIVE"
                                or state.name == "follow_person"
                                and navigation.get("reason") == "PERSON_DISTANCE_HOLD"))
-            if meaningful and update.lifecycle is BehaviorLifecycle.ACTIVE:
+            if meaningful and update.lifecycle is BehaviorLifecycle.ACTIVE and not duration_reached:
                 execution_started_ns = stamp
-                deadline_ns = stamp + (state.deadline_ns - state.started_ns)
+                deadline_ns = stamp + state.requested_duration_ns
+                if session_deadline_ns is not None:
+                    deadline_ns = min(deadline_ns, session_deadline_ns)
                 duration_reached = now >= deadline_ns
         if duration_reached:
             navigation = status.get("navigation")
-            if (update.lifecycle is not BehaviorLifecycle.ACTIVE or execution_started_ns is None
+            execution_unproven = (update.lifecycle is not BehaviorLifecycle.ACTIVE or execution_started_ns is None
                     or state.name == "room_cruise" and (not isinstance(navigation, Mapping)
                         or navigation.get("status") != "ACTIVE")
                     or state.name == "follow_person" and isinstance(navigation, Mapping)
-                    and navigation.get("reason") == "PERSON_TARGET_NOT_AVAILABLE"):
+                    and navigation.get("reason") == "PERSON_TARGET_NOT_AVAILABLE")
+            if execution_unproven and (session_deadline_ns is None or execution_started_ns is None):
                 return self._finish(BehaviorLifecycle.FAILED, "REQUESTED_EXECUTION_UNPROVEN",
                                     generation=generation, stop=True)
-            return self._finish(BehaviorLifecycle.COMPLETED, "REQUESTED_DURATION_REACHED",
-                                generation=generation, stop=True, measurement_ns=stamp,
-                                result=update.result or state.result)
+            if not execution_unproven:
+                return self._finish(BehaviorLifecycle.COMPLETED, "REQUESTED_DURATION_REACHED",
+                                    generation=generation, stop=True, measurement_ns=stamp,
+                                    result=update.result or state.result)
+            # A bounded session can wait through its final nonterminal hold.
+            # Keep the original deadline and require fresh execution to finish;
+            # the absolute watchdog above still fails, never reports success.
         with self._lock:
             if generation != self._generation or self._state.lifecycle not in _RUNNING:
                 return self._state
