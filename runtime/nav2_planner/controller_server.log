@@ -27283,3 +27283,19 @@ terminate called without an active exception
 [WARN] [1796757358.337639951] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
 [INFO] [1796757369.958142692] [local_costmap.local_costmap]: Destroying
 [INFO] [1796757369.990633873] [controller_server]: Destroying
+[WARN] [1796758613.104698151] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796758613.104754373] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796758623.427922430] [local_costmap.local_costmap]: Destroying
+[INFO] [1796758623.436224585] [controller_server]: Destroying
+[WARN] [1796758646.417230431] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796758646.417285375] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796758667.257054855] [local_costmap.local_costmap]: Destroying
+[INFO] [1796758667.268926403] [controller_server]: Destroying
+[WARN] [1796758713.769223879] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796758713.769272325] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796758724.234807615] [local_costmap.local_costmap]: Destroying
+[INFO] [1796758724.268564119] [controller_server]: Destroying
+[WARN] [1796758775.445957594] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796758775.446011558] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796758811.521253056] [local_costmap.local_costmap]: Destroying
+[INFO] [1796758811.539159052] [controller_server]: Destroying
