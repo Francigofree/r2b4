@@ -293,6 +293,7 @@ class RobotEstimate:
     transform_revision: int = 0
     local_v_mps: float | None = None
     local_omega_rad_s: float | None = None
+    local_state_monotonic_ns: int | None = None
 
     def in_local_frame(self) -> RobotEstimate:
         if self.local_pose is None or self.frame_id == self.local_pose.frame_id:
@@ -313,6 +314,10 @@ class RobotEstimate:
 
     def __post_init__(self) -> None:
         require_token(self.frame_id, "RobotEstimate.frame_id")
+        if self.local_state_monotonic_ns is not None:
+            require_nonnegative(self.local_state_monotonic_ns, "local_state_monotonic_ns")
+            if self.local_state_monotonic_ns > self.context.monotonic_ns:
+                raise ContractValidationError("local state cannot postdate its closed tick")
         if not isinstance(self.localization_quality, LocalizationQuality):
             raise ContractValidationError("typed localization quality required")
         poses = (self.local_pose, self.global_pose, self.map_to_odom)

@@ -306,3 +306,6 @@ https://conda.anaconda.org/conda-forge/linux-aarch64/yaml-cpp-0.8.0-h7ac5ae9_1.c
 https://conda.anaconda.org/conda-forge/linux-aarch64/zeromq-4.3.5-h3469ab9_12.conda#244179625859a7d7dc9943defddc7643
 https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.2-pyh5ded981_0.conda#3a99defa674883e167603f141728de7e
 https://conda.anaconda.org/conda-forge/linux-aarch64/zstd-1.5.7-h9d15635_7.conda#d942e34ac3920ba83f8b2d0169570187
+https://conda.anaconda.org/conda-forge/linux-aarch64/geographiclib-cpp-2.7-hfefdfc9_0.conda#ddbe1705c348ff1c7946c1416b5d3c84
+https://conda.anaconda.org/robostack-jazzy/linux-aarch64/ros2-yaml-cpp-vendor-9.0.1-np2py312h9c6c671_25.conda#0d7bda6ebd3b1dbd7593ae58dca2868c
+https://conda.anaconda.org/robostack-jazzy/linux-aarch64/ros2-robot-localization-3.8.3-np2py312h4c410b2_25.conda#62b1b18860183c2a4e6648b9dadc2d1d

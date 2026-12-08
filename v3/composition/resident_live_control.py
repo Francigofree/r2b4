@@ -245,6 +245,11 @@ class ResidentLiveControlComposition:
         batch: RawDeviceBatch,
         context: TickContext,
     ) -> None:
+        if self._config.control.estimation.local_provider == "robot_localization":
+            health = next((h for h in batch.device_health if h.device_id == "LOCAL_ODOMETRY"), None)
+            if health is None or health.state is not DeviceHealthState.OK:
+                self._reset_preflight()
+                return
         lidar_health = tuple(
             sample for sample in batch.samples if sample.kind == "lidar_health"
         )

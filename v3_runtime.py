@@ -485,6 +485,7 @@ def run_owned_resident_physical_control(
     enable_multirate_inputs: bool = True,
     input_affinity: RuntimeAffinityConfig | None = None,
     multirate_config=None,
+    localization_source=None,
 ) -> ResidentRuntimeReport:
     """Run the resident path and always close the sole concrete input owner."""
 
@@ -517,13 +518,18 @@ def run_owned_resident_physical_control(
                                            strict=input_affinity.strict)
 
                 worker_initializer = _pin_input_worker
+            acquisition_sources = (*sensor_inputs.sources, *sensor_inputs.auxiliary_sources)
+            if localization_source is not None:
+                acquisition_sources = (*localization_source.wrap_sources(acquisition_sources), localization_source)
             input_reader = MultiRateLiveInputReader(
-                (*sensor_inputs.sources, *sensor_inputs.auxiliary_sources),
+                acquisition_sources,
                 critical_device_ids=PRODUCTION_CRITICAL_DEVICE_IDS,
                 config=multirate_config,
                 monotonic_ns=monotonic_ns,
                 worker_initializer=worker_initializer,
             )
+        if localization_source is not None and not enable_multirate_inputs:
+            raise ValueError("external localization requires the multirate acquisition edge")
         return run_resident_physical_control(
             *sensor_inputs.sources,
             command_gateway,

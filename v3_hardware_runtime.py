@@ -299,13 +299,15 @@ class NativePoseFeedback:
         if estimate.frame_id != self._frame_id:
             raise ValueError("estimate pose frame does not match matcher feedback frame")
         pose = TimedPoseReference(
-            estimate.context.monotonic_ns,
+            estimate.local_state_monotonic_ns if estimate.local_state_monotonic_ns is not None else estimate.context.monotonic_ns,
             estimate.x_m,
             estimate.y_m,
             estimate.yaw_rad,
         )
         with self._lock:
             if self._poses and pose.monotonic_ns <= self._poses[-1].monotonic_ns:
+                if estimate.local_state_monotonic_ns is not None:
+                    return
                 raise ValueError("pose feedback timestamps must increase monotonically")
             self._poses.append(pose)
             if len(self._poses) > self._capacity:
@@ -541,7 +543,7 @@ class NativeHardwareSensorOwner:
                 )
                 publish_pose_reference(
                     TimedPoseReference(
-                        scan_estimate.context.monotonic_ns,
+                        scan_estimate.local_state_monotonic_ns if scan_estimate.local_state_monotonic_ns is not None else scan_estimate.context.monotonic_ns,
                         scan_estimate.x_m,
                         scan_estimate.y_m,
                         scan_estimate.yaw_rad,
@@ -844,8 +846,13 @@ def run_native_hardware_resident_control(
         raise
     rollout_backend = None
     navigation_backend = None
+    localization_source = None
     async_l6 = config.composition.live_control.control.async_l6
     try:
+        estimation_config = config.composition.live_control.control.estimation
+        if estimation_config.local_provider == "robot_localization":
+            from v3.adapters.robot_localization import RobotLocalizationSource
+            localization_source = RobotLocalizationSource(estimation_config)
         if config.composition.live_control.control.navigation.full_nav2_enabled:
             if runtime_edges is None or runtime_edges.nav2_navigation is None:
                 raise ValueError("full Nav2 requires the navigation runtime edge")
@@ -886,6 +893,7 @@ def run_native_hardware_resident_control(
             enable_multirate_inputs=enable_multirate_inputs,
             multirate_config=runtime_edges.multirate if runtime_edges is not None else None,
             input_affinity=affinity,
+            localization_source=localization_source,
         )
     finally:
         try:
@@ -897,7 +905,11 @@ def run_native_hardware_resident_control(
                     rollout_backend.close()
         finally:
             try:
-                owner.close()
+                try:
+                    if localization_source is not None:
+                        localization_source.close()
+                finally:
+                    owner.close()
             finally:
                 if pico_drive is not None:
                     pico_drive.close()

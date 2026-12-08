@@ -1044,7 +1044,8 @@ class ProcessLidarPort:
         quality = estimate.localization_quality
         continuous = quality.local_pose_continuous and not quality.pose_discontinuity
         self._pending_slam_odometry.append((
-            estimate.context.tick_id, estimate.context.monotonic_ns, quality.generation,
+            estimate.context.tick_id, (estimate.local_state_monotonic_ns
+                if estimate.local_state_monotonic_ns is not None else estimate.context.monotonic_ns), quality.generation,
             pose.x_m, pose.y_m, pose.yaw_rad,
             continuous and quality.local_translation is not QualityState.LOST,
             continuous and quality.heading is not QualityState.LOST,

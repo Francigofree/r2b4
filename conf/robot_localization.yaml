@@ -1,0 +1,27 @@
+r2b4_local_ekf:
+  ros__parameters:
+    frequency: 50.0
+    sensor_timeout: 0.1
+    two_d_mode: true
+    publish_tf: false
+    publish_acceleration: false
+    predict_to_current_time: false
+    reset_on_time_jump: false
+    print_diagnostics: true
+    map_frame: R2B4_BOOT_ROBOT_MAP
+    odom_frame: R2B4_ODOM_LOCAL
+    base_link_frame: base_link
+    world_frame: R2B4_ODOM_LOCAL
+    twist0: /r2b4/localization/wheel_twist
+    twist0_config: [false, false, false, false, false, false,
+                    true, true, false, false, false, false,
+                    false, false, false]
+    twist0_queue_size: 2
+    imu0: /r2b4/localization/imu
+    imu0_config: [false, false, false, false, false, false,
+                  false, false, false, false, false, true,
+                  false, false, false]
+    imu0_queue_size: 2
+    imu0_differential: false
+    imu0_relative: false
+    use_control: false

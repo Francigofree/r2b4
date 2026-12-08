@@ -238,6 +238,7 @@
       "max_future_skew_ns": 10000000
     },
     "estimation": {
+      "local_provider": "native",
       "max_dt_ns": 250000000,
       "max_measurement_age_ns": 250000000,
       "process_noise": [

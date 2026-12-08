@@ -95,6 +95,12 @@ def _encode_value(value: object, compact_data_fields: bool) -> object:
 
 
 def _legacy_absent_field(value: object, name: str) -> bool:
+    if name == "local_state_monotonic_ns" and getattr(value, name) is None:
+        return type(value).__name__ == "RobotEstimate"
+    if name == "external_odometry" and getattr(value, name) is None:
+        return type(value).__name__ == "PoseFilterStateCheckpoint"
+    if name == "local_provider" and getattr(value, name) == "native":
+        return type(value).__name__ == "NativeStateEstimatorConfig"
     if name in ('mcu_feedback', 'mcu_samples') and not getattr(value, name):
         return type(value).__name__ in ('AdmittedFrame', 'AdmissionStateCheckpoint')
     if type(value).__name__ == 'McuWheelMeasurement' and name in (

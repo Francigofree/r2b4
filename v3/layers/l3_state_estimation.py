@@ -330,8 +330,11 @@ class NativeStateEstimatorConfig:
     global_pose_max_age_ns: int | None = None
     initial_map_pose: tuple[float, float, float] | None = None
     maximum_wheel_imu_skew_ns: int = 0
+    local_provider: str = "native"
 
     def __post_init__(self) -> None:
+        if self.local_provider not in {"native", "robot_localization"}:
+            raise ValueError("unsupported local odometry provider")
         if (type(self.maximum_wheel_imu_skew_ns) is not int
                 or not 0 <= self.maximum_wheel_imu_skew_ns <= self.max_measurement_age_ns):
             raise ValueError("maximum_wheel_imu_skew_ns must be within measurement freshness budget")
@@ -471,6 +474,7 @@ class PoseFilterStateCheckpoint:
     last_velocity_evidence_ns: tuple[int, int] | None = None
     encoder_rebase_pending: bool = False
     provisional_position_jacobian: tuple[float, ...] = (0.0, 0.0, 0.0, 0.0)
+    external_odometry: Observation | None = None
 
     def __post_init__(self) -> None:
         if len(self.state) != 5 or any(not math.isfinite(value) for value in self.state):
@@ -536,6 +540,7 @@ class _PoseFilter:
         "_state",
         "_state_transition",
         "_provisional_position_jacobian",
+        "_external_odometry",
     )
 
     def __init__(self, config: NativeStateEstimatorConfig) -> None:
@@ -562,6 +567,7 @@ class _PoseFilter:
         self._stationary_until_ns: int | None = None
         self._last_velocity_evidence_ns: tuple[int, int] | None = None
         self._last_update_evidence: list[EkfUpdateEvidence] = []
+        self._external_odometry: Observation | None = None
 
     @property
     def last_update_evidence(self) -> tuple[EkfUpdateEvidence, ...]:
@@ -581,6 +587,7 @@ class _PoseFilter:
             self._last_velocity_evidence_ns,
             self._encoder_rebase_pending,
             self._provisional_position_jacobian,
+            self._external_odometry,
         )
 
     def restore(self, checkpoint: PoseFilterStateCheckpoint) -> None:
@@ -601,8 +608,11 @@ class _PoseFilter:
         self._stationary_until_ns = checkpoint.stationary_until_ns
         self._last_velocity_evidence_ns = checkpoint.last_velocity_evidence_ns
         self._last_update_evidence = []
+        self._external_odometry = checkpoint.external_odometry
 
     def __call__(self, frame: AdmittedFrame) -> RobotEstimate:
+        if self._config.local_provider == "robot_localization":
+            return self._accept_external(frame)
         self._last_update_evidence = []
         self._state_transition = _identity(self._SIZE)
         # Cumulative counts own the measured displacement. Remove the previous
@@ -1337,6 +1347,64 @@ class _PoseFilter:
             return 0.0
         return dt_ns / 1_000_000_000.0
 
+    def _accept_external(self, frame: AdmittedFrame) -> RobotEstimate:
+        """Accept closed external odometry; never run the native motion filter.
+
+        A cached pose is useful during multirate gaps, but neither a ROS output
+        nor this control tick refreshes the underlying wheel/IMU measurements.
+        The external process is not restarted within a resident session.
+        """
+        sample = _optional_observation(frame, "local_odometry")
+        old = self._external_odometry
+        if sample is not None:
+            values = {v.key: v.value for v in sample.values}
+            if values.get("frame_id") != LOCAL_FRAME_ID or values.get("child_frame_id") != "base_link":
+                raise ValueError("external odometry frame mismatch")
+            if old is not None:
+                prior = {v.key: v.value for v in old.values}
+                if values.get("owner_generation") != prior.get("owner_generation"):
+                    raise ValueError("external odometry generation changed; new resident required")
+                if sample.captured_monotonic_ns < old.captured_monotonic_ns:
+                    raise ValueError("external odometry measurement regressed")
+            for name in ("wheel_measurement_ns", "imu_measurement_ns", "estimate_monotonic_ns"):
+                stamp = values.get(name)
+                if type(stamp) is not int or not 0 <= stamp <= frame.context.monotonic_ns:
+                    raise ValueError("invalid external odometry source time")
+            if sample.captured_monotonic_ns != min(values[name] for name in (
+                    "wheel_measurement_ns", "imu_measurement_ns", "estimate_monotonic_ns")):
+                raise ValueError("external odometry must retain its oldest source time")
+            self._external_odometry = sample
+        sample = self._external_odometry
+        self._last_update_evidence = []
+        self._state_transition = _identity(self._SIZE)
+        self._last_context = frame.context
+        if sample is not None:
+            values = {v.key: v.value for v in sample.values}
+            self._state[:4] = [_numeric_value(sample, key) for key in ("x_m", "y_m", "yaw_rad", "v_mps")]
+            self._state[4] = 0.0
+            self._last_omega = _numeric_value(sample, "omega_rad_s")
+            self._covariance = [[_numeric_value(sample, f"cov_{r}_{c}") * (-1 if (r == 4) != (c == 4) else 1)
+                                 for c in range(5)] for r in range(5)]
+            if any(self._covariance[i][i] <= 0 for i in range(5)):
+                raise ValueError("external odometry covariance must be positive")
+            self._last_wheel_ns = values["wheel_measurement_ns"]
+            self._last_heading_ns = values["imu_measurement_ns"]
+        else:
+            self._last_wheel_ns = self._last_heading_ns = None
+        valid = (sample is not None and sample.source_device_id not in frame.degraded_sources
+                 and 0 <= frame.context.monotonic_ns-sample.captured_monotonic_ns <= self._config.max_measurement_age_ns)
+        if not valid:
+            # Original source ages, rather than a prediction heartbeat, revoke
+            # local capability in the enclosing quality adapter.
+            self._last_wheel_ns = self._last_heading_ns = None
+        return RobotEstimate(frame.context, self._config.frame_id,
+            x_m=self._state[0], y_m=self._state[1], yaw_rad=self._state[2],
+            v_mps=self._state[3] if valid else 0.0,
+            omega_rad_s=self._last_omega if valid else 0.0,
+            covariance_5x5=tuple(self._covariance[r][c] * (-1 if (r == 4) != (c == 4) else 1)
+                                 for r in range(5) for c in range(5)),
+            local_state_monotonic_ns=(None if sample is None else values["estimate_monotonic_ns"]))
+
     def _estimate(
         self,
         frame: AdmittedFrame,
@@ -1640,7 +1708,11 @@ class NativeStateEstimator:
             inverse = pose.inverse()
             self._map_to_odom = Pose2D(self._config.frame_id,
                 *hinted.apply(inverse.x_m, inverse.y_m, inverse.yaw_rad))
-        self._history.append(LocalPoseSample(now, pose))
+        state_ns = local.local_state_monotonic_ns if local.local_state_monotonic_ns is not None else now
+        if self._config.local_provider == "robot_localization" and self._history and state_ns < self._history[-1].monotonic_ns:
+            self._history.clear()
+        if not self._history or state_ns > self._history[-1].monotonic_ns:
+            self._history.append(LocalPoseSample(state_ns, pose))
         self._history = self._history[-256:]
         wheel = _optional_observation(frame, "wheel_velocity")
         heading = _optional_observation(frame, "ekf_heading")
@@ -1800,7 +1872,9 @@ class NativeStateEstimator:
         # current scan interval. Keep it as a passive warning; current quality
         # still follows interval error, missing evidence and unverified motion.
         sigma = max(self._unverified_sigma_m, self._relative_translation_error_m,
-                    self._relative_rmse_m or 0.0)
+                    self._relative_rmse_m or 0.0,
+                    math.sqrt(max(local.covariance_5x5[0], local.covariance_5x5[6]))
+                    if self._config.local_provider == "robot_localization" else 0.0)
         local_state = QualityState.GOOD if sigma <= cfg.local_good_sigma_m else QualityState.DEGRADED
         if sigma >= cfg.local_lost_sigma_m or self._slip_suspected:
             local_state = QualityState.LOST
@@ -1921,6 +1995,16 @@ class NativeStateEstimator:
                              for column in range(5)] for row in range(3)]
         local_pose_part = [[c * row[0] - s * row[1], s * row[0] + c * row[1], row[2]]
                            for row in local_part]
+        if self._config.local_provider == "robot_localization":
+            # ROS Odometry cannot supply the alignment/local joint covariance
+            # or its state transition. Bound arbitrary correlation by
+            # Cov(A+B) <= 2 Cov(A) + 2 Cov(B), rather than inventing independence.
+            anchor = self._map_covariance
+            lever = (-dy, dx, 0.0)
+            covariance = [[2 * (anchor[r][k] + lever[r]*anchor[2][k]
+                + lever[k]*anchor[r][2] + lever[r]*lever[k]*anchor[2][2]
+                + local_pose_part[r][k]) for k in range(3)] for r in range(3)]
+            return covariance, local_part
         mixed = [[c * row[0] - s * row[1], s * row[0] + c * row[1], row[2]]
                  for row in cross_part]
         covariance = [[0.0] * 3 for _ in range(3)]
