@@ -81,12 +81,15 @@ def run(args):
     child = None
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     connection.setblocking(False)
-    rclpy.init()
+    # This process owns SIGINT/SIGTERM and orderly child cleanup itself.
+    from rclpy.signals import SignalHandlerOptions
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = rclpy.create_node("r2b4_localization_bridge")
     wheel_publisher = node.create_publisher(TwistWithCovarianceStamped, "/r2b4/localization/wheel_twist", 2)
     imu_publisher = node.create_publisher(Imu, "/r2b4/localization/imu", 2)
     histories = {"wheel_velocity": deque(maxlen=32), "ekf_heading": deque(maxlen=32)}
     last = {}
+    wheel_anchor = None
     sequence = 0
     last_estimate_ns = -1
     def stamp(message, measured_ns):
@@ -147,16 +150,41 @@ def run(args):
                 if kind in last and (revision <= last[kind][0] or measured_ns <= last[kind][1]):
                     continue
                 if kind == "wheel_velocity":
-                    if values.get("velocity_valid", True) is not True or values.get("trust", 0) < args.minimum_trust:
-                        continue
                     identity = (values.get("counter_identity"), values.get("counter_generation"))
                     if kind in last and identity != last[kind][2]:
                         raise RuntimeError("wheel counter generation changed; new estimator session required")
+                    # Pico's low-speed scalar can be unqualified while signed
+                    # counts remain valid. Convert that measured displacement
+                    # interval to body vx; this is a kinematic adapter, not a
+                    # second pose integrator or velocity filter. STOP/ARM does
+                    # not reset the count reference.
+                    if all(key in values for key in ("raw_left_distance_m", "raw_right_distance_m")):
+                        previous, wheel_anchor = wheel_anchor, (measured_ns, values)
+                        if previous is None:
+                            last[kind] = revision, measured_ns, identity
+                            continue
+                        old_ns, old_values = previous
+                        elapsed_ns = measured_ns-old_ns
+                        if not 0 < elapsed_ns <= args.max_age_ns:
+                            last[kind] = revision, measured_ns, identity
+                            continue
+                        dt = (values["capture_us"]-old_values["capture_us"])/1e6 if "capture_us" in values else elapsed_ns/1e9
+                        if not 0 < dt <= args.max_age_ns/1e9:
+                            raise ValueError("invalid wheel count interval")
+                        velocity = sum(values[key]-old_values[key] for key in (
+                            "raw_left_distance_m", "raw_right_distance_m"))/(2*dt)
+                        measured_ns = old_ns+elapsed_ns//2
+                        uncertainty = sum(values.get(key, 0.)**2 for key in (
+                            "left_step_m", "right_step_m"))/(4*dt*dt)
+                    else:
+                        if values.get("velocity_valid", True) is not True or values.get("trust", 0) < args.minimum_trust:
+                            continue
+                        velocity = (values["left_mps"]+values["right_mps"])/2
+                        uncertainty = (values.get("left_uncertainty_mps", 0)**2+
+                                       values.get("right_uncertainty_mps", 0)**2)/4
                     message = TwistWithCovarianceStamped()
                     stamp(message, measured_ns)
-                    message.twist.twist.linear.x = (values["left_mps"]+values["right_mps"])/2
-                    uncertainty = (values.get("left_uncertainty_mps", 0)**2+
-                                   values.get("right_uncertainty_mps", 0)**2)/4
+                    message.twist.twist.linear.x = velocity
                     message.twist.covariance[0] = max(args.velocity_variance, uncertainty)
                     message.twist.covariance[7] = args.velocity_variance
                     wheel_publisher.publish(message)
@@ -184,7 +212,8 @@ def run(args):
                 child.kill()
                 child.wait(timeout=2)
         node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
         connection.close()
         Path(args.socket).unlink(missing_ok=True)
 

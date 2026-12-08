@@ -6,6 +6,7 @@ r2b4_local_ekf:
     publish_tf: false
     publish_acceleration: false
     predict_to_current_time: false
+    dynamic_process_noise_covariance: true
     reset_on_time_jump: false
     print_diagnostics: true
     map_frame: R2B4_BOOT_ROBOT_MAP

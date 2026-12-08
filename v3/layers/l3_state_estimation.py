@@ -1370,6 +1370,10 @@ class _PoseFilter:
                 stamp = values.get(name)
                 if type(stamp) is not int or not 0 <= stamp <= frame.context.monotonic_ns:
                     raise ValueError("invalid external odometry source time")
+                if old is not None and stamp < prior[name]:
+                    raise ValueError("external odometry source time regressed")
+            if max(values["wheel_measurement_ns"], values["imu_measurement_ns"]) > values["estimate_monotonic_ns"]:
+                raise ValueError("external estimate predates its claimed sensor lineage")
             if sample.captured_monotonic_ns != min(values[name] for name in (
                     "wheel_measurement_ns", "imu_measurement_ns", "estimate_monotonic_ns")):
                 raise ValueError("external odometry must retain its oldest source time")
@@ -1387,6 +1391,18 @@ class _PoseFilter:
                                  for c in range(5)] for r in range(5)]
             if any(self._covariance[i][i] <= 0 for i in range(5)):
                 raise ValueError("external odometry covariance must be positive")
+            factor = [[0.0]*5 for _ in range(5)]
+            for r in range(5):
+                for c in range(r+1):
+                    if abs(self._covariance[r][c]-self._covariance[c][r]) > 1e-8:
+                        raise ValueError("external odometry covariance must be symmetric")
+                    residual = self._covariance[r][c]-sum(factor[r][k]*factor[c][k] for k in range(c))
+                    if r == c:
+                        if residual <= 0:
+                            raise ValueError("external odometry covariance must be positive definite")
+                        factor[r][c] = math.sqrt(residual)
+                    else:
+                        factor[r][c] = residual/factor[c][c]
             self._last_wheel_ns = values["wheel_measurement_ns"]
             self._last_heading_ns = values["imu_measurement_ns"]
         else:

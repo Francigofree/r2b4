@@ -41,6 +41,8 @@ def sensor_packet(snapshot):
         compact.update(left_uncertainty_mps=mcu.left_uncertainty_um_s/1e6,
                        right_uncertainty_mps=mcu.right_uncertainty_um_s/1e6,
                        velocity_valid=mcu.left_velocity_valid and mcu.right_velocity_valid,
+                       capture_us=mcu.capture_us,
+                       left_step_m=mcu.left_step_pm/1e12, right_step_m=mcu.right_step_pm/1e12,
                        counter_identity=f"{mcu.boot_id}:{mcu.session_id}")
     return {"kind": sample.kind, "sequence": sample.sequence,
             "measurement_ns": sample.captured_monotonic_ns, "values": compact}
