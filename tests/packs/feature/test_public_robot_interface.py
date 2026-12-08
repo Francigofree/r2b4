@@ -37,7 +37,7 @@ class Controller:
     def current_capture_path(self):
         return None
 
-    def stop(self):
+    def stop(self, *, wait_idle=True):
         self.calls.append(("stop", {}))
 
     def forward(self, speed, **parameters):
@@ -245,6 +245,18 @@ def test_stopping_lifecycle_admits_stop_before_public_preemption(monkeypatch, co
         worker.join(2)
     assert not worker.is_alive() and not errors
     assert composed.controller.calls == [("stop", {}), (method, {})]
+
+
+def test_shutdown_does_not_require_healthy_idle_before_releasing_failed_runtime(monkeypatch, composed):
+    calls = []
+    def stop(*, wait_idle=True):
+        calls.append(("stop", wait_idle))
+        if wait_idle:
+            raise RuntimeError("critical acquisition unavailable")
+    monkeypatch.setattr(composed.controller, "stop", stop)
+    monkeypatch.setattr(composed.controller, "runtime_stop", lambda: calls.append(("shutdown", False)), raising=False)
+    assert composed.interface.execute("operator.runtime.stop") == {"status": "STOPPED"}
+    assert calls == [("stop", False), ("shutdown", False)]
 
 
 def test_default_robot_context_keeps_public_memory_on_demand(composed):

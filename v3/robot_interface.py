@@ -309,7 +309,7 @@ class RobotInterface:
             if action in {"operator.runtime.stop", "operator.shutdown", "operator.panic"}:
                 # Lifecycle cleanup can wait on the public host. The local
                 # canonical STOP must already be admitted before that wait.
-                self.controller.stop()
+                self.controller.stop(wait_idle=False)
             if (action.startswith("v3.command.") or action in {
                 "operator.runtime.start", "operator.runtime.stop", "operator.shutdown", "operator.panic", "operator.proba",
             }):

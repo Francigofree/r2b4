@@ -238,6 +238,11 @@ def _pico_process_main(config,identity,blob,encoder_settings,results,commands,
                 if generation==stop_generation.value:
                     pump.submit(command,generation)
             observation=pump.poll(now)
+            if encoder_config is not None and session.state == 3 and session.device_fault == 3:
+                # The MCU has revoked acquisition itself. Preserve that actual
+                # cause and close via STOP, rather than publishing an endless
+                # generic feedback-unavailable state that hides the latch.
+                raise ProtocolFault('MCU acquisition fault 3; explicit recovery required')
             if encoder_config is None and session.state==3 and session.device_fault not in (0,1):
                 raise ProtocolFault(f'MCU startup fault {session.device_fault}; explicit recovery required')
             if encoder_config is None and session.config_confirmed and observation is not None and observation.post_commit_baseline:

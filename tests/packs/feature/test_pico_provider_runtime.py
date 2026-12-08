@@ -239,6 +239,43 @@ class SparseFeedbackFactory(MemoryMotorFactory):
         return SparseFeedbackTransport(self.library,self.blob,self.identity)
 
 
+class AcquisitionLossTransport(MemoryMotorTransport):
+    def read(self, size):
+        import time
+        now = time.monotonic_ns()//1000
+        if not hasattr(self, 'loss_at'):
+            self.loss_at = now+400_000
+        if now >= self.loss_at:
+            self.lib.r2_control_fixture_step(0, 0, now, False)
+        return super().read(size)
+
+
+class AcquisitionLossFactory(MemoryMotorFactory):
+    def __call__(self, config):
+        return AcquisitionLossTransport(self.library, self.blob, self.identity)
+
+
+def test_spawn_reports_actual_acquisition_latch_instead_of_generic_missing_feedback(motor_library):
+    import time
+    from v3.adapters.pico_drive_process import PicoDriveProcess
+    resolved = ConfigResolver.from_documents(*pico_documents())
+    provider, inputs = resolved.runtime.composition.motor_output, resolved.runtime.sensor_inputs.inputs
+    blob = drive_config(resolved, revision=provider.config_revision, timing=provider.timing)
+    process = PicoDriveProcess(provider, inputs, blob, transport_factory=AcquisitionLossFactory(
+        str(motor_library), blob, encoder_identity(inputs)))
+    try:
+        deadline = time.monotonic()+3
+        while time.monotonic() < deadline:
+            process.latest_observation(time.monotonic_ns())
+            if process.failed:
+                break
+            time.sleep(.005)
+        assert process.failed
+        assert 'MCU acquisition fault 3' in process.failure_reason
+    finally:
+        process.close()
+
+
 def test_spawn_publishes_measurements_rather_than_each_usb_poll(motor_library):
     import time
     from v3.adapters.pico_drive_process import PicoDriveProcess
