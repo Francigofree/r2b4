@@ -55,7 +55,18 @@ def _inputs(config, tick, guidance=None, *, command_id="nav", mode=CommandMode.N
             **{f"{sector}_{key}": value for sector in ("front", "rear", "left", "right")
                for key, value in (("clearance_m", .02 if obstacle else 2.), ("observation_count", 10))})),
     )
+    if config.estimation.local_provider == "robot_localization":
+        # This scenario closes the external estimator boundary with explicit
+        # synthetic odometry; it does not start ROS or infer pose from wheels.
+        samples += (sample("LOCAL_ODOMETRY", "local_odometry", frame_id=LOCAL_FRAME_ID,
+            child_frame_id="base_link", owner_generation="nav2-fixture",
+            wheel_measurement_ns=context.monotonic_ns, imu_measurement_ns=context.monotonic_ns,
+            estimate_monotonic_ns=context.monotonic_ns,
+            x_m=0., y_m=0., yaw_rad=0., v_mps=0., omega_rad_s=0.,
+            **{f"cov_{r}_{c}": .0001 if r == c else 0. for r in range(5) for c in range(5)}),)
     health = tuple(DeviceHealth(device, DeviceHealthState.OK) for device in sorted(config.critical_device_ids))
+    if config.estimation.local_provider == "robot_localization":
+        health += (DeviceHealth("LOCAL_ODOMETRY", DeviceHealthState.OK),)
     goal = (DataField("x_m", target_x), DataField("y_m", 0.)) if mode is CommandMode.NAVIGATE else ()
     command = CommandRequest(context, command_id, mode, goal, tick)
     return TickInputs(context, RawDeviceBatch(context, samples, health), command,

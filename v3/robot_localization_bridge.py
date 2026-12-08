@@ -8,6 +8,7 @@ import argparse
 from collections import deque
 from functools import partial
 import json
+import hashlib
 import math
 import os
 from pathlib import Path
@@ -69,8 +70,8 @@ def run(args):
     # Wall-clock translations are fixed for this lifetime. A clock step stops
     # this owner instead of silently shifting old physical measurement times.
     offset_ns = time.time_ns()-time.monotonic_ns()
-    root = Path(__file__).resolve().parents[1]
     prefix = Path(os.environ["CONDA_PREFIX"])
+    parameters_sha256 = hashlib.sha256(Path(args.params).read_bytes()).hexdigest()
     stopped = False
     def stop(*_):
         nonlocal stopped
@@ -108,6 +109,7 @@ def run(args):
             return
         packet = output_packet(message, offset_ns=offset_ns, generation=args.generation,
                                sequence=sequence+1, wheel_ns=times[0], imu_ns=times[1])
+        packet.update(provider_version="3.8.3", parameters_sha256=parameters_sha256)
         payload = json.dumps(packet, allow_nan=False, separators=(",", ":")).encode()
         if len(payload) > MAX_PACKET_BYTES:
             raise ValueError("ROS odometry output exceeds its bound")

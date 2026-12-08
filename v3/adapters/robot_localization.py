@@ -13,6 +13,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 
 from v3.adapters.live_inputs import LiveDeviceSnapshot
 from v3.async_capability import latest_state_snapshot
@@ -93,6 +94,9 @@ class RobotLocalizationSource:
             executable = prefix / "lib/robot_localization/ekf_node"
             if not executable.is_file():
                 raise RuntimeError("install the pinned ROS robot_localization dependency first")
+            version = ET.parse(prefix / "share/robot_localization/package.xml").findtext("version")
+            if version != "3.8.3":
+                raise RuntimeError(f"robot_localization version must match the validated 3.8.3 pin, got {version}")
             env = _ros_environment(root, prefix)
             env["ROS_DOMAIN_ID"] = str(domain_id)
             env["ROS_LOG_DIR"] = str(self.directory / "ros_logs")
