@@ -23,6 +23,9 @@ worker-generation, sequence, odom-generation, transform-revision, eredeti
 scan/odom-idő és lejárat adatokat hordoz. [L6 acceptance](../v3/layers/_l6_nav2.py)
 zárja ki az idegen, régi vagy már érvénytelen eredményt. Receipt nem hosszabbít
 TTL-t; hiányból nem keletkezik pozitív mozgási engedély.
+Pico-szervó mellett az L6 az L11 meglévő minimum lease-horizontját is
+figyelembe veszi: a következő döntésig már nem végrehajtható javaslat
+`NAV2_STALE` hold. Az eredeti lejárat nem hosszabbodik meg.
 
 A teljes Nav2 mód nem indít párhuzamos natív L4 mapet/L6 rolloutot.
 L8 nem zár második Nav2 path trackinget; L9 továbbra is korlátozza a fizikai
@@ -87,6 +90,12 @@ A `./r rc 60 c full` **fizikai mozgást kér**: canonical Room Cruise behavior,
 a hidegindítás után induló aktív időablakkal. STOP: `./r x`; runtime shutdown:
 `./r sd`. A runtime a saját maga által indított Nav2/SLAM szolgáltatást állítja
 le; korábban külön indított szolgáltatásnak külön ownere marad.
+Véges Room Cruise-nál a CLI meglévő 30 s indulási kerete különül a kért
+végrehajtási időtől. Ismert navigációs hold és annak `ACTUATION_REVOKED`
+STOP-ja megtartja a feladatot; más safety-STOP és fault hibával zár.
+Az időablak végére eső hold után csak friss, megfelelő identityjú ACTIVE
+állapot igazolhat befejezést, az eredeti abszolút session-watchdogon belül.
+Ez eltelt navigációs időablak, nem megszakítás nélküli fizikai mozgásbizonyíték.
 
 Célzott forrásteszt: [Nav2 control integration](../tests/packs/feature/test_nav2_control_integration.py),
 [process recovery](../tests/packs/feature/test_nav2_process_recovery.py),

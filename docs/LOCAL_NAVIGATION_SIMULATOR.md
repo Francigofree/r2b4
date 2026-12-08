@@ -30,6 +30,12 @@ A [runtime](../tools/navigation_simulator/runtime.py) a production launchereket,
 geometry override-ot, transportokat és bridge-eket használja. A globális
 lokalizáció SLAM-ból tér vissza; a plant truth nem ad ingyenes globális fixet.
 EXPLORE a production frontier/coverage/recovery ágra jut.
+Az aktív `robot_localization` provider esetén ugyanaz a külön ROS EKF-owner
+kapja a virtuális kerék/IMU méréseket, a szimulátor saját domainjében.
+L3 a valódi külső eredményt fogadja; truth-póz nem helyettesíti a becslőt.
+A továbbadott SLAM-odometria az eredeti becslési időt őrzi. A source binding
+a lokális adaptert, bridge-et, EKF-binárist és YAML-t is tartalmazza;
+`doctor` az aktív provider telepítési fájljait is ellenőrzi.
 
 ## Parancsok
 

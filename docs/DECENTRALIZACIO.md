@@ -4,7 +4,8 @@
 Ez source-bound terv. A Pico és a külső lokális becslő szoftveresen be van
 kötve; a teljes padlós mozgás/navigáció elfogadása még nyitott. Részletes
 bizonyíték: [Pico első fázis](analysis/20261207_decentralization_pico.md),
-[ROS lokalizáció és padlós próbák](analysis/20261208_robot_localization_floor.md).
+[ROS lokalizáció és padlós próbák](analysis/20261208_robot_localization_floor.md),
+[Room Cruise folytatás és encoder-tápellátási blokkoló](analysis/20261208_room_cruise_decentralization.md).
 
 ## A két contract felülvizsgálata
 
@@ -126,6 +127,9 @@ a ROS algoritmus újrafuttatása külön shadow-bizonyíték.
 3. **Rövid, felügyelt padlós teszt és hangolás.** Előre, hátra, kétirányú
    fordulás, sebességtartás, STOP és véges Nav2 cél→STOP együtt ellenőrzendő.
    A felhasználó ehhez a feladathoz kifejezett mozgásengedélyt adott.
+   A rövid Room Cruise próbák után ismét acquisition fault 3 / maszk 5
+   jelent meg; a felhasználó encoder-tápellátási hibát azonosított. A runtime
+   áll, nulla MCU-kimenet és STOP-ACK igazolt; a javításig nincs új motoros próba.
    Rövid/lassú egyenesből a tracking bolygókerék miatt nem állítunk chassis
    iránytartási vagy kalibrációs eredményt. Akadály-STOP és kifutás külön kapu.
 4. **További refaktor konkrét hibára.** Elsősorban a feltárt adat-/lifecycle-
@@ -135,35 +139,29 @@ a ROS algoritmus újrafuttatása külön shadow-bizonyíték.
 
 ## Jelenlegi bizonyíték és fennmaradó probléma
 
-- `./r test`: **24 PASS**, `./r test release`: **34 PASS**;
-  [naplók](../tmp/localization_20261208/).
-- Lokalizáció/Pico-mailbox/runtime/shutdown célzott ellenőrzés: **68 PASS**;
-  teljes Nav2-integrációs fájl: **30 PASS**. A hiányzó LiDAR-szektort a
-  fixture is hiányzó mérési idővel írja le; production safety nem változott.
-- Shadow: 792 eredeti tickből 730 ROS-kimenet; natív pose-eltérés maximum
-  2,62 mm és 0,000225 rad. Ez kompatibilitás, nem ground truth. Egy bemeneti
-  dropout után kb. 225 ms-nál megszűnt a kiadható külső minta.
-- Padlón előre/hátra és balra fordulás történt. A 0,15 m/s-os előre/hátra
-  szakaszokban LiDAR-stale tiltás és köztes nulla MCU-kimenetek is voltak;
-  hibamentes sebességtartás még nem igazolt. A tolatást acquisition fault 3
-  szakította meg. A rendszer elvette a mozgásengedélyt.
-- A felhasználói reset után új bootban is fault 3 jelent meg, motorparancs
-  nélkül; a read-only HELLO/TIME_SYNC/STOP út friss nulla kimenetet és
-  STOP-ACK-ot igazolt. Ekkor a firmware/acquisition részok még nem volt ismert;
-  csatlakozási hibát nem állítunk bizonyítottnak. Újabb felhasználói reset
-  után a tolatás sikerült, a balfordulást ismét fault 3 szakította meg.
-  A felhasználó hiteles közelítő mérése: 0,41 m tolatás, 10–15° balfordulás.
-  A kézi kerékmozgatás támogatott követelmény, DISARMED/STOP alatt is; erre
-  külön pozitív count-/irányváltási regresszió van. A hiba részokát az első
-  acquisition hibaciklus passzív bitmaszkja különíti el. A diagnosztikai kép
-  guarded load/verify, CONFIG, egészséges mérés és STOP ellenőrzése PASS;
-  nincs új ARM/GOAL vagy safety-lazítás a frissítési úton.
-  Ezzel a kézi előre/hátra mozgatás élőben is friss countot és nulla
-  motorkimenetet adott, a runtime működőképes maradt. A következő motoros
-  balfordulás fault3 részoka **bal counter IRQ + bal Gray IRQ (maszk5)**:
-  tiltott bal A/B állapotátmenet, nem FIFO-timeout vagy count-idő elutasítás.
-  A fizikai jelhiba eredete még nyitott; új motoros próba előtt tisztázandó.
+- Végső `./r test`: **24 PASS**, `./r test release`: **34 PASS**.
+  A célzott behavior-, Nav2-, deskew- és szimulátor-ellenőrzések is PASS;
+  [pontos scope és naplók](analysis/20261208_room_cruise_decentralization.md).
+- A felhasználói kábelcsere és kézi kalibráció eredménye 1,46 m, egyenletes
+  futás. A megadott MCAP-ban 953 nem nulla MCU-output minta és köztes
+  safety-STOP nélküli TELEOP van; a mért countút e minták között 1,455/1,450 m.
+- Room Cruise: az ismert L6-hold nem terminálja a host behaviort; az indulás
+  és a kért végrehajtási ablak külön bounded időt kap. A LiDAR megtart egy
+  eredeti pending scant a külső odometriai bracketig; az új nyers safety
+  továbbra is azonnali. A Nav2-acceptance a meglévő L11 minimum lease-énél
+  rövidebb javaslatot `NAV2_STALE` holdként zárja ki.
+- Az 1206 tickes padlós capture replaye **MATCH**, count-középút 0,533 m;
+  rövid megállások maradtak. A következő próba acquisition faulttal zárult:
+  a felhasználó mozgást látott, külső érintés nélkül. Külön motormentes
+  olvasás: **fault 3 / maszk 5**, bal/jobb output 0/0, sikeres STOP-ACK.
+  Faulttörlés, firmware- vagy encoder-integritás-módosítás nem történt.
+- Az aktív ROS EKF a Pico-szimulátorban is valóban fut. Véges Nav2-cél és
+  12 s Room Cruise: **PASS**, nulla virtuális ütközés, végső STOP/testnyugalom,
+  **505**, illetve **855 tick MATCH**. A FAULT padlós capture is
+  **1006 tick MATCH**; ez a writer-failure reprodukciója, nem robotfeladatsiker.
 
-A teljes mozgási és navigációs stabilizálás nem zárható le az acquisition
-hiba tisztázása és a hiányzó fizikai kapuk nélkül. A részletes, eredeti
-MCAP/hash/replay és mérési hatókör a fenti eredménylapokon szerepel.
+A következő fizikai kapu az encoder tápellátás javítása, friss motormentes
+mérés/STOP, majd ismét rövid padlós próba. Hosszabb hibamentes navigáció,
+kétirányú fordulás, akadály-STOP/kifutás, drift és azonos feltételű CPU/RSS A–B
+még nincs igazolva. A teljes mozgási stabilizálás nyitott; addig általános
+L5–L11 átrendezés helyett a mért konkrét hibák szűk javítása indokolt.
