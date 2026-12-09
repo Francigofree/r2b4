@@ -4708,3 +4708,13 @@ terminate called after throwing an instance of 'std::runtime_error'
 [INFO] [1796812845.521207844] [explore_node]: Exploration stopped.
 [INFO] [1796812845.530275602] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1796812845.530588420] [explore_node]: Exploration stopped.
+[WARN] [1796813241.601738162] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796813241.601796644] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796813241.682213586] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1796813243.802904214] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1796813243.803352404] [explore_node]: Connected to move_base nav2 server
+[WARN] [1796813251.896860742] [explore_node]: All frontiers traversed/tried out, stopping.
+[INFO] [1796813251.896997095] [explore_node]: Exploration stopped.
+[INFO] [1796813251.902293114] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1796813251.907677708] [explore_node]: Exploration stopped.
+Failed to publish log message to rosout: publisher's context is invalid, at /home/runner/conda-bld/bld/rattler-build_ros2-rcl_1791449373/work/ros2-rcl/src/work/src/rcl/publisher.c:423

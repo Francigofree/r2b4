@@ -5134,3 +5134,5 @@ Unregistering sensor: Custom Described Lidar
 [INFO] [1796813227.928997850] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
 [INFO] [1796813227.929020998] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
 [INFO] [1796813227.947009281] [slam_toolbox]: Activating
+[WARN] [1796813235.139481595] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
