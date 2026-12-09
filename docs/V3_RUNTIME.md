@@ -83,7 +83,10 @@ a stale vagy korábbi worker eredményének elutasítását szolgálja. A transp
 és adapterenkénti határok: [config](CONFIGURATION.md), [async capability](../v3/async_capability.py).
 
 Capability-hiánynál a megtartott mission, zero-motion HOLD, STOP és terminal FAULT
-eltérő eredmény. A [device health policy](../v3/device_health_policy.py), L6/L7 és
+eltérő eredmény. A host behavior-owner sem szakítja meg a missiont pusztán
+biztonságos STOP vagy megfigyelési adatkimaradás miatt. Az eredeti feladat-
+és watchdog-deadline megmarad; a hiányzó/stale status nem lesz siker- vagy
+mozgásbizonyíték. A [device health policy](../v3/device_health_policy.py), L6/L7 és
 L12 konkrét ágai döntik el, mikor folytatható a feladat friss adatból. A Pico friss, egészséges mérés mellett az acquisition/timing/missing-edge revokációt USB-owner kilépése nélkül kezeli. Fél másodperc nulla kimenet után csak új L12-engedély indíthat CLEAR/CONFIRM/ARM-ot; a GOAL-hoz ismét új, aktuális epochú final kell. A LiDAR saját új transporttal és forrásszekvenciával restartolhat capture mellett is. Az encoder és IMU ownernek nincs capture-függősége. Egy korábbi pozitív guidance nem kap új lejáratot a receipt miatt.
 
 A közvetlen LiDAR-safety a fizikai testkörvonaltól mért clearance-t használja,

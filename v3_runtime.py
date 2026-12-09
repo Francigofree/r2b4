@@ -242,7 +242,8 @@ def run_resident_physical_control(
         if callback is None:
             return
         try:
-            callback(record)
+            if callback(record) is False:
+                record_observer = decision_observer = None
         except Exception as exc:
             record_observer = decision_observer = None
             print(f"capture disabled: {type(exc).__name__}:{exc}", file=sys.stderr, flush=True)

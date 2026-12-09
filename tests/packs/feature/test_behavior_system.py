@@ -128,39 +128,40 @@ def test_foreign_mission_preempts_without_stopping_the_new_owner():
     assert robot.actions[-1][0] == "v3.command.follow_person"
 
 
-@pytest.mark.parametrize("failure, reason", [
-    ("stale", "STATUS_STALE"),
-    ("future", "STATUS_STALE"),
-    ("read", "STATUS_ERROR:RuntimeError"),
-    ("fault", "RUNTIME_FAULT"),
-    ("safety", "LIDAR_SAFETY_STALE"),
-])
-def test_status_failures_stop_once_and_do_not_retry(failure, reason):
+@pytest.mark.parametrize("failure", ("stale", "future", "read", "fault", "safety"))
+def test_observation_loss_and_safety_hold_preserve_task_but_runtime_fault_stops(failure):
     clock, robot, system = setup_system()
     state = system.start("room_cruise")
     robot.observe(state)
+    active = system.step()
     if failure == "stale":
-        robot.status["monotonic_ns"] = clock.now - 500_000_000
+        robot.status["monotonic_ns"] = clock.now-500_000_000
     elif failure == "future":
-        robot.status["monotonic_ns"] = clock.now + 1
+        robot.status["monotonic_ns"] = clock.now+1
     elif failure == "read":
         robot.read_error = RuntimeError("lost host observation")
     elif failure == "fault":
         robot.status["fault_layer"] = "L12"
     else:
-        robot.status.update(safety_decision="STOP", safety_reason=reason)
-    failed = system.step()
-    assert failed.lifecycle is BehaviorLifecycle.FAILED
-    assert failed.reason == reason
-    assert robot.stops == 1
-    assert system.step() is failed
-    assert robot.stops == 1
+        robot.status.update(safety_decision="STOP", safety_reason="LIDAR_SAFETY_STALE")
+    observed = system.step()
+    if failure == "fault":
+        assert observed.lifecycle is BehaviorLifecycle.FAILED
+        assert observed.reason == "RUNTIME_FAULT" and robot.stops == 1
+    else:
+        assert observed.lifecycle is BehaviorLifecycle.ACTIVE
+        assert observed.behavior_id == active.behavior_id and robot.stops == 0
+        assert observed.deadline_ns == active.deadline_ns
+        robot.read_error = None
+        robot.observe(observed)
+        resumed = system.step()
+        assert resumed.lifecycle is BehaviorLifecycle.ACTIVE and robot.stops == 0
     assert len(robot.actions) == 1
 
 
 @pytest.mark.parametrize("read_delay_ns, new_measurement, expected", [
     (10_000_000, True, BehaviorLifecycle.ACTIVE),
-    (600_000_000, False, BehaviorLifecycle.FAILED),
+    (600_000_000, False, BehaviorLifecycle.STARTING),
 ])
 def test_freshness_uses_completed_read_time_and_preserves_rejected_input(
     monkeypatch, read_delay_ns, new_measurement, expected,
@@ -185,12 +186,10 @@ def test_freshness_uses_completed_read_time_and_preserves_rejected_input(
         assert observed.observation_time_ns == clock.now
         assert robot.stops == 0
     else:
-        assert observed.reason == "STATUS_STALE" and robot.stops == 1
-        diagnostics = dict(observed.result)
-        assert diagnostics["status_stamp_ns"] == original_stamp
-        assert diagnostics["status_observed_ns"] == clock.now
-        assert diagnostics["status_age_ns"] == clock.now - original_stamp
-        assert diagnostics["status_runtime_state"] == "RUNNING"
+        assert robot.stops == 0
+        assert observed.measurement_time_ns == state.measurement_time_ns
+        assert observed.deadline_ns == state.deadline_ns
+        assert robot.status["monotonic_ns"] == original_stamp
 
 
 def test_follow_person_observes_hold_and_lost_using_the_same_lifecycle():
@@ -411,7 +410,7 @@ def test_watchdog_and_missing_execution_never_prove_requested_duration():
     robot.observe(state)
     system.step()
     clock.now = state.deadline_ns
-    assert system.step().reason == "STATUS_STALE"
+    assert system.step().reason == "REQUESTED_EXECUTION_UNPROVEN"
     assert system.snapshot().lifecycle is BehaviorLifecycle.FAILED
     assert robot.stops == 1
 
@@ -525,13 +524,19 @@ def test_finite_cruise_final_hold_waits_only_inside_absolute_watchdog(resumes):
     ("IDLE", "NAV2_PENDING", "LIDAR_SAFETY_STALE"),
     ("IDLE", "NAV2_PENDING", "CRITICAL_DEVICE_DEGRADED"),
 ])
-def test_navigation_hold_never_masks_other_actuation_rejections(navigation, reason, safety_reason):
+def test_safety_stop_keeps_mission_and_cannot_start_execution_clock(navigation, reason, safety_reason):
     _, robot, system = setup_system()
-    state = system.start("room_cruise")
+    state = system.start("room_cruise", max_duration_s=30, completion_on_duration=True)
     robot.observe(state, navigation=navigation, reason=reason)
     robot.status.update(safety_decision="STOP", safety_reason=safety_reason)
-    assert system.step().lifecycle is BehaviorLifecycle.FAILED
-    assert system.snapshot().reason == safety_reason and robot.stops == 1
+    held = system.step()
+    assert held.lifecycle is BehaviorLifecycle.ACTIVE
+    assert held.reason == "SAFETY_HOLD:"+safety_reason and robot.stops == 0
+    assert held.execution_started_ns is None
+    robot.observe(held)
+    resumed = system.step()
+    assert resumed.behavior_id == held.behavior_id
+    assert resumed.execution_started_ns is not None and robot.stops == 0
 
 
 def test_program_terminal_result_is_preserved_without_parallel_mutable_world():

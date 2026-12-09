@@ -181,7 +181,8 @@ def test_recovering_sensors_stop_without_latching_and_replay_closed_recovery(tmp
     assert replay['status'] == 'MATCH', replay['diagnostics']
 
 
-def test_lidar_owner_crash_restarts_fresh_transport_and_source_identity(monkeypatch, tmp_path):
+@pytest.mark.parametrize("recorder_dead", (False, True))
+def test_lidar_owner_crash_restarts_fresh_transport_and_source_identity(monkeypatch, tmp_path, recorder_dead):
     import sys
     from types import SimpleNamespace
     from v3.adapters import process_lidar_port as lidar
@@ -208,6 +209,15 @@ def test_lidar_owner_crash_restarts_fresh_transport_and_source_identity(monkeypa
     monkeypatch.setattr(lidar, 'open_native_lidar_port',
         lambda *a, **kw: Port(kw.get('source_sequence_base', 0)))
     policy = replace(resolved.edges.lidar_process, stop_timeout_s=.1)
+    from v3.process_sidecars import ProcessMcapCaptureSession
+    from v3.mcap_capture import McapCaptureConfig
+    recorder = ProcessMcapCaptureSession('independent', tmp_path/'independent.mcap',
+        configuration={}, project_root=tmp_path,
+        config=McapCaptureConfig(mode='append_only', tick_sample_hz=5, raw_lidar_requested=False))
+    recorder.start()
+    if recorder_dead:
+        recorder._process.kill()
+        recorder._process.join(2.)
     edge = lidar.ProcessLidarPort(resolved.lidar, lambda _: None,
         process_config=policy, slam_socket_path=tmp_path/'no-slam.sock')
     try:
@@ -246,6 +256,12 @@ def test_lidar_owner_crash_restarts_fresh_transport_and_source_identity(monkeypa
     finally:
         edge.stop()
     assert not edge._process.is_alive()
+    if recorder_dead:
+        with pytest.raises(RuntimeError, match='unavailable'):
+            recorder.finalize(SimpleNamespace(status=0))
+    else:
+        recorder.finalize(SimpleNamespace(status=0))
+    assert not recorder._process.is_alive()
 
 
 def test_encoder_count_generation_rebases_without_synthetic_distance_and_replays(tmp_path):

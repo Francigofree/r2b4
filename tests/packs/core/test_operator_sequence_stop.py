@@ -538,7 +538,7 @@ def test_runtime_start_reports_bounded_original_fault_without_diagnostic_authori
 
 
 @pytest.mark.parametrize("capture_result", ["PASS", "FAULT", "INCOMPLETE", "MISSING"])
-def test_shutdown_allows_tail_then_verifies_capture_after_native_close(tmp_path, monkeypatch, capture_result):
+def test_shutdown_never_waits_for_capture_tail_and_verifies_only_after_native_close(tmp_path, monkeypatch, capture_result):
     import v3.operator_controller as module
 
     events, stopped, verified = [], [], []
@@ -559,7 +559,7 @@ def test_shutdown_allows_tail_then_verifies_capture_after_native_close(tmp_path,
 
     def shutdown(pid, sig):
         assert stopped == ["STOP"] and sig == signal.SIGTERM
-        assert 2.0 <= clock[0] <= 4.0
+        assert clock[0] == 0.0
         assert not capture.exists() and not verified
         assert not any(event.kind == "warning" for event in events)
         running[0] = False

@@ -481,13 +481,16 @@ def run_v3_resident_process(
     def observe_capture(method, *args, **kwargs):
         nonlocal capture_error
         if capture_error is not None:
-            return None
+            return False
         try:
-            return method(*args, **kwargs)
+            result = method(*args, **kwargs)
+            if capture_session is not None and capture_session.failed:
+                raise RuntimeError("capture transport unavailable or lossy")
+            return result
         except Exception as exc:
             capture_error = exc
             print(f"capture disabled: {type(exc).__name__}:{exc}", file=sys.stderr, flush=True)
-            return None
+            return False
 
     if capture_session is not None:
         with temporary_current_affinity(
@@ -546,7 +549,6 @@ def run_v3_resident_process(
         if isinstance(capture_session, (McapCaptureSession, ProcessMcapCaptureSession)):
             hardware_kwargs["decision_observer"] = lambda record: observe_capture(capture_session.observe_decision, record)
         if isinstance(capture_session, McapCaptureSession):
-            hub = capture_session.hub
             hardware_kwargs["record_observer"] = lambda record: observe_capture(capture_session.observe, record)
         elif capture_session is not None:
             hardware_kwargs["record_observer"] = lambda record: observe_capture(capture_session.observe, record)

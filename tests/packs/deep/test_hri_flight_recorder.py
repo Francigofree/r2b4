@@ -375,3 +375,16 @@ def test_capture_child_death_loses_evidence_without_stalling_publication(tmp_pat
     with pytest.raises(RuntimeError, match='unavailable'):
         session.finalize(SimpleNamespace(status=0))
     assert not (tmp_path/'dead.mcap').exists()
+
+
+def test_active_runtime_and_used_ring_never_restart_for_diagnostic_preferences(tmp_path, monkeypatch):
+    from v3.operator_controller import OperatorController
+    controller = OperatorController(tmp_path)
+    monkeypatch.setattr(OperatorController, '_runtime_pid', lambda self: 123)
+    monkeypatch.setattr(OperatorController, 'current_capture_mode', lambda self: 'alap')
+    monkeypatch.setattr(OperatorController, 'current_capture_hz', lambda self: 5)
+    monkeypatch.setattr(OperatorController, '_capture_used', lambda self: True)
+    monkeypatch.setattr(OperatorController, 'runtime_start',
+        lambda *args: pytest.fail('diagnostics must not replace the live robot'))
+    assert controller.ensure_runtime('full', 50) == 123
+    controller._ensure_fresh_capture_slot()

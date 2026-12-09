@@ -49,8 +49,9 @@ def _static(project: Path) -> int:
         failures.append("CAPTURE_CHECKPOINT timing is missing")
 
     process_runtime = (project / "v3_process_runtime.py").read_text(encoding="utf-8")
-    if "capture_session.raw_lidar_queue" not in process_runtime:
-        failures.append("direct raw LiDAR evidence lane is missing")
+    lidar_owner = (project / "v3/adapters/process_lidar_port.py").read_text(encoding="utf-8")
+    if "capture_raw_queue" in process_runtime or "capture_raw_queue" in lidar_owner:
+        failures.append("LiDAR owner still depends on a capture transport")
 
     if failures:
         print("STATIC GATE: FAIL")

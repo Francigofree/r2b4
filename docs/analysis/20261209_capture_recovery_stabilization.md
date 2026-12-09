@@ -43,6 +43,15 @@ a [ROS LaserScan](https://github.com/ros2/common_interfaces/blob/rolling/sensor_
 eredeti header-időt és scan-geometriát ad. Nem vezetünk be második drivert,
 ROS bag láncot, becslőt, brokert vagy recovery-frameworköt.
 
+A V3 fölötti `BehaviorSystem` korábban a L12 biztonságos STOP-ját és a
+status-publikáció kimaradását terminális feladathibává emelte. Most megtartja
+az eredeti missiont és abszolút deadline-t; a V3/Pico önállóan tiltja a
+mozgást érvénytelen szenzoradat esetén. Status-loss nem frissít measurementet,
+FAULT továbbra is terminal, és STOP-ból nem indul a Room Cruise execution-óra.
+A duration-completionhöz friss ACTIVE/ALLOW kell; a watchdog bizonyíték nélküli
+sikert nem jelenthet. A hostot a végső próba előtt leállított V3 mellett
+újraindítottuk a módosított Python-forrás betöltéséhez, Pico-reboot nélkül.
+
 ## Nav2 üzemi tolerancia
 
 A 30 s-os, 5 Hz-es capture aktív 30 s-os execution-ablakában 149 Nav2-observation:

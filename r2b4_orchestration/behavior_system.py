@@ -240,11 +240,13 @@ class _MissionProgram:
         }
         # A nonterminal L6 hold deliberately revokes actuation. Keep its
         # command alive so fresh guidance can resume; L12 still owns permission.
-        # An ACTIVE proposal rejected downstream or any other safety STOP fails.
+        # A safety STOP revokes physical motion, not the live mission. Fresh
+        # sensor evidence may resume it; the absolute session budget remains.
         held_actuation = (status.get("safety_reason") == "ACTUATION_REVOKED"
                           and (geometry_hold or navigation_hold))
         if safety == "STOP" and status.get("safety_reason") != "NOT_ACTIVE" and not held_actuation:
-            return BehaviorUpdate(BehaviorLifecycle.FAILED, str(status.get("safety_reason") or "SAFETY_STOP"))
+            return BehaviorUpdate(BehaviorLifecycle.ACTIVE,
+                                  "SAFETY_HOLD:" + str(status.get("safety_reason") or "STOP"))
         if nav_status == "NO_PATH":
             return BehaviorUpdate(BehaviorLifecycle.FAILED, str(reason or "NO_PATH"))
         # L6 revokes guidance while waiting for fresh geometry, preserving the
@@ -563,6 +565,7 @@ class BehaviorSystem:
             if duration_reached:
                 return self._finish(BehaviorLifecycle.FAILED, "DURATION_LIMIT", generation=generation, stop=True)
             return state
+        observation_valid = False
         try:
             status = self._robot.read("v3.status")
             if not isinstance(status, Mapping):
@@ -579,16 +582,13 @@ class BehaviorSystem:
                                         generation=generation, stop=True)
             stamp = status.get("monotonic_ns")
             if type(stamp) is not int or not 0 <= now - stamp < self._status_max_age_ns:
-                diagnostics = {
-                    "status_stamp_ns": stamp if type(stamp) is int else None,
-                    "status_observed_ns": now,
-                    "status_age_ns": now - stamp if type(stamp) is int else None,
-                    "status_max_age_ns": self._status_max_age_ns,
-                    "status_runtime_state": str(status.get("state", "UNKNOWN"))[:256],
-                    "status_tick_id": status.get("tick_id") if type(status.get("tick_id")) is int else None,
-                }
-                return self._finish(BehaviorLifecycle.FAILED, "STATUS_STALE", generation=generation,
-                                    stop=True, result=tuple(sorted(diagnostics.items())))
+                if duration_reached:
+                    return self._finish(BehaviorLifecycle.FAILED, "REQUESTED_EXECUTION_UNPROVEN",
+                                        generation=generation, stop=True)
+                # Observation loss does not cancel an already issued finite
+                # command. Keep its original deadline and measurement evidence.
+                return state
+            observation_valid = True
             mission = status.get("mission")
             matching = isinstance(mission, Mapping) and mission.get("mission_id") == state.mission_id
             if matching and (status.get("fault_layer") or status.get("state") != "RUNNING"
@@ -600,6 +600,8 @@ class BehaviorSystem:
                 self._world_queries.clear()
             update = program.step(_ProgramPort(self, generation), state, status)
         except Exception as exc:
+            if not observation_valid and not duration_reached:
+                return state
             return self._finish(BehaviorLifecycle.FAILED, "STATUS_ERROR:" + type(exc).__name__,
                                 generation=generation, stop=True)
         if update is None:
@@ -623,6 +625,7 @@ class BehaviorSystem:
                           and (navigation.get("status") == "ACTIVE"
                                or state.name == "follow_person"
                                and navigation.get("reason") == "PERSON_DISTANCE_HOLD"))
+            meaningful = meaningful and (state.name != "room_cruise" or status.get("safety_decision") == "ALLOW")
             if meaningful and update.lifecycle is BehaviorLifecycle.ACTIVE and not duration_reached:
                 execution_started_ns = stamp
                 deadline_ns = stamp + state.requested_duration_ns
@@ -633,7 +636,7 @@ class BehaviorSystem:
             navigation = status.get("navigation")
             execution_unproven = (update.lifecycle is not BehaviorLifecycle.ACTIVE or execution_started_ns is None
                     or state.name == "room_cruise" and (not isinstance(navigation, Mapping)
-                        or navigation.get("status") != "ACTIVE")
+                        or navigation.get("status") != "ACTIVE" or status.get("safety_decision") != "ALLOW")
                     or state.name == "follow_person" and isinstance(navigation, Mapping)
                     and navigation.get("reason") == "PERSON_TARGET_NOT_AVAILABLE")
             if execution_unproven and (session_deadline_ns is None or execution_started_ns is None):

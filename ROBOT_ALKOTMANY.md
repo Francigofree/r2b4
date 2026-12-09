@@ -37,7 +37,9 @@ futtatási modellje.
   hiba nem hosszabbíthatja meg a már kiadott engedély abszolút lejáratát.
 - STOP visszavonja a korábbi pending pozitív munkát és generációt. Csak friss,
   megfelelő identity/epoch/config bizonyíték mellett lehet újraengedélyezni.
-  Faultot, ismeretlen vagy stale adatot nem értelmezünk egészséges mérésként.
+  Ismeretlen, stale vagy integritáshibás adatot nem értelmezünk egészséges
+  mérésként. A motorengedély revokációja és a mérés integritása külön
+  felelősség; a revokáció önmagában nem törli a friss, ép count-mérést.
 - A folyamatos encoder/count mérés külön felelősség a motorengedélytől.
   STOP, CLEAR, ARM vagy ACK nem hoz létre mérési időpontot és önmagában nem
   törölhet érvényes count-adatot. Mérési evidence önmagában nem motorjog.
