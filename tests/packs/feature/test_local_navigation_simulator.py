@@ -10,6 +10,22 @@ from tools.navigation_simulator.experiments import compare,read_suite
 from tools.tuners.r2b4_motion_tuner import resolve_config,PROJECT_ROOT,run_experiment
 
 
+def test_external_ros_prediction_waits_for_plant_time_without_renewing_measurement():
+    from collections import deque
+    from types import SimpleNamespace
+    from v3.contracts import DataField, DeviceSample, TickContext
+    plant = Plant.__new__(Plant)
+    plant.pending_local_odometry = deque(maxlen=32)
+    plant.local_odometry_sequence = None
+    sample = DeviceSample("LOCAL_ODOMETRY", "local_odometry", 4, 100,
+        (DataField("estimate_monotonic_ns", 200),))
+    plant.local_source = SimpleNamespace(read=lambda _: SimpleNamespace(samples=(sample,)))
+    assert plant._local_odometry_samples(TickContext(0, 150)) == ()
+    assert plant._local_odometry_samples(TickContext(1, 200)) == (sample,)
+    assert sample.captured_monotonic_ns == 100
+    assert plant._local_odometry_samples(TickContext(2, 220)) == ()
+
+
 @pytest.mark.parametrize("direction", (-1, 1))
 def test_virtual_x4_first_edge_and_reversal_have_no_confirmation_delay(direction):
     from v3.contracts import DeviceSample

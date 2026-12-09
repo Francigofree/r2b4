@@ -277,6 +277,8 @@ class Plant(DifferentialDriveExperiment):
         from v3.lidar_relative_odometry import RelativeLidarOdometry
         self.world, self.resolved, self.sender, self.receiver = world, resolved, sender, receiver
         self.local_source = local_source
+        self.pending_local_odometry = deque(maxlen=32)
+        self.local_odometry_sequence = None
         self.relative_odometry = RelativeLidarOdometry(resolved.lidar.matcher)
         self.encoder_edges = {side: dict(pulse=0, timestamp=None, direction=0,
             confirmed=0) for side in ("left", "right")}
@@ -501,8 +503,8 @@ class Plant(DifferentialDriveExperiment):
                         self.local_source.send(packet)
             # The real isolated ROS estimator consumes virtual sensors. Truth
             # never supplies the estimate; original source times stay intact.
-            rows.extend(self.local_source.read(context).samples)
-        estimate = self.status.get("estimate", {})
+            rows.extend(self._local_odometry_samples(context))
+        estimate = self.status.get("estimate") or {}
         quality = estimate.get("localization_quality", {})
         odom = estimate.get("local_pose", {})
         for payload in self.sender.receive():
@@ -515,10 +517,31 @@ class Plant(DifferentialDriveExperiment):
         if pose is not None and matched is not None:
             values = {"frame_id": "R2B4_BOOT_ROBOT_MAP", "x_m": pose.x_m,"y_m":pose.y_m,"yaw_rad":pose.yaw_rad,
                       "confidence": matched.summary["lidar_pose_confidence"],"r_scale":1.,"variance_x_m2":pose.variance_x_m2,
-                      "variance_y_m2":pose.variance_y_m2,"variance_yaw_rad2":pose.variance_yaw_rad2}
+                      "variance_y_m2":pose.variance_y_m2,"variance_yaw_rad2":pose.variance_yaw_rad2,
+                      "global_provider": "slam_toolbox", "slam_session_id": pose.session_id,
+                      "slam_generation": pose.generation, "slam_bridge_generation": pose.bridge_generation}
             rows.append(DeviceSample("RPLIDAR_C1","lidar_pose",pose.source_sequence,pose.measurement_ns,
                                      tuple(DataField(k,v) for k,v in values.items())))
         return [replace(row,device_id=self.local_perception_config.device_id) if row.device_id=="RPLIDAR_C1" else row for row in rows]
+
+    def _local_odometry_samples(self, context):
+        # ROS runs in wall time while the plant advances fixed 20 ms steps.
+        # After a bounded wall pause, a prediction can be ahead of this plant
+        # tick. Stage it until its original estimate time, without retimestamping
+        # it or extending the oldest sensor's freshness. L3 retains the previous
+        # accepted estimate during gaps and still validates all sample fields.
+        for sample in self.local_source.read(context).samples:
+            if sample.sequence != self.local_odometry_sequence:
+                self.pending_local_odometry.append(sample)
+                self.local_odometry_sequence = sample.sequence
+        ready = None
+        while self.pending_local_odometry:
+            sample = self.pending_local_odometry[0]
+            stamp = next((v.value for v in sample.values if v.key == "estimate_monotonic_ns"), None)
+            if type(stamp) is int and stamp > context.monotonic_ns:
+                break
+            ready = self.pending_local_odometry.popleft()
+        return () if ready is None else (ready,)
 
     def _encoder_evidence(self, row):
         """Virtual encoder edges advance only after actual wheel travel.
