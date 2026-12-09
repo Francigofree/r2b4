@@ -4611,3 +4611,19 @@ terminate called after throwing an instance of 'rclcpp::exceptions::RCLError'
 [INFO] [1796808296.356496130] [explore_node]: Exploration stopped.
 [INFO] [1796808296.363743310] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1796808296.365488605] [explore_node]: Exploration stopped.
+[WARN] [1796809754.966650830] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796809754.966980984] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796809755.063870785] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1796809757.145592085] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1796809757.145911460] [explore_node]: Connected to move_base nav2 server
+[INFO] [1796809764.257564042] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1796809764.257869565] [explore_node]: Exploration stopped.
+[WARN] [1796809845.454376617] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796809845.454433116] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796809845.542673505] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1796809849.624781358] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1796809849.625069541] [explore_node]: Connected to move_base nav2 server
+[WARN] [1796809853.697305595] [explore_node]: All frontiers traversed/tried out, stopping.
+[INFO] [1796809853.697431927] [explore_node]: Exploration stopped.
+[INFO] [1796809853.702999963] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1796809853.707505598] [explore_node]: Exploration stopped.
