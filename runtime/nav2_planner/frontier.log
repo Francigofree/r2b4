@@ -4678,3 +4678,13 @@ terminate called after throwing an instance of 'std::runtime_error'
 [INFO] [1796811781.321375158] [explore_node]: Exploration stopped.
 [INFO] [1796811781.327383978] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1796811781.328247870] [explore_node]: Exploration stopped.
+[WARN] [1796812006.525971724] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796812006.526020946] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796812006.594932351] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1796812010.254622949] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1796812010.255534232] [explore_node]: Connected to move_base nav2 server
+[ERROR] [1796812014.372793415] [explore_node]: Goal was REJECTED by the action server
+[WARN] [1796812018.352247848] [explore_node]: All frontiers traversed/tried out, stopping.
+[INFO] [1796812018.352375330] [explore_node]: Exploration stopped.
+[INFO] [1796812018.358728779] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1796812018.359009318] [explore_node]: Exploration stopped.

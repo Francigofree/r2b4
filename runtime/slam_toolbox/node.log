@@ -5081,3 +5081,24 @@ Unregistering sensor: Custom Described Lidar
 Registering sensor: [Custom Described Lidar]
 [INFO] [1796811800.254442498] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 Unregistering sensor: Custom Described Lidar
+[WARN] [1796811954.709637264] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796811954.709857858] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796811954.728664081] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1796811955.115908822] [slam_toolbox]: Configuring
+[INFO] [1796811955.137536321] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1796811955.137775859] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1796811955.137805304] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1796811955.153804547] [slam_toolbox]: Activating
+[INFO] [1796811957.183414501] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[WARN] [1796811994.144568918] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796811994.144613973] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796811994.162313011] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1796811994.531112485] [slam_toolbox]: Configuring
+[INFO] [1796811994.553176569] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1796811994.553398700] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1796811994.553425200] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1796811994.569215781] [slam_toolbox]: Activating
+[WARN] [1796812001.309148356] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[INFO] [1796812040.972265932] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar
