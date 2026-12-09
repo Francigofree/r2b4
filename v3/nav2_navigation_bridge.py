@@ -182,7 +182,7 @@ def run(args):
     from nav_msgs.msg import OccupancyGrid, Odometry, Path as RosPath
     from nav2_msgs.msg import BehaviorTreeLog
     from sensor_msgs.msg import LaserScan
-    from nav2_msgs.action import NavigateToPose, BackUp, Spin, ComputePathToPose
+    from nav2_msgs.action import NavigateToPose, BackUp, Spin, ComputePathToPose, FollowPath
     from std_msgs.msg import String
     from v3.adapters.nav2_lifecycle import Nav2LifecycleMonitor
     from rcl_interfaces.srv import SetParametersAtomically
@@ -792,11 +792,19 @@ def run(args):
                     elif current[0]["mode"] == "EXPLORE":
                         diagnostics.record_error(now, "NAVIGATION_FAILED", envelope.result.error_code,
                             getattr(envelope.result, "error_msg", ""), state["child_goal_id"])
-                        if recovery.state == "VERIFY":
-                            recovery.counts["verification_failed"] += 1
-                            recovery.event(now, "verification_navigation_failed")
-                        recovery.begin(selected_goal, now, "navigation_failed")
-                        settle_until_ns = now+150_000_000
+                        if (cruise.phase == "COVERAGE" and envelope.result.error_code in (
+                                FollowPath.Result.FAILED_TO_MAKE_PROGRESS,
+                                ComputePathToPose.Result.NO_VALID_PATH)):
+                            # Coverage destinations are discretionary. A spin
+                            # cannot make an unreachable sector necessary; try
+                            # another sector before invoking escape maneuvers.
+                            finish_navigation(False, envelope.result.error_code, now)
+                        else:
+                            if recovery.state == "VERIFY":
+                                recovery.counts["verification_failed"] += 1
+                                recovery.event(now, "verification_navigation_failed")
+                            recovery.begin(selected_goal, now, "navigation_failed")
+                            settle_until_ns = now+150_000_000
                     else:
                         finish_navigation(False, envelope.result.error_code, now)
             if cancelling and now-cancel_started_ns > 2_000_000_000:

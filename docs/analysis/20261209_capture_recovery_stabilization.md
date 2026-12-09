@@ -183,3 +183,17 @@ Utolsó ellenőrzés: normál **24 PASS**, release + directional-LiDAR **61 PASS
 A felhasználó ezután áthelyezte a robotot, és a következő próbához 120 s-ot
 kért. Az új pozíciójú próba külön scope; a korábbi 240 s-os hibát nem
 minősíti át sikeressé.
+
+A 120 s-os új pozíciójú próba `COMPLETED`: a felhasználó változatosnak és
+szépnek látta a haladást, de más elérhető célok mellett indokolatlan helyben
+forgásokat jelzett. A `v3_20261209_155949_13461_capture.mcap` navigation
+eredményeiben 105 (`FAILED_TO_MAKE_PROGRESS`) és 208 (`NO_VALID_PATH`) után
+is ugyanarra az opcionális coverage-célra indultak további manőverek.
+Ezért ezeknél a natív eredménykódoknál most `finish(False)` kizárja a célt
+60 s-ra/.65 m környezetében, majd a meglévő selector másik szektort választ.
+Frontier-, controller-patience- és collision-hiba továbbra is használhatja a
+bounded recoveryt. Nincs új watchdog vagy recovery-framework.
+A meglévő forward-score súlya .7 → 2.5; egy szabad előre mutató szektor
+nem veszít automatikusan egy új, de félfordulatot igénylő hátsó szektorral
+szemben. Célzott regresszió ezt ellenőrzi. Utolsó tesztek: **24 gate PASS**,
+**87 release + coverage/Nav2/recovery PASS**.

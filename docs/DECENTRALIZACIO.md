@@ -135,7 +135,7 @@ Ez a meglévő decentralizáció következő, hibavezérelt része; nem külön 
 | --- | --- |
 | 1. Capture egyszerűsítése | Nincs LiDAR-owner → raw capture queue/end-marker vagy capture miatti restarttiltás. Lezárt tick/measurement és meglévő ROS/Nav2/SLAM observation a forrás. Capture/status hiba nem runtime STOP-input; használt ring nem indítja újra az ownereket. |
 | 2. Fault-tolerance | Pico acquisition/timing/missing-edge revokáció nem zárja be az USB-ownert. Friss, ép paired mérés és nulla output, fél másodperces cooldown, új L12-engedély → CLEAR/CONFIRM/ARM; új epochú final → GOAL. LiDAR-restart új transportot/szekvenciát kap. IMU/encoder acquisition független a recordertől. |
-| 3. ROS 2 stabilizálása | Meglévő EKF/SLAM/Nav2 ownerek; mért scan-késés alapján 600 ms navigációs freshness. Két progressfigyelő helyett egy natív SimpleProgressChecker; korai goal-preemption törölve. Meglévő RC-recovery; mérésből 7 cm clearance és 20° C1-fedettségi rés. |
+| 3. ROS 2 stabilizálása | Meglévő EKF/SLAM/Nav2 ownerek; 600 ms navigációs freshness. Egy natív progress-checker; korai goal-preemption törölve. Coverage haladáshiány/no-path esetén új szektor, valódi controllerhibánál meglévő recovery. Mérésből 7 cm clearance és 20° C1-fedettségi rés. |
 | 4. Decentralizáció | A fenti szűk adapter/lifecycle változtatásokkal csökken a V3- és megfigyelési függőség. Csak ténylegesen kiváltott adatút törlendő; nincs általános L5–L11 átrendezés vagy új broker/framework. |
 | 5. Élő validáció | 30, 60, majd **240 s** Room Cruise, capture-rel. A végső kapu stabil, megfelelő mozgásminőségű autonóm 240 s, indokolatlan leállás és kézi beavatkozás nélkül. |
 

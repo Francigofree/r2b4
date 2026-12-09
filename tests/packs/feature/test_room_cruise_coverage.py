@@ -70,6 +70,18 @@ def test_unknown_stale_and_unavailable_costmaps_never_propose_a_destination():
     assert selector.select(None, 6_000_000_000) is None
 
 
+def test_available_forward_sector_beats_novel_sector_requiring_a_half_turn():
+    selector = coverage()
+    selector.enter_coverage()
+    now = 1_000_000_000
+    selector._candidates = ((3.8, 3.), (1.2, 3.))
+    selector._sample_revision = selector.grid_revision
+    selector.observe_pose((3.8, 3., 0.), now)
+    # A recent visit is a soft coverage preference, not a reason to spin when
+    # the complete forward footprint remains usable.
+    assert selector.select((3., 3., 0.), now)[:2] == [3.8, 3.]
+
+
 def test_candidate_work_and_history_are_bounded_even_for_a_long_thin_map():
     selector = coverage()
     selector.enter_coverage()

@@ -80,7 +80,12 @@ testgeometriát, és frontier után ismert szabad térben bounded coverage-célo
 javasol. Ez célválasztás; path feasibility és követés Nav2-feladat.
 A coverage-cél a natív action eredményéig megmarad. A korábbi, akár egy méterrel
 érkezés előtti célpreemptálás megszűnt; a következő szektor a tényleges siker
-vagy a meglévő bounded recovery kimerülése után választható.
+vagy sikertelen action után választható. `FAILED_TO_MAKE_PROGRESS` és
+`NO_VALID_PATH` esetén a tetszőleges coverage-célt ideiglenesen kizárjuk és
+másikat választunk, forgási/kerülő recovery helyett. Frontier és valódi
+controller-/collision-hiba esetén a meglévő bounded recovery megmarad.
+Az előre használható szektor erősebb soft preferenciát kap; a többi irány
+megmarad, ha az előre mutató célok geometriája nem használható.
 
 A [recovery-választó](../v3/adapters/room_cruise_recovery.py) friss local costmapből
 választhat hátramenetet, forgást vagy tervezett kerülőt. Az előző action lezárása,
