@@ -3,8 +3,10 @@ import math
 import random
 from types import SimpleNamespace as NS
 
+import pytest
+
 from v3.adapters.nav2_footprint import footprint_check, padded_footprint, sweep_check
-from v3.adapters.room_cruise_recovery import RoomCruiseRecovery
+from v3.adapters.room_cruise_recovery import RoomCruiseRecovery, navigation_progressed, spin_velocity
 
 BOUNDS = (-.10, .26, -.18, .18)
 PAD = .10
@@ -69,6 +71,49 @@ def obstacle(g, x, y, value=100):
     ix, iy = math.floor((x+2.5)/.05), math.floor((y+2.5)/.05)
     g.data[iy*100+ix] = value
     return [ix, iy]
+
+
+def test_slow_initial_turn_is_motion_progress_but_stationary_noise_is_not():
+    anchor = (0., 0., math.pi-.04)
+    assert not navigation_progressed(anchor, (.001, -.001, -math.pi+.01))
+    assert navigation_progressed(anchor, (0., 0., -math.pi+.08))
+    assert navigation_progressed(anchor, (.11, 0., anchor[2]))
+    assert navigation_progressed(None, anchor)
+
+
+def test_recovery_checks_and_dispatches_the_mission_speed_with_the_same_geometric_target():
+    r = RoomCruiseRecovery(BOUNDS, PAD)
+    now = 1_000_000_000
+    r.begin([1., 0., 0.], now, "stalled")
+    g = grid()
+    selected = []
+    for _ in range(3):
+        candidate = r.choose(g, now, (0., 0., 0.), (0., 0., 0.), now,
+            max_reverse_mps=.18, max_spin_rad_s=.55)
+        selected.append(candidate)
+        assert abs(candidate["v"]) <= .18 and abs(candidate["w"]) <= .55
+        assert candidate["duration"] < 5.
+        if candidate["kind"] == "BACKUP":
+            assert candidate["v"]*candidate["duration"] == pytest.approx(-.25)
+        else:
+            assert abs(candidate["w"])*candidate["duration"] == pytest.approx(.70)
+        r.action_finished(False, (0., 0., 0.), now)
+    assert {item["kind"] for item in selected} == {"BACKUP", "SPIN"}
+
+
+@pytest.mark.parametrize("direction", [-1., 1.])
+def test_native_spin_can_only_slow_in_the_checked_direction(direction):
+    candidate = dict(kind="SPIN", w=direction*.55)
+    assert spin_velocity(candidate, 0., direction*1.2, .55) == (0., direction*.55)
+    assert spin_velocity(candidate, 0., direction*.2, .55) == (0., direction*.2)
+    assert spin_velocity(candidate, 0., direction*.5, .3) == (0., direction*.3)
+    assert spin_velocity(candidate, 0., 0., .55) == (0., 0.)
+    assert spin_velocity(candidate, 0., -direction*.2, .55) is None
+    assert spin_velocity(candidate, .001, direction*.2, .55) is None
+    for cap in (0., -1., math.nan, math.inf):
+        assert spin_velocity(candidate, 0., direction*.2, cap) is None
+    assert spin_velocity(candidate, 0., math.nan, .55) is None
+    assert spin_velocity(None, 0., direction*.2, .55) is None
 
 
 def test_full_asymmetric_body_blocks_side_rear_front_and_rotated_corner_with_clear_center():

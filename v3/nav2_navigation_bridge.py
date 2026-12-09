@@ -17,6 +17,7 @@ from v3.adapters.nav2_navigation import (
     decode_packet, encode_packet,
 )
 from v3.contracts import GLOBAL_FRAME_ID, LOCAL_FRAME_ID
+from v3.adapters.room_cruise_recovery import navigation_progressed, spin_velocity
 from v3.nav2_diagnostics import NAV2_SAMPLE_PERIOD_NS, Nav2Diagnostics, Nav2StatusWriter
 
 _REQUEST_IDENTITY = ("mission_id", "goal_id", "odom_generation", "mode", "goal",
@@ -441,8 +442,17 @@ def run(args):
         if (deadline is None or message.header.frame_id not in ("", "base_link")
                 or not math.isfinite(v) or not math.isfinite(omega)
                 or any(abs(value) > 1e-8 for value in (message.twist.linear.y,
-                    message.twist.linear.z, message.twist.angular.x, message.twist.angular.y))
-                or abs(v) > current[0]["max_v_mps"]+1e-6
+                    message.twist.linear.z, message.twist.angular.x, message.twist.angular.y))):
+            reply("STALE")
+            return
+        if action_kind == "SPIN":
+            limited = spin_velocity(recovery.selected, v, omega,
+                min(current[0]["max_omega_rad_s"], args.controller_limits[2]))
+            if limited is None:
+                reply("STALE")
+                return
+            v, omega = limited
+        if (abs(v) > current[0]["max_v_mps"]+1e-6
                 or abs(omega) > current[0]["max_omega_rad_s"]+1e-6):
             reply("STALE")
             return
@@ -883,12 +893,12 @@ def run(args):
                     recovery_cancel = True
                     begin_cancel(now, stop_frontier=False)
                 elif recovery.state in ("IDLE", "RESOLVED"):
-                    if motion_anchor is None or math.hypot(local_pose[0]-motion_anchor[0], local_pose[1]-motion_anchor[1]) >= .10:
+                    if navigation_progressed(motion_anchor, local_pose):
                         motion_anchor, motion_anchor_ns = local_pose, now
                     elif (now-motion_anchor_ns >= 4_500_000_000
                             and now-navigation_started_ns >= 4_500_000_000 and robot_pose is not None
                             and math.hypot(robot_pose[0]-selected_goal[0], robot_pose[1]-selected_goal[1]) > .35):
-                        recovery.begin(selected_goal, now, "no_translation_for_4_5s")
+                        recovery.begin(selected_goal, now, "no_motion_progress_for_4_5s")
                         recovery_cancel = True
                         begin_cancel(now, stop_frontier=False)
             if (current is not None and current[0]["mode"] == "EXPLORE" and fresh and active
@@ -908,7 +918,9 @@ def run(args):
                 summary = diagnostics.map_summaries.get("local_costmap", {})
                 candidate = edge_call("recovery_choice", recovery.choose, diagnostics.maps.get("local_costmap"),
                     summary.get("measurement_monotonic_ns", 0),
-                    None if diagnostics.local_pose is None else diagnostics.local_pose[1], robot_pose, now)
+                    None if diagnostics.local_pose is None else diagnostics.local_pose[1], robot_pose, now,
+                    max_reverse_mps=min(current[0]["max_v_mps"], -args.controller_limits[1]),
+                    max_spin_rad_s=min(current[0]["max_omega_rad_s"], args.controller_limits[2]))
                 if candidate is not None:
                     dispatch_ns = time.monotonic_ns()
                     if (dispatch_ns-current[0]["source_ns"] > HEARTBEAT_MAX_AGE_NS
@@ -920,7 +932,7 @@ def run(args):
                     action_generation += 1
                     if action_kind == "BACKUP" and backup.server_is_ready():
                         goal = BackUp.Goal()
-                        goal.target.x, goal.speed = .25, .19
+                        goal.target.x, goal.speed = abs(candidate["v"])*candidate["duration"], abs(candidate["v"])
                         goal.time_allowance.sec = 5
                         sending = edge_call("backup_request", backup.send_goal_async, goal)
                     elif action_kind == "SPIN" and spin.server_is_ready():

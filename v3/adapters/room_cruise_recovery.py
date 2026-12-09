@@ -5,6 +5,28 @@ import math
 from v3.adapters.nav2_footprint import footprint_check, sweep_check
 
 
+def navigation_progressed(anchor, pose):
+    """Turning toward a path is progress, including across the yaw wrap."""
+    return (anchor is None
+        or math.hypot(pose[0]-anchor[0], pose[1]-anchor[1]) >= .10
+        or abs(math.atan2(math.sin(pose[2]-anchor[2]), math.cos(pose[2]-anchor[2]))) >= .10)
+
+
+def spin_velocity(candidate, v, w, maximum_rad_s):
+    """Reduce native Spin speed along its already checked rotational arc.
+
+    Jazzy Spin has a configure-time speed, not a per-goal speed. Slowing a
+    pure rotation preserves direction and stays within its checked sweep.
+    Mixed or opposite-direction commands are not that maneuver's result.
+    """
+    if (candidate is None or candidate["kind"] != "SPIN"
+            or not math.isfinite(v) or not math.isfinite(w)
+            or not math.isfinite(maximum_rad_s) or maximum_rad_s <= 0
+            or v != 0. or w*candidate["w"] < 0):
+        return None
+    return 0., math.copysign(min(abs(w), abs(candidate["w"]), maximum_rad_s), w)
+
+
 class RoomCruiseRecovery:
     def __init__(self, body_bounds_m, padding_m):
         self.bounds, self.padding = tuple(body_bounds_m), padding_m
@@ -38,7 +60,8 @@ class RoomCruiseRecovery:
             self.event(now, "episode_started", goal=self.goal, reason=reason)
         self.state = "READY"
 
-    def choose(self, grid, grid_ns, local_pose, global_pose, now):
+    def choose(self, grid, grid_ns, local_pose, global_pose, now, *,
+               max_reverse_mps=.19, max_spin_rad_s=1.1):
         if self.state != "READY":
             return None
         if (grid is None or local_pose is None or global_pose is None
@@ -48,9 +71,18 @@ class RoomCruiseRecovery:
             return None
         # Never repeat a failed maneuver within this episode, even after map
         # revisions or successful native actions without subsequent progress.
-        candidates = [dict(name="reverse", kind="BACKUP", v=-.19, w=0., duration=.25/.19),
-            dict(name="spin_left", kind="SPIN", v=0., w=1.1, duration=.70/1.1),
-            dict(name="spin_right", kind="SPIN", v=0., w=-1.1, duration=.70/1.1)]
+        if (not all(math.isfinite(value) and value >= 0
+                    for value in (max_reverse_mps, max_spin_rad_s))):
+            raise ValueError("recovery speed limits must be finite and nonnegative")
+        reverse, spin = min(.19, max_reverse_mps), min(1.1, max_spin_rad_s)
+        candidates = []
+        # Native actions have a five-second allowance. Do not select a target
+        # that cannot fit even without acceleration under the mission's cap.
+        if reverse > 0 and .25/reverse < 5.:
+            candidates.append(dict(name="reverse", kind="BACKUP", v=-reverse, w=0., duration=.25/reverse))
+        if spin > 0 and .70/spin < 5.:
+            candidates.extend((dict(name="spin_left", kind="SPIN", v=0., w=spin, duration=.70/spin),
+                dict(name="spin_right", kind="SPIN", v=0., w=-spin, duration=.70/spin)))
         safe = []
         for candidate in candidates:
             name = candidate["name"]

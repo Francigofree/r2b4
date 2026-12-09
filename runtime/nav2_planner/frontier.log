@@ -4688,3 +4688,23 @@ terminate called after throwing an instance of 'std::runtime_error'
 [INFO] [1796812018.352375330] [explore_node]: Exploration stopped.
 [INFO] [1796812018.358728779] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1796812018.359009318] [explore_node]: Exploration stopped.
+[WARN] [1796812570.339118249] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796812570.339178360] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796812570.426243462] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1796812579.444848535] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1796812579.607732043] [explore_node]: Connected to move_base nav2 server
+[WARN] [1796812581.680436303] [explore_node]: All frontiers traversed/tried out, stopping.
+[INFO] [1796812581.680582322] [explore_node]: Exploration stopped.
+[INFO] [1796812581.697741448] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1796812581.699041664] [explore_node]: Exploration stopped.
+[WARN] [1796812830.230727741] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796812830.230781686] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796812830.316639439] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1796812833.434831580] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1796812833.435084064] [explore_node]: Connected to move_base nav2 server
+[ERROR] [1796812841.534750253] [explore_node]: Goal was REJECTED by the action server
+[ERROR] [1796812843.527521531] [explore_node]: Goal was REJECTED by the action server
+[WARN] [1796812845.521085972] [explore_node]: All frontiers traversed/tried out, stopping.
+[INFO] [1796812845.521207844] [explore_node]: Exploration stopped.
+[INFO] [1796812845.530275602] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1796812845.530588420] [explore_node]: Exploration stopped.
