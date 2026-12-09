@@ -1,0 +1,33 @@
+; R2B4 NXP-style input qualification, v1: 3 consecutive samples.
+; Raw GP0..3 -> PIO2 -> driven, otherwise unconnected GP8..11.
+; 3 SM cycles/sample, 3 MHz SM clock -> nominal 1 us between samples.
+.program encoder_input_filter
+.origin 0
+public low:
+    jmp pin high1_path
+    jmp low [1]
+high1_path:
+    jmp high1 [1]
+high1:
+    jmp pin high2_path
+    jmp low [1]
+high2_path:
+    jmp high2 [1]
+high2:
+    jmp pin high_accept
+    jmp low [1]
+high_accept:
+    set pins, 1
+    jmp high
+public high:
+    jmp pin keep_high
+    jmp low1 [1]
+keep_high:
+    jmp high [1]
+low1:
+    jmp pin keep_high
+    jmp low2 [1]
+low2:
+    jmp pin keep_high
+    set pins, 0
+    jmp low

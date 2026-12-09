@@ -13,6 +13,8 @@
 #include "pico_drive_bootstrap.h"
 #include "quadrature_encoder_substep.pio.h"
 #include "encoder_gray_monitor.pio.h"
+#include "encoder_input_filter.pio.h"
+#include "hardware/clocks.h"
 #ifdef R2B4_MOTOR_OUTPUT
 #include "pico_motor.h"
 static r2_motor_output motor;
@@ -142,17 +144,49 @@ int main(void) {
         gpio_init(pin); gpio_set_dir(pin,GPIO_IN);
         gpio_set_pulls(pin,r2b4_encoder_pull_up[pin/2],false);
     }
+    /* NXP-style 3-sample input qualifier; raw inputs remain GP0..3.
+     * GP8..11 are reserved output/readback pads, no external connection.
+     * Both existing consumers read the very same qualified signals.
+     * No change to their 13-cycle timing, FIFO format or IRQ policy. */
+    pio_add_program_at_offset(pio2, &encoder_input_filter_program, 0);
     uint32_t interrupts=save_and_disable_interrupts();
     uint32_t initial_pins=gpio_get_all();
     for (uint sm=0; sm<2; ++sm) {
         pio_sm_claim(pio, sm);
         pio_sm_claim(pio1,sm);
         uint phase=(initial_pins>>(2*sm))&3u;
-        quadrature_encoder_substep_program_init(pio, sm, 2*sm, r2b4_encoder_pull_up[sm],phase);
-        encoder_gray_monitor_init(pio1,sm,2*sm,phase);
+        /* The vendor initializer temporarily selects PIO0 on the readback
+         * pins. PIO2 takes output ownership below, BEFORE any SM starts. */
+        quadrature_encoder_substep_program_init(pio, sm, 8+2*sm, false,phase);
+        encoder_gray_monitor_init(pio1,sm,8+2*sm,phase);
         pio_interrupt_clear(pio,sm); pio_interrupt_clear(pio1,sm);
     }
+    for (uint sm=0; sm<4; ++sm) {
+        const uint out_pin=8+sm;
+        const bool high=((initial_pins>>sm)&1u)!=0;
+        pio_sm_claim(pio2,sm);
+        pio_sm_config c=encoder_input_filter_program_get_default_config(0);
+        sm_config_set_jmp_pin(&c,sm);
+        sm_config_set_set_pins(&c,out_pin,1);
+        sm_config_set_clkdiv(&c,(float)clock_get_hz(clk_sys)/3000000.0f);
+        pio_sm_init(pio2,sm,high ? encoder_input_filter_offset_high
+                                 : encoder_input_filter_offset_low,&c);
+        pio_sm_set_pins_with_mask(pio2,sm,high ? (1u<<out_pin):0u,1u<<out_pin);
+        pio_sm_set_consecutive_pindirs(pio2,sm,out_pin,1,true);
+        pio_gpio_init(pio2,out_pin);
+        gpio_disable_pulls(out_pin);
+        gpio_set_input_enabled(out_pin,true);
+    }
+    /* Allow the four seeded output pads and input synchronizers to settle.
+     * Motors remain LOW; no USB or positive motor authority exists yet. */
+    busy_wait_us_32(2);
+    /* Do not arm a build with incorrect pad routing or a driven/shorted pad. */
+    if (((gpio_get_all()>>8)&15u)!=(initial_pins&15u)) {
+        restore_interrupts(interrupts);
+        while (true) { motor_low(); tight_loop_contents(); }
+    }
     pio_enable_sm_multi_mask_in_sync(pio,0,3,3);
+    pio_enable_sm_mask_in_sync(pio2,15);
     restore_interrupts(interrupts);
     uint64_t boot = get_rand_64() | 1;
     uint64_t sequence=1, deadline=time_us_64();

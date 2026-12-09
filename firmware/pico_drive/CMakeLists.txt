@@ -46,6 +46,7 @@ if(R2B4_PICO_FIRMWARE)
     set_source_files_properties(src/encoder_probe.c PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror")
     pico_generate_pio_header(r2b4_pico_encoder_probe ${CMAKE_CURRENT_LIST_DIR}/vendor/quadrature_encoder_substep.pio)
     pico_generate_pio_header(r2b4_pico_encoder_probe ${CMAKE_CURRENT_LIST_DIR}/src/encoder_gray_monitor.pio)
+    pico_generate_pio_header(r2b4_pico_encoder_probe ${CMAKE_CURRENT_LIST_DIR}/src/encoder_input_filter.pio)
     target_include_directories(r2b4_pico_encoder_probe PRIVATE ${R2B4_CONFIG_DIR} src)
     set_property(SOURCE "$ENV{PICO_SDK_PATH}/lib/tinyusb/src/device/usbd.c" APPEND PROPERTY
         COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/src/usb_task_budget.h")
