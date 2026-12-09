@@ -6,7 +6,8 @@ kötve; a teljes padlós mozgás/navigáció elfogadása még nyitott. Részlete
 bizonyíték: [Pico első fázis](analysis/20261207_decentralization_pico.md),
 [ROS lokalizáció és padlós próbák](analysis/20261208_robot_localization_floor.md),
 [Room Cruise folytatás](analysis/20261208_room_cruise_decentralization.md),
-[mozgáscél/drive-state/acquisition szétválasztás és új élő próbák](analysis/20261209_nav_drive_acquisition.md).
+[mozgáscél/drive-state/acquisition szétválasztás és új élő próbák](analysis/20261209_nav_drive_acquisition.md),
+[5 V-os encoder és új Room Cruise próba](analysis/20261209_encoder_5v_room_cruise.md).
 
 ## A két contract felülvizsgálata
 
@@ -128,11 +129,16 @@ a ROS algoritmus újrafuttatása külön shadow-bizonyíték.
 3. **Rövid, felügyelt padlós teszt és hangolás.** Előre, hátra, kétirányú
    fordulás, sebességtartás, STOP és véges Nav2 cél→STOP együtt ellenőrzendő.
    A felhasználó ehhez a feladathoz kifejezett mozgásengedélyt adott.
-   A felhasználó encoderjavítást jelzett; a december 9-i új próbában ismét
-   acquisition fault 3 / maszk 5 jelent meg, bal counter és Gray IRQ-val.
-   A runtime áll, nulla MCU-kimenet és STOP-ACK igazolt; az új encoder-integritási
-   hiba okának tisztázásáig nincs új motoros próba. A 20 s hibamentes Room Cruise
-   és az utána élő count-méréssel is igazolt STOP továbbra is nyitott.
+   A felhasználó az encoder tápját 5 V-ra módosította és ismét engedélyezte a
+   felügyelt élő teszteket. Az új 20 s-ra kért próbában az encoder végig OK,
+   nincs acquisition fault; a STOP után friss, állandó countok mérhetők.
+   A Room Cruise azonban nem sikeres: 0,68 s nemnulla MCU-output után
+   tartós globális lokalizációs HOLD, végül IMU-degradáció miatti FAILED.
+   A felhasználó féloldalas hajtást/jobbra kanyarodást látott; az encoder és
+   a gyro is alátámasztja az erős aszimmetriát, miközben az MCU a bal
+   kimenetet már visszavette. A bal fizikai hajtás/PWM eltérésének oka nyitott.
+   A 60 és 120 s futás, majd a további decentralizáció a sikeres rövid
+   fizikai validáció után következhet; most nem indultak el.
    Rövid/lassú egyenesből a tracking bolygókerék miatt nem állítunk chassis
    iránytartási vagy kalibrációs eredményt. Akadály-STOP és kifutás külön kapu.
 4. **További refaktor konkrét hibára.** Elsősorban a feltárt adat-/lifecycle-
@@ -157,14 +163,27 @@ a ROS algoritmus újrafuttatása külön shadow-bizonyíték.
   fizikai elfogadás. Az alapmérés lease→ACK→L12 hibáját és az első javított
   mérés count-idő befagyását szűk source-javítás követte. A végső firmware
   próbáját valódi bal encoder-integritási jelzés szakította meg.
-- A végső **869 tick replay MATCH**, a lezárt capture állapota **FAULT**.
+- A korábbi végső **869 tick replay MATCH**, a lezárt capture állapota **FAULT**.
   A közvetlen Pico-diagnosztika **fault 3 / maszk 5**, STOP-ACK és friss
   MCU-zero-output commit; az encoder HEALTHY hiányzik. Ez nem igazol
   hibamentes 20 s navigációt vagy encoderrel bizonyított chassis-megnyugvást.
+- Az 5 V-os új próba **4568 tick replay MATCH**, öt független checkpoint-
+  ablakban; `verify-result` PASS. A capture/runtime shutdown PASS nem
+  behavior-siker: a 20 s Room Cruise FAILED. Encoder-acquisition végig OK,
+  a végső 1,979 s-ban 92 friss, nulla outputú, állandó countú MCU-minta;
+  a hajtásaszimmetria és a lokalizációs HOLD oka továbbra is nyitott.
 
-A pontos source, MCAP/runtime/Pico artifactok és bizonyítási korlátok a
+A korábbi source, MCAP/runtime/Pico artifactok és bizonyítási korlátok a
 [december 9-i jelentésben](analysis/20261209_nav_drive_acquisition.md) vannak.
-A felhasználó az új fault után további élő próbát megtiltott; a folytatás
-offline refaktor és szimuláció. Későbbi élő elfogadáshoz új kifejezett
-engedély, a bal encoder ellenőrzése és friss readiness kell. A fizikai
-stabilitás, drift, akadály-STOP és CPU/RSS A–B külön nyitott kérdés.
+A korábbi mozgástilalmat a felhasználó új engedélye felváltotta. Az
+[5 V-os új próba](analysis/20261209_encoder_5v_room_cruise.md) az encoder
+folytonosságát és a STOP utáni keréknyugalmat igazolja a mért scope-ban,
+de sikeres 20 s Room Cruise-t és a hajtás fizikai helyességét nem.
+A konkrét következő kérdés a bal driver bemenetein ténylegesen megjelenő
+PWM és a visszaigazolt MCU-output megfelelése; külön nyitott a globális
+kovariancia miatti HOLD és az egyszeri IMU I²C-hiba. A fizikai stabilitás,
+drift, akadály-STOP és CPU/RSS A–B továbbra is külön nyitott kérdés.
+
+**Felfüggesztve a felhasználó kérésére.** A felhasználó elektromos ellenőrzést
+jelzett szükségesnek, és a fejlesztés lezárását/leállítását kérte. A runtime
+STOPPED; nincs további élő próba vagy refaktor a munka kifejezett folytatásáig.
