@@ -410,7 +410,9 @@ A safety ág nem függhet matcher-, localization- vagy map-sikertől, ha saját 
 
 A scan fizikai időtartama és canonical measurement ideje legyen egyértelmű; completion/capture/publication time külön adat. Pose-reference ugyanarra a measurement időre vonatkozzon. A konkrét measurement-idő képlet, pose-history kapacitás és interpoláció source + config + célzott teszt felelőssége; ezek nem architektúraváltások, amíg az idő- és ownership-invariáns megmarad.
 
-Ha scan-időre pose feedback kell, annak egy bounded, determinisztikus ownere lehet az edge/composition határon; nem válhat második L3 vagy control authorityvá. Raw scan csak konkrét funkcionális/diagnosztikai értékkel kerüljön capture-be.
+Ha scan-időre pose feedback kell, annak egy bounded, determinisztikus ownere lehet az edge/composition határon; nem válhat második L3 vagy control authorityvá. LiDAR capture a meglévő, lezárt mérési vagy publikált
+scan-interfészeket használja. Közvetlen raw driver-diagnosztika
+külön, explicit mérési művelet lehet, nem production capture-függőség.
 
 ## 8. Motion és command szabadság
 
@@ -502,7 +504,14 @@ Egy logikai aktív command liveness mechanizmusának pontosan egy ownere lehet. 
 
 A resident `CommandGateway` önállóan validálja a command trustot, sorrendet, freshness/TTL-t és process limiteket. Command expiry, hiány vagy ingress-hiba fail-closed STOP/FAULT marad; külső orchestration ezt nem kerülheti meg.
 
-Capture host/operator által koordinálható; replay és evidence compilation kizárólag explicit offline developer művelet. Mindegyik observation/evidence capability. Eredményük nem válhat a futó production control pozitív actuation inputjává. Integritási vagy diagnosztikai hiba megszakíthat egy host-oldali tesztszekvenciát vagy indokolhat fail-safe STOP/SHUTDOWN kérést, de nem hozhat létre ALLOW-t és nem módosíthat production layer-outputot.
+Capture host/operator által koordinálható; replay és evidence
+compilation kizárólag explicit offline developer művelet.
+Mindegyik passzív observation/evidence capability.
+Capture-integrity vagy diagnosztikai hiba önmagában nem
+indokolhat production STOP, SHUTDOWN vagy FAULT állapotot.
+A validáció sikertelennek minősíthető a robot működésétől
+függetlenül. A tényleges production safety-hibák és a
+felhasználói STOP authority változatlan.
 
 A runtime headless. Külső I/O megfelelő edge/device, canonical command ingress vagy passzív observation/capture adapterben történik. Adapter vagy edge komponens birtokolhat a saját I/O-, timing-, buffering-, trust- vagy protocol-felelősségéhez szükséges bounded technikai state-et. Nem birtokolhat azonban más réteghez tartozó szemantikai production state-et, és nem válhat kerülő command-, motion-, safety- vagy motor-authorityvá.
 
@@ -531,11 +540,36 @@ Production observation bounded és nem blokkoló; encoding/tartós I/O nem lehet
 
 Required evidence loss esetén az artifact megőrizhető, de az érintett scope-on nem nevezhető teljesnek és nem lehet exact-replay MATCH-re jogosult. Egy delivery edge integrityjének egy authorityja legyen; downstream ne rekonstruáljon más, nem ekvivalens counterből második loss truth-ot.
 
-Normál shutdown: production publikáció vége → required backlog feldolgozható/drainelhető → integrity lezárul → artifact finalizálódik. Partial és canonical final artifact legyen egyértelműen megkülönböztethető.
+A production shutdown és recovery nem várhat capture-backlogra
+vagy artifact-finalizálásra. A capture saját bounded lezárást végez.
+Partial és canonical final artifact legyen egyértelműen
+megkülönböztethető.
 
 Capture csak indokolt replay/diagnosztikai evidence-et tartson; nincs „mindent logoljunk” követelmény. A persisted capture szemantikájának egy canonical encoding/értelmezése legyen; container/bridge ne hozzon létre versengő encoder/decoder authorityt.
 
-A normál capture elsődlegesen system-behavior recorder: a mintavett rendszerállapot, command/mission, navigáció, mozgás, safety és health bizonyítéka. Drága observation-adat csak aktív fogyasztói igényre készülhet, még a payload-felépítés és IPC előtt ellenőrzött igény alapján. Az 1/5/10 Hz-es napló nem tartalmaz raw szenzorpayloadot, teljes globális térkép/rollout-geometriát vagy replay-checkpointot. Kérhető hozzá bounded, mintavett navigációs térkép-observation: a LiDAR producer a már korlátozott lokális pontkészletből legfeljebb 96 akadálypontot ad át, legfeljebb 5 Hz-es mérési időablakonként, közvetlenül a capture sidecarnak. A mérési idő, source sequence és robotbázis-koordináták megmaradnak; ez mért visszaverődési pont, nem teljes L4 occupancy vagy szabadterület-bizonyíték. A kért térkép-observation transport-vesztése külön integrity-hiány, és a teljes capture nem nevezhető complete-nek. Az offline térbeli diagnosztika csak minősített, azonos lokális frame/generation pózok közti mérésidejű illesztést használhat; extrapoláció vagy történeti térkép igazolatlan illesztése tilos. A teljes input/checkpoint és a producer → capture raw szenzorút az explicit 50 Hz-es sensor-debug (`c 50`) scope része. A robot működéséhez szükséges szenzorfeldolgozás ettől független production feladat.
+A normál capture elsődlegesen system-behavior recorder:
+a mintavett rendszerállapot, command/mission, navigáció, mozgás,
+safety és health bizonyítéka.
+
+A capture elsődleges forrásai a meglévő, lezárt production
+snapshotok és publikált interfészek. LiDAR-geometria a meglévő
+feldolgozott scan-, perception- vagy navigációs interfészről
+rögzíthető. A normál capture nem igényelhet közvetlen raw
+LiDAR-owner kapcsolatot.
+
+Az 1/5/10 Hz-es napló kompakt rendszerállapotot rögzít.
+Az explicit 50 Hz-es sensor-debug (c 50) scope lezárt inputokat,
+state-et és replay-checkpointokat rögzíthet, közvetlen raw
+szenzorút nélkül.
+
+A mérési idő, source sequence, generation és koordináta-frame
+megmarad. Az offline térbeli diagnosztika csak minősített,
+azonos frame/generation pózok közti mérésidejű illesztést
+használhat.
+
+Erőforrás-konfliktus esetén a capture mintavétele csökkenthető,
+adat eldobható vagy a capture lekapcsolható. Az ebből eredő
+integrity-hiány kizárólag a diagnosztikai artifactot érinti.
 
 A navigációs térkép-observation mellé a completed L4 tényleges, bounded lokális costmap-snapshotja is rögzítendő, legfeljebb 5 Hz-en. A production oldalon csak a már létező cellák fix, legfeljebb 4096 cellás C-packelt skalárpuffere és kis lineage-header készülhet; a teljes typed objektumgráf, JSON-kódolás és cellák kibontása nem kerülhet a control publisherre. A már létező capture transport viszi ezt közvetlenül az observation consumerhez. A hiányzó L4/térkép explicit unavailable állapot, az elveszett snapshot integrity-hiány. Az offline nézet külön jelöli a planner által ténylegesen használt lokális cellákat és az összegzett szenzorpont-történetet; az egyik nem helyettesítheti a másikat.
 
@@ -556,7 +590,8 @@ Capture/evidence hiány nem software divergence. Software divergence csak elegen
 ### 11.3 Explicit offline MCAP-olvasás
 
 A runtime és az operator lifecycle a capture finalizálásával lezárul. Nincs
-automatikus evidence-feldolgozás vagy evidence-supervisor. A hostoldali
+automatikus evidence-feldolgozás vagy evidence-supervisor. 
+A hostoldali
 RobotInterface/AgentCore explicit software capabilityként delegálhat a közös
 offline MCAP/DIAG/replay ownereknek; ez nem production input vagy layer-authority.
 A nehéz agent-evidence művelet a meglévő resident-runtime guardon halad át,

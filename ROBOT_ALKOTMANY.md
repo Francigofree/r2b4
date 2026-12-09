@@ -56,8 +56,16 @@ futtatási modellje.
 - I/O, nagy/változó Python compute és nagy raw payload nem kerül a safety/motor
   döntés kritikus interpreterébe. Transport/backlog bounded; állapothoz latest
   snapshot, kéréshez azonosított request/result, evidence-hez passzív stream kell.
-- Nagy raw evidence közvetlenül a producertől megy a szükséges fogyasztóhoz.
-  Capture/telemetry nem production authority, nem adhat pozitív engedélyt.
+- **A robot működése fontosabb, mint a robot működésének rögzítése.**
+  Capture, telemetry és diagnosztika kizárólag passzív fogyasztó.
+  Nem akadályozhatják a robot működését, az alrendszerek önállóságát,
+  életciklusát, automatikus recoveryjét vagy a feladatvégrehajtást.
+  Konfliktus esetén a rögzítést kell korlátozni vagy lekapcsolni.
+  A jelölt diagnosztikai adatvesztés elfogadható.
+  Capture-integrity hiba nem production hiba.
+- Megfigyeléshez elsődlegesen a meglévő production interfészeket
+  és lezárt adatokat használjuk. A production owner működése
+  nem függhet megfigyelési fogyasztótól.
 - Hatékonyságot azonos feltételű CPU/RSS, folyamat/szál, tick/IO késés,
   adatméret és aktív képesség mérése igazol. Konfigurált szám nem mérési eredmény.
 

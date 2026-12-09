@@ -14,9 +14,14 @@
   előbb keress szűk adapter/runtime-edge megoldást. Ne építs feltételezett igényre
   frameworköt vagy agent-admin workflow-t. Contract csak valódi szabályváltozáskor
   változzon, az érintett source-szal együtt.
-- A control island maradjon kicsi: nincs új blokkoló device I/O, változó/nagy Python
-  compute vagy indokolatlan raw payload. Command csak canonical CommandGateway;
-  nagy evidence lehetőleg közvetlen producer → observation/sidecar.
+- A control island maradjon kicsi: nincs új blokkoló device I/O,
+  változó/nagy Python compute vagy indokolatlan raw payload.
+  Command csak canonical CommandGateway.
+- A Robotalkotmány működéselsőbbségi elve kötelező.
+  Capture és diagnosztika meglévő, passzív interfészekről történjen.
+  Távolítsd el a production működést vagy recoveryt akadályozó
+  megfigyelési függőségeket. Konfliktus esetén a capture veszítsen adatot,
+  ne a robot működőképességet.
 - Robotikai hibakereséshez és fejlesztéshez használd a meglévő [eszközöket](docs/TOOLS.md): közvetlen MCAP-elemzés, DIAG, Replay, Simulator és tuner. A konkrét kérdéshez válaszd a leghatékonyabb utat; ne építs párhuzamos infrastruktúrát vagy kötelező feldolgozási láncot.
 - Nagy mérési adatokat helyben dolgozz fel; a modellkontextusba csak a konkrét kérdéshez szükséges mezőket, mérőszámokat és forrásreferenciákat emeld be. Az eredeti MCAP marad a mérési forrás. Kerüld a teljes adatmásolatokat, a felesleges Base64/JSON-kiírást és a változatlan vizsgálatok ismétlését.
 - Normál változás után `./r test`; további célzott pack/replay és indokolt release:
