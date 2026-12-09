@@ -91,17 +91,18 @@ controller_server:
       stateful: true
     FollowPath:
       plugin: r2b4_nav2::WheelAwareMPPIController
-      # 1.6 s horizon, 400 rollouts, one iteration. All work stays in ROS.
+      # 2.4 s horizon; .45 m/s projects 1.08 m inside the 1.5 m local radius.
+      # 400 rollouts, one iteration. All work stays in ROS.
       motion_model: DiffDrive
       model_dt: 0.05
-      time_steps: 32
+      time_steps: 48
       batch_size: 400
       iteration_count: 1
       vx_std: 0.25
       vy_std: 0.0
-      # The usual slow cruise caps rotation at .55 rad/s. Keep samples useful
-      # within that envelope instead of mostly saturating angular proposals.
-      wz_std: 0.35
+      # Explore both braking and turning proposals during a room-sector turn;
+      # the slow-cruise spread trapped the warm start in repeated full turns.
+      wz_std: 0.60
       vx_max: 0.45
       vx_min: -0.20
       vy_max: 0.0
@@ -113,7 +114,7 @@ controller_server:
       retry_attempt_limit: 1
       regenerate_noises: false
       visualize: false
-      critics: [ConstraintCritic, CostCritic, GoalCritic, GoalAngleCritic, PathAlignCritic, PathFollowCritic, PathAngleCritic, PreferForwardCritic, R2B4WheelCritic]
+      critics: [ConstraintCritic, CostCritic, GoalCritic, GoalAngleCritic, PathAlignCritic, PathFollowCritic, PathAngleCritic, PreferForwardCritic, TwirlingCritic, R2B4WheelCritic]
       ConstraintCritic:
         cost_weight: 4.0
       CostCritic:
@@ -141,7 +142,7 @@ controller_server:
         offset_from_furthest: 5
         threshold_to_consider: 0.3
       PathAngleCritic:
-        cost_weight: 2.0
+        cost_weight: 4.0
         offset_from_furthest: 4
         threshold_to_consider: 0.3
         # Keep heading feedback through the approach: capture showed repeated
@@ -151,6 +152,9 @@ controller_server:
       PreferForwardCritic:
         cost_weight: 1.0
         threshold_to_consider: 0.3
+      # Penalize retained angular motion once path heading no longer needs it.
+      TwirlingCritic:
+        cost_weight: 1.0
       R2B4WheelCritic:
         cost_weight: 10.0
 local_costmap:

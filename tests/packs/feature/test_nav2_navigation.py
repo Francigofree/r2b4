@@ -68,13 +68,16 @@ def test_latest_guidance_preserves_production_and_measurement_time(channel):
     assert result.guidance.valid_until_ns == value.context.monotonic_ns+150_000_000
 
 
-@pytest.mark.parametrize('yaw', [None, .7])
-def test_controller_uses_requested_goal_tolerances_and_only_requested_yaw(yaw):
-    value = request(goal=Waypoint(1., 0., yaw), goal_tolerance_m=.08, yaw_tolerance_rad=.1)
-    xy, angle, v, omega = controller_goal_parameters(request_packet(value))
-    assert 0 < xy <= value.goal_tolerance_m
+@pytest.mark.parametrize('mode,yaw', [(CommandMode.NAVIGATE, None),
+    (CommandMode.NAVIGATE, .7), (CommandMode.EXPLORE, None)])
+def test_controller_uses_requested_goal_tolerances_and_only_requested_yaw(mode, yaw):
+    value = request(mode=mode, goal=None if mode is CommandMode.EXPLORE else Waypoint(1., 0., yaw),
+        goal_tolerance_m=.08, yaw_tolerance_rad=.1)
+    xy, angle, v, omega, goal_angle_enabled = controller_goal_parameters(request_packet(value))
+    assert 0 < xy <= (.3 if mode is CommandMode.EXPLORE else value.goal_tolerance_m)
     assert angle == math.pi if yaw is None else 0 < angle <= value.yaw_tolerance_rad
     assert (v, omega) == (value.max_v_mps, value.max_omega_rad_s)
+    assert goal_angle_enabled is (yaw is not None)
 
 
 def test_mission_linear_cap_does_not_scale_angular_cap_or_leak_between_missions():

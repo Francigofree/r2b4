@@ -131,12 +131,14 @@ def controller_goal_parameters(packet):
     # Requiring centimetre/yaw convergence here causes avoidable stop/spin cycles.
     # A position-only mission has no terminal orientation constraint. Inventing
     # one can leave MPPI in the wheel deadband during unnecessary alignment.
+    # GoalAngleCritic scores the path yaw independently of the goal checker.
+    # Disable it for yaw-free goals in the same atomic mission update.
     # Keep the positional reserve: the ROS pose and L3's scan-bound global fix
     # can differ. L6 independently confirms the actual mission tolerance.
     yaw_free = cruising or packet["goal"][2] is None
     return (.18 if cruising else packet["goal_tolerance_m"]*.5,
         math.pi if yaw_free else packet["yaw_tolerance_rad"]*.5,
-        packet["max_v_mps"], packet["max_omega_rad_s"])
+        packet["max_v_mps"], packet["max_omega_rad_s"], not yaw_free)
 
 
 def controller_velocity_parameters(packet, limits):
@@ -825,10 +827,13 @@ def run(args):
                 if parameter_future is None and applied_tolerances != desired and goal_parameters.service_is_ready():
                     parameters = SetParametersAtomically.Request()
                     parameters.parameters = [Parameter(name=name,
-                        value=ParameterValue(type=ParameterType.PARAMETER_DOUBLE, double_value=value))
+                        value=(ParameterValue(type=ParameterType.PARAMETER_BOOL, bool_value=value)
+                            if isinstance(value, bool) else
+                            ParameterValue(type=ParameterType.PARAMETER_DOUBLE, double_value=value)))
                         for name, value in zip(("goal_checker.xy_goal_tolerance", "goal_checker.yaw_goal_tolerance",
                             "FollowPath.mission_max_v_mps",
-                            "FollowPath.mission_max_omega_rad_s", "FollowPath.vx_max",
+                            "FollowPath.mission_max_omega_rad_s", "FollowPath.GoalAngleCritic.enabled",
+                            "FollowPath.vx_max",
                             "FollowPath.vx_min", "FollowPath.wz_max"), desired)]
                     parameter_values, parameter_started_ns = desired, now
                     parameter_future = edge_call("parameter_request", goal_parameters.call_async, parameters)
