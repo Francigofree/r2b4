@@ -129,11 +129,11 @@ def controller_goal_parameters(packet):
     cruising = packet["mode"] == "EXPLORE"
     # RC and position-only navigation have no terminal heading requirement.
     yaw_required = not cruising and packet["goal"][2] is not None
-    xy = .18 if cruising else packet["goal_tolerance_m"]*.5
+    xy = .18 if cruising else packet["goal_tolerance_m"]
     # Native RotationShim owns requested terminal yaw. MPPI keeps path guidance
     # until position acceptance; otherwise lateral error can become a local
     # minimum outside the goal checker's tighter XY radius.
-    return (xy, packet["yaw_tolerance_rad"]*.5 if yaw_required else math.pi,
+    return (xy, packet["yaw_tolerance_rad"] if yaw_required else math.pi,
         packet["max_v_mps"], packet["max_omega_rad_s"], yaw_required, xy, xy, xy)
 
 

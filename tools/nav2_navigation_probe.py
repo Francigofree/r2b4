@@ -498,7 +498,7 @@ def _worker(args, root, output):
             report["bridge"] = json.loads(bridge_status.read_text())
             applied = report["bridge"].get("goal_checker_tolerances")
             expected = [.18, math.pi] if args.frontier_only or args.coverage_only else [
-                constraints.goal_tolerance_m / 2, constraints.yaw_tolerance_rad / 2]
+                constraints.goal_tolerance_m, constraints.yaw_tolerance_rad]
             report["goal_checker_tolerances_applied"] = (isinstance(applied, list)
                 and applied[:2] == expected)
             if report["status"] == "PASS" and not report["goal_checker_tolerances_applied"]:
