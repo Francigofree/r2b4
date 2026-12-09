@@ -51,6 +51,7 @@ def source_snapshot(root):
                      "runtime/deps/nav2-planner/lib/libnav2_smac_planner.so",
                      "runtime/deps/nav2-planner/lib/libmppi_controller.so",
                      "runtime/deps/nav2-planner/lib/libnav2_rotation_shim_controller.so",
+                     "runtime/deps/nav2-planner/lib/libnav2_regulated_pure_pursuit_controller.so",
                      "runtime/deps/nav2-planner/lib/libmppi_critics.so",
                      "runtime/deps/slam-toolbox/lib/libasync_slam_toolbox.so",
                      "runtime/deps/slam-toolbox/lib/liblocalization_slam_toolbox.so",

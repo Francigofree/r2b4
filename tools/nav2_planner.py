@@ -132,25 +132,14 @@ def _write_geometry(paths, control):
                  "      footprint_padding: 0.0\n")
     limits = control.operational_constraints
     constraints = control.mission.default_constraints
-    # MPPI may propose arbitrarily small wheel speeds. Match its proposal ramp
-    # to the injected platform limits; V3 L9 still owns physical acceleration.
+    # Native RPP receives the resolved translation ceiling and rotation ramp.
+    # V3 L9 still owns physical acceleration and the final mission envelope.
     text += ("controller_server:\n  ros__parameters:\n    goal_checker:\n"
              f"      xy_goal_tolerance: {constraints.goal_tolerance_m / 2}\n"
              f"      yaw_goal_tolerance: {constraints.yaw_tolerance_rad / 2}\n"
              "    FollowPath:\n"
-             f"      vx_max: {limits.max_v_mps}\n"
-             f"      vx_min: {-min(.20, limits.max_v_mps)}\n"
-             f"      wz_max: {limits.max_omega_rad_s}\n"
-             f"      ax_max: {limits.max_acceleration_mps2}\n"
-             f"      ax_min: {-limits.max_acceleration_mps2}\n"
-             f"      az_max: {limits.max_angular_acceleration_rad_s2}\n"
-             f"      max_angular_accel: {limits.max_angular_acceleration_rad_s2}\n"
-             f"      track_width_m: {limits.wheel_limits.track_width_m}\n"
-             f"      wheel_minimum_mps: {limits.wheel_limits.minimum_mps}\n"
-             f"      wheel_maximum_mps: {limits.wheel_limits.maximum_mps}\n"
-             f"      platform_max_v_mps: {limits.max_v_mps}\n"
-             f"      platform_max_omega_rad_s: {limits.max_omega_rad_s}\n"
-             f"      max_curvature_rad_per_m: {limits.max_curvature_rad_per_m}\n")
+             f"      desired_linear_vel: {limits.max_v_mps}\n"
+             f"      max_angular_accel: {limits.max_angular_acceleration_rad_s2}\n")
     # Recovery proposals cross the same physical wheel and L9/L12 boundaries.
     text += ("behavior_server:\n  ros__parameters:\n"
              "    min_rotational_vel: 0.0\n"

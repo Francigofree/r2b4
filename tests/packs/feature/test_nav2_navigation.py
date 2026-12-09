@@ -10,7 +10,7 @@ from v3.adapters.nav2_navigation import (COMMAND_TTL_NS, SENSOR_MAX_AGE_NS, HEAR
     decode_packet, encode_packet, request_packet)
 from v3.contracts import CommandMode, GLOBAL_FRAME_ID, LOCAL_FRAME_ID, TickContext, Waypoint
 from v3.contracts.navigation import Nav2NavigationRequest, Nav2NavigationStatus
-from v3.nav2_navigation_bridge import (controller_goal_parameters, controller_velocity_parameters,
+from v3.nav2_navigation_bridge import (bounded_controller_velocity, controller_goal_parameters, controller_velocity_parameters,
     fallback_status, validate_request, velocity_lifetime, velocity_request)
 from v3.slam_toolbox_bridge import odometry_twist
 from v3.adapters.slam_toolbox_transport import SlamOdometryPacket
@@ -73,26 +73,33 @@ def test_latest_guidance_preserves_production_and_measurement_time(channel):
 def test_controller_uses_requested_goal_tolerances_and_only_requested_yaw(mode, yaw):
     value = request(mode=mode, goal=None if mode is CommandMode.EXPLORE else Waypoint(1., 0., yaw),
         goal_tolerance_m=.08, yaw_tolerance_rad=.1)
-    xy, angle, v, omega, rotate_to_goal_heading, *handoff = controller_goal_parameters(request_packet(value))
+    xy, angle = controller_goal_parameters(request_packet(value))
     assert 0 < xy <= (.3 if mode is CommandMode.EXPLORE else value.goal_tolerance_m)
     assert angle == math.pi if yaw is None else 0 < angle <= value.yaw_tolerance_rad
-    assert (v, omega) == (value.max_v_mps, value.max_omega_rad_s)
-    assert rotate_to_goal_heading is (yaw is not None)
-    assert handoff and all(radius == xy for radius in handoff)
 
 
 def test_mission_linear_cap_does_not_scale_angular_cap_or_leak_between_missions():
     platform = (.45, -.20, 1.4)
     for mode, speed in (("EXPLORE", .45), ("NAVIGATE", .25), ("EXPLORE", .45)):
-        packet = dict(mode=mode, max_v_mps=speed, max_omega_rad_s=1.4)
-        forward, reverse, omega = controller_velocity_parameters(packet, platform)
-        assert (forward, reverse, omega) == (speed, 0. if mode == "EXPLORE" else -.20, 1.4)
-        assert omega > 2*.15/.3557  # the calibrated stationary-turn floor
+        packet = dict(mode=mode, max_v_mps=speed, max_omega_rad_s=.55)
+        forward, omega = controller_velocity_parameters(packet, platform)
+        assert (forward, omega) == (speed, .55)
     packet = dict(max_v_mps=.1, max_omega_rad_s=.6)
-    assert controller_velocity_parameters(packet, platform) == (.1, -.1, .6)
-    assert controller_velocity_parameters(dict(max_v_mps=.6, max_omega_rad_s=2.), platform) == platform
-    assert controller_velocity_parameters(dict(max_v_mps=.45, max_omega_rad_s=1.4),
-        (.3, -.15, .9)) == (.3, -.15, .9)
+    assert controller_velocity_parameters(packet, platform) == (.1, .6)
+    forward, omega = controller_velocity_parameters(dict(max_v_mps=.6, max_omega_rad_s=2.), platform)
+    assert forward == platform[0] and 0 < omega <= platform[2]
+
+
+@pytest.mark.parametrize("v,omega", [(0., 0.), (.4, 2.), (-.4, -2.), (.1, .2), (0., -3.)])
+def test_native_controller_caps_only_reduce_components_and_preserve_the_checked_arc(v, omega):
+    limited_v, limited_omega = bounded_controller_velocity(v, omega, .25, .6)
+    assert abs(limited_v) <= min(abs(v), .25)
+    assert abs(limited_omega) <= min(abs(omega), .6)
+    assert limited_v*omega == pytest.approx(v*limited_omega)
+    if v:
+        assert limited_v*v > 0
+    if omega:
+        assert limited_omega*omega > 0
 
 
 def test_completion_after_tick_closure_waits_without_revoking_fresh_guidance(channel):

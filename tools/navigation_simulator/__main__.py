@@ -70,7 +70,7 @@ def doctor(root):
     from tools.nav2_planner import _resolved_config,_paths
     resolved=_resolved_config(root)
     paths=_paths(root)
-    required=[paths["prefix"]/"bin/python",paths["prefix"]/"lib/libnav2_rotation_shim_controller.so",paths["overlay"]/"lib/libr2b4_nav2_wheel_adapter.so",
+    required=[paths["prefix"]/"bin/python",paths["prefix"]/"lib/libnav2_regulated_pure_pursuit_controller.so",
               paths["frontier"]/"lib/explore_lite/explore",root/"runtime/deps/slam-toolbox/bin/python",
               root/"runtime/deps/slam-toolbox/lib/slam_toolbox/async_slam_toolbox_node"]
     required.extend(paths["prefix"]/"lib"/package/executable for package,executable in (

@@ -399,6 +399,7 @@ class ProcessMcapCaptureSession:
         "_worker_cpus",
         "_last_localmap_bucket",
         "_navigation_recorder",
+        "_finish_timeout_s",
     )
 
     def __init__(
@@ -413,6 +414,7 @@ class ProcessMcapCaptureSession:
         project_root: str | Path,
         worker_cpus: int | CpuSet | None = None,
         strict_affinity: bool = False,
+        finish_timeout_s: float = _SIDECAR_FINISH_TIMEOUT_S,
     ) -> None:
         identifier = str(capture_id or "").strip()
         if not identifier:
@@ -430,6 +432,9 @@ class ProcessMcapCaptureSession:
             worker_cpus = normalize_cpus(worker_cpus)
         if type(strict_affinity) is not bool:
             raise TypeError("strict_affinity must be bool")
+        if not isinstance(finish_timeout_s, (int, float)) or not 0 < finish_timeout_s <= 60:
+            raise ValueError("capture finish_timeout_s must be within (0, 60]")
+        self._finish_timeout_s = finish_timeout_s
 
         context = multiprocessing.get_context(_SPAWN_METHOD)
         self._capture_id = identifier
@@ -578,7 +583,7 @@ class ProcessMcapCaptureSession:
             ("finish", status, True, self._enqueued_count, self._drop_count),
             timeout=_SIDECAR_IO_TIMEOUT_S,
         )
-        self._process.join(_SIDECAR_FINISH_TIMEOUT_S)
+        self._process.join(self._finish_timeout_s)
         if self._process.is_alive():
             self._terminate()
             raise RuntimeError("capture sidecar did not stop")

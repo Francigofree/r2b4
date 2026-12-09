@@ -127,32 +127,30 @@ def velocity_lifetime(packet, *, now_ns, produced_ns, accepted_ns, scan_ns, odom
 
 def controller_goal_parameters(packet):
     cruising = packet["mode"] == "EXPLORE"
-    # RC and position-only navigation have no terminal heading requirement.
     yaw_required = not cruising and packet["goal"][2] is not None
-    xy = .18 if cruising else packet["goal_tolerance_m"]
-    # Native RotationShim owns requested terminal yaw. MPPI keeps path guidance
-    # until position acceptance; otherwise lateral error can become a local
-    # minimum outside the goal checker's tighter XY radius.
-    return (xy, packet["yaw_tolerance_rad"] if yaw_required else math.pi,
-        packet["max_v_mps"], packet["max_omega_rad_s"], yaw_required, xy, xy, xy)
+    # Leave acceptance headroom for the canonical scan-time pose check.
+    return (.18 if cruising else packet["goal_tolerance_m"]*.5,
+        packet["yaw_tolerance_rad"]*.5 if yaw_required else math.pi)
 
 
 def controller_velocity_parameters(packet, limits):
-    """Translate independent mission/platform axes into MPPI's native caps.
-
-    Nav2's SpeedLimit scales angular speed by the linear-speed ratio too. A
-    slower translating mission must still retain its independently allowed
-    turning speed, including physically realizable stationary turns.
-    """
+    """Set native RPP translation and initial/terminal rotation independently."""
     max_v, min_v, max_omega = limits
     if (not all(math.isfinite(value) for value in limits)
             or max_v <= 0 or min_v > 0 or max_omega <= 0):
         raise ValueError("invalid controller velocity limits")
-    return (min(max_v, packet["max_v_mps"]),
-            # Normal room coverage drives forward. Explicit, costmap-checked
-            # BackUp recovery is a separate native behavior, not MPPI reverse.
-            0. if packet.get("mode") == "EXPLORE" else max(min_v, -packet["max_v_mps"]),
-            min(max_omega, packet["max_omega_rad_s"]))
+    return (min(max_v, packet["max_v_mps"]), min(.8, max_omega, packet["max_omega_rad_s"]))
+
+
+def bounded_controller_velocity(v, omega, max_v, max_omega):
+    """Reduce a native proposal within the mission while preserving its arc.
+
+    RPP limits its heading rotations, but curved tracking has omega=v*curvature
+    and no separate angular cap. Scaling down keeps the native checked arc;
+    it never amplifies a component or renews command/measurement timestamps.
+    """
+    scale = min(1., max_v / abs(v) if v else 1., max_omega / abs(omega) if omega else 1.)
+    return v*scale, omega*scale
 
 
 def fallback_status(now_ns, active_until_ns, *, terminal_status, fresh,
@@ -446,10 +444,9 @@ def run(args):
                 reply("STALE")
                 return
             v, omega = limited
-        if (abs(v) > current[0]["max_v_mps"]+1e-6
-                or abs(omega) > current[0]["max_omega_rad_s"]+1e-6):
-            reply("STALE")
-            return
+        v, omega = bounded_controller_velocity(v, omega,
+            min(current[0]["max_v_mps"], args.controller_limits[0]),
+            min(current[0]["max_omega_rad_s"], args.controller_limits[2]))
         last_velocity_produced_ns = produced
         reply("ACTIVE", produced_ns=produced, valid_until_ns=deadline, v=v, omega=omega,
               evidence=evidence[:2], binding=binding)
@@ -817,23 +814,15 @@ def run(args):
                     raise RuntimeError("NAV2_GOAL_TOLERANCE_TIMEOUT")
             desired = None if current is None else (
                 controller_goal_parameters(current[0])
-                + controller_velocity_parameters(current[0], args.controller_limits)
-                + (min(.8, current[0]["max_omega_rad_s"], args.controller_limits[2]),))
+                + controller_velocity_parameters(current[0], args.controller_limits))
             if (current is not None and active and not cancelling and sending is None and handle is None
                     and terminal_status is None and now >= settle_until_ns):
                 if parameter_future is None and applied_tolerances != desired and goal_parameters.service_is_ready():
                     parameters = SetParametersAtomically.Request()
                     parameters.parameters = [Parameter(name=name,
-                        value=(ParameterValue(type=ParameterType.PARAMETER_BOOL, bool_value=value)
-                            if isinstance(value, bool) else
-                            ParameterValue(type=ParameterType.PARAMETER_DOUBLE, double_value=value)))
+                        value=ParameterValue(type=ParameterType.PARAMETER_DOUBLE, double_value=value))
                         for name, value in zip(("goal_checker.xy_goal_tolerance", "goal_checker.yaw_goal_tolerance",
-                            "FollowPath.mission_max_v_mps",
-                            "FollowPath.mission_max_omega_rad_s", "FollowPath.rotate_to_goal_heading",
-                            "FollowPath.PathAlignCritic.threshold_to_consider",
-                            "FollowPath.PathFollowCritic.threshold_to_consider",
-                            "FollowPath.PathAngleCritic.threshold_to_consider", "FollowPath.vx_max",
-                            "FollowPath.vx_min", "FollowPath.wz_max", "FollowPath.rotate_to_heading_angular_vel"), desired)]
+                            "FollowPath.desired_linear_vel", "FollowPath.rotate_to_heading_angular_vel"), desired)]
                     parameter_values, parameter_started_ns = desired, now
                     parameter_future = edge_call("parameter_request", goal_parameters.call_async, parameters)
             fresh = (map_valid and 0 <= now-map_received_ns <= 6_000_000_000

@@ -505,6 +505,14 @@ class Plant(DifferentialDriveExperiment):
             # never supplies the estimate; original source times stay intact.
             rows.extend(self._local_odometry_samples(context))
         estimate = self.status.get("estimate") or {}
+        if self.local_source is not None:
+            # Instantaneous virtual scans can finish before ROS has estimated
+            # their interval endpoint. Production scans arrive after acquisition
+            # and deskew. Wait for the same completed local-history bracket;
+            # presenting the interval early makes L3 reject it permanently.
+            state_ns = estimate.get("local_state_monotonic_ns") or 0
+            rows = [row for row in rows if row.kind != "lidar_relative_motion"
+                    or row.captured_monotonic_ns <= state_ns]
         quality = estimate.get("localization_quality", {})
         odom = estimate.get("local_pose", {})
         for payload in self.sender.receive():
@@ -532,6 +540,8 @@ class Plant(DifferentialDriveExperiment):
         # accepted estimate during gaps and still validates all sample fields.
         for sample in self.local_source.read(context).samples:
             if sample.sequence != self.local_odometry_sequence:
+                if len(self.pending_local_odometry) == self.pending_local_odometry.maxlen:
+                    raise RuntimeError("SIMULATION_LOCALIZATION_STAGING_OVERFLOW")
                 self.pending_local_odometry.append(sample)
                 self.local_odometry_sequence = sample.sequence
         ready = None
@@ -667,7 +677,11 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     session = ProcessMcapCaptureSession("local-navigation",directory/"capture.mcap",configuration={"production_control":config},
         metadata={"source":"simulation","scenario":scenario,"drive_model":drive_model,
                   "physical_hardware":False,"source_sha256":snapshot["sha256"]},
-        config=McapCaptureConfig(mode="append_only",tick_sample_hz=50),capacity=256,project_root=directory)
+        # Offline evidence finalization happens after virtual STOP and all ROS
+        # owners close. Allow a bounded drain of the full 50 Hz experiment;
+        # the production runtime retains its short capture shutdown budget.
+        config=McapCaptureConfig(mode="append_only",tick_sample_hz=50),capacity=256,project_root=directory,
+        finish_timeout_s=30.)
     # The finite experiment has at most 120 s of active 50 Hz samples plus
     # startup and STOP settling. Keep its small truth timeline in memory;
     # filesystem writeback must not stall the virtual sensor/control clock.

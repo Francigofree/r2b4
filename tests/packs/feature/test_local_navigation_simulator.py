@@ -276,6 +276,15 @@ def test_real_v3_sensor_edge_preserves_delayed_lineage_without_truth_fix(tmp_pat
         assert abs(fields["dx_m"]) < 1e-6 and abs(fields["dy_m"]) < 1e-6
         assert fields["start_ns"] < relative.captured_monotonic_ns
         assert relative.captured_monotonic_ns > measured
+        saved_status = plant.status
+        plant.local_source = SimpleNamespace(send=lambda _: True,
+            read=lambda _: SimpleNamespace(samples=()))
+        plant.status = {"estimate": {"local_state_monotonic_ns": relative.captured_monotonic_ns-1}}
+        assert not any(s.kind == "lidar_relative_motion" for s in plant._filter_samples(()))
+        plant.status["estimate"]["local_state_monotonic_ns"] += 1
+        admitted = next(s for s in plant._filter_samples(()) if s.kind == "lidar_relative_motion")
+        assert admitted == relative  # original interval, source sequence and measurement time
+        plant.local_source, plant.status = None, saved_status
         plant.left = plant.right = .149
         plant.left_distance = plant.right_distance = .01
         plant.step()

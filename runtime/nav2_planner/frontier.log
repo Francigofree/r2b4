@@ -5093,3 +5093,21 @@ Failed to publish log message to rosout: publisher's context is invalid, at /hom
 [INFO] [1796833824.145260710] [explore_node]: Exploration stopped.
 [INFO] [1796833824.157381071] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1796833824.157706295] [explore_node]: Exploration stopped.
+[WARN] [1796846417.938525344] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796846417.941007320] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796846417.986458721] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1796846422.063061570] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1796846423.039363585] [explore_node]: Connected to move_base nav2 server
+[WARN] [1796846425.101841040] [explore_node]: All frontiers traversed/tried out, stopping.
+[INFO] [1796846425.101990891] [explore_node]: Exploration stopped.
+[INFO] [1796846425.106134345] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1796846425.113364274] [explore_node]: Exploration stopped.
+[WARN] [1796847090.315407250] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796847090.317164080] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796847090.373607845] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1796847093.435777255] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1796847093.436228902] [explore_node]: Connected to move_base nav2 server
+[WARN] [1796847095.498234020] [explore_node]: All frontiers traversed/tried out, stopping.
+[INFO] [1796847095.498373371] [explore_node]: Exploration stopped.
+[INFO] [1796847095.510166531] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1796847095.510618141] [explore_node]: Exploration stopped.
