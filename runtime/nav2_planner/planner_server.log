@@ -10556,3 +10556,19 @@ terminate called without an active exception
 [WARN] [1796809841.209697034] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
 [INFO] [1796809866.833575619] [global_costmap.global_costmap]: Destroying
 [INFO] [1796809866.847122648] [planner_server]: Destroying
+[WARN] [1796810586.069739348] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796810586.069794311] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796810605.411055503] [global_costmap.global_costmap]: Destroying
+[INFO] [1796810605.421140808] [planner_server]: Destroying
+[WARN] [1796810633.527577547] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796810633.527624399] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796810646.001840012] [global_costmap.global_costmap]: Destroying
+[INFO] [1796810646.024172529] [planner_server]: Destroying
+[WARN] [1796810669.268596885] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796810669.268642237] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796810735.582108454] [global_costmap.global_costmap]: Destroying
+[INFO] [1796810735.589984109] [planner_server]: Destroying
+[WARN] [1796810847.101060574] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796810847.101131241] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796810910.816316503] [global_costmap.global_costmap]: Destroying
+[INFO] [1796810910.838428714] [planner_server]: Destroying
