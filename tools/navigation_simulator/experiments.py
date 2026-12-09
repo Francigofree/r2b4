@@ -60,7 +60,7 @@ def variants(root,count=2,kind="nav2",seed=7):
     params=read_parameters(root,root/"conf/nav2_planner.yaml")
     follow=params["controller_server"]["ros__parameters"]["FollowPath"]
     # Keep CPU budgets, safety limits, geometry and freshness unchanged.
-    axes=[(critic,factor) for critic in ("PathFollowCritic","GoalCritic","PathAlignCritic","GoalAngleCritic")
+    axes=[(critic,factor) for critic in ("PathFollowCritic","GoalCritic","PathAlignCritic","PathAngleCritic")
           for factor in (.8,1.2,.9,1.1)]
     return [{"nav2":{"controller_server":{"ros__parameters":{"FollowPath":{
         critic:{"cost_weight":follow[critic]["cost_weight"]*factor}}}}}} for critic,factor in axes[:count]]

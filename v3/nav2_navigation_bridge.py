@@ -127,18 +127,14 @@ def velocity_lifetime(packet, *, now_ns, produced_ns, accepted_ns, scan_ns, odom
 
 def controller_goal_parameters(packet):
     cruising = packet["mode"] == "EXPLORE"
-    # Cruise destinations are intermediate room sectors, not final pose goals.
-    # Requiring centimetre/yaw convergence here causes avoidable stop/spin cycles.
-    # A position-only mission has no terminal orientation constraint. Inventing
-    # one can leave MPPI in the wheel deadband during unnecessary alignment.
-    # GoalAngleCritic scores the path yaw independently of the goal checker.
-    # Disable it for yaw-free goals in the same atomic mission update.
-    # Keep the positional reserve: the ROS pose and L3's scan-bound global fix
-    # can differ. L6 independently confirms the actual mission tolerance.
-    yaw_free = cruising or packet["goal"][2] is None
-    return (.18 if cruising else packet["goal_tolerance_m"]*.5,
-        math.pi if yaw_free else packet["yaw_tolerance_rad"]*.5,
-        packet["max_v_mps"], packet["max_omega_rad_s"], not yaw_free)
+    # RC and position-only navigation have no terminal heading requirement.
+    yaw_required = not cruising and packet["goal"][2] is not None
+    xy = .18 if cruising else packet["goal_tolerance_m"]*.5
+    # Native RotationShim owns requested terminal yaw. MPPI keeps path guidance
+    # until position acceptance; otherwise lateral error can become a local
+    # minimum outside the goal checker's tighter XY radius.
+    return (xy, packet["yaw_tolerance_rad"]*.5 if yaw_required else math.pi,
+        packet["max_v_mps"], packet["max_omega_rad_s"], yaw_required, xy, xy, xy)
 
 
 def controller_velocity_parameters(packet, limits):
@@ -821,7 +817,8 @@ def run(args):
                     raise RuntimeError("NAV2_GOAL_TOLERANCE_TIMEOUT")
             desired = None if current is None else (
                 controller_goal_parameters(current[0])
-                + controller_velocity_parameters(current[0], args.controller_limits))
+                + controller_velocity_parameters(current[0], args.controller_limits)
+                + (min(.8, current[0]["max_omega_rad_s"], args.controller_limits[2]),))
             if (current is not None and active and not cancelling and sending is None and handle is None
                     and terminal_status is None and now >= settle_until_ns):
                 if parameter_future is None and applied_tolerances != desired and goal_parameters.service_is_ready():
@@ -832,9 +829,11 @@ def run(args):
                             ParameterValue(type=ParameterType.PARAMETER_DOUBLE, double_value=value)))
                         for name, value in zip(("goal_checker.xy_goal_tolerance", "goal_checker.yaw_goal_tolerance",
                             "FollowPath.mission_max_v_mps",
-                            "FollowPath.mission_max_omega_rad_s", "FollowPath.GoalAngleCritic.enabled",
-                            "FollowPath.vx_max",
-                            "FollowPath.vx_min", "FollowPath.wz_max"), desired)]
+                            "FollowPath.mission_max_omega_rad_s", "FollowPath.rotate_to_goal_heading",
+                            "FollowPath.PathAlignCritic.threshold_to_consider",
+                            "FollowPath.PathFollowCritic.threshold_to_consider",
+                            "FollowPath.PathAngleCritic.threshold_to_consider", "FollowPath.vx_max",
+                            "FollowPath.vx_min", "FollowPath.wz_max", "FollowPath.rotate_to_heading_angular_vel"), desired)]
                     parameter_values, parameter_started_ns = desired, now
                     parameter_future = edge_call("parameter_request", goal_parameters.call_async, parameters)
             fresh = (map_valid and 0 <= now-map_received_ns <= 6_000_000_000

@@ -27533,3 +27533,21 @@ terminate called without an active exception
 [INFO] [1796831896.704237522] [controller_server]: Destroying
 [WARN] [1796831956.227352499] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
 [WARN] [1796831956.227464667] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796832041.119222546] [local_costmap.local_costmap]: Destroying
+[INFO] [1796832041.131493187] [controller_server]: Destroying
+[WARN] [1796832070.059419830] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796832070.059479849] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796832144.916458934] [local_costmap.local_costmap]: Destroying
+[INFO] [1796832144.939022128] [controller_server]: Destroying
+[WARN] [1796832183.541636938] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796832183.544284456] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796832264.147367496] [local_costmap.local_costmap]: Destroying
+[INFO] [1796832264.152857886] [controller_server]: Destroying
+[WARN] [1796832327.169255278] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796832327.171283977] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796832464.353352951] [local_costmap.local_costmap]: Destroying
+[INFO] [1796832464.384762631] [controller_server]: Destroying
+[WARN] [1796832495.814819018] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796832495.814873241] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796832638.726233932] [local_costmap.local_costmap]: Destroying
+[INFO] [1796832638.746988427] [controller_server]: Destroying

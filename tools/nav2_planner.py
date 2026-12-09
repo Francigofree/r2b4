@@ -144,6 +144,7 @@ def _write_geometry(paths, control):
              f"      ax_max: {limits.max_acceleration_mps2}\n"
              f"      ax_min: {-limits.max_acceleration_mps2}\n"
              f"      az_max: {limits.max_angular_acceleration_rad_s2}\n"
+             f"      max_angular_accel: {limits.max_angular_acceleration_rad_s2}\n"
              f"      track_width_m: {limits.wheel_limits.track_width_m}\n"
              f"      wheel_minimum_mps: {limits.wheel_limits.minimum_mps}\n"
              f"      wheel_maximum_mps: {limits.wheel_limits.maximum_mps}\n"
@@ -302,6 +303,7 @@ def start(root, *, ros_domain_id=74):
                              paths["prefix"] / "lib" / "nav2_behaviors" / "behavior_server",
                              paths["prefix"] / "lib" / "nav2_bt_navigator" / "bt_navigator",
                              paths["prefix"] / "lib" / "libmppi_controller.so",
+                             paths["prefix"] / "lib" / "libnav2_rotation_shim_controller.so",
                              paths["overlay"] / "lib" / "libr2b4_nav2_wheel_adapter.so",
                              paths["frontier"] / "lib/explore_lite/explore", paths["frontier_params"]]
         for dependency in dependencies:

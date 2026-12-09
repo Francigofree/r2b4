@@ -6,7 +6,7 @@
     },
     "roomcruise": {
       "max_v_mps": 0.45,
-      "max_omega_rad_s": 1.4,
+      "max_omega_rad_s": 1.2,
       "preferences": {
         "explore_local_goal_distance_weight": 0.02,
         "explore_local_goal_max_distance_m": 1.0,

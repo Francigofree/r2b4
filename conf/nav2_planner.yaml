@@ -14,7 +14,8 @@ planner_server:
       max_on_approach_iterations: 100
       terminal_checking_interval: 100
       max_planning_time: 0.15
-      cost_travel_multiplier: 2.0
+      # Native Smac cost-aware search prefers clearance over short wall cuts.
+      cost_travel_multiplier: 4.0
       use_final_approach_orientation: false
       smoother:
         max_iterations: 100
@@ -45,10 +46,10 @@ global_costmap:
         subscribe_to_updates: true
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        # Narrow only the soft preference field; physical body + L12 padding
-        # remain unchanged and the radius still exceeds the padded corners.
-        inflation_radius: 0.50
-        cost_scaling_factor: 8.0
+        # A broad, gradual Nav2 potential guides paths through open space.
+        # This is soft cost; the physical footprint and L12 padding are separate.
+        inflation_radius: 0.80
+        cost_scaling_factor: 5.0
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
         observation_sources: scan
@@ -90,7 +91,16 @@ controller_server:
       yaw_goal_tolerance: 0.20
       stateful: true
     FollowPath:
-      plugin: r2b4_nav2::WheelAwareMPPIController
+      plugin: nav2_rotation_shim_controller::RotationShimController
+      primary_controller: r2b4_nav2::WheelAwareMPPIController
+      # Native path-heading alignment avoids MPPI's slow rotating local minima.
+      angular_dist_threshold: 0.50
+      angular_disengage_threshold: 0.15
+      forward_sampling_distance: 0.50
+      rotate_to_heading_angular_vel: 0.80
+      max_angular_accel: 2.5
+      simulate_ahead_time: 1.0
+      rotate_to_goal_heading: false
       # 2.4 s horizon; .45 m/s projects 1.08 m inside the 1.5 m local radius.
       # 400 rollouts, one iteration. All work stays in ROS.
       motion_model: DiffDrive
@@ -114,7 +124,7 @@ controller_server:
       retry_attempt_limit: 1
       regenerate_noises: false
       visualize: false
-      critics: [ConstraintCritic, CostCritic, GoalCritic, GoalAngleCritic, PathAlignCritic, PathFollowCritic, PathAngleCritic, PreferForwardCritic, TwirlingCritic, R2B4WheelCritic]
+      critics: [ConstraintCritic, CostCritic, GoalCritic, PathAlignCritic, PathFollowCritic, PathAngleCritic, PreferForwardCritic, TwirlingCritic, R2B4WheelCritic]
       ConstraintCritic:
         cost_weight: 4.0
       CostCritic:
@@ -127,18 +137,15 @@ controller_server:
       GoalCritic:
         cost_weight: 5.0
         threshold_to_consider: 1.4
-      GoalAngleCritic:
-        cost_weight: 3.0
-        threshold_to_consider: 0.3
       PathAlignCritic:
-        cost_weight: 14.0
+        cost_weight: 8.0
         trajectory_point_step: 4
         threshold_to_consider: 0.3
         offset_from_furthest: 8
         max_path_occupancy_ratio: 0.05
         use_path_orientations: false
       PathFollowCritic:
-        cost_weight: 5.0
+        cost_weight: 8.0
         offset_from_furthest: 5
         threshold_to_consider: 0.3
       PathAngleCritic:
@@ -188,8 +195,8 @@ local_costmap:
           observation_persistence: 0.0
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        inflation_radius: 0.50
-        cost_scaling_factor: 8.0
+        inflation_radius: 0.80
+        cost_scaling_factor: 5.0
 behavior_server:
   ros__parameters:
     use_sim_time: false

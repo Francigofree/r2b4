@@ -3035,3 +3035,16 @@
 [INFO] [1796831896.624372018] [lifecycle_manager_navigation]: Destroying lifecycle_manager_navigation
 [WARN] [1796831956.294409635] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
 [WARN] [1796831956.294571192] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796832041.032487404] [lifecycle_manager_navigation]: Destroying lifecycle_manager_navigation
+[WARN] [1796832070.140086984] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796832070.140140929] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796832144.875561595] [lifecycle_manager_navigation]: Destroying lifecycle_manager_navigation
+[WARN] [1796832183.578343619] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796832183.578412397] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796832264.064221734] [lifecycle_manager_navigation]: Destroying lifecycle_manager_navigation
+[WARN] [1796832327.112497977] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796832327.112555015] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796832464.212775350] [lifecycle_manager_navigation]: Destroying lifecycle_manager_navigation
+[WARN] [1796832495.861520767] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796832495.861590545] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796832638.623590058] [lifecycle_manager_navigation]: Destroying lifecycle_manager_navigation
