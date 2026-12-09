@@ -331,10 +331,15 @@ class NativeStateEstimatorConfig:
     initial_map_pose: tuple[float, float, float] | None = None
     maximum_wheel_imu_skew_ns: int = 0
     local_provider: str = "native"
+    global_provider: str = "native"
 
     def __post_init__(self) -> None:
         if self.local_provider not in {"native", "robot_localization"}:
             raise ValueError("unsupported local odometry provider")
+        if self.global_provider not in {"native", "slam_toolbox"}:
+            raise ValueError("unsupported global localization provider")
+        if self.global_provider == "slam_toolbox" and self.local_provider != "robot_localization":
+            raise ValueError("SLAM Toolbox requires the external ROS odometry owner")
         if (type(self.maximum_wheel_imu_skew_ns) is not int
                 or not 0 <= self.maximum_wheel_imu_skew_ns <= self.max_measurement_age_ns):
             raise ValueError("maximum_wheel_imu_skew_ns must be within measurement freshness budget")
@@ -1456,6 +1461,7 @@ class _PoseFilter:
 class LocalPoseSample:
     monotonic_ns: int
     pose: Pose2D
+    covariance_3x3: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1490,6 +1496,7 @@ class MapAlignmentStateCheckpoint:
         cls, transform: Pose2D, local: Pose2D,
         global_covariance: list[list[float]], local_covariance: list[list[float]],
         global_local_cross: list[list[float]] | None = None,
+        *, unknown_correlation: bool = False,
     ) -> MapAlignmentStateCheckpoint:
         """Express joint global-pose/local-motion uncertainty as map alignment.
 
@@ -1510,6 +1517,9 @@ class MapAlignmentStateCheckpoint:
         summed = [[global_covariance[row][column] + local_pose_covariance[row][column]
                    - mixed[row][column] - mixed[column][row]
                    for column in range(3)] for row in range(3)]
+        if unknown_correlation:
+            # Cov(A-B) <= 2 Cov(A) + 2 Cov(B), with no independence claim.
+            summed = [[2 * value for value in row] for row in summed]
         # inv(H_alignment) is a planar shear, with lever (dy, -dx, 0).
         lever = (dy, -dx, 0.0)
         covariance = [[summed[row][column] + lever[row] * summed[2][column]
@@ -1519,6 +1529,8 @@ class MapAlignmentStateCheckpoint:
                        for column in range(5)] for row in range(3)]
         cross = [[difference[row][column] + lever[row] * difference[2][column]
                   for column in range(5)] for row in range(3)]
+        if unknown_correlation:
+            cross = [[0.0] * 5 for _ in range(3)]
         return cls(transform, tuple(tuple(row) for row in covariance),
                    tuple(tuple(row) for row in cross))
 
@@ -1568,6 +1580,7 @@ class NativeEstimatorStateCheckpoint:
     last_relative_source_sequence: int | None = None
     last_relative_source_id: str | None = None
     last_evaluated_fix_ns: int | None = None
+    slam_posterior: Observation | None = None
 
 
 class NativeStateEstimator:
@@ -1588,6 +1601,7 @@ class NativeStateEstimator:
         self._history: list[LocalPoseSample] = []
         self._last_lidar_ns = self._last_fix_ns = self._last_relative_ns = None
         self._last_evaluated_fix_ns: int | None = None
+        self._slam_posterior: Observation | None = None
         self._consistency_x_m = self._consistency_y_m = 0.0
         self._consistency_yaw_rad = 0.0
         self._relative_yaw_error_rad = 0.0
@@ -1628,6 +1642,7 @@ class NativeStateEstimator:
             self._last_relative_start_ns, self._wheel_gyro_qualification,
             self._last_relative_source_sequence, self._last_relative_source_id,
             self._last_evaluated_fix_ns,
+            self._slam_posterior,
         )
 
     def restore(self, checkpoint: NativeEstimatorStateCheckpoint) -> None:
@@ -1657,18 +1672,27 @@ class NativeStateEstimator:
                 )
 
     def _pose_at(self, ns: int) -> Pose2D | None:
+        sample = self._sample_at(ns)
+        return None if sample is None else sample.pose
+
+    def _sample_at(self, ns: int) -> LocalPoseSample | None:
         if not self._history or ns < self._history[0].monotonic_ns or ns > self._history[-1].monotonic_ns:
             return None
         before = self._history[0]
         for after in self._history:
             if after.monotonic_ns == ns:
-                return after.pose
+                return after
             if after.monotonic_ns > ns:
                 ratio = (ns-before.monotonic_ns)/(after.monotonic_ns-before.monotonic_ns)
                 a, b = before.pose, after.pose
-                return Pose2D(LOCAL_FRAME_ID, a.x_m+ratio*(b.x_m-a.x_m),
+                pose = Pose2D(LOCAL_FRAME_ID, a.x_m+ratio*(b.x_m-a.x_m),
                               a.y_m+ratio*(b.y_m-a.y_m),
                               _normalize_angle(a.yaw_rad+ratio*_normalize_angle(b.yaw_rad-a.yaw_rad)))
+                # Convex marginal bound for the existing deterministic pose
+                # interpolation, without assuming independent endpoint errors.
+                covariance = tuple((1-ratio)*x + ratio*y for x, y in
+                                   zip(before.covariance_3x3, after.covariance_3x3))
+                return LocalPoseSample(ns, pose, covariance)
             before = after
         return None
 
@@ -1739,7 +1763,8 @@ class NativeStateEstimator:
         if self._config.local_provider == "robot_localization" and self._history and state_ns < self._history[-1].monotonic_ns:
             self._history.clear()
         if not self._history or state_ns > self._history[-1].monotonic_ns:
-            self._history.append(LocalPoseSample(state_ns, pose))
+            self._history.append(LocalPoseSample(state_ns, pose, tuple(
+                local.covariance_5x5[r*5+c] for r in range(3) for c in range(3))))
         self._history = self._history[-256:]
         wheel = _optional_observation(frame, "wheel_velocity")
         heading = _optional_observation(frame, "ekf_heading")
@@ -1818,7 +1843,7 @@ class NativeStateEstimator:
             if measured_local is None:
                 global_fix_status = "LOCAL_HISTORY_MISSING"
                 frame = replace(frame, accepted=tuple(o for o in fresh if o.kind != "lidar_pose"))
-            else:
+            elif self._config.global_provider != "slam_toolbox":
                 values = {v.key: v.value for v in lidar.values}
                 delta = measured_local.inverse().apply(pose.x_m, pose.y_m, pose.yaw_rad)
                 observed = Pose2D(self._config.frame_id, values["x_m"], values["y_m"], values["yaw_rad"])
@@ -1848,7 +1873,16 @@ class NativeStateEstimator:
                                             _transpose(self._local._state_transition))
         self._last_update_evidence = self._local.last_update_evidence
         admitted_fix = _optional_observation(frame, "lidar_pose")
-        if admitted_fix is not None:
+        if admitted_fix is not None and self._config.global_provider == "slam_toolbox":
+            correction = self._accept_slam_posterior(admitted_fix, pose)
+            self._last_update_evidence += (correction,)
+            global_fix_status = "ACCEPTED" if correction.accepted else "SOURCE_REJECTED"
+            if correction.accepted:
+                self._last_fix_ns = admitted_fix.captured_monotonic_ns
+                self._slam_posterior = admitted_fix
+                if math.hypot(*correction.innovation[:2]) > .05 or abs(correction.innovation[2]) > .03:
+                    self._transform_revision += 1
+        elif admitted_fix is not None:
             # A LOST anchor needs a conservative pose prior, independently of
             # stationary odometry. Do not relax the normal fresh-anchor gate.
             saved_alignment = None
@@ -1962,6 +1996,12 @@ class NativeStateEstimator:
                     and abs(self._relative_failure.yaw_error_rad) > cfg.relative_yaw_slip_rad)):
             heading_state = QualityState.LOST
         global_sigma = math.sqrt(max(global_estimate.covariance_5x5[0], global_estimate.covariance_5x5[6]))
+        if self._config.global_provider == "slam_toolbox":
+            # Native scan-time anchor quality, separately gated with current
+            # local tracking by navigation. The estimate's current map-pose
+            # covariance remains the conservative bound, not this posterior.
+            global_sigma = (math.sqrt(max(self._lidar_variances(self._slam_posterior)[:2]))
+                            if self._slam_posterior is not None else 1.0)
         global_state = QualityState.GOOD
         if global_sigma**2 > cfg.max_position_variance or source_is_stale(now, self._last_fix_ns, cfg.global_fix_max_age_ns):
             global_state = QualityState.DEGRADED
@@ -1987,6 +2027,8 @@ class NativeStateEstimator:
             global_fix_source_sequence=(
                 received_lidar.source_sequence if received_lidar is not None else None),
             global_fix_last_accepted_ns=self._last_fix_ns,
+            global_position_basis=("SLAM_SCAN_POSTERIOR" if self._config.global_provider == "slam_toolbox"
+                                   else "CURRENT_MAP_POSE"),
             accumulated_translation_bias_warning=(
                 self._last_relative_ns is not None and disagreement >= cfg.consistency_good_m),
             accumulated_yaw_bias_warning=(
@@ -2063,6 +2105,44 @@ class NativeStateEstimator:
                          for name in names)
         r_scale = _numeric_value(observation, "r_scale")
         return tuple(base * r_scale for base in self._config.lidar_measurement_variance)
+
+    def _accept_slam_posterior(self, observation: Observation, local: Pose2D) -> EkfUpdateEvidence:
+        """Accept the scan-bound native result; never fuse its posterior again."""
+        sample = self._sample_at(observation.captured_monotonic_ns)
+        fields = {v.key: v.value for v in observation.values}
+        variances = self._lidar_variances(observation)
+        identity = (fields.get("slam_session_id"), fields.get("slam_bridge_generation"))
+        previous = ({v.key: v.value for v in self._slam_posterior.values}
+                    if self._slam_posterior is not None else None)
+        if (fields.get("global_provider") != "slam_toolbox"
+                or fields.get("frame_id") != self._config.frame_id
+                or type(fields.get("slam_generation")) is not int
+                or fields.get("slam_generation") != self._generation
+                or not all(name in fields for name in (
+                    "variance_x_m2", "variance_y_m2", "variance_yaw_rad2"))
+                or any(type(v) is not int or v <= 0 for v in identity)
+                or (previous is not None and identity != (
+                    previous["slam_session_id"], previous["slam_bridge_generation"]))
+                or sample is None or len(sample.covariance_3x3) != 9):
+            return EkfUpdateEvidence("SLAM_POSTERIOR", (0., 0., 0.), 0., None, False)
+        observed = Pose2D(self._config.frame_id, *(
+            _numeric_value(observation, key) for key in ("x_m", "y_m", "yaw_rad")))
+        inverse = sample.pose.inverse()
+        transform = Pose2D(self._config.frame_id,
+                          *observed.apply(inverse.x_m, inverse.y_m, inverse.yaw_rad))
+        prior = self._global_pose(local)
+        current = transform.apply(local.x_m, local.y_m, local.yaw_rad)
+        innovation = (current[0]-prior.x_m, current[1]-prior.y_m,
+                      _normalize_angle(current[2]-prior.yaw_rad))
+        p = [[sample.covariance_3x3[r*3+c] if r < 3 and c < 3 else 0.
+              for c in range(5)] for r in range(5)]
+        alignment = MapAlignmentStateCheckpoint.from_global_pose(transform, sample.pose,
+            [[variances[r] if r == c else 0. for c in range(3)] for r in range(3)],
+            p, unknown_correlation=True)
+        self._map_to_odom = transform
+        self._map_covariance = [list(row) for row in alignment.covariance]
+        self._map_local_covariance = [list(row) for row in alignment.local_cross_covariance]
+        return EkfUpdateEvidence("SLAM_POSTERIOR", innovation, 0., None, True)
 
     def _update_lidar(self, observation: Observation, local: Pose2D) -> EkfUpdateEvidence:
         prior = self._global_pose(local)

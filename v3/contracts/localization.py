@@ -96,6 +96,9 @@ class LocalizationQuality:
     # Long-memory yaw drift is diagnostic; current heading uses the accepted
     # scan interval, covariance, observability and original sensor freshness.
     accumulated_yaw_bias_warning: bool = False
+    # Scope of global_sigma_m; source time is global_fix_last_accepted_ns.
+    # The current map-pose covariance remains in RobotEstimate.
+    global_position_basis: str = "CURRENT_MAP_POSE"
 
     def __post_init__(self) -> None:
         for name in ("local_translation", "heading", "global_position"):
@@ -137,6 +140,8 @@ class LocalizationQuality:
             require_token(self.relative_interval_source_id, "relative_interval_source_id")
         if self.global_fix_status not in {
             "NO_ADMITTED_FIX", "INVALID_MEASUREMENT_TIME", "STALE",
-            "LOCAL_HISTORY_MISSING", "NIS_REJECTED", "ACCEPTED",
+            "LOCAL_HISTORY_MISSING", "NIS_REJECTED", "SOURCE_REJECTED", "ACCEPTED",
         }:
             raise ContractValidationError("invalid global_fix_status")
+        if self.global_position_basis not in {"CURRENT_MAP_POSE", "SLAM_SCAN_POSTERIOR"}:
+            raise ContractValidationError("invalid global_position_basis")

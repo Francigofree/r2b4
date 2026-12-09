@@ -239,6 +239,7 @@
     },
     "estimation": {
       "local_provider": "robot_localization",
+      "global_provider": "slam_toolbox",
       "max_dt_ns": 250000000,
       "max_measurement_age_ns": 250000000,
       "process_noise": [

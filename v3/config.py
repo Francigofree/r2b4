@@ -414,7 +414,8 @@ class ConfigResolver:
         policy = _typed(NativeSensorPolicyConfig, {**c["sensor_policy"], **{k:p[k] for k in calibration_names}}, "sensor_policy")
         local = _keys(c["local_perception"], {"min_range_m", "max_range_m", "max_points"}, "local_perception")
         layers = dict(c["layers"])
-        layers["estimation"] = {"maximum_wheel_imu_skew_ns": 0, "local_provider": "native", **layers["estimation"]}
+        layers["estimation"] = {"maximum_wheel_imu_skew_ns": 0, "local_provider": "native",
+                                "global_provider": "native", **layers["estimation"]}
         for section, derived_names in {
             "estimation": {"frame_id", "track_width_m", "minimum_reliable_wheel_speed_mps", "wheel_velocity_unreliable_below_mps", "global_pose_max_age_ns", "initial_map_pose"},
             "wheel_pi": {"minimum_reliable_speed_mps", "velocity_unreliable_below_mps"},

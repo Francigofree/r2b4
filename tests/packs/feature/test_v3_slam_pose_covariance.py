@@ -6,6 +6,7 @@ import pytest
 
 from rig import resolved_config
 from test_v3_dual_frame_localization import frame, observation
+from test_robot_localization_boundary import external
 from test_v3_slam_toolbox_transport import _accept, _pose, _scan
 from v3.adapters.latest_lidar import (
     LatestLidarBackendConfig, NativeLatestLidarBackend, SLAM_CONFIDENCE_MODEL,
@@ -15,12 +16,28 @@ from v3.adapters.live_lidar import LidarPoseReading, NativeLidarConfig, NativeLi
 from v3.adapters.process_lidar_port import _slam_matcher_result
 from v3.adapters.slam_toolbox_transport import SlamLocalizationReceiver
 from v3.capture import encode_value
-from v3.contracts import DeviceSample, GLOBAL_FRAME_ID, Pose2D, TickContext
-from v3.layers.l3_state_estimation import NativeStateEstimator
+from v3.contracts import DeviceSample, GLOBAL_FRAME_ID, Pose2D, QualityState, TickContext
+from v3.layers.l3_state_estimation import NativeStateEstimator, NativeEstimatorStateCheckpoint, _PoseFilter
 from v3.replay import _decode_production_value
 
 
-def test_anisotropic_slam_covariance_survives_source_capture_and_ekf():
+def ros_frame(tick, *, x=0., extra=()):
+    f = frame(tick)
+    return replace(f, accepted=f.accepted + (external(tick, f.context.monotonic_ns,
+        estimate_monotonic_ns=f.context.monotonic_ns, x_m=x, y_m=0., yaw_rad=0.,
+        v_mps=0., omega_rad_s=0., cov_0_0=.1, cov_1_1=.1),) + extra)
+
+
+def slam_fix(tick, ns, **changes):
+    values = dict(frame_id=GLOBAL_FRAME_ID, x_m=.1, y_m=.2, yaw_rad=.4,
+        confidence=.8, r_scale=1., global_provider="slam_toolbox",
+        slam_session_id=11, slam_bridge_generation=22, slam_generation=0,
+        variance_x_m2=.08, variance_y_m2=.2, variance_yaw_rad2=.03)
+    values.update(changes)
+    return observation("lidar_pose", tick, ns, **values)
+
+
+def test_anisotropic_slam_posterior_survives_source_capture_without_host_refusion(monkeypatch):
     config = resolved_config().runtime.composition.live_control.control.estimation
     receiver = SlamLocalizationReceiver(11, 250_000_000)
     receiver.remember_scan(_scan())
@@ -57,56 +74,87 @@ def test_anisotropic_slam_covariance_survives_source_capture_and_ekf():
         max(.005, config.lidar_measurement_variance[2]),
     )
     assert _decode_production_value(encode_value(sample), DeviceSample, "sample") == sample
+    assert fields["global_provider"] == "slam_toolbox"
+    assert fields["slam_session_id"] == packet.session_id
+    def forbidden(*args, **kwargs):
+        raise AssertionError("external owners must not run a host EKF")
+    monkeypatch.setattr(_PoseFilter, "_predict", forbidden)
+    monkeypatch.setattr(NativeStateEstimator, "_update_lidar", forbidden)
     estimator = NativeStateEstimator(config)
-    estimator(frame(0))
-    f = frame(1)
+    baseline = NativeStateEstimator(config)
+    estimator(ros_frame(0))
+    baseline(ros_frame(0))
+    f = ros_frame(1)
+    # This fixture's independent bridge packet is bound to the local generation.
+    fields["slam_generation"] = 0
     fix = observation("lidar_pose", 1, f.context.monotonic_ns, **fields)
     estimate = estimator(replace(f, accepted=f.accepted + (fix,)))
     assert estimate.localization_quality.global_fix_status == "ACCEPTED"
-    assert estimate.global_pose.x_m / packet.x_m > estimate.global_pose.y_m / packet.y_m
+    assert (estimate.global_pose.x_m, estimate.global_pose.y_m, estimate.global_pose.yaw_rad) == pytest.approx(
+        (packet.x_m, packet.y_m, packet.yaw_rad))
     assert estimate.local_pose.x_m == estimate.local_pose.y_m == 0.
+    assert estimator.checkpoint().local_filter == baseline(f) and False
 
 
-def test_delayed_slam_pose_matches_current_pose_with_conservative_composed_covariance():
+def test_delayed_slam_anchor_uses_source_pose_covariance_and_restores_exactly():
     config = resolved_config().runtime.composition.live_control.control.estimation
     delayed = NativeStateEstimator(config)
     for tick in range(11):
-        delayed(frame(tick, speed=.4))
+        delayed(ros_frame(tick, x=.01*tick))
     checkpoint = delayed.checkpoint()
     current = NativeStateEstimator(config)
     current.restore(checkpoint)
     preview = NativeStateEstimator(config)
     preview.restore(checkpoint)
-    f = frame(11, speed=.4)
+    f = ros_frame(11, x=.11)
     current_local = preview(f).local_pose
     measured = checkpoint.history[1]
     delta = measured.pose.inverse().apply(current_local.x_m, current_local.y_m, current_local.yaw_rad)
     measured_global = Pose2D(GLOBAL_FRAME_ID, .1, .2, .4)
     projected = measured_global.apply(*delta)
-    raw_variances = (.08, .2, .03)
-    c, s = math.cos(measured_global.yaw_rad), math.sin(measured_global.yaw_rad)
-    jacobian = ((1., 0., -s * delta[0] - c * delta[1]),
-                (0., 1., c * delta[0] - s * delta[1]), (0., 0., 1.))
-    propagated = tuple(tuple(sum(jacobian[row][axis] * raw_variances[axis]
-                                  * jacobian[column][axis] for axis in range(3))
-                            for column in range(3)) for row in range(3))
-    envelope = tuple(sum(abs(value) for value in row) for row in propagated)
-
-    def fix(ns, pose, variances):
-        return observation("lidar_pose", 12, ns, frame_id=GLOBAL_FRAME_ID,
-            x_m=pose[0], y_m=pose[1], yaw_rad=pose[2], confidence=.8, r_scale=1.,
-            **dict(zip(("variance_x_m2", "variance_y_m2", "variance_yaw_rad2"), variances)))
-
-    a = delayed(replace(f, accepted=f.accepted + (fix(measured.monotonic_ns,
-        (measured_global.x_m, measured_global.y_m, measured_global.yaw_rad), raw_variances),)))
-    b = current(replace(f, accepted=f.accepted + (fix(f.context.monotonic_ns, projected, envelope),)))
+    a = delayed(replace(f, accepted=f.accepted + (slam_fix(12, measured.monotonic_ns),)))
+    b = current(replace(f, accepted=f.accepted + (slam_fix(12, f.context.monotonic_ns,
+        x_m=projected[0], y_m=projected[1], yaw_rad=projected[2]),)))
     assert a.localization_quality.global_fix_status == b.localization_quality.global_fix_status == "ACCEPTED"
     assert (a.global_pose.x_m, a.global_pose.y_m, a.global_pose.yaw_rad) == pytest.approx(
         (b.global_pose.x_m, b.global_pose.y_m, b.global_pose.yaw_rad))
     assert a.local_pose == b.local_pose
-    assert a.covariance_5x5 == pytest.approx(b.covariance_5x5)
+    assert (a.global_pose.x_m, a.global_pose.y_m, a.global_pose.yaw_rad) == pytest.approx(projected)
+    assert a.localization_quality.global_sigma_m == pytest.approx(math.sqrt(.2))
+    assert a.localization_quality.global_position_basis == "SLAM_SCAN_POSTERIOR"
+    assert a.localization_quality.global_position is QualityState.GOOD
+    assert a.covariance_5x5[0] > a.localization_quality.global_sigma_m**2
     assert a.localization_quality.global_fix_last_accepted_ns == measured.monotonic_ns
     assert a.localization_quality.global_fix_age_ns == f.context.monotonic_ns - measured.monotonic_ns
+    restored = NativeStateEstimator(config)
+    restored.restore(_decode_production_value(encode_value(delayed.checkpoint()),
+        NativeEstimatorStateCheckpoint, "checkpoint"))
+    for tick in range(12, 14):
+        assert delayed(ros_frame(tick, x=.01*tick)) == restored(ros_frame(tick, x=.01*tick))
+
+
+@pytest.mark.parametrize("changes", [dict(global_provider="native"), dict(slam_session_id=99),
+    dict(slam_bridge_generation=99), dict(slam_generation=1), dict(frame_id="wrong")])
+def test_rejected_source_and_republished_fix_cannot_refresh_anchor(changes):
+    config = resolved_config().runtime.composition.live_control.control.estimation
+    estimator = NativeStateEstimator(config)
+    estimator(ros_frame(0, extra=(slam_fix(0, 1_000_000_000),)))
+    anchor = estimator.checkpoint()
+    rejected = estimator(ros_frame(1, extra=(slam_fix(1, 1_020_000_000, **changes),)))
+    assert rejected.localization_quality.global_fix_status == "SOURCE_REJECTED"
+    assert estimator.checkpoint().map_alignment == anchor.map_alignment
+    assert estimator.checkpoint().slam_posterior == anchor.slam_posterior
+    duplicate = estimator(ros_frame(2, extra=(slam_fix(99, 1_000_000_000),)))
+    assert duplicate.localization_quality.global_fix_status == "INVALID_MEASUREMENT_TIME"
+    assert duplicate.localization_quality.global_fix_last_accepted_ns == 1_000_000_000
+    # Ongoing fresh local odometry cannot renew the global anchor.
+    for tick in range(3, 104):
+        stale = estimator(ros_frame(tick))
+    assert stale.localization_quality.local_translation is QualityState.GOOD
+    assert stale.localization_quality.global_position is QualityState.DEGRADED
+    for tick in range(104, 304):
+        stale = estimator(ros_frame(tick))
+    assert stale.localization_quality.global_position is QualityState.LOST
 
 
 @pytest.mark.parametrize("variances", ((0., .1, .1), (.1, float("nan"), .1), (.1, .1)))
@@ -117,8 +165,8 @@ def test_malformed_explicit_pose_variance_is_rejected(variances):
 
 def test_partial_explicit_observation_covariance_cannot_fall_back_to_scalar():
     estimator = NativeStateEstimator(resolved_config().runtime.composition.live_control.control.estimation)
-    estimator(frame(0))
-    f = frame(1)
+    estimator(ros_frame(0))
+    f = ros_frame(1)
     fix = observation("lidar_pose", 1, f.context.monotonic_ns, frame_id=GLOBAL_FRAME_ID,
         x_m=0., y_m=0., yaw_rad=0., confidence=1., r_scale=1., variance_x_m2=.1)
     with pytest.raises(ValueError, match="variance_y_m2"):

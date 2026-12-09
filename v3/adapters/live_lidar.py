@@ -814,7 +814,12 @@ class NativeLidarSource:
                         DataField("yaw_rad", reading.pose.yaw_rad),
                         DataField("confidence", reading.confidence),
                         DataField("r_scale", reading.pose.r_scale),
-                    ) + (() if reading.pose.pose_variance is None else tuple(
+                    ) + (() if reading.diagnostics is None or reading.diagnostics.slam_session_id is None else (
+                        DataField("global_provider", "slam_toolbox"),
+                        DataField("slam_session_id", reading.diagnostics.slam_session_id),
+                        DataField("slam_generation", reading.diagnostics.slam_generation),
+                        DataField("slam_bridge_generation", reading.diagnostics.slam_bridge_generation),
+                    )) + (() if reading.pose.pose_variance is None else tuple(
                         DataField(name, value)
                         for name, value in zip((
                             "variance_x_m2", "variance_y_m2", "variance_yaw_rad2",

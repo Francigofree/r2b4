@@ -47,7 +47,11 @@ def _inputs(config, tick, guidance=None, *, command_id="nav", mode=CommandMode.N
             confidence=1., omega_confidence=1.),
         sample("RPLIDAR_C1", "lidar_health", point_count=1, age_ns=0),
         sample("RPLIDAR_C1", "lidar_pose", frame_id=GLOBAL_FRAME_ID,
-            x_m=0., y_m=0., yaw_rad=0., confidence=1., r_scale=1.),
+            x_m=0., y_m=0., yaw_rad=0., confidence=1., r_scale=1.,
+            **(dict(global_provider="slam_toolbox", slam_session_id=1,
+                slam_bridge_generation=1, slam_generation=0,
+                variance_x_m2=.01, variance_y_m2=.01, variance_yaw_rad2=.01)
+               if config.estimation.global_provider == "slam_toolbox" else {})),
         sample("RPLIDAR_C1", "lidar_local_points", frame_id="ROBOT_BASE", point_count=1,
             point_000_x_m=1., point_000_y_m=0., point_000_quality=10),
         lidar_safety_sample(config.lidar_safety, tick + 1, context.monotonic_ns, dict(age_ns=0,
