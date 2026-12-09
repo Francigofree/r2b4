@@ -4593,3 +4593,12 @@ terminate called after throwing an instance of 'rclcpp::exceptions::RCLError'
 [INFO] [1796768462.938869111] [explore_node]: Exploration stopped.
 [INFO] [1796768462.952698302] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1796768462.954472136] [explore_node]: Exploration stopped.
+[WARN] [1796806409.645677203] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796806409.647560720] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796806409.725928960] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1796806412.833072919] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1796806412.833375326] [explore_node]: Connected to move_base nav2 server
+[WARN] [1796806416.962103012] [explore_node]: All frontiers traversed/tried out, stopping.
+[INFO] [1796806416.962248049] [explore_node]: Exploration stopped.
+[INFO] [1796806416.967376506] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1796806416.968189949] [explore_node]: Exploration stopped.
