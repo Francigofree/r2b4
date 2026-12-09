@@ -200,7 +200,9 @@ def _worker(args, root, output):
             scan_publisher.publish(laser)
 
     commands = _commands(paths, full=True, radius=radius,
-                         robot_geometry=simulation_config["robot_geometry"])
+                         robot_geometry=simulation_config["robot_geometry"],
+                         controller_limits=[operational.max_v_mps,
+                             -min(.20, operational.max_v_mps), operational.max_omega_rad_s])
     if args.profile_bridge:
         commands = [(name, command[:1] + ["-m", "cProfile", "-o",
             str(output / "bridge_profile.pstats")] + command[1:] if name == "bridge" else command)

@@ -30,7 +30,8 @@ ROS scan/odom/TF navigációs toleranciája és az L6 freshness-kapu 600 ms.
 A korábbi 400 ms-os keret a mért 374 ms-os p95 / 441 ms-os maximum scan-kor
 mellett gyakran túl kevés végrehajtható lease-t hagyott. Az eredeti időbélyeg
 és a command TTL megmarad; a közvetlen LiDAR-safety és MCU feedback/watchdog
-saját szigorúbb korlátja változatlan. Ez üzemi tolerancia, nem fizikai időhiba-garancia.
+saját időkorlátja nem ebből a navigációs keretből származik. Ez üzemi
+tolerancia, nem fizikai időhiba-garancia.
 
 A teljes Nav2 mód nem indít párhuzamos natív L4 mapet/L6 rolloutot.
 L8 nem zár második Nav2 path trackinget; L9 továbbra is korlátozza a fizikai
@@ -54,6 +55,13 @@ A [launcher `_write_geometry`](../tools/nav2_planner.py) a feloldott robotconfig
 adja a testkörvonalat, paddinget, kerékminimumot/maximumot, sebességkorlátokat és
 goal toleranciákat a ROS-nak. A nyers YAML számai ezért nem feltétlenül az effektív
 runtime értékek. A paddinget egyszer kell számolni; a soft inflation más szerep.
+A közös minimum clearance jelenleg 7 cm: a rögzített 5 cm-es costmapen a
+korábbi 10 cm a fizikailag szabad indulópózból a hátrameneti recoveryt is
+blokkolta. A teljes test/söprés és L12 ellenőrzése megmarad; a mérési indok és
+a lassú élő próbák scope-ja a stabilizációs jelentésben szerepel.
+A C1 irányfedettségi rés küszöbe 20°; a korábbi 15° a mért, legalább 143
+érvényes pontú félkörök 18,17°-os réseinél tartós HOLD-ot okozott. A count,
+quality, eredeti sugáridő és clearance továbbra is szükséges.
 
 A [WheelAwareMPPIController](../deploy/nav2_wheel_adapter/controller.cpp) és
 [wheel critic](../deploy/nav2_wheel_adapter/wheel_critic.cpp) a differenciális
@@ -70,6 +78,9 @@ a bridge mission- és frame/időellenőrzés után kezeli. A
 [RoomCruiseGoals](../v3/adapters/room_cruise.py) a global costmapből ellenőrzi a
 testgeometriát, és frontier után ismert szabad térben bounded coverage-célokat
 javasol. Ez célválasztás; path feasibility és követés Nav2-feladat.
+A coverage-cél a natív action eredményéig megmarad. A korábbi, akár egy méterrel
+érkezés előtti célpreemptálás megszűnt; a következő szektor a tényleges siker
+vagy a meglévő bounded recovery kimerülése után választható.
 
 A [recovery-választó](../v3/adapters/room_cruise_recovery.py) friss local costmapből
 választhat hátramenetet, forgást vagy tervezett kerülőt. Az előző action lezárása,
@@ -80,9 +91,16 @@ a lefedettségi célok száma pedig nem a teljes szoba fizikai bejárásának bi
 A recovery a mission és platform sebességkorlátjával ellenőrzi a jelölteket;
 a BackUp natív speedje ezt kapja. A Jazzy Spin configure-time sebességét a
 bridge csak csökkentheti a kiválasztott tiszta forgás irányában, az eredeti
-parancsidő/lejárat megtartásával. A fordulás is megújítja a lokális progress
-baseline-t; a cél felé történő lassú fordulás önmagában nem transzlációs
-elakadás. [NXP utáni mérés és korlátok](analysis/20261209_nxp_room_cruise.md).
+parancsidő/lejárat megtartásával. A natív `SimpleProgressChecker` 8 s alatt
+legalább 10 cm elmozdulást vár; forgás önmagában nem újítja meg az időablakot.
+A `FollowPath` hibája a meglévő RC-recoveryhez jut. Sikeres manőver után a
+haladásigazolás legfeljebb 12 s, friss pozitív path-feedbacktől legfeljebb 10 s;
+ez a .55 rad/s-os félfordulatot és az utána szükséges .25 m transzlációt is
+megengedi. A bridge külön, forgást
+haladásnak tekintő watchdogja megszűnt. Ez elmozdulás-ellenőrzés, nem bizonyít
+nettó célközeledést vagy teljes szobai lefedettséget. Az MPPI szögholtjátéka
+0,20 rad, forgási mintaszórása 0,35 rad/s a lassú cruise vizsgálata alapján.
+[Mérés és korlátok](analysis/20261209_capture_recovery_stabilization.md).
 
 ## Lifecycle és folyamat-recovery
 
@@ -113,8 +131,8 @@ a hidegindítás után induló aktív időablakkal. STOP: `./r x`; runtime shutd
 `./r sd`. A runtime a saját maga által indított Nav2/SLAM szolgáltatást állítja
 le; korábban külön indított szolgáltatásnak külön ownere marad.
 Véges Room Cruise-nál a CLI meglévő 30 s indulási kerete különül a kért
-végrehajtási időtől. Ismert navigációs hold és annak `ACTUATION_REVOKED`
-STOP-ja megtartja a feladatot; más safety-STOP és fault hibával zár.
+végrehajtási időtől. A továbbra is élő, azonos mission safety-STOP-ja megtartja
+a feladatot és a határidőt; a tényleges FAULT hibával zár.
 Az időablak végére eső hold után csak friss, megfelelő identityjú ACTIVE
 állapot igazolhat befejezést, az eredeti abszolút session-watchdogon belül.
 Ez eltelt navigációs időablak, nem megszakítás nélküli fizikai mozgásbizonyíték.

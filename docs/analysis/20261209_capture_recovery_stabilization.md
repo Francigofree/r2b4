@@ -61,8 +61,9 @@ scan-kor p95 **373,53 ms**, maximum **440,81 ms**; két minta 400 ms felett,
 A feldolgozott ROS scan/odom/TF navigációs tolerancia és az L6
 `max_world_freshness_ns` ezért **600 ms**. Nem újraidőzítés: az eredeti
 mérésidő és command TTL továbbra is korlátozza az élettartamot.
-A közvetlen LiDAR-safety, encoder/IMU frissesség és MCU helyi védelmek
-változatlanok. Ez a konkrét lassú szobai próba üzemi ráhagyása, nem mért
+A közvetlen LiDAR-safety időkapuja, encoder/IMU frissesség és MCU helyi védelmek
+ettől nem változtak. A későbbi clearance-hangolást alább külön rögzítjük.
+Ez a konkrét lassú szobai próba üzemi ráhagyása, nem mért
 fizikai időhibahatár vagy minden sebességre szóló biztonsági elfogadás.
 
 ## Validáció és határ
@@ -75,6 +76,110 @@ finalize kivételét és a recorder gyermek halálát; ezek nem szakíthatják m
 az ép production futást. A LiDAR/IMU-restart és a megtartott mission korábbi
 regressziótesztjei a ténylegesen új transportból származó mérésre várnak.
 
-A live futások eredeti MCAP-jei, scope-ja és mért eredményei az alábbiakban
-kerülnek rögzítésre. A mintavett capture nem minden tickre exact replay.
-A C modell eredménye nem fizikai encoderjel- vagy elakadásbizonyíték.
+Az első sorozat `.18 m/s`, `.55 rad/s` mission-korláttal, canonical
+Room Cruise és STOP úton futott, kézi beavatkozás és Pico-reboot nélkül.
+
+| Execution-ablak | Eredeti capture a `runtime/captures/` alatt | Eredmény |
+| --- | --- | --- |
+| 30 s, 5 Hz | `v3_20261209_151758_4360_capture.mcap` | COMPLETED; 244 tick, complete/sample_complete; scan-kor p95 373,53 / max 440,81 ms |
+| 60 s, 5 Hz | `v3_20261209_152055_5057_capture.mcap` | COMPLETED; 409 tick, complete/sample_complete; scan-kor p95 346,84 / max 388,19 ms |
+| 240 s, 5 Hz | `v3_20261209_152644_6315_capture.mcap` | COMPLETED; 1276 tick, complete/sample_complete; scan-kor p95 349,70 / max 400,19 ms; navigációs elfogadás sikertelen |
+
+Mindhárom mintavett behavior capture: `raw_evidence_requested=false`,
+`replay_complete=false`; nem minden tickre exact replay. SHA-256 rendre:
+`9c14be0153029a4b18fa98d2bf72151fbca02f26c0469ebeeac9f5cbca7dd959`,
+`961b589b7ce85de493cd83ba49c81eab609aa489b6577c3077d7ef41d9cab4a3`,
+`02c7555ac34fc51161641584db69cff548ad9d25610e4558350464725f6d7ade`.
+Az első 30 s-os, 50 Hz-es próba recordere nem zárt a rövid keretben;
+`.partial` maradt, a runtime szabályosan kilépett. Ez hibaizolációs evidence,
+nem teljes capture/replay-bizonyíték. A C modell nem fizikai encoderjel- vagy
+elakadásbizonyíték; valódi USB-kábelhiba és Pico-tápvesztés nem volt injektálva.
+
+## Navigációs folytatás: körözés
+
+A felhasználó egyenletesnek látta a 240 s-os mozgást, de ismétlődő körözést
+vagy célokat jelzett. A negyedik cél 209,17 s-ig aktív maradt, 2,45 m lokalizált
+pályahosszal és 92,50 rad összes abszolút yaw-változással. A céltávolság
+3,88 → 2,82 m, RC-recovery nulla. A duration-COMPLETED tehát nem megfelelő
+navigációs elfogadás. A nyers MPPI a pálya irányának elérése után is tovább
+forgott; nem a kerékprojekció vagy collision-elutasítás okozta a fordulatokat.
+
+A [Nav2 SimpleProgressChecker](https://docs.nav2.org/jazzy/configuration_and_development/configuration_guide/core_servers/controller_server/controller_server_plugins/simple_progress_checker/)
+váltja a forgást is elfogadó PoseProgressCheckert. A külön Python progress-
+watchdog és helper megszűnt; a meglévő natív action failure → RC-recovery marad.
+A 60 s-os első ellenpróba már automatikus recoveryt indított: három sikeres
+natív manővert három sikertelen haladásigazolás követett, majd ellenőrzött
+detour-terv. A runtime és USB-owner működött. A recorder itt is timeoutolt:
+`.v3_20261209_153610_8179_capture.mcap.8231.2053031068219.partial` olvasható,
+de nincs teljességi állítás. A további hangolás a meglévő MPPI konfigurációt érinti:
+45° helyett 0,20 rad szögholtjáték, 0,8 helyett 0,35 rad/s forgási mintaszórás.
+Nem került be új driver, controller, watchdog vagy függőség.
+
+A hangolt 60 s-os ellenpróba (`v3_20261209_154142_9303_capture.mcap`, SHA-256
+`5a66c8b3211d0cc80f59b3337069756cab1d8ddf03c06df54cc05731f2cd330e`)
+complete/sample_complete, 398 tick, COMPLETED. Két recovery-epizód, négy
+sikeres natív manőver, egy igazolt folytatás; minden mintában GOOD lokalizáció
+és OK encoder/IMU/LiDAR/EKF. Még mindig nulla beért coverage-cél: a korai
+handoff a célokat akár 1 m-rel érkezés előtt lecserélte. A handoff-kód,
+függő action-generation és külön remaining-cache törölve; a következő célt
+a natív action eredménye után választjuk. A recovery igazolási ideje
+7/5 s helyett bounded 12/10 s: .55 rad/s mellett a félfordulat önmagában
+5,7 s, utána még .25 m transzláció kell. Forgás önmagában továbbra sem
+igazol kiszabadulást. Célzott lassúfordulás-regresszió ezt ellenőrzi.
+
+A korai handoff nélküli 60 s-os próba:
+`v3_20261209_154529_10033_capture.mcap`, SHA-256
+`d97d222cb39cde1b2fce244284ea75376e0d01d069015f047b2015cd8248cd64`.
+COMPLETED, complete/sample_complete, 386 tick; **két beért coverage-cél**, a
+harmadik megkezdve, 4,58 m lokalizált pályahossz. Egy sikeres recovery és
+igazolt folytatás, nulla verification failure; mind a 327 EXPLORE-mintában
+GOOD local/heading/global quality. A végső 11 különálló friss MCU-minta
+1,98 s-on át nulla outputot és változatlan countokat mutatott.
+
+Az utolsó forrásállapot ellenőrzése: `./r test` **24 PASS**;
+`./r test release` + coverage/recovery/Nav2 célzott fájlok **92 PASS**;
+Nav2-diagnosztika **14 PASS**. A meglévő motormentes natív Nav2-probe hiányzó
+controller-limit argumentuma javítva; az izolált 75-ös ROS-domainen a
+26,6 s-os coverage-probe PASS. Ez szintetikus lokalizáció, nem fizikai
+mozgásbizonyíték és nem az eredeti live környezet egzakt reprodukciója.
+
+## Costmap-padding miatt tiltott recovery
+
+Az első handoff nélküli 240 s-os próba négy coverage-célt elért és 16,50 m-t
+tett meg, de a végén a local costmap az indulópózt is blokkolta. Emiatt
+15 cél sikertelenül zárult, a behavior végül `FAILED / DURATION_LIMIT`;
+ez nem elfogadott 240 s-os navigáció. A runtime szabályosan leállt, a
+capture teljes: `v3_20261209_154750_10660_capture.mcap`, SHA-256
+`aef41c57b0026cb288e8601351d232f0073a2059f7356043dd5b3e0068e22d30`.
+Az MCAP runtime-PASS státusza itt nem a behavior sikere.
+
+A megállt pózban a közvetlen LiDAR 12,8 cm első és 17,1 cm jobb oldali
+test-clearance-t mutatott. Az eredeti MCAP local-costmap-ablakán ugyanazzal
+a production footprint/sweep kóddal: 10 cm padding minden manővert tiltott
+már t=0-nál; 8 cm-nél a söprés ráhagyása még tiltott. **7 cm-rel a 25 cm-es
+hátramenet és a jobbra .70 rad-os fordulás szabad**, a balra fordulás továbbra
+is blocked. Fizikai test-overlapot a padding nélküli ellenőrzés sem talált.
+Ez map/scan alapú ellenőrzés, nem független chassis-ground-truth.
+
+Az aktív `lidar_safety.minimum_clearance_m` ezért .10 → .07 m; a launcher
+ugyanezt a feloldott közös paddinget adja a Nav2-nak és RC-recoverynek.
+Nem lett kivétel az indulópózra, törölt obstacle vagy kihagyott collision-check.
+Release **34 PASS**, normál gate **24 PASS**, directional-LiDAR **27 PASS**;
+az utóbbiban a két konkrét geometriai/időkorlát-fixture explicit, így a
+testcorner- és ray-age-invariáns nem függ a production hangolástól.
+
+A .07 m-rel indított következő 60 s-os próba elmozdult a korábbi helyről,
+de `LIDAR_SAFETY_COVERAGE_INSUFFICIENT` HOLD miatt `DURATION_LIMIT` lett.
+Az owner és a mission életben maradt. Mozgás nélküli, 50 Hz-es lezárt
+méréscapture készült: `v3_20261209_155753_13031_capture.mcap`, 81 külön scan.
+Irányonként legalább 143 érvényes ray, a hátsó/bal félkör legnagyobb rése
+18,1714°; elöl/jobbra legfeljebb 4,6143°. Ez alapján a provisional
+`LidarCoveragePolicy.maximum_angular_gap_deg` 15 → **20°**; count, quality,
+timestamp, clearance és policy-identity ellenőrzése megmarad. A 20° feletti
+rés továbbra is STOP. A negatív coverage-tesztek most két hiányzó 10°-os
+rayjel 30°-os rést adnak; a teljes capture → canonical replay teszt is PASS.
+Utolsó ellenőrzés: normál **24 PASS**, release + directional-LiDAR **61 PASS**.
+
+A felhasználó ezután áthelyezte a robotot, és a következő próbához 120 s-ot
+kért. Az új pozíciójú próba külön scope; a korábbi 240 s-os hibát nem
+minősíti át sikeressé.

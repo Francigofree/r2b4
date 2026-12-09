@@ -108,10 +108,10 @@ def test_missing_or_unqualified_time_never_falls_back_to_midpoint(problem):
 def test_point_count_alone_does_not_authorize_uncovered_directions(problem):
     scan = _scan()
     if problem == "gap":
-        scan = replace(scan, points=tuple(p for p in scan.points if p.angle_deg != 0.))
+        scan = replace(scan, points=tuple(p for p in scan.points if p.angle_deg not in (0., 10.)))
     elif problem in {"quality", "range"}:
         scan = replace(scan, points=tuple(replace(p, **({"quality":0} if problem == "quality" else {"distance_m":0.}))
-            if p.angle_deg == 0. else p for p in scan.points))
+            if p.angle_deg in (0., 10.) else p for p in scan.points))
     elif problem == "duplicate":
         scan = replace(scan, points=tuple(replace(p, angle_deg=0.) for p in scan.points))
     else:
@@ -139,7 +139,10 @@ def test_offset_body_corner_obstacle_is_not_hidden_by_coverage_partition():
     point = RplidarPoint(math.degrees(math.atan2(-y, x)) % 360, math.hypot(x, y), 20,
                         measurement_monotonic_ns=END)
     sample = _sample(replace(scan, points=(*scan.points, point)))
-    assert _final(sample).reason == "LIDAR_CLEARANCE_LOW"
+    # This point is 10 cm from the body corner. Exercise the coverage geometry
+    # with that explicit margin, independently of live hobby-robot tuning.
+    safety = replace(_config()[1], minimum_clearance_m=.10)
+    assert _final(sample, config=safety).reason == "LIDAR_CLEARANCE_LOW"
 
 
 def test_external_sensor_origin_is_rejected_instead_of_assuming_hemisphere_coverage():
@@ -211,8 +214,9 @@ def test_native_backend_source_repeats_original_evidence_without_refreshing_ray_
     assert a.lidar_safety is b.lidar_safety is closed.summary["lidar_safety_evidence"]
     assert a.sequence == b.sequence == scan.revision
     assert a.captured_monotonic_ns == b.captured_monotonic_ns == scan.measurement_monotonic_ns
-    assert _final(a).enabled
-    assert _final(b, now=NOW+200_000_000).reason == "LIDAR_SAFETY_STALE"
+    safety = replace(_config()[1], maximum_sample_age_ns=250_000_000)
+    assert _final(a, config=safety).enabled
+    assert _final(b, now=NOW+200_000_000, config=safety).reason == "LIDAR_SAFETY_STALE"
 
 
 @pytest.mark.parametrize("servo", (False, True))

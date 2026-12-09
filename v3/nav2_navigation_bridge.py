@@ -17,7 +17,7 @@ from v3.adapters.nav2_navigation import (
     decode_packet, encode_packet,
 )
 from v3.contracts import GLOBAL_FRAME_ID, LOCAL_FRAME_ID
-from v3.adapters.room_cruise_recovery import navigation_progressed, spin_velocity
+from v3.adapters.room_cruise_recovery import spin_velocity
 from v3.nav2_diagnostics import NAV2_SAMPLE_PERIOD_NS, Nav2Diagnostics, Nav2StatusWriter
 
 _REQUEST_IDENTITY = ("mission_id", "goal_id", "odom_generation", "mode", "goal",
@@ -255,8 +255,6 @@ def run(args):
     request_history = deque(maxlen=24)
     # All action state remains ROS-local. V3 mission identity is echoed only.
     sending, handle, result_future, cancel_future = None, None, None, None
-    continuing_goal = None
-    navigation_remaining = None
     cancelling, cancel_started_ns, accepted_ns, settle_until_ns = False, 0, 0, 0
     terminal_status = None
     sensor_hold = NavigationSensorHold()
@@ -264,8 +262,6 @@ def run(args):
     frontier_goal = None
     action_kind, recovery_cancel = "NAVIGATE", False
     action_generation = 0
-    motion_anchor, motion_anchor_ns = None, 0
-    navigation_started_ns = 0
     map_valid, map_received_ns, map_stamp_ns = False, 0, 0
     scan_ns, odom_ns, tf_ns = 0, 0, 0
     scan_history, odom_history, tf_history = deque(maxlen=32), deque(maxlen=32), deque(maxlen=32)
@@ -483,7 +479,6 @@ def run(args):
         lambda message: diagnostics.observe_recovery(message, time.monotonic_ns()), 4)
 
     def navigation_feedback(message, child_id, mission_id, action_id):
-        nonlocal navigation_remaining
         # ActionClient dispatch already correlates feedback to its goal UUID.
         if action_id != action_generation or current is None:
             return
@@ -495,7 +490,6 @@ def run(args):
             "number_of_recoveries": int(feedback.number_of_recoveries),
             "distance_remaining_m": float(feedback.distance_remaining)}
         if action_kind == "NAVIGATE":
-            navigation_remaining = (time.monotonic_ns(), float(feedback.distance_remaining))
             recovery.feedback(float(feedback.distance_remaining), time.monotonic_ns())
 
     def begin_cancel(now, *, stop_frontier=True):
@@ -537,32 +531,23 @@ def run(args):
         pose.pose.orientation.z, pose.pose.orientation.w = math.sin(yaw/2), math.cos(yaw/2)
         return pose
 
-    def dispatch_navigation(values, kind="NAVIGATE", *, continuing=False):
-        nonlocal sending, action_kind, action_generation, navigation_started_ns, motion_anchor_ns, motion_anchor
-        nonlocal continuing_goal, navigation_remaining
+    def dispatch_navigation(values, kind="NAVIGATE"):
+        nonlocal sending, action_kind, action_generation
         dispatch_ns = time.monotonic_ns()
         if (current is None or dispatch_ns-current[0]["source_ns"] > HEARTBEAT_MAX_AGE_NS
                 or any(not 0 < stamp <= dispatch_ns or dispatch_ns-stamp > SENSOR_MAX_AGE_NS
                        for stamp in (scan_ns, odom_ns, tf_ns))):
             return False
         next_generation = action_generation+1
-        if continuing:
-            continuing_goal = (values, next_generation, dispatch_ns)
-        else:
-            action_kind = kind
-            action_generation = next_generation
+        action_kind = kind
+        action_generation = next_generation
         goal = NavigateToPose.Goal()
         goal.pose, goal.behavior_tree = goal_pose(values), args.behavior_tree
-        if not continuing:
-            navigation_remaining = None
-            diagnostics.recovery_feedback = None
-            motion_anchor = None if diagnostics.local_pose is None else diagnostics.local_pose[1]
-            motion_anchor_ns = navigation_started_ns = time.monotonic_ns()
+        diagnostics.recovery_feedback = None
         sending = edge_call("navigate_request", navigator.send_goal_async, goal, feedback_callback=(
-            lambda message, child_id=state["child_goal_id"]+int(continuing), mission_id=current[0]["mission_id"], action_id=next_generation:
+            lambda message, child_id=state["child_goal_id"], mission_id=current[0]["mission_id"], action_id=next_generation:
                 navigation_feedback(message, child_id, mission_id, action_id)))
-        if not continuing:
-            reply("PENDING")
+        reply("PENDING")
         return True
 
     def check_detour_path(path, now):
@@ -733,16 +718,9 @@ def run(args):
                 selected_goal, frontier_goal = None, None
             if sending is not None and sending.done():
                 accepted_handle = sending.result()
-                continuation = continuing_goal
-                continuing_goal = None
                 sending = None
                 if accepted_handle is None or not accepted_handle.accepted:
-                    if continuation is not None:
-                        # Rejection does not cancel the still-owned old action.
-                        # Its actual result below still owns success/failure.
-                        diagnostics.record_error(now, "CONTINUATION_REJECTED", 900,
-                            goal_id=state["child_goal_id"])
-                    elif cancelling:
+                    if cancelling:
                         handle = None
                         cancelling, settle_until_ns = False, now+150_000_000
                         recovery_cancel = False
@@ -757,25 +735,12 @@ def run(args):
                             terminal_status = "NO_PATH"
                 else:
                     handle = accepted_handle
-                    if continuation is not None:
-                        selected_goal, action_generation, _ = continuation
-                        state["child_goal_id"] += 1
-                        cruise.handoffs += 1
-                        navigation_remaining = None
-                        diagnostics.recovery_feedback = None
-                        motion_anchor = None if diagnostics.local_pose is None else diagnostics.local_pose[1]
-                        motion_anchor_ns = navigation_started_ns = now
                     accepted_ns = now
-                    if continuation is None:
-                        last_active_until_ns = 0
-                    # The superseded action's result future is retired here.
-                    # A late ABORTED/SUCCEEDED cannot finish this new child.
+                    last_active_until_ns = 0
                     result_future = edge_call("result_request", handle.get_result_async)
                     if cancelling:
                         cancel_future = edge_call("cancel_request", handle.cancel_goal_async)
-            if continuing_goal is not None and now-continuing_goal[2] > 2_000_000_000:
-                raise RuntimeError("NAV2_CONTINUATION_ACCEPTANCE_TIMEOUT")
-            if result_future is not None and result_future.done() and continuing_goal is None:
+            if result_future is not None and result_future.done():
                 envelope = result_future.result()
                 handle, result_future, cancel_future = None, None, None
                 succeeded = envelope.status == 4 and getattr(envelope.result, "error_code", 0) == 0
@@ -892,25 +857,6 @@ def run(args):
                 if verified is False:
                     recovery_cancel = True
                     begin_cancel(now, stop_frontier=False)
-                elif recovery.state in ("IDLE", "RESOLVED"):
-                    if navigation_progressed(motion_anchor, local_pose):
-                        motion_anchor, motion_anchor_ns = local_pose, now
-                    elif (now-motion_anchor_ns >= 4_500_000_000
-                            and now-navigation_started_ns >= 4_500_000_000 and robot_pose is not None
-                            and math.hypot(robot_pose[0]-selected_goal[0], robot_pose[1]-selected_goal[1]) > .35):
-                        recovery.begin(selected_goal, now, "no_motion_progress_for_4_5s")
-                        recovery_cancel = True
-                        begin_cancel(now, stop_frontier=False)
-            if (current is not None and current[0]["mode"] == "EXPLORE" and fresh and active
-                    and cruise.phase == "COVERAGE" and recovery.state in ("IDLE", "RESOLVED")
-                    and handle is not None and not cancelling and sending is None
-                    and action_kind == "NAVIGATE" and result_future is not None and not result_future.done()):
-                replacement = edge_call("coverage_continuation", cruise.continuation,
-                    robot_pose, selected_goal, navigation_remaining, now)
-                if replacement is not None:
-                    # Native NavigateToPose preemption updates the running BT;
-                    # no CANCEL, artificial zero or renewed velocity is sent.
-                    dispatch_navigation(replacement, continuing=True)
             if (current is not None and current[0]["mode"] == "EXPLORE" and fresh and active
                     and not cancelling and sending is None and handle is None
                     and parameter_future is None and applied_tolerances == desired

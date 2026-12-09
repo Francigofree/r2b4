@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from v3.adapters.nav2_footprint import footprint_check, padded_footprint, sweep_check
-from v3.adapters.room_cruise_recovery import RoomCruiseRecovery, navigation_progressed, spin_velocity
+from v3.adapters.room_cruise_recovery import RoomCruiseRecovery, spin_velocity
 
 BOUNDS = (-.10, .26, -.18, .18)
 PAD = .10
@@ -71,14 +71,6 @@ def obstacle(g, x, y, value=100):
     ix, iy = math.floor((x+2.5)/.05), math.floor((y+2.5)/.05)
     g.data[iy*100+ix] = value
     return [ix, iy]
-
-
-def test_slow_initial_turn_is_motion_progress_but_stationary_noise_is_not():
-    anchor = (0., 0., math.pi-.04)
-    assert not navigation_progressed(anchor, (.001, -.001, -math.pi+.01))
-    assert navigation_progressed(anchor, (0., 0., -math.pi+.08))
-    assert navigation_progressed(anchor, (.11, 0., anchor[2]))
-    assert navigation_progressed(None, anchor)
 
 
 def test_recovery_checks_and_dispatches_the_mission_speed_with_the_same_geometric_target():
@@ -162,10 +154,10 @@ def test_recovery_consumes_failed_candidates_and_native_success_never_resolves_e
     r.feedback(1., now+1)
     # The successful .25m BackUp itself is excluded from post-maneuver progress.
     assert r.verify((-.25, 0., 0.), .8, now+2, now+2) is None
-    assert r.verify((-.25, 0., 0.), .8, now+6_000_000_000, now+6_000_000_000) is False
-    r.begin([1., 0., 0.], now+6_000_000_000, "stalled_again")
+    assert r.verify((-.25, 0., 0.), .8, now+11_000_000_000, now+11_000_000_000) is False
+    r.begin([1., 0., 0.], now+11_000_000_000, "stalled_again")
     assert {first["name"], second["name"]} <= r.tried
-    third = r.choose(grid(), now+6_000_000_000, (0., 0., 0.), (0., 0., 0.), now+6_000_000_000)
+    third = r.choose(grid(), now+11_000_000_000, (0., 0., 0.), (0., 0., 0.), now+11_000_000_000)
     assert third["name"] not in {first["name"], second["name"]}
 
 
@@ -194,7 +186,22 @@ def test_initial_zero_feedback_does_not_poison_resumed_navigation_progress_basel
     r.feedback(0., now+1)
     r.feedback(-1., now+2)
     assert r.baseline_remaining is None
-    assert r.deadline_ns == now+7_000_000_000
+    assert r.deadline_ns == now+12_000_000_000
     r.feedback(2., now+3)
     assert r.verify((.05, 0., 0.), 1.8, now+4, now+4) is True
+    assert r.counts["progress_verified"] == 1
+
+
+def test_slow_half_turn_has_time_for_translation_but_rotation_alone_never_resolves():
+    r = RoomCruiseRecovery(BOUNDS, PAD)
+    now = 1_000_000_000
+    r.begin([2., 0., 0.], now, "stalled")
+    r.choose(grid(), now, (0., 0., 0.), (0., 0., 0.), now)
+    r.action_finished(True, (0., 0., math.pi), now)
+    r.feedback(2., now+1)
+    after_turn = now+6_500_000_000
+    assert r.verify((0., 0., 0.), 2., after_turn, after_turn) is None
+    assert r.state == "VERIFY"
+    after_motion = now+8_500_000_000
+    assert r.verify((.30, 0., 0.), 1.7, after_motion, after_motion) is True
     assert r.counts["progress_verified"] == 1

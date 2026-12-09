@@ -5,13 +5,6 @@ import math
 from v3.adapters.nav2_footprint import footprint_check, sweep_check
 
 
-def navigation_progressed(anchor, pose):
-    """Turning toward a path is progress, including across the yaw wrap."""
-    return (anchor is None
-        or math.hypot(pose[0]-anchor[0], pose[1]-anchor[1]) >= .10
-        or abs(math.atan2(math.sin(pose[2]-anchor[2]), math.cos(pose[2]-anchor[2]))) >= .10)
-
-
 def spin_velocity(candidate, v, w, maximum_rad_s):
     """Reduce native Spin speed along its already checked rotational arc.
 
@@ -141,7 +134,9 @@ class RoomCruiseRecovery:
             self.anchor, self.baseline_remaining = tuple(pose), None
             self.translation_m, self.remaining_drop_m = 0., None
             self.feedback_ns = 0
-            self.deadline_ns = now+7_000_000_000  # bounded even without feedback
+            # At .55 rad/s a half-turn alone takes 5.7 s, followed by .25 m
+            # translation. Keep this bounded, without rejecting that recovery.
+            self.deadline_ns = now+12_000_000_000
             self.state = "VERIFY"
         else:
             self.state = "READY"
@@ -154,7 +149,7 @@ class RoomCruiseRecovery:
                 and now < self.deadline_ns
                 and math.isfinite(remaining) and remaining > 0.):
             self.baseline_remaining, self.feedback_ns = remaining, now
-            self.deadline_ns = min(self.deadline_ns, now+5_000_000_000)
+            self.deadline_ns = min(self.deadline_ns, now+10_000_000_000)
             self.event(now, "verification_started", distance_remaining_m=remaining)
 
     def verify(self, pose, remaining, feedback_ns, now):

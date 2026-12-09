@@ -20,7 +20,9 @@ class LidarCoveragePolicy:
     """Provisional coverage limits, persisted with the resolved configuration."""
 
     minimum_valid_samples: int = 3
-    maximum_angular_gap_deg: float = 15.0
+    # C1 floor evidence: 143+ valid rays/hemisphere, transient gaps up to
+    # 18.18 degrees. A 15-degree default stranded otherwise healthy cruises.
+    maximum_angular_gap_deg: float = 20.0
     minimum_quality: int = 1
 
     def __post_init__(self) -> None:

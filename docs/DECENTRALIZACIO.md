@@ -135,7 +135,7 @@ Ez a meglévő decentralizáció következő, hibavezérelt része; nem külön 
 | --- | --- |
 | 1. Capture egyszerűsítése | Nincs LiDAR-owner → raw capture queue/end-marker vagy capture miatti restarttiltás. Lezárt tick/measurement és meglévő ROS/Nav2/SLAM observation a forrás. Capture/status hiba nem runtime STOP-input; használt ring nem indítja újra az ownereket. |
 | 2. Fault-tolerance | Pico acquisition/timing/missing-edge revokáció nem zárja be az USB-ownert. Friss, ép paired mérés és nulla output, fél másodperces cooldown, új L12-engedély → CLEAR/CONFIRM/ARM; új epochú final → GOAL. LiDAR-restart új transportot/szekvenciát kap. IMU/encoder acquisition független a recordertől. |
-| 3. ROS 2 stabilizálása | Meglévő EKF/SLAM/Nav2 ownerek megtartása; eredeti mérésidő, scan-késés, quality/HOLD és recovery együttes mérése. Küszöböt csak konkrét mérési okból módosítunk. |
+| 3. ROS 2 stabilizálása | Meglévő EKF/SLAM/Nav2 ownerek; mért scan-késés alapján 600 ms navigációs freshness. Két progressfigyelő helyett egy natív SimpleProgressChecker; korai goal-preemption törölve. Meglévő RC-recovery; mérésből 7 cm clearance és 20° C1-fedettségi rés. |
 | 4. Decentralizáció | A fenti szűk adapter/lifecycle változtatásokkal csökken a V3- és megfigyelési függőség. Csak ténylegesen kiváltott adatút törlendő; nincs általános L5–L11 átrendezés vagy új broker/framework. |
 | 5. Élő validáció | 30, 60, majd **240 s** Room Cruise, capture-rel. A végső kapu stabil, megfelelő mozgásminőségű autonóm 240 s, indokolatlan leállás és kézi beavatkozás nélkül. |
 
@@ -152,6 +152,12 @@ A szoftveres gate/release és a célzott C motor-modell, capture-hibaizoláció,
 LiDAR/IMU-recovery tesztek külön bizonyítékok. A 30/60/240 s-os élő sorozat
 eredménye és capture-scope-ja ott szerepel; mintavett behavior capture-ből
 nem állítunk minden tickre exact replayt.
+
+A 240 s-os execution-ablak teljesült és a felhasználó egyenletesnek látta a
+mozgást, de a capture tartós célon körözést mutatott. Ezért a navigációs
+kilépési feltétel nyitott: a következő próbákban a célonkénti haladás,
+recovery és tényleges feladatfolytatás is értékelendő; a duration-COMPLETED
+önmagában nem elfogadás.
 
 Nem cél minden elméleti hiba előzetes megoldása vagy ipari üzembiztonság.
 A hosszú távú drift, egzakt jelen idejű joint map-kovariancia, független

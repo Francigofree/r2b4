@@ -21,7 +21,7 @@ implementáció, nem architekturális előírás.
 | MPPI kritikusok | Constraint, Cost, Goal, GoalAngle, PathAlign, PathFollow, PathAngle, PreferForward és saját R2B4WheelCritic | [aktív lista](../conf/nav2_planner.yaml), [saját critic](../deploy/nav2_wheel_adapter/wheel_critic.cpp), [export](../deploy/nav2_wheel_adapter/critics.xml) |
 | Global costmap | StaticLayer a SLAM `/map`-ből, ObstacleLayer a scanből, InflationLayer | [Nav2 YAML](../conf/nav2_planner.yaml) |
 | Local costmap | Gördülő odom-frame costmap, ObstacleLayer + InflationLayer | [Nav2 YAML](../conf/nav2_planner.yaml) |
-| Progress/goal checkerek | PoseProgressChecker és SimpleGoalChecker; feloldott runtime toleranciákkal | [alap YAML](../conf/nav2_planner.yaml), [generált override](../tools/nav2_planner.py) |
+| Progress/goal checkerek | SimpleProgressChecker és SimpleGoalChecker; a forgás önmagában nem hosszabbítja a haladási időablakot | [alap YAML](../conf/nav2_planner.yaml), [generált override](../tools/nav2_planner.py) |
 | `nav2_behaviors/behavior_server` | Wait, Spin, BackUp pluginek; recovery actionök a bridge felügyeletével | [YAML](../conf/nav2_planner.yaml), [recovery-választó](../v3/adapters/room_cruise_recovery.py) |
 | `nav2_bt_navigator/bt_navigator` | NavigateToPoseNavigator, ComputePathToPose + FollowPath a saját BT-ben | [BT XML](../conf/nav2_navigate.xml), [YAML](../conf/nav2_planner.yaml) |
 | `nav2_lifecycle_manager/lifecycle_manager` | Nav2 configure/activate és bond; a négy server egyetlen ROS lifecycle ownere | [launcher `_commands`](../tools/nav2_planner.py), [readiness monitor](../v3/adapters/nav2_lifecycle.py) |
