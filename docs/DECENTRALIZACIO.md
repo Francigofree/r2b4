@@ -7,7 +7,8 @@ bizonyíték: [Pico első fázis](analysis/20261207_decentralization_pico.md),
 [ROS lokalizáció és padlós próbák](analysis/20261208_robot_localization_floor.md),
 [Room Cruise folytatás](analysis/20261208_room_cruise_decentralization.md),
 [mozgáscél/drive-state/acquisition szétválasztás és új élő próbák](analysis/20261209_nav_drive_acquisition.md),
-[5 V-os encoder és új Room Cruise próba](analysis/20261209_encoder_5v_room_cruise.md).
+[5 V-os encoder és új Room Cruise próba](analysis/20261209_encoder_5v_room_cruise.md),
+[NXP-szűrés utáni cruise és recovery-javítás](analysis/20261209_nxp_room_cruise.md).
 
 ## A két contract felülvizsgálata
 
@@ -129,16 +130,17 @@ a ROS algoritmus újrafuttatása külön shadow-bizonyíték.
 3. **Rövid, felügyelt padlós teszt és hangolás.** Előre, hátra, kétirányú
    fordulás, sebességtartás, STOP és véges Nav2 cél→STOP együtt ellenőrzendő.
    A felhasználó ehhez a feladathoz kifejezett mozgásengedélyt adott.
-   A felhasználó az encoder tápját 5 V-ra módosította és ismét engedélyezte a
-   felügyelt élő teszteket. Az új 20 s-ra kért próbában az encoder végig OK,
-   nincs acquisition fault; a STOP után friss, állandó countok mérhetők.
-   A Room Cruise azonban nem sikeres: 0,68 s nemnulla MCU-output után
-   tartós globális lokalizációs HOLD, végül IMU-degradáció miatti FAILED.
-   A felhasználó féloldalas hajtást/jobbra kanyarodást látott; az encoder és
-   a gyro is alátámasztja az erős aszimmetriát, miközben az MCU a bal
-   kimenetet már visszavette. A bal fizikai hajtás/PWM eltérésének oka nyitott.
-   A 60 és 120 s futás, majd a további decentralizáció a sikeres rövid
-   fizikai validáció után következhet; most nem indultak el.
+   Az 5 V-os encoder-táp és a Pico NXP-stílusú bemenetszűrése utáni
+   folytatásban három új live próba készült, 0,18 m/s / 0,55 rad/s korláttal.
+   A 12 s-os cruise COMPLETED, mindkét oldalon 11,19 s MCU-outputtal;
+   a felhasználó nem látott erős jobbra húzást. Encoder-acquisition fault
+   egyik próbán sem jelentkezett. A két 20 s-ra kért futás azonban FAILED:
+   friss elfogadott SLAM-fix mellett is tartóssá váló globális kovariancia
+   HOLD, végül abszolút session-watchdog. A lassú fordulást elakadásnak
+   tekintő progress timer és a missionnél gyorsabb recovery-jelöltek
+   szűk ROS-edge javítása elkészült; a teljes cruise-t ez még nem oldja meg.
+   A 60/120 s előtt a külső odom és map-alignment korrelációs határát kell
+   rendezni, majd új rövid live elfogadás szükséges.
    Rövid/lassú egyenesből a tracking bolygókerék miatt nem állítunk chassis
    iránytartási vagy kalibrációs eredményt. Akadály-STOP és kifutás külön kapu.
 4. **További refaktor konkrét hibára.** Elsősorban a feltárt adat-/lifecycle-
@@ -149,41 +151,32 @@ a ROS algoritmus újrafuttatása külön shadow-bizonyíték.
 ## Jelenlegi bizonyíték és fennmaradó probléma
 
 - `./r test`: **24 PASS**, `./r test release`: **34 PASS**;
-  a végső célzott Pico/owner/acquisition ellenőrzés **124 PASS**, natív C **4 PASS**.
-- A végleges hosttal, aktív ROS EKF-fel és valódi Nav2-vel végzett,
-  fizikai eszköz nélküli Pico-szimuláció **25 s Room Cruise PASS**:
-  nulla virtuális ütközés, végső STOP/testnyugalom, **1413 tick MATCH**.
+  az új célzott Nav2/recovery-ellenőrzés **49 PASS**.
+- Az NXP utáni három eredeti, FULL 50 Hz MCAP mind a **11 417 tickje MATCH**;
+  mindhárom `verify-result` PASS. Az első capture hat független checkpoint-
+  ablakot, a második és harmadik folyamatos natív replayt használ.
+- A rövid cruise 0,631 m lokális becsült utat tett meg. A két 20 s-ra kért
+  próba nem teljesült; az utolsó két másodpercben 95–95 friss, nulla outputú,
+  állandó countú MCU-minta igazolja a STOP utáni keréknyugalmat a mért scope-ban.
+- A lokális transzláció és heading mindhárom EXPLORE alatt GOOD;
+  encoder/IMU végig OK. A második futás egy ticknyi LiDAR-stale STOP-ot is
+  tartalmaz; a harmadikban mind a négy kritikus forrás végig OK.
 - Az eredeti nav-lease lejárat nem teljes USB/session-hiba. A késői ACK,
   lejárat miatt elutasított GOAL és ismert korábbi MCU-epoch munkája
   restrictive STOP/eldobás; új mozgáshoz új L12-engedély kell.
 - STOP/CLEAR nem törli az ép acquisitiont. Egy motor-control mintavételi rés
   nem fagyasztja örökre a count-mérést; aktív motor mellett a timing-fault
   megmarad. Már leállított motor ismételt STOP-ja nem éhezteti a TIME_SYNC-et.
-- Három 25 s-ra kért, 50 Hz-es padlós próba készült; egyik sem sikeres
-  fizikai elfogadás. Az alapmérés lease→ACK→L12 hibáját és az első javított
-  mérés count-idő befagyását szűk source-javítás követte. A végső firmware
-  próbáját valódi bal encoder-integritási jelzés szakította meg.
-- A korábbi végső **869 tick replay MATCH**, a lezárt capture állapota **FAULT**.
-  A közvetlen Pico-diagnosztika **fault 3 / maszk 5**, STOP-ACK és friss
-  MCU-zero-output commit; az encoder HEALTHY hiányzik. Ez nem igazol
-  hibamentes 20 s navigációt vagy encoderrel bizonyított chassis-megnyugvást.
-- Az 5 V-os új próba **4568 tick replay MATCH**, öt független checkpoint-
-  ablakban; `verify-result` PASS. A capture/runtime shutdown PASS nem
-  behavior-siker: a 20 s Room Cruise FAILED. Encoder-acquisition végig OK,
-  a végső 1,979 s-ban 92 friss, nulla outputú, állandó countú MCU-minta;
-  a hajtásaszimmetria és a lokalizációs HOLD oka továbbra is nyitott.
 
-A korábbi source, MCAP/runtime/Pico artifactok és bizonyítási korlátok a
-[december 9-i jelentésben](analysis/20261209_nav_drive_acquisition.md) vannak.
-A korábbi mozgástilalmat a felhasználó új engedélye felváltotta. Az
-[5 V-os új próba](analysis/20261209_encoder_5v_room_cruise.md) az encoder
-folytonosságát és a STOP utáni keréknyugalmat igazolja a mért scope-ban,
-de sikeres 20 s Room Cruise-t és a hajtás fizikai helyességét nem.
-A konkrét következő kérdés a bal driver bemenetein ténylegesen megjelenő
-PWM és a visszaigazolt MCU-output megfelelése; külön nyitott a globális
-kovariancia miatti HOLD és az egyszeri IMU I²C-hiba. A fizikai stabilitás,
-drift, akadály-STOP és CPU/RSS A–B továbbra is külön nyitott kérdés.
+A konkrét blokkoló: az external ROS ág kumulatív odom-kovarianciája és az
+alignment konzervatív korrelációs korlátja friss globális fix után is túl nagy
+map-bizonytalanságot ad. R2 tick 1568-ban új ACCEPTED fix és GOOD local/heading
+mellett `global_sigma_m=0,50503`, ezért L6 HOLD. Küszöbemelés vagy kovariancia-
+nullázás nem történt. A [részletes új jelentés](analysis/20261209_nxp_room_cruise.md)
+rögzíti a source-határt és az eredeti artifactokat. A teljes fizikai stabilitás,
+drift, akadály-STOP/kifutás, maximális encoder-terhelés és CPU/RSS A–B nyitott.
+A korábbi firmware/5 V-os/szimulátoros evidence az előző dátumozott lapokon marad.
 
-**Felfüggesztve a felhasználó kérésére.** A felhasználó elektromos ellenőrzést
-jelzett szükségesnek, és a fejlesztés lezárását/leállítását kérte. A runtime
-STOPPED; nincs további élő próba vagy refaktor a munka kifejezett folytatásáig.
+A korábbi felfüggesztést a felhasználó kifejezett folytatási és mozgásos kérése
+felváltotta. A mostani három próba után a runtime STOPPED; a következő lépés
+a fenti becslőhatár offline javítása, majd rövid live újraellenőrzése.

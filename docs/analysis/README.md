@@ -10,6 +10,7 @@ minősíti át az eredeti mérési állítást újonnan ellenőrzött bizonyít�
 
 | Idő / fájl | Téma |
 | --- | --- |
+| [20261209_nxp_room_cruise](20261209_nxp_room_cruise.md) | NXP-szűrés után három live cruise; 12 s COMPLETED, két 20 s FAILED; recovery-korlát/progress javítás, globális kovariancia HOLD, 11 417 tick MATCH |
 | [20261209_nav_drive_acquisition](20261209_nav_drive_acquisition.md) | Nav2-cél, Pico drive-state és encoder-acquisition szétválasztás; három élő próba, 869 tick MATCH, ismételt bal encoder-integritási blokkoló |
 | [20261208_room_cruise_decentralization](20261208_room_cruise_decentralization.md) | Room Cruise hold/lease/scan-lifecycle javítás, ROS EKF-es Pico-szimuláció, padlós evidence és encoder-tápellátási blokkoló |
 | [20261208_robot_localization_floor](20261208_robot_localization_floor.md) | Aktív ROS lokális EKF, padlós előre/hátra/fordulás, emberi mérés és Pico acquisition fault |

@@ -72,6 +72,13 @@ a sikertelen manőver kizárása és az eredeti célhoz visszatérő progress me
 a bridge-ben történik. Egy recovery action sikere nem automatikusan kiszabadulás,
 a lefedettségi célok száma pedig nem a teljes szoba fizikai bejárásának bizonyítéka.
 
+A recovery a mission és platform sebességkorlátjával ellenőrzi a jelölteket;
+a BackUp natív speedje ezt kapja. A Jazzy Spin configure-time sebességét a
+bridge csak csökkentheti a kiválasztott tiszta forgás irányában, az eredeti
+parancsidő/lejárat megtartásával. A fordulás is megújítja a lokális progress
+baseline-t; a cél felé történő lassú fordulás önmagában nem transzlációs
+elakadás. [NXP utáni mérés és korlátok](analysis/20261209_nxp_room_cruise.md).
+
 ## Lifecycle és folyamat-recovery
 
 A [supervisor](../tools/nav2_planner.py) a processzeket, PID/start identityt,
