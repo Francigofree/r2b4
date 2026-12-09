@@ -2117,6 +2117,10 @@ class NativeStateEstimator:
         sample = self._sample_at(observation.captured_monotonic_ns)
         fields = {v.key: v.value for v in observation.values}
         variances = self._lidar_variances(observation)
+        if not 0.0 <= _numeric_value(observation, "confidence") <= 1.0:
+            raise ValueError("lidar_pose.confidence must be in [0, 1]")
+        if not 0.05 <= _numeric_value(observation, "r_scale") <= 20.0:
+            raise ValueError("lidar_pose.r_scale must be within [0.05, 20]")
         identity = (fields.get("slam_session_id"), fields.get("slam_bridge_generation"))
         previous = ({v.key: v.value for v in self._slam_posterior.values}
                     if self._slam_posterior is not None else None)

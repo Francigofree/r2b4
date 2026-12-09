@@ -5844,3 +5844,7 @@ Make sure these match your BT and there are not other sources of error codes you
 [INFO] [1796815954.164729452] [bt_navigator]: Destroying
 [WARN] [1796816280.494354372] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
 [WARN] [1796816280.494410169] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796816366.746456699] [bt_navigator]: Destroying
+[WARN] [1796816554.796878904] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796816554.796970053] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796816624.722842855] [bt_navigator]: Destroying

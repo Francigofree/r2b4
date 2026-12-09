@@ -153,7 +153,10 @@ garanciák összevetése a fenti posterior-határ jelentésben.
    támaszkodik: a globális posterior közvetlen átvétele után az új 20 s-os
    cruise COMPLETED, végig GOOD lokalizációval és mindkét oldalon 17,05 s
    tényleges MCU-outputtal. Az eredeti 1989 tick replaye MATCH, verify PASS.
-   A következő kapu azonos envelope mellett a 60/120 s-os terheléses próba.
+   A következő 60 s-os próba scan-feedback quality-kört tárt fel. A meglévő
+   ROS acceptance source-validityjának továbbadása megszüntette ezt a
+   visszaélt: az ismételt 60 s COMPLETED, 39,03/39,09 s kerék-outputtal,
+   végig GOOD globális minőséggel. A következő kapu a 120 s-os próba.
    Rövid/lassú egyenesből a tracking bolygókerék miatt nem állítunk chassis
    iránytartási vagy kalibrációs eredményt. Akadály-STOP és kifutás külön kapu.
 4. **További refaktor konkrét hibára.** Elsősorban a feltárt adat-/lifecycle-
@@ -164,7 +167,7 @@ garanciák összevetése a fenti posterior-határ jelentésben.
 ## Jelenlegi bizonyíték és fennmaradó probléma
 
 - `./r test`: **24 PASS**, `./r test release`: **34 PASS**;
-  a ROS/SLAM/Nav2 célzott ellenőrzés **52 PASS** (ebből a végső reset-pack 12).
+  a ROS/SLAM/scan-feedback csomag **39 PASS**, az utolsó posterior-pack **14 PASS**.
 - Az NXP utáni három eredeti, FULL 50 Hz MCAP mind a **11 417 tickje MATCH**;
   mindhárom `verify-result` PASS. Az első capture hat független checkpoint-
   ablakot, a második és harmadik folyamatos natív replayt használ.
@@ -187,6 +190,12 @@ globális fúzióját a natív SLAM-posterior átvétele váltotta. Az egzakt je
 idejű joint map-kovariancia továbbra sem áll rendelkezésre; nem nevezhető
 annak a scan-időpontbeli posterior. A teljes fizikai stabilitás, drift,
 akadály-STOP/kifutás, maximális encoder-terhelés és CPU/RSS A–B nyitott.
+A 60 s-os folytatásban a scan-feldolgozásnak visszaadott L3 motion-quality
+helyett az elfogadott ROS-odom source-validityja lett a geometry authority.
+Így a HOLD nem tiltja le saját helyreállító mérését. A sikeres ismétlésben
+3 tick heading-romlás után helyreállt a navigáció; 423 ticknyi NAV2_STALE
+miatti restrictive STOP még timing-feladat. A STOP utáni 95 friss MCU-minta
+nulla outputot és állandó countokat mutatott.
 A korábbi firmware/5 V-os/szimulátoros evidence az előző dátumozott lapokon marad.
 
 A korábbi felfüggesztést a felhasználó kifejezett folytatási és mozgásos kérése

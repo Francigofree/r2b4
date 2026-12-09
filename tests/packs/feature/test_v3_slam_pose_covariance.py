@@ -172,6 +172,16 @@ def test_local_generation_loss_revokes_cached_slam_anchor():
     assert fresh.localization_quality.global_fix_last_accepted_ns == 1_080_000_000
 
 
+@pytest.mark.parametrize("changes", [dict(confidence=-.1), dict(r_scale=0.)])
+def test_malformed_posterior_cannot_replace_accepted_anchor(changes):
+    estimator = NativeStateEstimator(resolved_config().runtime.composition.live_control.control.estimation)
+    estimator(ros_frame(0, extra=(slam_fix(0, 1_000_000_000),)))
+    anchor = estimator.checkpoint().map_alignment
+    with pytest.raises(ValueError):
+        estimator(ros_frame(1, extra=(slam_fix(1, 1_020_000_000, **changes),)))
+    assert estimator.checkpoint().map_alignment == anchor
+
+
 @pytest.mark.parametrize("variances", ((0., .1, .1), (.1, float("nan"), .1), (.1, .1)))
 def test_malformed_explicit_pose_variance_is_rejected(variances):
     with pytest.raises(ValueError):

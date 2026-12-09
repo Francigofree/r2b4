@@ -132,3 +132,14 @@ Részletes helyi mutatók és eredeti replay-eredmények:
 `tmp/slam_native_cruise_20261209_sow5id6r/` (`analysis20/60.json`,
 `rootcause60.json`, `replay20/60.json`). A natív ROS-forrás-érvényességi
 és scan-feedback regressziócsomag **39 PASS**.
+
+A source-validity javítás utáni új **60 s** próba **COMPLETED**.
+MCAP: `runtime/captures/v3_20261209_123749_20171_capture.mcap`, SHA-256
+`b583f7257f75519c1e233b858f561adda72c0af34bb98a80e690d024128d4a3a`.
+3395 EXPLORE tickből 3392-ben mindhárom quality GOOD; három tickben
+heading DEGRADED, utána helyreállás. Global végig GOOD, a négy kritikus
+forrás végig OK. Bal/jobb output 39,027/39,086 s, lokális becsült út
+1,144 m. Az utolsó 1,980 s 95 különböző MCU-mintája nulla outputot és
+állandó countokat mutat. A 423 tick NAV2_STALE és 491 tick NAV2_PENDING
+megtartott restrictive STOP; ezek a következő timing-vizsgálat tárgyai.
+A teljes futás nem folyamatos 60 s hajtás, hanem véges cruise-session.
