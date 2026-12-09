@@ -250,6 +250,7 @@ def test_lidar_owner_crash_restarts_fresh_transport_and_source_identity(monkeypa
 
 def test_encoder_count_generation_rebases_without_synthetic_distance_and_replays(tmp_path):
     config = _config()
+    config = replace(config, estimation=replace(config.estimation, local_provider="native", global_provider="native"))
     control = NativeControlComposition(OfflineMotorSink(), config)
     sink = CaptureSink('counter-recovery', configuration={'production_control': config})
     last_x = None

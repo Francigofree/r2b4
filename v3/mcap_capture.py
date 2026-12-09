@@ -106,13 +106,14 @@ class McapCaptureConfig:
     max_referenced_revisions_per_tick: int = 16
     max_raw_lidar_missing_fraction: float = 0.05
     max_consecutive_raw_lidar_missing: int = 2
+    raw_lidar_requested: bool = True
     require_raw_lidar_transport_end: bool = False
     tick_sample_hz: int = CONTROL_CAPTURE_HZ
     navigation_map_hz: int = 0
 
     @property
     def sensor_debug(self) -> bool:
-        """Full sensor/replay evidence is requested only by 50 Hz capture."""
+        """Closed tick inputs and replay checkpoints are retained at 50 Hz."""
         return self.tick_sample_hz == CONTROL_CAPTURE_HZ
 
     def __post_init__(self) -> None:
@@ -147,10 +148,12 @@ class McapCaptureConfig:
         ):
             raise ValueError("max_raw_lidar_missing_fraction must be in [0.0, 1.0]")
 
+        if type(self.raw_lidar_requested) is not bool:
+            raise TypeError("raw_lidar_requested must be bool")
         if type(self.require_raw_lidar_transport_end) is not bool:
             raise TypeError("require_raw_lidar_transport_end must be bool")
         validate_capture_hz(self.tick_sample_hz)
-        if self.require_raw_lidar_transport_end and not self.sensor_debug:
+        if self.require_raw_lidar_transport_end and not (self.sensor_debug and self.raw_lidar_requested):
             raise ValueError("raw LiDAR transport requires 50 Hz sensor-debug capture")
         if (type(self.navigation_map_hz) is not int or not 0 <= self.navigation_map_hz <= 5
                 or self.sensor_debug and self.navigation_map_hz):
@@ -691,7 +694,7 @@ class McapCaptureConsumer:
         if row is not None:
             tick_id = _non_negative_int(row.get("tick_id"), "tick_id")
             monotonic_ns = _non_negative_int(row.get("monotonic_ns"), "monotonic_ns")
-            referenced = tuple(sorted(_referenced_lidar_revisions(row))) if self._config.sensor_debug else ()
+            referenced = tuple(sorted(_referenced_lidar_revisions(row))) if self._config.sensor_debug and self._config.raw_lidar_requested else ()
             if not self._config.sensor_debug:
                 checkpoint = None
             if len(referenced) > self._config.max_referenced_revisions_per_tick:
@@ -734,7 +737,7 @@ class McapCaptureConsumer:
             return tuple(records)
 
         if _looks_like_raw_lidar_topic(item.topic):
-            if not self._config.sensor_debug:
+            if not (self._config.sensor_debug and self._config.raw_lidar_requested):
                 return ()
             row = encode_raw_lidar_snapshot(
                 payload,
@@ -1041,8 +1044,8 @@ class McapCaptureConsumer:
                 "message_encoding": "json",
                 "compression": "none",
                 "tick_sample_hz": str(self._config.tick_sample_hz),
-                "observation_scope": "sensor_debug" if self._config.sensor_debug else "system_behavior",
-                "raw_evidence_requested": str(self._config.sensor_debug).lower(),
+                "observation_scope": ("sensor_debug" if self._config.raw_lidar_requested else "closed_tick_replay") if self._config.sensor_debug else "system_behavior",
+                "raw_evidence_requested": str(self._config.sensor_debug and self._config.raw_lidar_requested).lower(),
                 "navigation_map_hz": str(self._config.navigation_map_hz),
                 "navigation_map_requested": str(bool(self._config.navigation_map_hz)).lower(),
                 "navigation_event_schema": "R2B4_NAVIGATION_DECISION_V1",
@@ -1327,8 +1330,9 @@ class McapCaptureConsumer:
         sample_complete = not replay_integrity_reasons
         sampled_tick_stream = self._config.tick_sample_hz != CONTROL_CAPTURE_HZ
         replay_complete = sample_complete and not sampled_tick_stream and self._captured_tick_count > 0
-        raw_evidence_complete = self._config.sensor_debug and not raw_integrity_reasons
-        complete = (sample_complete and (not self._config.sensor_debug or raw_evidence_complete)
+        raw_requested = self._config.sensor_debug and self._config.raw_lidar_requested
+        raw_evidence_complete = raw_requested and not raw_integrity_reasons
+        complete = (sample_complete and (not raw_requested or raw_evidence_complete)
                     and (not self._config.navigation_map_hz or navigation_map_complete))
         if sampled_tick_stream:
             integrity_warnings.append("TICK_STREAM_SAMPLED_NOT_REPLAY_COMPLETE")
@@ -1343,7 +1347,7 @@ class McapCaptureConsumer:
         )
         integrity = {
             "complete": complete,
-            "raw_evidence_requested": self._config.sensor_debug,
+            "raw_evidence_requested": raw_requested,
             "navigation_map_requested": bool(self._config.navigation_map_hz),
             "navigation_map_hz": self._config.navigation_map_hz,
             "navigation_map_complete": navigation_map_complete,
@@ -1450,7 +1454,7 @@ class McapCaptureConsumer:
                 "trigger_monotonic_ns": str(self._trigger_ns or 0),
                 "complete": "true" if complete else "false",
                 "sample_complete": "true" if sample_complete else "false",
-                "raw_evidence_requested": str(self._config.sensor_debug).lower(),
+                "raw_evidence_requested": str(self._config.sensor_debug and self._config.raw_lidar_requested).lower(),
                 "navigation_map_requested": str(bool(self._config.navigation_map_hz)).lower(),
                 "local_costmap_requested": str(bool(self._config.navigation_map_hz)).lower(),
                 "local_costmap_schema": LOCAL_COSTMAP_SCHEMA,

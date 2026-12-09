@@ -84,7 +84,7 @@ class WheelServoController:
             # Command expiry revokes motion, not acquisition. The USB owner
             # owns CLEAR/CONFIRM/ARM; L11 preserves the requested motion so L12
             # checks its real directions even while the drive is stopped.
-            if ((feedback.state == 3 and feedback.fault not in (1, 2))
+            if ((feedback.state == 3 and feedback.fault not in (1, 2, 3, 4, 5))
                     or (feedback.state in (1, 2) and not feedback.config_confirmed)):
                 return ActuatorRequest(wheels.context,0.,0.,motion_revoked=True)
             permit=McuActuatorPermit(feedback.boot_id,feedback.session_id,feedback.arm_epoch,

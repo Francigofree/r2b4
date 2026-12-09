@@ -18,7 +18,6 @@ from typing import Any
 
 from v3.async_capability import TransportSemantics
 from v3.engine import TickResult
-from v3.adapters.process_lidar_port import _unwire_raw
 from v3.execution import CaptureRecord
 from v3.capture_ipc import CaptureCoreExpander
 from v3.capture_behavior import project_behavior_record
@@ -29,7 +28,6 @@ from v3.nav2_diagnostics import NAV2_OBSERVATION_TOPIC, Nav2ObservationSampler
 from v3.mcap_capture import McapCaptureConfig, McapCaptureConsumer
 from v3.observation import ObservationHub
 from v3.public_runtime_evidence import PublicRuntimeEventFollower
-from v3.navigation_map_capture import NAVIGATION_MAP_TOPIC, NAVIGATION_MAP_TRANSPORT_TOPIC
 from v3.local_costmap_capture import LOCAL_COSTMAP_TOPIC, pack_local_costmap
 from v3.runtime_performance import CpuSet, normalize_cpus, apply_process_cpuset, temporary_current_affinity
 from v3.resident_status import (
@@ -42,11 +40,8 @@ from v3.resident_status import (
 _SPAWN_METHOD = "spawn"
 _CAPTURE_LOCAL_CAPACITY = 4096
 _CAPTURE_TRANSPORT_MIN_CAPACITY = 512
-_RAW_LIDAR_CAPACITY = 512
-_RAW_LIDAR_DRAIN_BATCH = 256
 _SIDECAR_READY_TIMEOUT_S = 10.0
-_SIDECAR_FINISH_TIMEOUT_S = 120.0
-_RAW_END_TIMEOUT_S = 2.0
+_SIDECAR_FINISH_TIMEOUT_S = 3.0
 _SIDECAR_IO_TIMEOUT_S = 2.0
 _SIDECAR_TERMINATE_TIMEOUT_S = 2.0
 _STATUS_FINISH_TIMEOUT_S = 10.0
@@ -111,12 +106,10 @@ def _capture_sidecar_main(
     metadata: Mapping[str, object],
     config: McapCaptureConfig,
     data_queue: Any,
-    raw_lidar_queue: Any,
     control_queue: Any,
     result_queue: Any,
     ready_event: Any,
     failed_event: Any,
-    expect_raw_lidar_end: bool,
     project_root: str,
     worker_cpus: int | CpuSet | None,
     strict_affinity: bool,
@@ -153,9 +146,7 @@ def _capture_sidecar_main(
         ready_event.set()
 
         processed = 0
-        raw_end_received = not expect_raw_lidar_end
         finish_request: tuple[str, bool, int, int] | None = None
-        raw_end_deadline: float | None = None
         running = True
         while running:
             metrics = host_telemetry.sample()
@@ -168,43 +159,6 @@ def _capture_sidecar_main(
                 hub.publish(payload, topic=topic)
             for topic, payload in hri_events.drain():
                 hub.publish(payload, topic=topic)
-            # The LiDAR producer sends full scans directly here. The control
-            # interpreter never unpickles/rebuilds/re-pickles raw geometry.
-            for _ in range(_RAW_LIDAR_DRAIN_BATCH if raw_lidar_queue is not None else 0):
-                try:
-                    raw_message = raw_lidar_queue.get_nowait()
-                except queue.Empty:
-                    break
-                if not isinstance(raw_message, tuple) or not raw_message:
-                    raise RuntimeError("invalid LiDAR evidence message")
-                raw_kind = raw_message[0]
-                if raw_kind == "raw":
-                    if len(raw_message) < 2:
-                        raise RuntimeError("raw LiDAR evidence lacks payload")
-                    snapshot = _unwire_raw(raw_message[1])
-                    if snapshot is not None:
-                        hub.publish(snapshot, topic="v3.raw_lidar")
-                elif raw_kind == "navigation_map":
-                    if len(raw_message) != 2 or not config.navigation_map_hz:
-                        raise RuntimeError("unexpected navigation map evidence")
-                    hub.publish(raw_message[1], topic=NAVIGATION_MAP_TOPIC)
-                elif raw_kind == "raw_end":
-                    if len(raw_message) != 4:
-                        raise RuntimeError("invalid raw LiDAR end marker")
-                    raw_end_received = True
-                    hub.publish(
-                        {
-                            "event_type": ("navigation_map_transport_end" if config.navigation_map_hz
-                                           else "raw_lidar_transport_end"),
-                            "last_revision": int(raw_message[1]),
-                            "produced_count": int(raw_message[2]),
-                            "superseded_count": int(raw_message[3]),
-                        },
-                        topic=(NAVIGATION_MAP_TRANSPORT_TOPIC if config.navigation_map_hz
-                               else "v3.raw_lidar_transport"),
-                    )
-                else:
-                    raise RuntimeError(f"unknown LiDAR evidence kind: {raw_kind!r}")
             while True:
                 try:
                     command = control_queue.get_nowait()
@@ -219,7 +173,6 @@ def _capture_sidecar_main(
                     finish_request = (
                         str(command[1]), bool(command[2]), int(command[3]), int(command[4])
                     )
-                    raw_end_deadline = time.monotonic() + _RAW_END_TIMEOUT_S
                 elif kind == "abort":
                     raise RuntimeError("observer sidecar aborted by parent")
                 else:
@@ -228,7 +181,6 @@ def _capture_sidecar_main(
             if (
                 finish_request is not None
                 and processed >= finish_request[2]
-                and (raw_end_received or time.monotonic() >= raw_end_deadline)
             ):
                 if finish_request[3]:
                     hub.publish(
@@ -431,7 +383,6 @@ class ProcessMcapCaptureSession:
         "_configuration",
         "_control_queue",
         "_data_queue",
-        "_raw_lidar_queue",
         "_drop_count",
         "_enqueued_count",
         "_failed_event",
@@ -442,10 +393,10 @@ class ProcessMcapCaptureSession:
         "_ready_event",
         "_result_queue",
         "_started",
+        "_finished",
         "_strict_affinity",
         "_transport_capacity",
         "_worker_cpus",
-        "_expect_raw_lidar_end",
         "_last_localmap_bucket",
         "_navigation_recorder",
     )
@@ -462,7 +413,6 @@ class ProcessMcapCaptureSession:
         project_root: str | Path,
         worker_cpus: int | CpuSet | None = None,
         strict_affinity: bool = False,
-        expect_raw_lidar_end: bool = False,
     ) -> None:
         identifier = str(capture_id or "").strip()
         if not identifier:
@@ -491,19 +441,15 @@ class ProcessMcapCaptureSession:
         self._navigation_recorder = NavigationDecisionRecorder()
         self._transport_capacity = max(_CAPTURE_TRANSPORT_MIN_CAPACITY, capacity * 2)
         self._data_queue = context.Queue(maxsize=self._transport_capacity)
-        self._raw_lidar_queue = (
-            context.Queue(maxsize=_RAW_LIDAR_CAPACITY)
-            if self._config.sensor_debug or self._config.navigation_map_hz else None
-        )
         self._control_queue = context.Queue(maxsize=16)
         self._result_queue = context.Queue(maxsize=4)
+        self._data_queue.cancel_join_thread()
+        self._control_queue.cancel_join_thread()
         self._ready_event = context.Event()
         self._failed_event = context.Event()
         self._project_root = Path(project_root)
         self._worker_cpus = worker_cpus
         self._strict_affinity = strict_affinity
-        self._expect_raw_lidar_end = bool(
-            expect_raw_lidar_end and self._config.sensor_debug or self._config.navigation_map_hz)
         self._process = context.Process(
             target=_capture_sidecar_main,
             args=(
@@ -513,12 +459,10 @@ class ProcessMcapCaptureSession:
                 self._metadata,
                 self._config,
                 self._data_queue,
-                self._raw_lidar_queue,
                 self._control_queue,
                 self._result_queue,
                 self._ready_event,
                 self._failed_event,
-                self._expect_raw_lidar_end,
                 str(self._project_root),
                 self._worker_cpus,
                 self._strict_affinity,
@@ -527,22 +471,14 @@ class ProcessMcapCaptureSession:
             daemon=False,
         )
         self._started = False
+        self._finished = False
         self._enqueued_count = 0
         self._drop_count = 0
 
     @property
-    def raw_lidar_queue(self) -> Any:
-        """Spawn-time producer → sidecar evidence lane; never a control input."""
-        return self._raw_lidar_queue
-
-    @property
-    def raw_lidar_transport_capacity(self) -> int:
-        """Bounded burst reserve; overflow remains explicit integrity failure."""
-        return _RAW_LIDAR_CAPACITY
-
-    @property
     def failed(self) -> bool:
-        return bool(self._failed_event.is_set() or self._drop_count)
+        return bool(self._failed_event.is_set() or self._drop_count
+                    or self._started and not self._finished and not self._process.is_alive())
 
     @property
     def transport_drop_count(self) -> int:
@@ -580,6 +516,9 @@ class ProcessMcapCaptureSession:
     def _enqueue(self, kind: str, payload: object) -> bool:
         if not self._started:
             self.start()
+        if self._failed_event.is_set() or not self._process.is_alive():
+            self._drop_count += 1
+            return False
         try:
             self._data_queue.put_nowait((kind, payload))
         except queue.Full:
@@ -625,6 +564,10 @@ class ProcessMcapCaptureSession:
     def finalize(self, report: object | None, *, error: BaseException | None = None) -> Path | None:
         if not self._started:
             self.start()
+        if self._failed_event.is_set() or not self._process.is_alive():
+            self._terminate()
+            self._raise_early_error()
+            raise RuntimeError("capture sidecar unavailable during finalization")
         timing = getattr(report, "timing", None)
         if timing is not None:
             # The control loop has stopped. Preserve its bounded aggregate;
@@ -646,6 +589,7 @@ class ProcessMcapCaptureSession:
         if message[0] == "error":
             raise RuntimeError(f"capture sidecar failed: {message[1]}:{message[2]}")
         result_path = Path(message[1]) if message[1] is not None else None
+        self._finished = True
         return result_path
 
     def _terminate(self) -> None:

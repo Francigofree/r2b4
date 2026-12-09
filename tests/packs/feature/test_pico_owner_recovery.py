@@ -486,3 +486,53 @@ def test_spawn_restart_exposes_stopped_input_and_discards_retired_clear_epoch(mo
         assert active.feedback.applied_sequence>0
     finally:
         process.close()
+
+
+@pytest.mark.parametrize('fault', (3, 4, 5))
+def test_transient_mcu_fault_keeps_usb_and_requires_fresh_zero_recovery(motor_library, config, fault):
+    pair = MotorPair(motor_library, config)
+    pump, stream = restart_pump(pair)
+    session = pair.session
+    try:
+        pump.submit(final(pair.now, session.latest(pair.now).feedback, arm=False), 0)
+        advance_until(pair, pump, lambda: session.state == 1 and session.pending is None)
+        pump.submit(final(pair.now, session.latest(pair.now).feedback, arm=False), 0)
+        advance_until(pair, pump, lambda: session.state == 2 and pair.lib.r2_control_fixture_applied(0) > 0)
+        old = session.latest(pair.now).feedback
+        if fault == 3:
+            pair.lib.r2_control_fixture_step(0, 0, pair.now//1000+1, False)
+        elif fault == 4:
+            pair.now += 4_000_000
+            pair.lib.r2_control_fixture_step(0, 0, pair.now//1000, True)
+        else:
+            # Renew the finite goal normally, but supply no physical edges.
+            for tick in range(250):
+                if tick % 20 == 0 and session.latest(pair.now) is not None:
+                    pump.submit(final(pair.now, session.latest(pair.now).feedback, arm=False), 0)
+                advance(pair, pump)
+                if session.state == 3:
+                    break
+        advance_until(pair, pump, lambda: session.state == 3 and session.device_fault == fault)
+        assert not session.fault and not stream.closed
+        assert_zero(pair)
+        assert session.latest_measurement(pair.now) is not None
+        operations = len(sent(stream))
+        # Even current permission cannot clear during the stopped cooldown.
+        pump.submit(final(pair.now, session.latest(pair.now).feedback, arm=False), 0)
+        for _ in range(550):
+            advance(pair, pump)
+            assert_zero(pair)
+        assert session.state == 3  # That command expired; recovery never renews it.
+        assert all(f.kind not in (Kind.CLEAR_STOP, Kind.ARM_ZERO, Kind.GOAL) for f in sent(stream)[operations:])
+        pump.submit(final(pair.now, old, arm=False), 0)
+        advance_until(pair, pump, lambda: pump._command is None)
+        assert session.state == 3 and not session.fault
+        pump.submit(final(pair.now, session.latest(pair.now).feedback, arm=False), 0)
+        advance_until(pair, pump, lambda: session.state == 1 and session.pending is None)
+        assert_zero(pair)
+        assert session.epoch > old.arm_epoch
+        pump.submit(final(pair.now, session.latest(pair.now).feedback, arm=False), 0)
+        advance_until(pair, pump, lambda: session.state == 2 and pair.lib.r2_control_fixture_applied(0) > 0)
+        assert not session.fault and not stream.closed
+    finally:
+        pump.owner.close()

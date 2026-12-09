@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
@@ -236,6 +237,16 @@ def run_resident_physical_control(
         raise TypeError("record_observer must be callable or None")
     if decision_observer is not None and not callable(decision_observer):
         raise TypeError("decision_observer must be callable or None")
+    def observe_capture(callback, record):
+        nonlocal record_observer, decision_observer
+        if callback is None:
+            return
+        try:
+            callback(record)
+        except Exception as exc:
+            record_observer = decision_observer = None
+            print(f"capture disabled: {type(exc).__name__}:{exc}", file=sys.stderr, flush=True)
+
     resolved_record_hz = validate_capture_hz(record_observer_hz)
     record_period_ns = 1_000_000_000 // resolved_record_hz
     if type(timing_enabled) is not bool:
@@ -309,18 +320,18 @@ def run_resident_physical_control(
                     last_result, record = runtime.shutdown_execution(context)
                 except TickExecutionError as exc:
                     if record_observer is not None and exc.capture_record is not None:
-                        record_observer(exc.capture_record)
+                        observe_capture(record_observer, exc.capture_record)
                     if decision_observer is not None and exc.capture_record is not None:
-                        decision_observer(exc.capture_record)
+                        observe_capture(decision_observer, exc.capture_record)
                     raise
                 if record_observer is not None:
                     if timing is not None and isinstance(record, ExecutionRecord):
                         timing_window = timing.take_capture_window()
                         if timing_window is not None:
                             record = replace(record, evidence=record.evidence+(timing_window,))
-                    record_observer(record)
+                    observe_capture(record_observer, record)
                 if decision_observer is not None:
-                    decision_observer(record)
+                    observe_capture(decision_observer, record)
                 if tick_observer is not None:
                     tick_observer(last_result)
                 if readiness_observer is not None:
@@ -350,9 +361,9 @@ def run_resident_physical_control(
                 last_result, record = runtime.tick_execution(context)
             except TickExecutionError as exc:
                 if record_observer is not None and exc.capture_record is not None:
-                    record_observer(exc.capture_record)
+                    observe_capture(record_observer, exc.capture_record)
                 if decision_observer is not None and exc.capture_record is not None:
-                    decision_observer(exc.capture_record)
+                    observe_capture(decision_observer, exc.capture_record)
                 raise
             control_completed_ns = time.perf_counter_ns()
             if timing is not None:
@@ -380,7 +391,7 @@ def run_resident_physical_control(
 
             observer_started_ns = time.perf_counter_ns()
             if decision_observer is not None:
-                decision_observer(record)
+                observe_capture(decision_observer, record)
             force_capture_record = bool(
                 last_result.trace.fault_layer is not None
                 or last_result.final_actuation.safety_decision is SafetyDecision.FAULT
@@ -410,19 +421,20 @@ def run_resident_physical_control(
                         >= REPLAY_STATE_CHECKPOINT_INTERVAL_NS
                     )
                 ):
-                    record = replace(
-                        record,
-                        state_checkpoint_after=runtime.checkpoint(),
-                    )
-                    last_checkpoint_ns = context.monotonic_ns
-                    checkpoint_created = True
+                    try:
+                        record = replace(record, state_checkpoint_after=runtime.checkpoint())
+                        last_checkpoint_ns = context.monotonic_ns
+                        checkpoint_created = True
+                    except Exception as exc:
+                        record_observer = decision_observer = None
+                        print(f"capture checkpoint disabled: {type(exc).__name__}:{exc}", file=sys.stderr, flush=True)
                 if timing is not None and checkpoint_created:
                     timing.observe_control_phase(
                         "CAPTURE_CHECKPOINT",
                         time.perf_counter_ns() - checkpoint_started_ns,
                     )
                 capture_started_ns = time.perf_counter_ns()
-                record_observer(record)
+                observe_capture(record_observer, record)
                 if timing is not None:
                     timing.observe_control_phase(
                         "CAPTURE_TAP",

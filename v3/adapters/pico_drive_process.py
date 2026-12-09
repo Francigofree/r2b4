@@ -1,6 +1,6 @@
 """Single Pico USB process: paired cached input and bounded L12 final handoff.
 
-No reconnect or hardware-fault retry. A fresh canonical final motion permit
+A fresh canonical final motion permit
 can progress the owner's zero-only CLEAR/CONFIRM/ARM sequence; CONFIG never
 enables PWM. A retired or expired permit cannot resume motion.
 """
@@ -82,6 +82,8 @@ class PicoFinalPump:
         self._configured_once=False
         self._last_issue=-1
         self._clear_from=None
+        self._recovery_epoch=0
+        self._recover_after_ns=0
 
     def _request_stop(self):
         session=self.owner.session
@@ -122,6 +124,10 @@ class PicoFinalPump:
             self._stop_pending=False
         observation=self.owner.poll()
         now_ns=self.owner.clock()
+        if s.state == 3 and s.device_fault in (3,4,5) and s.epoch != self._recovery_epoch:
+            self._recovery_epoch = s.epoch
+            self._recover_after_ns = now_ns + 500_000_000
+            self._command = None
         if (s.state in (1,2) and now_ns >= s._lease_expires_ns
                 and not (s.pending and s.pending.frame.kind==Kind.STOP)):
             self._command=None
@@ -130,7 +136,7 @@ class PicoFinalPump:
         if not s.hello or s.pending or s.pending_sync or s.pending_hello:
             return observation
         if (not self._configured_once and observation is not None and s.state==3
-                and s.device_fault in (1,2) and (observation.feedback.config_revision,
+                and s.device_fault in (1,2,3,4,5) and (observation.feedback.config_revision,
                 observation.feedback.config_crc32,observation.feedback.config_length)
                 == (self.config.revision,self.config.crc32,len(self.config.data))):
             # A cleanly stopped MCU retains its applied configuration. This
@@ -175,8 +181,14 @@ class PicoFinalPump:
                 raise ProtocolFault('final MCU permission generation changed')
         if s.state in (0,3):
             if s.state==3:
-                if s.device_fault not in (1,2):
-                    raise ProtocolFault('latched MCU fault requires explicit recovery outside this session')
+                if s.device_fault not in (1,2,3,4,5):
+                    self._command = None
+                    return observation
+                if now_ns < self._recover_after_ns:
+                    return observation
+                if (control_observation.feedback.left_output_ppm
+                        or control_observation.feedback.right_output_ppm):
+                    raise ProtocolFault('MCU recovery requires paired zero output')
                 s.clear_request(now_ns)
                 self._clear_from=s.epoch
             elif s.state==0:
@@ -242,20 +254,11 @@ def _pico_process_main(config,identity,blob,encoder_settings,results,commands,
                 if generation==stop_generation.value:
                     pump.submit(command,generation)
             observation=pump.poll(now)
-            if encoder_config is not None and session.state == 3 and session.device_fault == 3:
-                # The MCU has revoked acquisition itself. Preserve that actual
-                # cause and close via STOP, rather than publishing an endless
-                # generic feedback-unavailable state that hides the latch.
-                detail = acquisition_fault_description(session.feedback.acquisition_fault_detail)
-                raise ProtocolFault(f'MCU acquisition fault 3 ({detail}); explicit recovery required')
-            if encoder_config is None and session.state==3 and session.device_fault not in (0,1,2):
-                detail = acquisition_fault_description(session.feedback.acquisition_fault_detail)
-                raise ProtocolFault(f'MCU startup fault {session.device_fault} ({detail}); explicit recovery required')
             if encoder_config is None and session.config_confirmed and observation is not None and observation.post_commit_baseline:
                 encoder_config=PicoEncoderConfig.from_session('WHEEL_ENCODERS',session,
                     maximum_age_ns=config.maximum_feedback_age_ns,**encoder_settings)
             elif (encoder_config is None and observation is not None and session.state==3
-                    and session.device_fault in (1,2) and observation.feedback.measurement_metadata):
+                    and session.device_fault in (1,2,3,4,5) and observation.feedback.measurement_metadata):
                 f,h=observation.feedback,session.hello
                 if (f.config_revision,f.config_crc32,f.config_length)!=(blob.revision,blob.crc32,len(blob.data)):
                     raise ProtocolFault('stopped MCU CONFIG differs; explicit disarmed CONFIG required')

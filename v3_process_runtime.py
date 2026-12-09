@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import signal
+import sys
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -473,16 +474,28 @@ def run_v3_resident_process(
     affinity = affinity_config or RuntimeAffinityConfig(enabled=False)
     if affinity.enabled:
         apply_process_affinity_layout(affinity)
+    report: ResidentRuntimeReport | None = None
+    caught: BaseException | None = None
+    capture_error: Exception | None = None
+
+    def observe_capture(method, *args, **kwargs):
+        nonlocal capture_error
+        if capture_error is not None:
+            return None
+        try:
+            return method(*args, **kwargs)
+        except Exception as exc:
+            capture_error = exc
+            print(f"capture disabled: {type(exc).__name__}:{exc}", file=sys.stderr, flush=True)
+            return None
+
     if capture_session is not None:
         with temporary_current_affinity(
             affinity.capture_cpus if affinity.enabled else None,
             role="capture",
             strict=affinity.strict,
         ):
-            capture_session.start()
-    report: ResidentRuntimeReport | None = None
-    caught: BaseException | None = None
-    capture_error: BaseException | None = None
+            observe_capture(capture_session.start)
 
     def combined_stop() -> bool:
         if (
@@ -490,11 +503,23 @@ def run_v3_resident_process(
             and capture_trigger_requested is not None
             and capture_trigger_requested()
         ):
-            capture_session.trigger("SIGUSR1")
+            observe_capture(capture_session.trigger, "SIGUSR1")
         value = stop_requested()
         if type(value) is not bool:
             raise TypeError("stop_requested must return bool")
-        return value or status_publisher.failed
+        return value
+
+    status_error = None
+
+    def observe_status(method, *args, **kwargs):
+        nonlocal status_error
+        if status_error is not None:
+            return
+        try:
+            method(*args, **kwargs)
+        except Exception as exc:
+            status_error = exc
+            print(f"status observation disabled: {type(exc).__name__}:{exc}", file=sys.stderr, flush=True)
 
     try:
         if isinstance(command_gateway, AsyncResidentCommandGateway):
@@ -504,11 +529,11 @@ def run_v3_resident_process(
             role="status",
             strict=affinity.strict,
         ):
-            status_publisher.start()
+            observe_status(status_publisher.start)
         hardware_kwargs: dict[str, object] = {
             "approval": approval,
             "stop_requested": combined_stop,
-            "readiness_observer": status_publisher.publish_tick,
+            "readiness_observer": lambda *args: observe_status(status_publisher.publish_tick, *args),
         }
         if runtime_edges is not None:
             hardware_kwargs["runtime_edges"] = runtime_edges
@@ -519,18 +544,12 @@ def run_v3_resident_process(
         if capture_session is not None:
             hardware_kwargs["record_observer_hz"] = resolved_capture_hz
         if isinstance(capture_session, (McapCaptureSession, ProcessMcapCaptureSession)):
-            hardware_kwargs["decision_observer"] = capture_session.observe_decision
+            hardware_kwargs["decision_observer"] = lambda record: observe_capture(capture_session.observe_decision, record)
         if isinstance(capture_session, McapCaptureSession):
             hub = capture_session.hub
-            hardware_kwargs["record_observer"] = capture_session.observe
-            if resolved_capture_hz == CONTROL_CAPTURE_HZ and hub.has_subscribers("v3.raw_lidar"):
-                hardware_kwargs["raw_lidar_observer"] = lambda scan: (
-                    hub.publish(scan, topic="v3.raw_lidar") if scan is not None else None
-                )
+            hardware_kwargs["record_observer"] = lambda record: observe_capture(capture_session.observe, record)
         elif capture_session is not None:
-            hardware_kwargs["record_observer"] = capture_session.observe
-            if resolved_capture_hz == CONTROL_CAPTURE_HZ and not isinstance(capture_session, ProcessMcapCaptureSession):
-                hardware_kwargs["raw_lidar_observer"] = capture_session.observe_raw_lidar
+            hardware_kwargs["record_observer"] = lambda record: observe_capture(capture_session.observe, record)
         report = run_hardware(
             counter_gpio_backend,
             open_imu_bus,
@@ -550,19 +569,14 @@ def run_v3_resident_process(
                 caught = caught or exc
         # Capture finalization drains journal collectors before closing its hub.
         try:
-            status_publisher.finish(report=report, error=caught)
+            observe_status(status_publisher.finish, report=report, error=caught)
         finally:
             if capture_session is not None:
                 try:
                     capture_session.finalize(report, error=caught)
                 except BaseException as exc:
-                    capture_error = exc
+                    print(f"capture finalization failed: {type(exc).__name__}:{exc}", file=sys.stderr, flush=True)
 
-    status_error = status_publisher.error
-    if status_error is not None:
-        raise RuntimeError("resident status publication failed") from status_error
-    if capture_error is not None:
-        raise RuntimeError("production V3 capture failed") from capture_error
     if caught is not None:
         raise caught
     assert report is not None
@@ -619,8 +633,6 @@ def process_lidar_factory(
     lidar_config: NativeLidarPortConfig,
     affinity_config: RuntimeAffinityConfig | None = None,
     *,
-    capture_raw_queue: Any | None = None,
-    capture_map_hz: int = 0,
     process_config=None,
 ) -> Callable[[Callable[[int], TimedPoseReference | None]], object]:
     """Close LiDAR config in parent and move serial/driver ownership to child."""
@@ -650,8 +662,6 @@ def process_lidar_factory(
             control_minimum_range_m=sensors.inputs.lidar_source.local_perception_min_range_m,
             control_maximum_range_m=sensors.inputs.lidar_source.local_perception_max_range_m,
             control_maximum_points=sensors.inputs.lidar_source.local_perception_max_points,
-            capture_raw_queue=capture_raw_queue,
-            capture_map_hz=capture_map_hz,
         )
 
     return open_lidar
@@ -796,9 +806,9 @@ def main(argv: list[str] | None = None) -> int:
                     max_session_records=args.capture_max_session_records,
                     max_session_bytes=args.capture_max_session_bytes,
                     mode=args.capture_mode,
-                    require_raw_lidar_transport_end=args.capture_hz == CONTROL_CAPTURE_HZ,
+                    raw_lidar_requested=False,
                     tick_sample_hz=args.capture_hz,
-                    navigation_map_hz=min(5, args.capture_hz) if args.capture_hz != CONTROL_CAPTURE_HZ else 0,
+                    navigation_map_hz=0,
                 ),
                 project_root=PROJECT_ROOT,
                 worker_cpus=(
@@ -807,7 +817,6 @@ def main(argv: list[str] | None = None) -> int:
                 strict_affinity=(
                     affinity_config.strict if affinity_config.enabled else False
                 ),
-                expect_raw_lidar_end=args.capture_hz == CONTROL_CAPTURE_HZ,
             )
             if capture_path is not None
             else None
@@ -828,8 +837,6 @@ def main(argv: list[str] | None = None) -> int:
             resolved.lidar,
             process_config=resolved.edges.lidar_process,
             affinity_config=affinity_config,
-            capture_raw_queue=(capture_session.raw_lidar_queue if capture_session is not None else None),
-            capture_map_hz=min(5, args.capture_hz) if capture_session is not None and args.capture_hz != CONTROL_CAPTURE_HZ else 0,
         )
         open_imu_device = partial(
             ProcessBno055Device,

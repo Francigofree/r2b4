@@ -40,12 +40,10 @@ class ImuProcessConfig:
 class LidarProcessConfig:
     pose_history_capacity: int
     state_queue_capacity: int
-    raw_queue_capacity: int
     state_heartbeat_ns: int
     ready_timeout_s: float
     stop_timeout_s: float
     pose_lock_timeout_s: float
-    raw_end_timeout_s: float
 
     def __post_init__(self) -> None:
         _positive_fields(self)

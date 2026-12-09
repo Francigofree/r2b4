@@ -562,12 +562,10 @@
     "lidar_process": {
       "pose_history_capacity": 64,
       "state_queue_capacity": 2,
-      "raw_queue_capacity": 2,
       "state_heartbeat_ns": 100000000,
       "ready_timeout_s": 12.0,
       "stop_timeout_s": 3.0,
-      "pose_lock_timeout_s": 0.05,
-      "raw_end_timeout_s": 0.5
+      "pose_lock_timeout_s": 0.05
     },
     "planner_process": {
       "result_buffer_capacity": 4,

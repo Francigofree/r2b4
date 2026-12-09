@@ -234,8 +234,7 @@ def test_unbounded_sdk_measurement_reaches_native_source_and_canonical_l12_as_st
 
 
 @pytest.mark.parametrize("backend", ["native", "slam_toolbox"])
-@pytest.mark.parametrize("capture_map_hz", [0, 5])
-def test_process_owner_never_imports_pyserial_or_exports_unbounded_sdk_scan(monkeypatch, backend, capture_map_hz):
+def test_process_owner_never_imports_pyserial_or_exports_unbounded_sdk_scan(monkeypatch, backend):
     import v3.adapters.process_lidar_port as owner
     port, _, scan = _native_owner(backend=backend)
     raw = port.get_raw_scan_snapshot()
@@ -278,8 +277,8 @@ def test_process_owner_never_imports_pyserial_or_exports_unbounded_sdk_scan(monk
     monkeypatch.setattr(owner.time, "monotonic_ns", lambda: NOW)
     output, evidence = queue.Queue(8), queue.Queue(8)
     owner._lidar_owner_process_main(port.config, None, None, None, None,
-        output, evidence, ready, stop, None, None, False, .08, 6., 2,
-        resolved_config().edges.lidar_process, capture_map_hz=capture_map_hz, slam_session_id=11)
+        output, ready, stop, None, None, False, .08, 6., 2,
+        resolved_config().edges.lidar_process, slam_session_id=11)
     state = output.get_nowait()
     assert state[0] == "state" and ready.is_set() and process_port.stopped
     compact = state[1]
@@ -290,13 +289,3 @@ def test_process_owner_never_imports_pyserial_or_exports_unbounded_sdk_scan(monk
     assert state[3]["sdk_ref"] == SDK_REF and state[3]["sdk_adaptation"] == SDK_ADAPTATION
     if backend == "slam_toolbox":
         assert compact[6] == () and compact[7]["rotation_deskew"] == "SCAN_TIME_UNBOUNDED"
-    if capture_map_hz:
-        assert evidence.get_nowait()[0] == "raw_end"  # Never manufacture a timed map observation.
-    else:
-        raw_message = evidence.get_nowait()
-        assert raw_message[0] == "raw"
-        preserved = _unwire_raw(raw_message[1])
-        assert preserved.raw_scan == scan.points
-        assert preserved.summary["driver_metadata"]["supported_modes"][0] == MODES[0]
-        assert evidence.get_nowait()[0] == "raw_end"
-    assert evidence.empty() and output.empty()

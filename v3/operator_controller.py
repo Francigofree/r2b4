@@ -469,11 +469,8 @@ class OperatorController:
             current_hz = self.current_capture_hz() or DEFAULT_CAPTURE_HZ
             if current == requested and current_hz == requested_hz:
                 return pid
-            self._emit(
-                "info",
-                f"runtime: capture {current}@{current_hz}Hz -> "
-                f"{requested}@{requested_hz}Hz requires safe restart",
-            )
+            self._emit("warning", f"capture remains {current}@{current_hz}Hz in the active runtime")
+            return pid
         return self.runtime_start(requested, requested_hz)
 
     @contextmanager
@@ -499,8 +496,7 @@ class OperatorController:
 
             mode = self.current_capture_mode() or DEFAULT_CAPTURE_MODE
             if mode == "alap" and capture:
-                # A previous bounded slot may require a resident restart.
-                # This MUST happen before the relative pose snapshot.
+                # A used diagnostic slot never replaces the device owners.
                 self._ensure_fresh_capture_slot()
                 self._wait_ready()
             else:
@@ -511,10 +507,6 @@ class OperatorController:
             actual_hz = self.current_capture_hz() or DEFAULT_CAPTURE_HZ
             if pid is None:
                 raise OperatorError("runtime disappeared while preparing finite motion")
-            if actual_mode != requested or actual_hz != hz:
-                raise OperatorError(
-                    "runtime capture identity changed while preparing finite motion"
-                )
             self._check_transition_budget()
             yield MotionPreparation(
                 runtime_pid=pid,
@@ -605,7 +597,6 @@ class OperatorController:
                     self._trigger_current_capture("runtime-shutdown")
                 except Exception as exc:
                     self._emit("warning", f"capture trigger failed during shutdown: {exc}")
-            self._wait_triggered_capture_tail()
 
         try:
             os.kill(pid, signal.SIGTERM)
@@ -1285,15 +1276,11 @@ class OperatorController:
                 raise OperatorError("invalid finite-motion preparation token")
             if preparation.capture != bool(capture):
                 raise OperatorError("prepared capture policy does not match motion request")
-            if preparation.capture_mode != requested or preparation.capture_hz != hz:
-                raise OperatorError("prepared capture identity does not match motion request")
             pid = self._runtime_pid()
             mode = self.current_capture_mode() or DEFAULT_CAPTURE_MODE
             current_hz = self.current_capture_hz() or DEFAULT_CAPTURE_HZ
             if pid != preparation.runtime_pid:
                 raise OperatorError("prepared runtime session changed before motion admission")
-            if mode != requested or current_hz != hz:
-                raise OperatorError("prepared runtime capture identity changed before motion admission")
             # Stabilization/STOP already happened inside finite_motion_transaction.
             # Do not restart or preempt again after the target was derived.
             if mode == "alap" and capture:
@@ -1629,9 +1616,7 @@ class OperatorController:
     def _ensure_fresh_capture_slot(self) -> None:
         if self.current_capture_mode() != "alap" or not self._capture_used():
             return
-        self._emit("info", "capture: previous bounded slot used -> re-arm requires runtime restart")
-        self.runtime_start("alap", self.current_capture_hz() or DEFAULT_CAPTURE_HZ)
-        self._wait_ready()
+        self._emit("warning", "capture: bounded slot used; operation continues without a new recording")
 
     def _trigger_current_capture(self, origin: str) -> None:
         pid = self._runtime_pid()
@@ -1685,21 +1670,6 @@ class OperatorController:
         # The reader checks final['integrity']['complete'], including required
         # delivery loss and the message digest. There is no top-level complete.
         return reader.capture_integrity()
-
-    def _wait_triggered_capture_tail(self) -> None:
-        if self.current_capture_mode() != "alap":
-            return
-        path = self.current_capture_path()
-        if path is None or not self.capture_used_file.exists() or path.is_file():
-            return
-        self._emit("info", "capture: waiting for 2 s post-event tail")
-        # The native consumer finalizes only after publishers close and the
-        # required backlog drains. Before SIGTERM, allow the post-event window
-        # and existing delivery margin; verify the final artifact after exit.
-        for _ in range(70):
-            if path.is_file():
-                return
-            self._transition_sleep(0.05)
 
     # ------------------------------------------------------------------
     # Runtime/status internals

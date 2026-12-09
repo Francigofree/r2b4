@@ -121,7 +121,7 @@ def test_capture_status_preserves_failed_final_claim_and_replay_limits(tmp_path)
         def current_capture_path(self): return output
     status = Controller(tmp_path).capture_status()
     assert status["state"] == "FINALIZED_INCOMPLETE"
-    assert status["status"] == "FAULT" and status["complete"] is False
+    assert status["status"] == "FAIL" and status["complete"] is False
     assert "HRI_EVENT_INVALID" in status["integrity_reasons"]
     assert status["replay_core_complete"] is False and status["raw_evidence_complete"] is False
 
@@ -320,3 +320,58 @@ def test_resident_shutdown_drains_direct_collectors_before_closing_hub(tmp_path)
     assert returned is report
     assert [row["payload"] for _, row in captured_hri(tmp_path / "shutdown.mcap")] == [late]
     assert McapReader(tmp_path / "shutdown.mcap").capture_integrity()["integrity"]["complete"] is True
+
+
+@pytest.mark.parametrize('stage', ('start', 'observe', 'observe_decision', 'trigger', 'finalize'))
+def test_capture_exceptions_never_control_runtime_or_its_terminal_result(tmp_path, monkeypatch, stage):
+    from rig import resolved_config
+    from v3.adapters.resident_command import AtomicResidentCommandGateway, ResidentCommandMailboxConfig
+    from v3.contracts import LifecycleState
+    from v3_runtime import ResidentRuntimeReport
+    from v3_process_runtime import AsyncResidentStatusPublisher, ResidentStatusConfig, run_v3_resident_process
+
+    session = McapCaptureSession('broken', tmp_path/'broken.mcap', configuration={}, project_root=tmp_path,
+        config=McapCaptureConfig(mode='append_only', tick_sample_hz=10))
+    original = getattr(McapCaptureSession, stage)
+    def fail(*args, **kwargs):
+        raise OSError('injected diagnostic failure')
+    monkeypatch.setattr(McapCaptureSession, stage, fail)
+    publisher = AsyncResidentStatusPublisher(ResidentStatusConfig(tmp_path/'status.json'))
+    report = ResidentRuntimeReport(0, 'OFFLINE_COMPLETE', 2, 2, 0, LifecycleState.SHUTDOWN,
+        None, None, None, False)
+    def offline_runtime(*args, **kwargs):
+        for _ in range(2):
+            kwargs['record_observer'](record())
+            kwargs['decision_observer'](record())
+            assert kwargs['stop_requested']() is False
+        return report
+    try:
+        returned = run_v3_resident_process(object(), lambda _: None, lambda _: None, object(),
+            AtomicResidentCommandGateway(ResidentCommandMailboxConfig(tmp_path/'command.json')),
+            resolved_config().runtime, publisher, approval='OFFLINE_EVIDENCE', stop_requested=lambda: False,
+            capture_session=session, capture_trigger_requested=lambda: True, capture_hz=10,
+            run_hardware=offline_runtime)
+        assert returned is report
+    finally:
+        # Clean the intentionally failing finalizer without leaving its writer alive.
+        if stage == 'finalize':
+            original(session, report)
+
+
+def test_capture_child_death_loses_evidence_without_stalling_publication(tmp_path):
+    from v3.process_sidecars import ProcessMcapCaptureSession
+    import time
+    session = ProcessMcapCaptureSession('dead', tmp_path/'dead.mcap', configuration={}, project_root=tmp_path,
+        config=McapCaptureConfig(mode='append_only', raw_lidar_requested=False))
+    session.start()
+    session._process.kill()
+    session._process.join(2.)
+    closed = record()
+    started = time.monotonic()
+    for _ in range(20):
+        session.observe(closed)
+    assert time.monotonic()-started < .2
+    assert session.failed and session.transport_drop_count == 20
+    with pytest.raises(RuntimeError, match='unavailable'):
+        session.finalize(SimpleNamespace(status=0))
+    assert not (tmp_path/'dead.mcap').exists()

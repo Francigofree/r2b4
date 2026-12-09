@@ -176,9 +176,9 @@ def test_production_process_publishes_safety_before_bracket_then_completes_or_ex
     monkeypatch.setattr(owner.time, "monotonic_ns", lambda: (
         MID+maximum_age_ns+1 if port.lookup_advanced else END+10_000_000
         if port.calls == 1 else END+60_000_000 if port.calls == 2 else final_ns))
-    owner._lidar_owner_process_main(config, None, None, None, None, output, evidence,
+    owner._lidar_owner_process_main(config, None, None, None, None, output,
         threading.Event(), stop, None, None, False, .08, 6., 96,
-        resolved.edges.lidar_process, capture_map_hz=5, slam_session_id=11)
+        resolved.edges.lidar_process, slam_session_id=11)
     initial, ready = output.get_nowait(), output.get_nowait()
     # A superseding physical scan can publish safety before geometry. Consume
     # the final latest state rather than assuming one publication per scan.
@@ -196,7 +196,6 @@ def test_production_process_publishes_safety_before_bracket_then_completes_or_ex
         assert ready[1][6] == ()
         assert ready[3]["rotation_deskew"] == "HEADING_BRACKET_TIMEOUT"
         assert exported == []
-        assert evidence.get_nowait()[0] == "raw_end"
         return
     assert ready[1][7]["local_geometry_pending"] is False
     assert _wall_error(_unwire_raw(ready[1]).raw_scan) < 1e-12
@@ -205,10 +204,6 @@ def test_production_process_publishes_safety_before_bracket_then_completes_or_ex
     assert ready[3]["rotation_deskew_time_basis"] == "HOST_PACKET_RECEIPT"
     assert len(exported) == expected_scans
     assert _wall_error(exported[0].raw_scan) < 1e-12
-    observation = evidence.get_nowait()
-    assert observation[0] == "navigation_map"
-    assert observation[1]["rotation_deskew"] == "APPLIED"
-    assert observation[1]["measurement_monotonic_ns"] == MID
     if outcome == "superseded":
         assert ready[1][0] == replacement.raw_scan_id
         assert [scan.raw_scan_id for scan in exported] == [raw.raw_scan_id, replacement.raw_scan_id]
@@ -240,7 +235,7 @@ def test_production_process_publishes_safety_before_bracket_then_completes_or_ex
     collector._resume_after_ns = 0
     collector._last_state_ns = __import__("time").monotonic_ns()
     collector._raw_snapshot = collector._matcher_result = collector._relative_result = None
-    collector._status, collector._raw_queue = {}, None
+    collector._status = {}
     collector._slam_sender = SimpleNamespace(sent_packets=0, dropped_packets=0)
     backend = NativeLatestLidarBackend(collector, LatestLidarBackendConfig(
         250_000_000, global_backend="slam_toolbox", matcher_contract_id=SLAM_CONTRACT_ID,

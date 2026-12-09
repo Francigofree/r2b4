@@ -255,7 +255,7 @@ class AcquisitionLossFactory(MemoryMotorFactory):
         return AcquisitionLossTransport(self.library, self.blob, self.identity)
 
 
-def test_spawn_reports_actual_acquisition_latch_instead_of_generic_missing_feedback(motor_library):
+def test_spawn_keeps_usb_owner_alive_during_unhealthy_acquisition(motor_library):
     import time
     from v3.adapters.pico_drive_process import PicoDriveProcess
     resolved = ConfigResolver.from_documents(*pico_documents())
@@ -270,8 +270,12 @@ def test_spawn_reports_actual_acquisition_latch_instead_of_generic_missing_feedb
             if process.failed:
                 break
             time.sleep(.005)
-        assert process.failed
-        assert 'MCU acquisition fault 3' in process.failure_reason
+        assert not process.failed
+        assert process.failure_reason is None
+        assert process._process.is_alive()
+        sample = process.latest_observation(time.monotonic_ns())
+        assert sample.feedback.state == 3 and sample.feedback.fault == 3
+        assert sample.feedback.left_output_ppm == sample.feedback.right_output_ppm == 0
     finally:
         process.close()
 

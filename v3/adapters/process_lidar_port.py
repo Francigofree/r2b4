@@ -3,7 +3,7 @@
 The child owns pyserial, the RPLIDAR driver, scan pump and matcher.  Two bounded
 transport lanes are exposed:
 - compact control state: safety/localization plus <= configured local points;
-- full raw scan: revision-only evidence lane for passive capture.
+Capture observes completed measurements and ROS diagnostics independently.
 The control reader never needs to receive/rebuild the full physical scan.
 """
 from __future__ import annotations
@@ -25,7 +25,6 @@ from v3.config_types import LidarProcessConfig
 from v3.contracts import QualityState, RobotEstimate
 from v3.async_capability import SensorUnavailable, TransportSemantics, latest_state_snapshot
 from v3.runtime_performance import CpuSet, normalize_cpus, apply_process_cpuset, temporary_current_affinity
-from v3.navigation_map_capture import navigation_map_observation
 
 from .latest_lidar import MATCHER_CONFIDENCE_MODEL, MATCHER_CONTRACT_ID, MATCHER_TRANSPORT
 from .live_lidar import LidarRelativeMotionReading
@@ -477,46 +476,6 @@ def _put_latest(target: Any, payload: object) -> None:
         pass
 
 
-def _put_raw_evidence(target: Any, payload: object, superseded_count: int) -> int:
-    try:
-        target.put_nowait(payload)
-        return superseded_count
-    except queue.Full:
-        pass
-    try:
-        target.get_nowait()
-    except queue.Empty:
-        pass
-    else:
-        superseded_count += 1
-    try:
-        target.put_nowait(payload)
-    except queue.Full:
-        superseded_count += 1
-    return superseded_count
-
-
-def _put_raw_end(target: Any, *, last_revision: int, produced_count: int,
-                 superseded_count: int, timeout_s: float) -> None:
-    marker = ("raw_end", int(last_revision), int(produced_count), int(superseded_count))
-    try:
-        target.put(marker, timeout=timeout_s)
-        return
-    except queue.Full:
-        pass
-    try:
-        target.get_nowait()
-    except queue.Empty:
-        pass
-    else:
-        superseded_count += 1
-    marker = ("raw_end", int(last_revision), int(produced_count), int(superseded_count))
-    try:
-        target.put(marker, timeout=timeout_s)
-    except queue.Full:
-        return
-
-
 def _lidar_owner_process_main(
     config: NativeLidarPortConfig,
     pose_lock: Any,
@@ -524,7 +483,6 @@ def _lidar_owner_process_main(
     pose_times: Any,
     pose_values: Any,
     state_queue: Any,
-    raw_queue: Any,
     ready_event: Any,
     stop_event: Any,
     worker_cpus: int | CpuSet | None,
@@ -534,17 +492,13 @@ def _lidar_owner_process_main(
     control_maximum_range_m: float,
     control_maximum_points: int,
     process_config: LidarProcessConfig,
-    capture_map_hz: int = 0,
     slam_socket_path: str | None = None,
     slam_session_id: int = 0,
     slam_odometry_state: Any | None = None,
     source_sequence_base: int = 0,
 ) -> None:
     port = None
-    raw_produced_count = 0
-    raw_superseded_count = 0
     last_raw_revision = 0
-    last_map_measurement_ns = None
     slam_enabled = config.global_backend == "slam_toolbox"
     slam_sender = SlamToolboxSender(
         slam_socket_path, reply_session_id=slam_session_id if slam_enabled else None)
@@ -559,7 +513,6 @@ def _lidar_owner_process_main(
     deskew_model = "UNAVAILABLE"
 
     pending_geometry = None
-    pipeline_timing = {}
     geometry_maximum_age_ns = min(config.maximum_input_age_ns, config.maximum_result_age_ns)
 
     def derived_scan(raw):
@@ -683,42 +636,6 @@ def _lidar_owner_process_main(
             )
         return status
 
-    def publish_evidence(raw, compact):
-        nonlocal raw_produced_count, raw_superseded_count, last_map_measurement_ns
-        if raw_queue is None or raw is None:
-            return
-        if capture_map_hz:
-            if raw.summary.get('measurement_timing_valid',True) is False:
-                return
-            if compact is None or compact[7].get("local_geometry_pending", False):
-                return
-            measured = raw.measurement_monotonic_ns
-            period = 1_000_000_000 // capture_map_hz
-            if (last_map_measurement_ns is not None
-                    and (measured <= last_map_measurement_ns
-                         or measured // period == last_map_measurement_ns // period)):
-                return
-            last_map_measurement_ns = measured
-            observation = navigation_map_observation(
-                raw, compact[6], minimum_range_m=control_minimum_range_m,
-                maximum_range_m=control_maximum_range_m,
-                x_offset_m=config.matcher.lidar_x_offset_m,
-                y_offset_m=config.matcher.lidar_y_offset_m)
-            observation["rotation_deskew"] = compact[7].get("rotation_deskew", "NOT_REQUESTED")
-            observation["point_timing_basis"] = compact[7].get("deskew_time_basis", "UNAVAILABLE")
-            observation["deskew_model"] = compact[7].get("deskew_model", "UNAVAILABLE")
-            observation["deskew_odom_generation"] = compact[7].get("deskew_odom_generation")
-            payload = ("navigation_map", observation)
-        else:
-            wire = _wire_raw(raw)
-            # Passive SDK evidence only; _wire_control_raw excludes this
-            # metadata. Stage clocks never change physical sample times.
-            if ("driver_metadata" in wire[7]
-                    and pipeline_timing.get("raw_scan_id")==raw.raw_scan_id):
-                wire[7]["driver_metadata"]["pipeline_timing"] = dict(pipeline_timing)
-            payload = ("raw", wire)
-        raw_produced_count += 1
-        raw_superseded_count = _put_raw_evidence(raw_queue, payload, raw_superseded_count)
     try:
         if worker_cpus is not None:
             apply_process_cpuset(worker_cpus, role="lidar-owner-process", strict=strict_affinity)
@@ -755,7 +672,6 @@ def _lidar_owner_process_main(
                 _wire_relative(initial_relative),
             ),
         )
-        publish_evidence(initial_raw, control_raw)
         publish_slam_scan(initial_geometry, time.monotonic_ns())
         ready_event.set()
         last_raw_revision = int(getattr(initial_raw, "raw_scan_id", 0) or 0)
@@ -775,9 +691,6 @@ def _lidar_owner_process_main(
             raw_changed = raw_revision != last_raw_revision
             geometry_changed = False
             if raw_changed and raw is not None:
-                pipeline_timing = {"raw_scan_id": raw.raw_scan_id,
-                    "scan_end_ns": raw.scan_end_monotonic_ns,
-                    "owner_observed_ns": now_ns}
                 if slam_enabled:
                     # Safety always precedes either pending or new deskew work.
                     from dataclasses import replace
@@ -789,7 +702,6 @@ def _lidar_owner_process_main(
                         maximum_points=control_maximum_points)
                     _put_latest(state_queue, ("state", immediate,
                         _wire_matcher(matcher), runtime_status(), _wire_relative(relative)))
-                    pipeline_timing["safety_submitted_ns"] = time.monotonic_ns()
             if pending_geometry is not None:
                 # External odometry can arrive after the next physical scan.
                 # Finish the bounded pending scan before considering its
@@ -801,8 +713,6 @@ def _lidar_owner_process_main(
                         maximum_range_m=control_maximum_range_m,
                         maximum_points=control_maximum_points)
                     publish_slam_scan(geometry, now_ns)
-                    if capture_map_hz:
-                        publish_evidence(pending_geometry, pending_control)
                     # Completion must never replace a newer safety snapshot.
                     if not raw_changed and pending_geometry.raw_scan_id == last_raw_revision:
                         control_raw = pending_control
@@ -810,7 +720,6 @@ def _lidar_owner_process_main(
                     pending_geometry = None
             if raw_changed and raw is not None:
                 geometry, geometry_pending = derived_scan(raw)
-                pipeline_timing["geometry_completed_ns"] = time.monotonic_ns()
                 if geometry_pending and pending_geometry is None:
                     pending_geometry = raw
                 publish_slam_scan(geometry, now_ns)
@@ -820,7 +729,6 @@ def _lidar_owner_process_main(
                     maximum_range_m=control_maximum_range_m,
                     maximum_points=control_maximum_points,
                 )
-                publish_evidence(raw, control_raw)
             receive_slam_pose(now_ns)
             if slam_enabled:
                 matcher = slam_result
@@ -852,36 +760,22 @@ def _lidar_owner_process_main(
         ready_event.set()
     finally:
         slam_sender.close()
-        # The publication loop is closed. Seal this evidence lane before
-        # driver/matcher cleanup can exhaust the parent's bounded stop budget.
-        # No raw scan is published after this marker, even while the driver
-        # finishes acquiring internally.
-        try:
-            if raw_queue is not None:
-                _put_raw_end(
-                    raw_queue,
-                    last_revision=last_raw_revision,
-                    produced_count=raw_produced_count,
-                    timeout_s=process_config.raw_end_timeout_s,
-                    superseded_count=raw_superseded_count,
-                )
-        finally:
-            if port is not None:
-                try:
-                    port.stop()
-                except BaseException as exc:
-                    _put_latest(state_queue, ("error", type(exc).__name__, str(exc)[:256]))
+        if port is not None:
+            try:
+                port.stop()
+            except BaseException as exc:
+                _put_latest(state_queue, ("error", type(exc).__name__, str(exc)[:256]))
 
 
 class ProcessLidarPort:
-    """Latest compact-control proxy plus revision-only full-raw capture lane."""
+    """Latest compact-control proxy; capture has no device-owner connection."""
 
     transport_semantics = TransportSemantics.LATEST_STATE
 
     __slots__ = (
         "_config", "_fatal_error", "_matcher_result", "_relative_result", "_pose_history", "_process",
         "_raw_snapshot",
-        "_ready_event", "_state_queue", "_raw_queue", "_status", "_stop_event",
+        "_ready_event", "_state_queue", "_status", "_stop_event",
         "_stopped", "_collector", "_collector_stop", "_pending_poses",
         "_process_config",
         "_slam_sender", "_slam_session_id", "_slam_source_pid", "_slam_active",
@@ -902,9 +796,7 @@ class ProcessLidarPort:
         control_minimum_range_m: float = 0.08,
         control_maximum_range_m: float = 2.5,
         control_maximum_points: int = 96,
-        capture_raw_queue: Any | None = None,
-        capture_map_hz: int = 0,
-        process_config: LidarProcessConfig,
+            process_config: LidarProcessConfig,
         slam_socket_path: str | Path | None = None,
     ) -> None:
         if not isinstance(config, NativeLidarPortConfig):
@@ -917,8 +809,6 @@ class ProcessLidarPort:
             matcher_cpus = normalize_cpus(matcher_cpus)
         if type(strict_affinity) is not bool:
             raise TypeError("strict_affinity must be bool")
-        if type(capture_map_hz) is not int or not 0 <= capture_map_hz <= 5:
-            raise ValueError("capture_map_hz must be an integer from 0 to 5")
         for value, name in ((control_minimum_range_m, "control_minimum_range_m"), (control_maximum_range_m, "control_maximum_range_m")):
             if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
                 raise ValueError(f"{name} must be finite")
@@ -936,9 +826,6 @@ class ProcessLidarPort:
         self._config = config
         self._process_config = process_config
         self._state_queue = _LidarStateMailbox(context)
-        # No fallback raw mailbox: without an explicit sidecar consumer there
-        # is no raw encoding, queue feeder, drain or capture work at all.
-        self._raw_queue = capture_raw_queue
         self._ready_event = _LidarSignal(context)
         self._stop_event = _LidarSignal(context)
         # One shared lifetime identity ties child scans to parent local odometry.
@@ -954,10 +841,10 @@ class ProcessLidarPort:
         self._pending_slam_odometry: deque[tuple] = deque(maxlen=1)
         self._launch_args = (
                 config, pose_lock, pose_sequence, pose_times, pose_values,
-                self._state_queue, self._raw_queue, self._ready_event, self._stop_event,
+                self._state_queue, self._ready_event, self._stop_event,
                 worker_cpus, matcher_cpus, strict_affinity,
                 float(control_minimum_range_m), float(control_maximum_range_m), int(control_maximum_points),
-                process_config, capture_map_hz,
+                process_config,
                 None if slam_socket_path is None else os.fspath(slam_socket_path),
                 self._slam_session_id,
                 self._slam_odometry_state,
@@ -1058,11 +945,6 @@ class ProcessLidarPort:
         ))
 
     def _recover_owner(self) -> None:
-        # A raw Queue can contain a partial frame after an abrupt writer death.
-        # Do not reuse that evidence lane or claim loss-free recovery.
-        if self._raw_queue is not None:
-            self._terminal_error = "LIDAR_RECOVERY_REQUIRES_NEW_CAPTURE_SESSION"
-            return
         if not self._slam_enabled:
             self._terminal_error = "LIDAR_LOCAL_MAP_RECOVERY_REQUIRES_REINITIALIZATION"
             return
@@ -1098,7 +980,7 @@ class ProcessLidarPort:
             self._ready_event, self._stop_event = _LidarSignal(context), _LidarSignal(context)
             args = list(self._launch_args)
             args[1:5] = [pose_lock, pose_sequence, pose_times, pose_values]
-            args[5], args[7], args[8] = self._state_queue, self._ready_event, self._stop_event
+            args[5], args[6], args[7] = self._state_queue, self._ready_event, self._stop_event
             # Producer identity is assigned before acquisition. New scans and
             # results never collide with a previous owner's source sequence.
             args.append(self._restarts << 48)
@@ -1106,7 +988,7 @@ class ProcessLidarPort:
                                            name="v3-lidar-owner-process", daemon=False)
             self._fatal_error = ""
             self._last_state_ns = time.monotonic_ns()
-            with temporary_current_affinity(args[9], role="lidar-restart", strict=args[11]):
+            with temporary_current_affinity(args[8], role="lidar-restart", strict=args[10]):
                 self._process.start()
             deadline = time.monotonic() + max(self._process_config.ready_timeout_s, self._config.process_ready_timeout_s)
             while not self._collector_stop.wait(.005):
@@ -1260,7 +1142,7 @@ class ProcessLidarPort:
         return self._raw_snapshot
 
     def get_capture_raw_scan_snapshot(self) -> NativeRawLidarSnapshot | None:
-        """Raw evidence goes directly to its requested sidecar, never control."""
+        """The control proxy has no full raw evidence channel."""
         return None
 
     def get_matcher_result(self) -> NativeMatcherResult | None:
@@ -1315,7 +1197,6 @@ class ProcessLidarPort:
         status["slam_odometry_dropped"] = self._slam_sender.dropped_packets
         alive = self._process.is_alive() and not self._stopped
         status["owner_process_alive"] = alive
-        status["capture_raw_enabled"] = self._raw_queue is not None
         status["recovery_attempts"] = self._attempts
         status["owner_restarts"] = self._restarts
         status["recovery_state"] = ("FAILED" if self._terminal_error else
@@ -1376,8 +1257,6 @@ def open_process_lidar_port(
     control_minimum_range_m: float = 0.08,
     control_maximum_range_m: float = 2.5,
     control_maximum_points: int = 96,
-    capture_raw_queue: Any | None = None,
-    capture_map_hz: int = 0,
     process_config: LidarProcessConfig,
     slam_socket_path: str | Path | None = None,
 ) -> ProcessLidarPort:
@@ -1390,8 +1269,6 @@ def open_process_lidar_port(
         control_minimum_range_m=control_minimum_range_m,
         control_maximum_range_m=control_maximum_range_m,
         control_maximum_points=control_maximum_points,
-        capture_raw_queue=capture_raw_queue,
-        capture_map_hz=capture_map_hz,
         process_config=process_config,
         slam_socket_path=slam_socket_path,
     )
