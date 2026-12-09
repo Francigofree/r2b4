@@ -9,7 +9,8 @@ bizonyíték: [Pico első fázis](analysis/20261207_decentralization_pico.md),
 [mozgáscél/drive-state/acquisition szétválasztás és új élő próbák](analysis/20261209_nav_drive_acquisition.md),
 [5 V-os encoder és új Room Cruise próba](analysis/20261209_encoder_5v_room_cruise.md),
 [NXP-szűrés utáni cruise és recovery-javítás](analysis/20261209_nxp_room_cruise.md),
-[ROS2/SLAM posterior-határ és új live elfogadás](analysis/20261209_slam_posterior_boundary.md).
+[ROS2/SLAM posterior-határ és új live elfogadás](analysis/20261209_slam_posterior_boundary.md),
+[capture-független recovery és stabilizáció](analysis/20261209_capture_recovery_stabilization.md).
 
 ## A két contract felülvizsgálata
 
@@ -111,7 +112,7 @@ alacsony sebességen nem kvalifikált scalarja helyett. Pózt csak a ROS EKF
 integrál. A countkvantálás varianciája megmarad. L3 a frame-et, generációt,
 forrásidőket és pozitív definit kovarianciát ellenőrzi. Az eredeti
 kerék/IMU-idő korlátozza a frissességet; ROS-predikció nem ad új szenzoréletet.
-Nincs automatikus fallback vagy processz-restart. Az eredeti állapotidő jut a
+Nincs automatikus becslő-fallback; az önálló szenzorownerek lokális recoveryje nem vált becslőalgoritmust. Az eredeti állapotidő jut a
 scan-pose historyba is. Replay rögzített külső snapshotból fut, ROS nélkül;
 a ROS algoritmus újrafuttatása külön shadow-bizonyíték.
 
@@ -124,75 +125,35 @@ a standard ROS margóhatárból nem állítható helyre. Session/generation-vál
 duplicate vagy stale adat nem frissít anchort. Részletek és a történeti
 garanciák összevetése a fenti posterior-határ jelentésben.
 
-## Következő fejlesztési sorrend és kilépési feltételek
+## Egyszerűsítési és stabilizációs sorrend
 
-1. **Pico szoftveres integráció lezárva, terheléses elfogadás nyitott.**
-   Egy USB owner, MCU kerék-FF/PI, L12-permit, helyi lease és STOP marad.
-   A padlós próbán előjött final-mailbox ütközés két bounded slottal javult;
-   a paused consumer nem blokkolhatja a producert. Acquisition fault esetén
-   a host a konkrét faultot őrzi meg; shutdown nem vár egészséges IDLE-ra.
-   Váratlan hiba után nincs automatikus élő újraindítás vagy faulttörlés.
-2. **ROS lokalizáció aktív.** Shadow, negatív boundary-tesztek, motormentes
-   readiness és előre/hátra padlós mozgás lefutott. A halmozódó XY-variancia
-   nem válik az aktuális lokális mozgásminőség második kapujává; map/globális
-   bizonytalanságként megmarad. Hosszabb pályák, drift, fordulás és azonos
-   feltételű teljes CPU/RSS A–B továbbra is hiányzik.
-3. **Felügyelt padlós teszt és hangolás folyamatban.** A felhasználó ehhez
-   kifejezett mozgásengedélyt adott. Az NXP-szűrés utáni korábbi 12 s sikerült;
-   a két korábbi 20 s-os covariance-HOLD regresszió forráselemzése elkészült.
-   A ROS2/SLAM posterior közvetlen átvételével az új **20 s COMPLETED**.
-   Az első 60 s-os folytatás scan-feedback quality-kört tárt fel; a validált
-   ROS-forrás érvényességének továbbadása után az ismételt **60 s COMPLETED**.
-   Mindegyik mostani futás 0,18 m/s / 0,55 rad/s korláttal ment.
-   A **120 s nem teljesült**: a felhasználó szerint szőnyegre felugráskor
-   megállt; a Pico `R2_MISSING_EDGE` faultot jelzett. A jobb count az utolsó
-   mintákban állt, aktív hajtás mellett. A 150 ms-os védelem változatlan.
-   Nincs automatikus faulttörlés vagy élő újraindítás; a következő fizikai
-   kapu a szőnyegszéli terhelés/elakadás kontrollált vizsgálata.
-   Rövid/lassú egyenesből a tracking bolygókerék miatt nem állítunk chassis
-   iránytartási vagy kalibrációs eredményt. Akadály-STOP és kifutás külön kapu.
-4. **További refaktor konkrét hibára.** Elsősorban a feltárt adat-/lifecycle-
-   hibák szűk runtime-edge javítása; stabil L5–L11 kód általános átrendezése
-   nem indokolt mérési bizonyíték nélkül. Capability/demand függetlenítés
-   következő külön slice: erőforrás-visszaadás és V3 nélküli működés méréssel.
-   A 120 s-os hibából feltárt public-preemption/shutdown IDLE-várás javult;
-   a runtime és ROS ownerek elengedése, valamint a public-world olvasás
-   leállított V3 mellett ellenőrzött. Ez nem vision/perception elfogadás.
+Cél: a meglévő robotikai képességeket megtartó, egyszerűbb és üzembiztosabb
+hibrid ROS 2 rendszer. A robot működése elsőbbséget élvez a rögzítéssel szemben.
+Ez a meglévő decentralizáció következő, hibavezérelt része; nem külön projekt.
 
-## Jelenlegi bizonyíték és fennmaradó probléma
+| Szakasz | Konkrét változás / kilépés |
+| --- | --- |
+| 1. Capture egyszerűsítése | Nincs LiDAR-owner → raw capture queue/end-marker vagy capture miatti restarttiltás. Lezárt tick/measurement és meglévő ROS/Nav2/SLAM observation a forrás. Capture/status hiba nem runtime STOP-input; használt ring nem indítja újra az ownereket. |
+| 2. Fault-tolerance | Pico acquisition/timing/missing-edge revokáció nem zárja be az USB-ownert. Friss, ép paired mérés és nulla output, fél másodperces cooldown, új L12-engedély → CLEAR/CONFIRM/ARM; új epochú final → GOAL. LiDAR-restart új transportot/szekvenciát kap. IMU/encoder acquisition független a recordertől. |
+| 3. ROS 2 stabilizálása | Meglévő EKF/SLAM/Nav2 ownerek megtartása; eredeti mérésidő, scan-késés, quality/HOLD és recovery együttes mérése. Küszöböt csak konkrét mérési okból módosítunk. |
+| 4. Decentralizáció | A fenti szűk adapter/lifecycle változtatásokkal csökken a V3- és megfigyelési függőség. Csak ténylegesen kiváltott adatút törlendő; nincs általános L5–L11 átrendezés vagy új broker/framework. |
+| 5. Élő validáció | 30, 60, majd **240 s** Room Cruise, capture-rel. A végső kapu stabil, megfelelő mozgásminőségű autonóm 240 s, indokolatlan leállás és kézi beavatkozás nélkül. |
 
-- `./r test`: **24 PASS**, `./r test release`: **34 PASS**;
-  ROS/SLAM/scan-feedback **39 PASS**, végső posterior-pack **14 PASS**,
-  public-interface/shutdown **38 PASS**.
-- A mostani négy mozgásos FULL 50 Hz MCAP **14 183 tickje MATCH**;
-  mind a négy `verify-result` PASS. A sikertelen első 60 s hat független
-  checkpoint-ablak; a többi folyamatos natív replay. A korábbi NXP-futások
-  evidence-e a hivatkozott előző jelentésben marad.
-- A sikeres 20/60 s próbák mindkét keréken 17,05 / kb. 39,06 s tényleges
-  outputot adtak, 0,400 / 1,144 m lokális becsült úttal. Mindkettő végén
-  95 friss MCU-minta nulla outputot és állandó countokat mutat.
-- A 120 s-ra kért próba 42,22 s tényleges output és 3,973 m lokális becsült
-  út után MCU-faulttal zárult. A faultig a négy kritikus forrás OK, global
-  végig GOOD; két tick heading DEGRADED után helyreállás. A shutdown STOP
-  visszaigazolt, de nincs új, fault utáni 2 s-os MCU-nyugalmi mintaablak.
+A korábbi 120 s-os szőnyegszéli `R2_MISSING_EDGE` hiba eredeti evidence-e
+megmarad a posterior-jelentésben. Az új slice ezt a lokális motorrevokációt
+nem kezeli USB/protokollhalálként. Ez nem igazolja önmagában az encoderjel
+helyességét vagy a fizikai elakadás megszűnését. Érvénytelen/stale mérés,
+identity/config sérülés és overspeed nem válik egészséges mérési evidence-szé.
 
-A friss SLAM-fix ellenére tartós globális HOLD regressziója a 20 s-os próbán
-megszűnt. Küszöbemelés vagy kovariancia-nullázás nem történt: a host ismételt
-globális fúzióját a natív SLAM-posterior átvétele váltotta. Az egzakt jelen
-idejű joint map-kovariancia továbbra sem áll rendelkezésre; nem nevezhető
-annak a scan-időpontbeli posterior. A teljes fizikai stabilitás, drift,
-akadály-STOP/kifutás, maximális encoder-terhelés és CPU/RSS A–B nyitott.
-A 60 s-os folytatásban a scan-feldolgozásnak visszaadott L3 motion-quality
-helyett az elfogadott ROS-odom source-validityja lett a geometry authority.
-Így a HOLD nem tiltja le saját helyreállító mérését. A sikeres ismétlésben
-3 tick heading-romlás után helyreállt a navigáció; 423 ticknyi NAV2_STALE
-miatti restrictive STOP még timing-feladat. A STOP utáni 95 friss MCU-minta
-nulla outputot és állandó countokat mutatott.
-Az első stale példákban a Nav2 által látott scan már 420–455 ms idős volt,
-friss guidance-publikáció mellett; source-élettartamot nem hosszabbítottunk.
+## Aktuális validáció és fennmaradó kapu
 
-Jelenleg runtime **STOPPED**, a Pico fault nem lett törölve. A konkrét
-következő akadály a szőnyegszéli kerékterhelés/elakadás; külön timing-feladat
-a Nav2 scan-age miatti restrictive STOP. Részletes források, hash-ek és
-mérési scope a posterior-határ jelentésben. A következő szoftveres slice
-a meglévő producer→fogyasztó út késésének és demand-életciklusának mérése.
+A részletes source-, teszt- és live evidence a stabilizációs jelentésben van.
+A szoftveres gate/release és a célzott C motor-modell, capture-hibaizoláció,
+LiDAR/IMU-recovery tesztek külön bizonyítékok. A 30/60/240 s-os élő sorozat
+eredménye és capture-scope-ja ott szerepel; mintavett behavior capture-ből
+nem állítunk minden tickre exact replayt.
+
+Nem cél minden elméleti hiba előzetes megoldása vagy ipari üzembiztonság.
+A hosszú távú drift, egzakt jelen idejű joint map-kovariancia, független
+chassis-ground-truth, maximális encoder-terhelés, fizikai akadály-STOP/kifutás
+és összehasonlítható teljes CPU/RSS A–B továbbra is külön mérési kérdés.

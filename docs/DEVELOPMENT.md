@@ -91,8 +91,7 @@ A workflow fájl elkészítése nem bizonyítja, hogy a távoli CI vagy egy megf
 self-hosted runner már be van kötve.
 
 Technikai runtime approval nem felhasználói mozgásengedély. Ha a kérdés
-motor-output nélkül megválaszolható, az az első út. Váratlan safety/health/fault/
-process-death/timing után nincs automatikus új próba; motor/GPIO kerülőút nincs.
+motor-output nélkül megválaszolható, az az első út. Váratlan hiba után új fizikai próbát az ok vizsgálata előzzön meg. A production owner dokumentált lokális automatikus recoveryje ugyanazon feladat része, friss evidence és változatlan motorengedélyezés mellett; motor/GPIO kerülőút nincs.
 
 A [történeti elemzések](analysis/README.md) konkrét környezethez, forráshoz,
 config/capture scope-hoz tartoznak. Az artifact elérhetősége és az eredeti

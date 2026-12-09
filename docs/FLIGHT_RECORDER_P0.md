@@ -11,7 +11,6 @@ tartalmazza.
 
 ```text
 completed V3 record → scope szerinti handoff → capture process → MCAP
-raw LiDAR producer ────────────────┘
 host/HRI/ROS journal és telemetry ─┘
 ```
 
@@ -28,7 +27,7 @@ változását figyeli; nem ad új döntési inputot.
 | Scope | Mire való? |
 | --- | --- |
 | `c full`, alap 5 Hz | Folyamatos kompakt behavior/tick állapot és események; hosszabb megfigyeléshez |
-| `c full c 50` | Drágább teljes sensor-debug/lezárt input/state/raw evidence, ha az adott capture integritása megfelelő |
+| `c full c 50` | Lezárt input/state/checkpoint a natív V3-replayhez; teljes raw szenzorstream nélkül |
 | `c alap` | Bounded előzménygyűrű, trigger körüli ablak |
 | `c nincs` | Capture kikapcsolva |
 
@@ -43,8 +42,7 @@ A `full` nem korlátlan diszket vagy minden raw szenzor teljes adatfolyamát jel
 | --- | --- |
 | Tick/input/state/checkpoint, runtime | [execution](../v3/execution.py), [capture_encoding](../v3/capture_encoding.py); scope szerint |
 | Navigációs döntésváltozás | [capture_navigation](../v3/capture_navigation.py): cél/plan/objective/constraint/safety, bounded alternatívák és truncation |
-| Raw LiDAR | Közvetlen process transport; source measurement/sequence/revision |
-| Globális navigation map / local costmap | [navigation_map_capture](../v3/navigation_map_capture.py), [local_costmap_capture](../v3/local_costmap_capture.py); külön mintavett observation |
+| ROS scan/map/costmap/path | Meglévő [Nav2/SLAM observation](../v3/nav2_diagnostics.py), eredeti forrásidő és bounded geometria/összegzés; nem teljes ROS bag |
 | Nav2 log/controller/recovery/lifecycle | [nav2_diagnostics](../v3/nav2_diagnostics.py); nem teljes ROS bag |
 | Brain/behavior/world/skill/interface | [public_runtime_evidence](../v3/public_runtime_evidence.py), host journal follower |
 | Agent/voice/ER2 | [hri_evidence](../v3/hri_evidence.py); saját bounded előzmény és identity |
@@ -62,6 +60,8 @@ A buffer/session record/byte kvóták a [McapCaptureConfig](../v3/mcap_capture.p
 writer/disk hiba és kvótakimerülés explicit integrity eredmény; nincs automatikus
 capture-törlő rotáció. A `.partial` nem final capture. Sikeres lezárásnál jelenik
 meg a végleges `.mcap`; a runtime kilépése nem indít automatikus MCAP/DIAG/replayt.
+
+A LiDAR-owner nem ismeri a recordert; nincs raw queue vagy end-marker, amely recoveryjét megakadályozná. Az encoder és IMU a lezárt tick mérési snapshotján látható. Capture- vagy status-hiba nem runtime STOP-input. A lezárás rövid, bounded; timeout esetén hiányos artifact maradhat. Használt gyűrű vagy eltérő capture-igény nem indítja újra a működő robotot.
 
 A sample rate, queue-loss, capture-integrity és a control 50 Hz időzítése külön
 mérés. A wall–thread-CPU különbség önmagában nem azonosít GIL-várást, I/O-t

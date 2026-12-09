@@ -72,7 +72,7 @@ Nav2-fallback. Részletek: [Nav2](NAV2_PLANNER.md).
 | Kamera/személydetektor | [vision_owner](../v3/adapters/vision_owner.py), [process_vision_port](../v3/adapters/process_vision_port.py) | V3-tól független igényvezérelt owner; [perception](PERCEPTION_AND_VOICE.md). |
 | Command | [resident_command](../v3/adapters/resident_command.py), [ports.CommandGateway](../v3/ports.py) | Reader/TTL/revision → lezárt command; nem közvetlen mission-state írás. |
 | Motor | [Pico owner/final port](../v3/adapters/pico_drive_process.py), [helyi szabályozó](../firmware/pico_drive/src/drive_core.c) | L12-permit, MCU lease/watchdog/STOP; [sebességút](SPEED_PATH_AND_RP1_PWM.md). |
-| Observation/status/capture | [observation](../v3/observation.py), [process_sidecars](../v3/process_sidecars.py), [capture_ipc](../v3/capture_ipc.py) | Passzív kimenet, nagy raw LiDAR közvetlen producer → capture; [flight recorder](FLIGHT_RECORDER_P0.md). |
+| Observation/status/capture | [observation](../v3/observation.py), [process_sidecars](../v3/process_sidecars.py), [capture_ipc](../v3/capture_ipc.py) | Passzív completed tick/measurement és meglévő ROS/Nav2/SLAM-diagnosztika; nincs LiDAR-owner → capture csatorna; [flight recorder](FLIGHT_RECORDER_P0.md). |
 
 ## Idő, recovery és korlát
 
@@ -84,8 +84,7 @@ a stale vagy korábbi worker eredményének elutasítását szolgálja. A transp
 
 Capability-hiánynál a megtartott mission, zero-motion HOLD, STOP és terminal FAULT
 eltérő eredmény. A [device health policy](../v3/device_health_policy.py), L6/L7 és
-L12 konkrét ágai döntik el, mikor folytatható a feladat friss adatból. Egy korábbi
-pozitív guidance nem kap új lejáratot a receipt miatt.
+L12 konkrét ágai döntik el, mikor folytatható a feladat friss adatból. A Pico friss, egészséges mérés mellett az acquisition/timing/missing-edge revokációt USB-owner kilépése nélkül kezeli. Fél másodperc nulla kimenet után csak új L12-engedély indíthat CLEAR/CONFIRM/ARM-ot; a GOAL-hoz ismét új, aktuális epochú final kell. A LiDAR saját új transporttal és forrásszekvenciával restartolhat capture mellett is. Az encoder és IMU ownernek nincs capture-függősége. Egy korábbi pozitív guidance nem kap új lejáratot a receipt miatt.
 
 A közvetlen LiDAR-safety a fizikai testkörvonaltól mért clearance-t használja,
 nem az optikai origótól mért sugártávolságot. A konfigurált küszöb és a frissességi

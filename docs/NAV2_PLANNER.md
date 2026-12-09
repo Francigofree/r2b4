@@ -25,7 +25,12 @@ zárja ki az idegen, régi vagy már érvénytelen eredményt. Receipt nem hossz
 TTL-t; hiányból nem keletkezik pozitív mozgási engedély.
 Pico-szervó mellett az L6 az L11 meglévő minimum lease-horizontját is
 figyelembe veszi: a következő döntésig már nem végrehajtható javaslat
-`NAV2_STALE` hold. Az eredeti lejárat nem hosszabbodik meg.
+`NAV2_STALE` hold. Az eredeti lejárat nem hosszabbodik meg. A feldolgozott
+ROS scan/odom/TF navigációs toleranciája és az L6 freshness-kapu 600 ms.
+A korábbi 400 ms-os keret a mért 374 ms-os p95 / 441 ms-os maximum scan-kor
+mellett gyakran túl kevés végrehajtható lease-t hagyott. Az eredeti időbélyeg
+és a command TTL megmarad; a közvetlen LiDAR-safety és MCU feedback/watchdog
+saját szigorúbb korlátja változatlan. Ez üzemi tolerancia, nem fizikai időhiba-garancia.
 
 A teljes Nav2 mód nem indít párhuzamos natív L4 mapet/L6 rolloutot.
 L8 nem zár második Nav2 path trackinget; L9 továbbra is korlátozza a fizikai
@@ -39,7 +44,7 @@ L11 megtartja a kerékcélt; a Pico-owner a saját állapotából választja a
 zéró CLEAR/CONFIRM/ARM lépéseket. Lejárt pending ARM/GOAL és a korábbi lease
 lejárata miatt elutasított parancs STOP-ra fut ki. Késői ACK nem éleszti
 vissza a célt. Új GOAL-hoz friss, aktuális MCU-epochra lezárt L12-engedély
-kell; valódi acquisition-, timing- és transporthiba továbbra is fail closed.
+kell. Acquisition/timing/missing-edge revokáció alatt nulla output és friss méréshez kötött lokális recovery van; protokoll/identity/config sérülés továbbra is fail closed, nem általános automatikus faulttörlés.
 STOP/CLEAR nem törli a folyamatos count-mérés eredeti időpontját vagy
 érvényességét; a következő ARM-hoz külön új baseline szükséges.
 

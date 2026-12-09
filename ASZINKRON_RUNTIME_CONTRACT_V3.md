@@ -82,7 +82,7 @@ Az observer/media session elvesztése elengedi a saját producer-demandeket.
 Nagy kép-/video-adat az owning vision/media edge-ben vagy közvetlenül a
 kérő skillnél marad; a host csak szemantikus eseményt és asset-hivatkozást kap.
 
-Ha a controlnak csak származtatott eredmény kell, a nagy raw adat maradjon a producer oldalán. Példa: kép → detection, teljes LiDAR scan → safety/localization/local-perception eredmény. Raw evidence közvetlenül mehet passzív observation/capture irányba anélkül, hogy a control interpreterbe belépne.
+Ha a controlnak csak származtatott eredmény kell, a nagy raw adat maradjon a producer oldalán. Példa: kép → detection, teljes LiDAR scan → safety/localization/local-perception eredmény. A megfigyelés a meglévő lezárt mérési vagy publikált ROS interfészt fogyasztja; nem épít kötelező raw capture-kapcsolatot a device-ownerhez.
 
 A kamera/vision owner V3-tól független, demand-driven capability. Idle állapotban
 a supervisor maradhat, de Picamera2 zárt, frame processing és detector nem fut.
@@ -155,7 +155,7 @@ Az ingress I/O lehet aszinkron, de az L5 csak a tickhez lezárt immutable comman
 
 Capture, telemetry, status, GUI és diagnosztika kifelé vezető passzív oldalél. A részletes integrity és fan-out szabályok a V3 observation contractban maradnak.
 
-Kiegészítő runtime-szabály: **nagy edge-evidence ne térjen vissza a control interpreterbe csak azért, hogy onnan továbbmenjen capture/telemetry felé.** Ahol lehetséges, producer → observation consumer/sidecar közvetlen, bounded út legyen.
+Kiegészítő runtime-szabály: **nagy edge-evidence ne térjen vissza a control interpreterbe csak azért, hogy onnan továbbmenjen capture/telemetry felé.** A capture a meglévő mérési és ROS interfészek passzív fogyasztója legyen. Indítási, transport-, integrity- vagy lezárási hibája nem állíthatja le a production ownert és nem tilthatja annak recoveryjét. Erőforráshiánynál adatvesztés vagy a capture lekapcsolása az elvárt eredmény.
 
 Ugyanez vonatkozik status/capture publicationre: a control ne serializáljon vagy adjon át teljes nagy production objektumgráfot, ha a fogyasztónak egy kicsi, explicit snapshot vagy közvetlen evidence-út elegendő.
 

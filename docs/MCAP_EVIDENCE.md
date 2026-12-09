@@ -5,8 +5,7 @@
 Az egyetlen tárolt forrás az eredeti MCAP. A [közös olvasó](../tools/mcap/reader.py)
 közvetlenül ebből szolgáltat üzeneteket, diagnosztikai nézeteket és keresést.
 Nincs EVI compiler, külön `.evidence` könyvtár, NDJSON-export vagy SQLite-előfeltétel.
-Runtime shutdown → capture finalize → sidecar exit → runtime exit; automatikus
-offline elemzés továbbra sincs.
+A production shutdown elengedi a device-ownereket; a capture külön bounded lezárást kap. Diagnosztikai backlog vagy hiányos artifact nem akadályozhat recoveryt. Automatikus offline elemzés nincs.
 
 ```bash
 ./r mcap                           # inspect latest
@@ -127,13 +126,12 @@ aktuális processzállapotból. A régi capture default/hiányzó mezői elhagyh
 de a ténylegesen rögzített MCU-lineage nem. A hostdöntés MATCH-je továbbra
 sem PWM-visszajátszás vagy fizikai application-ACK.
 
-A SLAMTEC SDK-driver raw LiDAR sidecarja megőrzi az eredeti pontsorrendet,
-az SDK-refet/ABI-t/adaptációt, driver metadata-t, időforrást, első node becsült
-idejét, sample-durationt, generationt és a konfigurált vagy ismeretlen időbizonytalanságot.
-A control-projekcióból a részletes driver metadata kimarad. Az ismeretlen
-időkorlát `measurement_timing_valid=false`; raw evidence készülhet, de safety,
-matcher, SLAM és map-evidence nem tekintheti érvényes mérésnek. A rögzített
-receipt-idő nem helyettesíti a mérés vagy egy sugár fizikai idejét.
+A production capture nem csatlakozik közvetlenül a LiDAR-owner raw adatútjára.
+Az 50 Hz-es scope a lezárt tick inputot és state-checkpointot tárolja; a natív
+V3-replayhez nem szükséges teljes raw scan. `raw_evidence_requested=false`
+nem raw-teljességi állítás. A ROS scan/map/costmap és forráskésés a meglévő
+Nav2/SLAM observationben látható. A korábbi explicit raw capture-ek codecje
+és integrity-ellenőrzése megmarad; receipt nem helyettesít mérési időt.
 
 ```bash
 python -m v3.replay inspect CAPTURE.mcap

@@ -14,7 +14,9 @@ from v3.contracts.navigation import (
 
 HEARTBEAT_MAX_AGE_NS = 350_000_000
 COMMAND_TTL_NS = 200_000_000
-SENSOR_MAX_AGE_NS = 400_000_000
+# Processed ROS geometry includes scan acquisition, deskew and DDS latency.
+# Direct LiDAR safety and MCU feedback keep their independent tighter gates.
+SENSOR_MAX_AGE_NS = 600_000_000
 MAX_PACKET_BYTES = 4096
 
 

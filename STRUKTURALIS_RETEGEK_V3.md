@@ -20,7 +20,7 @@ nem másolják vagy bővítik e contract authorityját.
 
 ## Authority — kérdéstípus szerint
 
-* **Architekturális ownership, réteghatár, control/safety authority és engedélyezett adatél:** ez a dokumentum.
+* **Egész-robot ownership és működési alapelvek:** a [robotalkotmány](ROBOT_ALKOTMANY.md); V3-on belüli réteghatár, control/safety authority és engedélyezett adatél: ez a dokumentum.
 * **Pillanatnyi algoritmus, típusmező, konfiguráció és tuning:** canonical source + aktív config, e contract korlátain belül.
 * **Egy konkrét futás tényei:** a végleges, integritás-ellenőrzött capture és az abból dolgozó canonical Replayer és a közvetlen MCAP-alapú offline diagnosztika.
 * **Történeti dokumentáció, nyers log, fejlesztési jegyzet:** háttéranyag.
@@ -42,7 +42,7 @@ Source-first hibakeresésnél a tényleges viselkedést a source-ból kell megé
   contract. Encoder-duplicate nem integrálható újra, de változatlan és még
   friss állapotként L11 fogyaszthatja; stale/invalid/hiányzó nem ad engedélyt.
 * Nincs alternatív normál motorút, safety-bypass vagy tool-specifikus control authority.
-* Passzív observation/capture/telemetry consumer fogyasztói szerepében nem lehet production döntési input vagy control authority. Ugyanaz a GUI, agent vagy külső eszköz külön command kliensként kizárólag a canonical `CommandGateway` úton kérhet robotműveletet. Explicit lifecycle/health gate fail-safe STOP/SHUTDOWN-t kérhet, de pozitív actuation authorityt nem kaphat.
+* Passzív observation/capture/telemetry consumer fogyasztói szerepében nem lehet production döntési input vagy control authority. Ugyanaz a GUI, agent vagy külső eszköz külön command kliensként kizárólag a canonical `CommandGateway` úton kérhet robotműveletet. Production lifecycle/health gate fail-safe STOP/SHUTDOWN-t kérhet; observation-hiba nem ilyen gate és pozitív actuation authorityt sem kaphat.
 
 Ezeket a garanciákat adminisztratív egyszerűsítés, diagnosztikai kényelmi funkció vagy tesztátvezetés miatt sem szabad lazítani.
 
@@ -112,7 +112,7 @@ Recovery szabályok:
 * worker/device supervisor csak technikai lifecycle-t, transportot, generation/request identityt és bounded restartot birtokolhat; mission/navigation/motion/safety authorityt nem;
 * recovery alatt nincs pozitív actuation stale vagy hiányzó evidence alapján;
 * recovery csak friss, újra validált typed evidence után folytathatja ugyanazt a missiont/state-et;
-* recovery attempt/idő budget bounded; exhaustion explicit FAILED/FAULT policyhoz vezet;
+* az egyes recovery-kísérletek ideje és terhelése bounded; a sikertelen helyreállítás explicit unavailable/FAILED állapot, szükség szerint backoff vagy FAULT, nem kötelező whole-runtime leállás;
 * hard contract/context corruption, motor-writer failure, nem helyreállítható safety-critical failure vagy váratlan layer exception nem maszkolható recoveryként;
 * a recovery döntéshez szükséges capability state, generation/request identity, accepted/rejected completion és recovery-exhaustion állapot replayelhető input/state legyen.
 
@@ -571,7 +571,7 @@ Erőforrás-konfliktus esetén a capture mintavétele csökkenthető,
 adat eldobható vagy a capture lekapcsolható. Az ebből eredő
 integrity-hiány kizárólag a diagnosztikai artifactot érinti.
 
-A navigációs térkép-observation mellé a completed L4 tényleges, bounded lokális costmap-snapshotja is rögzítendő, legfeljebb 5 Hz-en. A production oldalon csak a már létező cellák fix, legfeljebb 4096 cellás C-packelt skalárpuffere és kis lineage-header készülhet; a teljes typed objektumgráf, JSON-kódolás és cellák kibontása nem kerülhet a control publisherre. A már létező capture transport viszi ezt közvetlenül az observation consumerhez. A hiányzó L4/térkép explicit unavailable állapot, az elveszett snapshot integrity-hiány. Az offline nézet külön jelöli a planner által ténylegesen használt lokális cellákat és az összegzett szenzorpont-történetet; az egyik nem helyettesítheti a másikat.
+A navigációs tér/costmap megfigyelése az aktív owner publikált interfészét használja. Teljes Nav2 módban ez a ROS map/costmap-diagnosztika; nem kell hozzá második L4-térkép vagy külön LiDAR-capture csatorna. Natív L4-mapping explicit megfigyelésekor a completed, bounded lokális costmap-snapshot legfeljebb 5 Hz-en rögzíthető. A production oldalon csak a már létező cellák fix, legfeljebb 4096 cellás C-packelt skalárpuffere és kis lineage-header készülhet; a teljes typed objektumgráf, JSON-kódolás és cellák kibontása nem kerülhet a control publisherre. A már létező capture transport viszi ezt közvetlenül az observation consumerhez. A hiányzó L4/térkép explicit unavailable állapot, az elveszett snapshot integrity-hiány. Az offline nézet külön jelöli a planner által ténylegesen használt lokális cellákat és az összegzett szenzorpont-történetet; az egyik nem helyettesítheti a másikat.
 
 A capture metadata külön jelöli a kért scope-ot. A szándékosan nem kért raw evidence nem adatvesztés, de nem nevezhető teljes raw evidence-nek; a mintavett behavior-log nem exact-replay evidence. Integrity alapértelmezésben a kért scope-ra vonatkozik, explicit raw/replay-kéréshez a megfelelő evidence tényleges jelenléte szükséges.
 
@@ -652,7 +652,7 @@ Alapkapuk:
 * determinisztikus replay és első divergence;
 * motor-edge változásnál fizikai STOP/FAULT inaktivitás bizonyítása.
 
-Recoverable capability/recovery változásnál célzottan bizonyítandó: expected transient state nem használ stale/invalid eredményt pozitív actuationhoz; HOLD/STOP alatt a fizikai output inaktív; bounded recovery után csak friss, revalidált evidence enged resume-ot; old/superseded generation completion nem fogadható el; recovery-exhaustion determinisztikus terminal policyhoz vezet; live és replay ugyanazon recovery-state sorozatból azonos layer-outputot ad.
+Recoverable capability/recovery változásnál célzottan bizonyítandó: expected transient state nem használ stale/invalid eredményt pozitív actuationhoz; HOLD/STOP alatt a fizikai output inaktív; bounded recovery után csak friss, revalidált evidence enged resume-ot; old/superseded generation completion nem fogadható el; recovery-exhaustion determinisztikus, explicit unavailable/FAILED vagy indokolt terminal policyhoz vezet; live és replay ugyanazon recovery-state sorozatból azonos layer-outputot ad.
 
 Mission-lifecycle delayed-feedback változásnál bizonyítandó: nincs same-tick downstream→L5 callback vagy közvetlen state-write; a feedback korábbi completed tickből származik, immutable és mission/command identityhoz kötött; a feedback ugyanazon későbbi tick `TickInputs` része live/replay módban; L5 marad a mission lifecycle egyetlen ownere.
 
@@ -660,7 +660,7 @@ Host/operator boundary változásnál célzottan bizonyítandó: minden pozitív
 
 Szenzor/algoritmus-változás saját közvetlen invariánsait célzottan bizonyítja.
 
-Observation/capture boundary változásnál bizonyítandó: producer oldalon nincs consumer I/O/serializáció; required loss explicit; latest-only coalescing nem rontja required capture-t; payload szemantikája nem változik; close/drain/finalize alatt elfogadott required evidence nem vész el.
+Observation/capture boundary változásnál bizonyítandó: producer oldalon nincs consumer I/O/serializáció; required loss explicit; latest-only coalescing nem rontja required capture-t; payload szemantikája nem változik; close/drain/finalize bounded; az esetleg elvesztett required evidence explicit integrity-hiány, és nem késleltetheti a production recoveryt vagy erőforrás-felszabadítást.
 
 Capture/Replay közös boundary változásnál legyen valódi, stub nélküli end-to-end teszt typed production record → persisted capture → canonical replay útvonalon, valamint negatív integrity-loss és replay-failure eset. Compiler-változásnál a source/export accounting, a teljes field census, a lineage és az atomi publikálás legyen ellenőrzött.
 
