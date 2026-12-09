@@ -1,23 +1,14 @@
-# Sebességút, RP1 PWM és kalibráció
+# Sebességút, Pico-szervó és kalibráció
 
 [Dokumentációs térkép](README.md) · [konfiguráció](CONFIGURATION.md) · [hangolás](MOTION_TUNING.md)
 
-Ez a lap a 2026-11-25-i source/config működését írja le; a korábbi fizikai
-mérések [külön történeti lapon](history/20261116_19_pwm_encoder_validation.md) vannak.
-A konkrét backend és gain nem architekturális előírás.
-
-**Aktuális kiegészítés, 2026-12-07:** a kiválasztott provider Pico 2 W.
-L11 [typed m/s célt](../v3/layers/l11_servo_control.py), L12 végső engedélyt
-ad; helyi FF/PI/PWM a Picón fut. Host final duty mezői ebben az ágban `None`;
-fizikai kimenetet az MCU `applied_sequence/output_applied_us` és output-ppm
-visszajelzése bizonyít. A lent leírt RP1 külön alternatív provider, nem az aktív
-konfiguráció. [P0 javítás és további terv](DECENTRALIZACIO.md).
-
-Fejlesztési irány: [Pico → LiDAR → AMR terv](PICO2W_HAJTAS_INTEGRACIOS_TERV.md),
-2026-11-29. Az alább leírt RP1-út az átállás előtti baseline; további
-RP1-fejlesztés nincs. A teljes kétkerék-szervó egy Pico 2 W-re kerül,
-hostoldali második PI és automatikus RP1-fallback nélkül. Ez még terv;
-az aktív config és a következő rendszerleírás nem változott.
+2026-12-09-i source/config: az aktív provider Pico 2 W. A host kerékcélt és
+L12-engedélyt ad; a helyi encoder-becslés, FF/PI/PWM a Picón fut. A host final
+duty mezői `None`; az MCU `applied_sequence/output_applied_us` és output-ppm
+adata alkalmazási evidence, nem független kerékmozgás- vagy chassis-mérés.
+Az [aktív refaktorterv](DECENTRALIZACIO.md) külön kezeli a fizikai elfogadást.
+A fájlnévben megmaradt RP1 [korábbi mérései](history/20261116_19_pwm_encoder_validation.md)
+nem a Pico kalibrációs eredményei.
 
 ## Sebességút
 
@@ -29,18 +20,27 @@ az aktív config és a következő rendszerleírás nem változott.
 | L8 | [Motion realization](../v3/layers/l8_motion_realization.py): objective realizáció; Nav2 útban nincs második steady wheel projection/path tracker |
 | L9 | [Operational constraints](../v3/layers/l9_operational_constraints.py): közös fizikai envelope és stateful gyorsulási átmenet |
 | L10 | [Kinematika](../v3/layers/l10_chassis_control.py): bal/jobb = v ∓ ω·nyomtáv/2, felfelé clamp nélkül |
-| L11 | [Actuator control](../v3/layers/l11_actuator_control.py): négygörbés Speed Map feed-forward és minősített feedback PI |
-| L12 / output | [Safety](../v3/layers/l12_safety_final.py), [motor composition](../v3/composition/motor_output.py), [RP1 sink](../v3/adapters/rp1_motor.py): egyetlen normál pozitív writer |
+| L11 | [Servo control](../v3/layers/l11_servo_control.py): m/s cél, eredeti authority/lejárat és MCU identity; nincs host FF/PI |
+| L12 / output | [Safety](../v3/layers/l12_safety_final.py) → [Pico final port](../v3/adapters/pico_drive_process.py): végső hostengedély → helyi lease/FF/PI/PWM |
 
 A ROS proposal acceleration és az L9 végrehajtott fizikai rámpája eltérő
 modell. A kerékminimum alatti tartós célt nem lehet dokumentációs capemeléssel
 megoldani. A `startup_pwm` kalibrációs metadata, nem automatikus indulási boost.
-Gyenge encoder velocity-fit és accepted edge-liveness külön tény;
-ebből nem következik automatikus PI-emelés vagy watchdog-lazítás.
+Az MCU scalar velocity-valid és az ép signed count külön evidence;
+egyik hiánya sem indokol automatikus PI-emelést vagy watchdog-lazítást.
+
+A [DRC1 config](../v3/adapters/pico_drive_config.py) ugyanabból a feloldott
+snapshotból adja a négy Speed Map görbét, PI-t és időkorlátot a
+[helyi szabályozónak](../firmware/pico_drive/src/drive_core.c).
+Konfigurált szervóperiódus 1 ms, maximális lease 100 ms; az eredeti cél lejárata
+ezt tovább szűkíti. STOP visszavonja a pending mozgást, a folyamatos count-mérést
+nem törli. USB/ACK nem hosszabbíthatja meg a lease-t.
 
 ## Alternatív RP1 output
 
-RP1 választásakor 8 kHz, brake PWM és négy hostpin (12/13/18/19) használható; az
+Az explicit RP1-provider a [host L11 FF/PI](../v3/layers/l11_actuator_control.py)
+és [RP1 sink](../v3/adapters/rp1_motor.py) útja; nem automatikus Pico-fallback.
+8 kHz, brake PWM és négy hostpin (12/13/18/19) használható; az
 [overlay](../deploy/r2b4-pwm-overlay.dts) a PWM0 négy csatornájához rendeli őket.
 A sink DT identityt és pinmuxot ellenőriz, ownership lockot tart, előre megnyitott
 duty FD-ket használ. STOP/close: normal polarity, enabled, zero duty.
@@ -78,5 +78,6 @@ Hiányos négygörbés evidence nem aktiválható új térkép.
 Az új map és PI teljes fizikai tartományának elfogadása a történeti jelentésekből
 nem következik. A mechanikai terhelés, encoder-integrity, buszfeszültség,
 PWM-hullámforma és becsült sebesség eltérő megfigyelés.
-Célzott teszt: [RP1](../tests/packs/feature/test_v3_rp1_motor.py),
+Célzott teszt: [Pico-provider](../tests/packs/feature/test_pico_provider_runtime.py),
+[servo/L12](../tests/packs/feature/test_pico_servo_boundary.py),
 [kalibrátor](../tests/packs/feature/test_wheel_speed_calibration.py).

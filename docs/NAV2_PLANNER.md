@@ -30,8 +30,9 @@ figyelembe veszi: a következő döntésig már nem végrehajtható javaslat
 A teljes Nav2 mód nem indít párhuzamos natív L4 mapet/L6 rolloutot.
 L8 nem zár második Nav2 path trackinget; L9 továbbra is korlátozza a fizikai
 sebességet/gyorsulást, L12 közvetlen LiDAR safetyt és health-et ellenőriz.
-A tényleges `cmd_vel` fogyasztó a [ROS bridge](../v3/nav2_navigation_bridge.py),
-nem a GPIO-driver.
+A `cmd_vel` fogyasztó a [ROS bridge](../v3/nav2_navigation_bridge.py); a Pico
+L12-permitet kap. Az odometria a [ROS EKF](ROS2_COMPONENTS.md) L3-ban elfogadott
+eredménye; odom/TF publikálója a SLAM bridge, az eredeti becslési idővel.
 
 A navigációs cél lejárata mozgás-visszavonás, nem encoder- vagy USB-sessionhiba.
 L11 megtartja a kerékcélt; a Pico-owner a saját állapotából választja a

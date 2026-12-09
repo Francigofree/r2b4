@@ -6,19 +6,19 @@ Az [aktív konfiguráció](../conf/vezerles.json) globális LiDAR-backendje
 `slam_toolbox`. A kiválasztás és a numerikus budgetek implementációs adatok;
 a layer/state authority a [V3 contractban](../STRUKTURALIS_RETEGEK_V3.md) marad.
 
-A következő fejlesztés [egységes fizikai refaktorterve](PICO2W_HAJTAS_INTEGRACIOS_TERV.md)
-a Pico-hajtás integrációja után a C1 gyártói SDK-adapterét, időbélyegzését,
-safety/raw/ROS adatútját és egyszeri deskew-ját korszerűsíti. A részletes döntés
-és kapu a terv 18–20. fejezetében van; a mostani midpoint-export alább a
-jelenlegi implementáció leírása. A friss natív térképmentés/visszatöltés,
-map-id/gráfverzió és indulási prior megőrzendő regressziós alap.
+2026-12-09-i source/config: a C1 SLAMTEC SDK-driver, a külön raw safety-ág és
+az egyszeri SE(2) deskew már be van kötve. A lokális odometriát a külön ROS
+`robot_localization` EKF adja; L3 fogadja el, és kezeli a map–odom viszonyt.
+A fizikai időminősítés és navigációs elfogadás az [aktív tervben](DECENTRALIZACIO.md)
+marad nyitott. Natív térképmentés/visszatöltés, map-id/gráfverzió és indulási prior
+megmarad.
 
 ## Adatút és ownership
 
 ```text
-LiDAR process owner → közvetlen safety + lokális perception/relatív mérés
-             └→ scan datagram → ROS bridge → SLAM Toolbox → /map
-completed L3 local odom ────────────────┘              └→ scan-bound pose
+LiDAR process owner → közvetlen raw safety
+             └→ SE(2) deskew → scan datagram → ROS bridge → SLAM Toolbox → /map
+kerék/IMU → ROS EKF → L3 local odom ──────────────┘             └→ scan-bound pose
                                                        ↓
                    LiDAR completion → closure → L1/L2 → L3
 ```
@@ -39,17 +39,19 @@ nem következik sem friss global navigation, sem automatikus natív fallback.
 
 ## Idő és mérés
 
-A scan mérésideje acquisition-midpoint, eredeti sequence/sessionnel. A ROS epoch
-fix monoton–epoch offsetből képződik. A bridge a scan stamphez korrelálja a pose-t;
-receipt/callback-idő nem új mérésidő. Odom csak completed L3 `local_pose`, nem a
-SLAM által már korrigált globális pose.
+A scan mérésideje az eredeti becsült midpoint, sequence/sessionnel. A C1
+`SDK_HOST_ESTIMATE` sugáridőihez aktívan 20 ms üzemi ráhagyás tartozik;
+`physical_time_qualified=false`, ez nem mért fizikai hibahatár. A
+[LiDAR-owner](../v3/adapters/process_lidar_port.py) megfelelő odom-historyval
+egyszer kompenzálja a pontokat a midpointra. Hiányos idő/pózfedettségnél nincs
+SLAM-geometria; a közvetlen raw safety külön marad.
 
-A [bridge](../v3/slam_toolbox_bridge.py) lokális odom-historyból interpolál,
-extrapoláció nélkül. A rebinelt LaserScan üres binje érvénytelen mérés; nem
-kitalált max-range szabad sugár. Egy midpoint-póz és `time_increment=0` nem
-per-ray deskew. A kalibrált base–laser extrinsic a producer feloldott geometriájából
-származik. Kovariancia-validáció, source-age, generation és a sikeresen exportált
-scan identity együtt feltétele a visszaút elfogadásának.
+A [bridge](../v3/slam_toolbox_bridge.py) fix monoton–ROS epoch offsetet és
+extrapoláció nélküli odom-interpolációt használ. A rebinelt LaserScan üres binje
+érvénytelen; `time_increment=0`, mert a pontok már kompenzáltak. Odom/TF csak
+az elfogadott L3 `local_pose` eredeti becslési idejével kerül ki, nem globális
+SLAM-pózból. Receipt/callback nem új mérésidő. Extrinsic, kovariancia, source-age,
+generation és exportált scan identity együtt feltétele a visszaút elfogadásának.
 
 A natív session nem keverhet új SLAM-térképorigót a korábbival. A konkrét bridge/
 odom-generation változás elutasítási és restart-viselkedése a transportban és a

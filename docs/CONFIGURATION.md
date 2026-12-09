@@ -14,7 +14,7 @@ python -m v3.control_cli config
 
 | Fájl | Tartalom |
 | --- | --- |
-| [hardver.json](../conf/hardver.json) | GPIO/encoder polaritás, LiDAR soros kapcsolat, BNO055, kamera és detektor provider/kalibráció |
+| [hardver.json](../conf/hardver.json) | Pico identity/pinek, encoder polaritás, LiDAR soros kapcsolat, BNO055, kamera/detektor |
 | [fizika.json](../conf/fizika.json) | Nyomtáv, encoder lépéshossz, testkörvonal, LiDAR extrinsic és IMU tengelyek |
 | [speed_map.json](../conf/speed_map.json) | Négy kerék/irány PWM–sebesség görbe, tartós minimum |
 | [vezerles.json](../conf/vezerles.json) | Behavior profil, rétegparaméterek, freshness, runtime/process budget, ingress, PWM és affinity |
@@ -22,38 +22,20 @@ python -m v3.control_cli config
 A kamera intrinsic/mount a `hardver.json` `camera.geometry` mezőjében van.
 A backup-fájlok nem vesznek részt a feloldásban.
 
-**Aktív repository-állapot, 2026-12-03:** globális LiDAR-backend `slam_toolbox`,
+**Aktív repository-állapot, 2026-12-09:** globális LiDAR-backend `slam_toolbox`,
 teljes `runtime.nav2_navigation`, planner-only `runtime.nav2_planner=null`,
-`motor.pwm_backend=pico2w`, `lidar_driver.provider=slamtec_sdk`,
-`runtime_affinity.enabled=false`. A Pico motoros firmware-je feltöltve és
-visszaellenőrizve, a motoros élő elfogadás még nyitott; aktuális evidence és
-blokkolók a [terv 23.17. pontjában](PICO2W_HAJTAS_INTEGRACIOS_TERV.md).
-A processzekre bontás
-nem jelent CPU-izolációt; a konkrét maszkot a policy és a host környezete
-adja. A konfiguráció módosítása nem frissíti egy már futó runtime snapshotját.
+`drive.provider=motor.pwm_backend=pico2w`, `lidar_driver.provider=slamtec_sdk`,
+`layers.estimation.local_provider=robot_localization`, `runtime_affinity.enabled=false`.
+Ez source/config, nem friss firmware/readiness ellenőrzés. A fizikai elfogadás és
+az encoder-integritási blokkoló az [aktív tervben](DECENTRALIZACIO.md) szerepel.
+A processzekre bontás nem CPU-izoláció. Configmódosítás nem frissíti a futó snapshotot.
 
-2026-11-29-i encoder-változás: kizárólag `X4_BOTH_EDGES`, **2652 X4 count /
+Az encoder kizárólag `X4_BOTH_EDGES`, **2652 X4 count /
 kerékfordulat**, **0,0001611073155807535 m/count**. A `lepes_hossz_m` már ezt az
-X4 egységet jelenti; a resolver nem osztja újra néggyel. Az encoder history
-2048 él, a velocity-fit minimuma 16 count; a fizikai 40–160 ms ablak megmaradt.
-Az X1-specifikus debounce/guard/iránymegerősítő policy megszűnt; X1 live módot
-a resolver elutasít. Régi capture replayje a rögzített méter/countot őrzi.
-Az aktív motorút a Pico-provider. A korábbi RP1 speed map változatlan
-kiinduló kalibráció; az új PWM-en még nem fizikai kalibráció. A Pico-provider
-kiválasztása az alábbi explicit konfigurációt igényli.
-
-A 2026-11-30-i [bináris Pico mérőút](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#23-bináris-pico-mérőút-és-szinkron-gray-monitor)
-a feloldott encoder-konfiguráció SHA256-ját és picométer/count skáláját is
-publikálja. A két counter mellé szinkron PIO Gray-monitor került. Ez továbbra
-is motorletiltott firmware. A [teljes drive CONFIG](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#235-atomi-teljes-config-és-natív-controlmodell--2026-11-30)
-már natívan tesztelt, explicit `--drive-revision` mellett generálható a négy
-görbével, PI-vel, hardverparaméterekkel és offline MCU-időpolicyval. Atomi
-revision/CRC/hossz ACK tartozik hozzá. A
-[P3-integráció](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#238-p3-szoftveres-integráció-typed-mcu-feedback-és-egyetlen-usb-owner--2026-11-30)
-a production compositionben is együtt választja a typed encoderforrást és
-servo-kimenetet; a motorletiltott próbakép mellett külön motoros build-target van.
-A firmware lefordítása és a config feloldása offline művelet; ezek nem jelentenek
-fizikai elfogadást vagy eszközindítási engedélyt.
+X4 egységet jelenti; a resolver nem osztja újra néggyel. X1 live módot elutasít;
+régi replay a rögzített skálát őrzi. A Pico PIO counter és Gray-monitor adja a
+count/integrity evidence-et. A korábbi RP1 speed map kiinduló kalibráció,
+nem a Pico PWM teljes fizikai tartományának elfogadása.
 
 ## Explicit Pico-provider
 
@@ -72,19 +54,34 @@ A [resolver](../v3/config.py) a négy canonical fájlból építi a
   Önálló `layers.servo_control` kapcsoló nincs. Féloldalas provider-választás,
   téves pin vagy a GPIO-writer és servo párosítása startup előtt hibát ad.
 
-A bounded és resident composition ugyanazt a `PicoDriveProcess` objektumot kéri
+A bounded és resident hajtás-composition ugyanazt a `PicoDriveProcess` objektumot kéri
 encoderforrásként és final writerként. Nincs második USB- vagy GPIO-owner.
 Boot/config/arm-epoch egyezés és friss, lezárt feedback nélkül nincs ARM/GOAL.
 A konfigurációban megadott eszközazonosítókat fizikai ellenőrzés nélkül nem
-helyettesítjük kitalált névvel. A 2026-12-03-i átálláskor a ténylegesen
-enumerált `R2B4 Pico Drive`, board-ID `292e685cd76c649a` került a configba,
-GP0–3 encoder- és GP4–7 motorpin-párral; CONFIG revision 2. RP1 fallback nincs.
+helyettesítjük kitalált névvel. Az aktív `R2B4 Pico Drive` board-ID
+`292e685cd76c649a`, GP0–3 encoder és GP4–7 motor; CONFIG revision **3**.
+Konfigurált szervóperiódus **1 ms**, maximum lease és feedbackkor **100 ms**.
+RP1 fallback nincs. A [DRC1 generátor](../v3/adapters/pico_drive_config.py) a négy
+görbét, PI-t, hardver- és időparamétereket atomi revision/CRC/hossz ACK-val adja át.
+Offline build/configgenerálás nem indít eszközt és nem fizikai elfogadás.
 
 A feltöltött firmware támogatja a kizárólag tiltott hajtásnál engedett
 szoftveres BOOTSEL-t. A [frissítőeszköz](../tools/pico_drive_update.py)
 STOP-bizonyíték, exact board identity és kizárólagos hardware guard mellett
 automatikusan feltölt, verify-ol és újraindít; ARM/GOAL/CLEAR nincs benne.
-Használat és élő eredmény a [terv 23.18. pontjában](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#2318-tiltott-hajtás-melletti-szoftveres-bootsel-és-automatikus-feltöltés--2026-12-03).
+Korábbi build/frissítési evidence a [történeti Pico-jelentésben](analysis/20261206_pico2w_integration_history.md).
+
+## Aktív ROS lokális EKF
+
+A `layers.estimation.local_provider=robot_localization` a canonical resident
+multirate runtime-ot igényli. A [source](../v3/adapters/robot_localization.py)
+közvetlenül acquisitionből küld bounded kerék/IMU-adatot a külön ROS bridge-nek;
+a Nav2-prefixből indított, **3.8.3** verzióra ellenőrzött `ekf_node` adja a becslést.
+A [robot_localization.yaml](../conf/robot_localization.yaml) külön ROS-paraméterfájl:
+2D, névleges 50 Hz, kerék-vx és vy=0 kényszer, gyro-wz; nincs control input vagy TF.
+L3 a lezárt eredményt validálja és a map–odom viszonyt kezeli; natív lokális EKF
+ezen az úton nem fut. Nincs automatikus fallback/restart. Odom/TF és telepítési pin:
+[ROS-leltár](ROS2_COMPONENTS.md). Replay a rögzített snapshotot használja ROS nélkül.
 
 ## Explicit SLAMTEC LiDAR-provider
 
@@ -110,19 +107,18 @@ A régi konfiguráció explicit providermezők nélkül `python_standard` érté
 jelent; ehhez az SDK-library path `null`. Az aktív config 2026-12-03-tól
 az SDK-provider és a tényleges CP2102N by-id port explicit kiválasztását őrzi.
 
-A pinnelt SDK C1 Standard időbélyege hostbecslés; a USB-késés igazolt felső
-korlátja ismeretlen. Az új driver ezt `measurement_timing_valid=false`
-állapottal adja tovább: raw capture készülhet, pozitív safety authority,
-matcher-, SLAM- vagy map-evidence nem. Az idő/fedettség P5 kapuja nyitott.
+A pinnelt SDK C1 Standard időbélyege `SDK_HOST_ESTIMATE`. Az aktív
+`lidar_driver.sdk_timestamp_uncertainty_ns=20000000` üzemi mérnöki ráhagyás:
+az SDK első mintájából és névleges periódusából becsült sugáridő safety/SLAM
+úton használható, freshness/fedettség mellett. `physical_time_qualified=false`;
+a 20 ms nem mért fizikai hibahatár. Hiányzó ráhagyásnál nincs pozitív authority.
 
-A közös local/ROS SE(2) deskew eredeti, minősített pontmérési időt és azonos
+A közös local/ROS SE(2) deskew elfogadott pontidőt és azonos
 generációjú, megfelelő minőségű lokális odometriát kér. Az opcionális
 `lidar_runtime.maximum_deskew_uncertainty_ns` nemnegatív egész ns-tolerancia;
-hiányában a resolver **0**-t választ. A mérési uncertainty nem haladhatja meg,
-és a teljes, uncertaintyvel bővített scanhez pózfedettség kell. Ez a geometriai
-elfogadás korlátja, nem a driver időadatainak minősítése: `None` vagy
-receipt-idő továbbra sem lesz minősített sugáridő. A jelenlegi C1 SDK-út ezzel
-sem kap automatikusan SLAM- vagy mozgásengedélyt.
+hiányában a resolver **0**-t választ, aktívan **20000000**. Az uncertainty nem haladhatja meg,
+és a teljes, uncertaintyvel bővített scanhez pózfedettség kell. A tolerancia
+nem fizikai időminősítés; receipt vagy hiányzó idő nem lesz tőle sugáridő.
 
 A BNO055 opcionális `imu.maximum_sample_latency_ns` értéke minősített felső
 korlát a burst kezdetekor elérhető gyro- és fused-heading adat teljes korára,
@@ -132,14 +128,12 @@ burst tényleges kezdetét/végét, de `sample_time_qualified=false`. A névlege
 intervallum `[read_start − latency, read_end]`, és a freshness az alsó határból
 számítandó; a health-register olvasás nem tolja előre a felső határt.
 
-Az opcionális `layers.estimation.maximum_wheel_imu_skew_ns` nemnegatív egész,
-legfeljebb az L3 freshness-budgetje; alapértéke **0**. Közös kerék–gyro
-heurisztikához a teljes minősített IMU-intervallumnak mindkét eredeti GPIO
-velocity-ablakba kell férnie, ezzel az explicit toleranciával. Ismeretlen
-IMU-idő, hiányos kerékablak vagy a történeti MCU-ablakidők még hiányzó hostoldali
-korlátja esetén nincs új joint keresztellenőrzés/ZUPT/bias/hold. A kumulatív
-count-odometria és az önálló heading/rate ettől nem vész el. A két új érték
-nincs beállítva az aktív négy configfájlban; fizikai minősítés továbbra is kell.
+Az opcionális `layers.estimation.maximum_wheel_imu_skew_ns` a natív EKF
+közös kerék–gyro heurisztikáinak toleranciája, alapértéke **0**, legfeljebb az
+L3 freshness-budgetje. Teljes minősített IMU-intervallum és kerékablakok nélkül
+nincs joint keresztellenőrzés/ZUPT/bias/hold. E policy nem az aktív ROS EKF-é;
+az saját YAML-t és eredeti kerék/IMU-forrásidőket használ. Az IMU-latenciakorlát
+és a skew nincs explicit beállítva; fizikai időminősítést nem állítunk.
 
 ## Fizikai referencia
 
@@ -179,7 +173,7 @@ mozgásengedélyezési alsó korlát. A Pico eredeti count/window, velocity-vali
 - Launcher/completion és voice user-service telepítés: `./r install`,
   [host_cli](../v3/host_cli.py), [systemd unit](../deploy/systemd/r2b4-wake.service).
   A telepítés nem kapcsolja be automatikusan a voice wake-et.
-- RP1 overlay/pinmux: [sebesség és PWM](SPEED_PATH_AND_RP1_PWM.md).
+- Alternatív RP1-provider overlay/pinmux: [sebesség és PWM](SPEED_PATH_AND_RP1_PWM.md).
 - A [requirements-interop.txt](../requirements-interop.txt) független MCAP-olvasója
   tesztfüggőség, nem robot-runtime telepítési igény.
 

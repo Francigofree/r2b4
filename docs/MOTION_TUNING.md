@@ -28,7 +28,7 @@ Az utak a [vezerles.json](../conf/vezerles.json) fájlhoz tartoznak.
 | L9 fizikai rámpa | `layers.operational_constraints.max_v_mps/max_omega_rad_s/max_curvature_rad_per_m/max_acceleration_mps2/max_angular_acceleration_rad_s2` | Coupled kerék/body envelope; hard cap és STOP külön szemantika |
 | L9 gyengébb lokalizáció | `degraded_velocity_scale/degraded_acceleration_scale` | Szűkíti a kért sebességet és a rámpát; nem vezet be minimumot |
 | Kerékcél-tartalék | `minimum_target_wheel_speed_mps` | Aktívan 0; a planner és kerékminimum is 0 |
-| L11 PI | `layers.wheel_pi.kp/ki/integrator_limit/max_normalized_output` | Minősített feedback mellett; nem új sebességrámpa |
+| Pico helyi PI | `layers.wheel_pi.kp/ki/integrator_limit/max_normalized_output` | DRC1 CONFIG viszi az MCU-ra; L11 csak m/s célt validál |
 | Natív L6 pontozás | `layers.navigation.*weight`, rollout samples/horizon, progress/clearance | Natív út/FOLLOW/korábbi replay; nem full-Nav2 rollout |
 | Natív FOLLOW cél és keresés | `layers.navigation.follow_person_*` | Detection/target freshness, stand-off, heading és bounded search |
 | L7 folytonosság | `layers.motion_selection.*` | Objective érvényességét nem hosszabbítja meg |
@@ -36,7 +36,7 @@ Az utak a [vezerles.json](../conf/vezerles.json) fájlhoz tartoznak.
 
 A konkrét mezőszemantika a [L6](../v3/layers/l6_navigation.py),
 [L8](../v3/layers/l8_motion_realization.py), [L9](../v3/layers/l9_operational_constraints.py),
-[L11](../v3/layers/l11_actuator_control.py) és
+[L11 servo](../v3/layers/l11_servo_control.py), [MCU-config](../v3/adapters/pico_drive_config.py) és
 [WheelMotionLimits](../v3/wheel_motion.py) source-ában található.
 
 ## Alacsony sebességű célok
@@ -50,11 +50,11 @@ külön cél, a meglévő csökkentett szögsebesség-tartományból származik.
 
 A tárolt kalibrációs pontok változatlanok: a 0,08 m/s-os első pont alatt a
 maintenance-PWM-ből extrapolálunk, nem hozunk létre új mért pontokat.
-A 0,13–0,15 m/s-os velocity-fit minőségi sáv nem sebességminimum. A régi GPIO
-host-PI liveness/uncertainty szabályai megmaradnak; az integrált Pico helyi
-szabályozása a saját eredeti count/window/velocity-valid evidence-ét használja.
-L3 az MCU sebességbizonytalanságát is megőrzi a korrekció varianciájában;
-ép, friss signed count alacsony sebességnél is odometriai evidence.
+A 0,13–0,15 m/s-os scalar velocity-minőségi sáv nem sebességminimum.
+A Pico helyi szabályozója saját count/window/velocity-valid evidence-et használ.
+Az aktív [ROS EKF-adapter](../v3/robot_localization_bridge.py) ép signed count
+időközéből képez vx-et, countkvantálási varianciával; pózt csak a ROS EKF integrál.
+A GPIO host-PI és a natív lokális EKF külön konfigurációhoz megmaradt.
 
 `startup_pwm`, `corridor_radius_m` és `encoder_impulzus_per_fordulat` egyes
 útvonalakon metadata; a `follow_person_search_step_ns` compatibility mező.

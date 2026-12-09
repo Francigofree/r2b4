@@ -38,8 +38,8 @@ függőségekből: az indított executable-lista a launcher `_commands` függvé
 AMCL, külön map_server, velocity_smoother és collision_monitor nem szerepel
 ebben a production launch-listában.
 
-A bridge-ek közvetlen ROS interfészcsomagjai: `sensor_msgs` (LaserScan),
-`nav_msgs` (Odometry/OccupancyGrid/Path), `geometry_msgs` (pose/TF/stamped twist),
+A bridge-ek közvetlen ROS interfészcsomagjai: `sensor_msgs` (LaserScan/Imu),
+`nav_msgs` (Odometry/OccupancyGrid/Path), `geometry_msgs` (pose/TF/stamped twist és kovariancia),
 `nav2_msgs` (navigation/recovery actionök, BT log), `std_msgs`, `std_srvs`
 (manager readiness), `lifecycle_msgs` (SLAM lifecycle), `rcl_interfaces`
 (paramétertranzakció/log), `diagnostic_msgs` és `explore_lite_msgs`.

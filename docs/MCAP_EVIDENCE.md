@@ -107,8 +107,8 @@ A DIAG producer forráslenyomata a közös MCAP-olvasó teljes csomagját is lef
 Az L2 `mcu_feedback` a friss MCU latest-state külön nézete. Nem következik az
 `accepted_sample_indices` listából, mert friss duplicate is szerepelhet benne;
 capture külön rögzíti, checkpoint az azonosságellenőrzés szükséges mintáját őrzi.
-L3 továbbra is csak az egyszer elfogadott mérési eseményt integrálja. A régi
-hibás döntést tároló capture új kód mellett eltérhet; ezt nem írjuk át MATCH-re.
+Az aktív ROS EKF eredménye lezárt `local_odometry`; L3 elfogadja, nem integrálja
+újra. Régi hibás capture új kód mellett eltérhet; ezt nem írjuk át MATCH-re.
 
 A typed kerékszervó m/s célja, eredeti `MotionValidity`-je és lease-e a
 canonical capture codec része. A duty/servo payload egysége nem cserélhető fel.
@@ -120,8 +120,8 @@ használhatja ezt a duty-kompatibilitást. MATCH a lezárt hostdöntést bizony�
 nem a teljes MCU-hurok vagy a fizikai hajtás reprodukcióját.
 
 A Pico-provider `DeviceSample`/`Observation` opcionális `mcu_wheel` mezője az
-eredeti MCU-mérést és lezárt időillesztést tárolja, az L3 anchor az MCU capture
-idejét és count-identitását is megőrzi. Az ARM-cél `arm_zero` jelzője és
+eredeti MCU-mérést és lezárt időillesztést tárolja; a natív EKF count-anchorja
+az MCU-időt és count-identitást is őrzi. Az ARM-cél `arm_zero` jelzője és
 `mcu_permit` értéke a recorded feedbackből származik; replay nem pótolhatja
 aktuális processzállapotból. A régi capture default/hiányzó mezői elhagyhatók,
 de a ténylegesen rögzített MCU-lineage nem. A hostdöntés MATCH-je továbbra
@@ -129,7 +129,7 @@ sem PWM-visszajátszás vagy fizikai application-ACK.
 
 A SLAMTEC SDK-driver raw LiDAR sidecarja megőrzi az eredeti pontsorrendet,
 az SDK-refet/ABI-t/adaptációt, driver metadata-t, időforrást, első node becsült
-idejét, sample-durationt, generationt és az ismeretlen időbizonytalanságot.
+idejét, sample-durationt, generationt és a konfigurált vagy ismeretlen időbizonytalanságot.
 A control-projekcióból a részletes driver metadata kimarad. Az ismeretlen
 időkorlát `measurement_timing_valid=false`; raw evidence készülhet, de safety,
 matcher, SLAM és map-evidence nem tekintheti érvényes mérésnek. A rögzített
@@ -142,7 +142,7 @@ python -m v3.replay verify-result tmp/EGYEDI_REPLAY.json
 ```
 
 A [Replayer](../v3/replay.py) a rögzített lezárt input/state/config alapján
-futtatja újra a V3-at; külső SLAM/Nav2/vision worker nem indul. Az 50 Hz-es teljes
+futtatja újra a V3-at; ROS EKF/SLAM/Nav2/vision nem indul. Az 50 Hz-es teljes
 sensor-debug scope, szükséges checkpoint és integritás előfeltétel. Az 5 Hz-es
 behavior capture hiányzó inputját az offline olvasó nem pótolja. MATCH nem
 független fizikai cél- vagy lokalizációs pontosságbizonyíték.

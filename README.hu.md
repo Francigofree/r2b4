@@ -8,15 +8,15 @@ skillek és opcionális nyelvi/képi modellkapcsolat tartozik.
 
 Működő kutatási rendszer; a felügyelet nélküli megbízható autonómia nincs általánosan
 igazolva. A forrás és az aktív konfiguráció a bekötést írja le, a teszt, replay és
-a dátumozott fizikai mérés eltérő, korlátozott bizonyíték. A dokumentáció ellenőrzésének
-időpontja: **2026-11-25**.
+a dátumozott fizikai mérés eltérő, korlátozott bizonyíték. A Pico és lokalizáció
+bekötésének ellenőrzése: **2026-12-09**.
 
 ## Áttekintés
 
 | Terület | Jelenlegi megvalósítás | Részletek |
 | --- | --- | --- |
-| Fizikai vezérlés | Lezárt inputú L0–L12, névleges 50 Hz, egyetlen végső motor/safety út; encoder-, BNO055- és RPLIDAR-processz; RP1 PWM | [V3 runtime](docs/V3_RUNTIME.md) |
-| Térképezés/navigáció | Izolált ROS 2 Jazzy SLAM Toolbox és Nav2; jelenleg SmacPlanner2D + WheelAwareMPPIController; Room Cruise frontier és ismerttér-lefedettségi célokkal | [ROS-komponensek](docs/ROS2_COMPONENTS.md) |
+| Fizikai vezérlés | Névleges 50 Hz V3 L0–L12; L12-engedélyezett Pico 2 W kerékcélok; helyi encoder/FF/PI/PWM és lease az MCU-n | [V3 runtime](docs/V3_RUNTIME.md) |
+| Lokalizáció/navigáció | ROS 2 Jazzy robot_localization EKF, SLAM Toolbox és Nav2 Smac/MPPI; Room Cruise frontier- és lefedettségi célokkal | [ROS-komponensek](docs/ROS2_COMPONENTS.md) |
 | Helyi kogníció | PublicRobotRuntime, BrainCore célok/feladatgráfok, behaviorök, szemantikus/térbeli memória, felügyelt Python-workerek | [LCE és agent](docs/PUBLIC_ROBOT_SYSTEM.md) |
 | Skill/SDK | Mentett Python-modulok, közös async SDK, observer/media sessionök, motormentes tanulási próbák | [SDK](docs/ROBOT_SDK_AND_SKILLS.md), [skillkönyvtár](robot_skills/README.md) |
 | Észlelés/interakció | Független, igényvezérelt kamera/detektor-owner, média, voice és opcionális modellprovider/ER2 | [Perception és voice](docs/PERCEPTION_AND_VOICE.md) |
@@ -24,8 +24,10 @@ időpontja: **2026-11-25**.
 
 Az ember, agent és skill a közös RobotInterface/canonical CommandGateway útján
 kérhet V3 műveletet. A ROS navigáció időbélyegzett guidance-ot ad; a végső
-motorengedély L12-é. Az authority részleteit a [rétegcontract](STRUKTURALIS_RETEGEK_V3.md)
-és az [async contract](ASZINKRON_RUNTIME_CONTRACT_V3.md) tartalmazza.
+hostengedély L12-é, a Pico helyben tovább korlátoz. Az egész-robot authority a
+[robotalkotmány](ROBOT_ALKOTMANY.md); a [réteg-](STRUKTURALIS_RETEGEK_V3.md) és
+[async contract](ASZINKRON_RUNTIME_CONTRACT_V3.md) a V3 részletszabálya.
+Az aktív refaktorterv a [decentralizálás](docs/DECENTRALIZACIO.md).
 
 ## Belépés
 
