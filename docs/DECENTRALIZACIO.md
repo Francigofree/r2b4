@@ -137,52 +137,44 @@ garanciák összevetése a fenti posterior-határ jelentésben.
    nem válik az aktuális lokális mozgásminőség második kapujává; map/globális
    bizonytalanságként megmarad. Hosszabb pályák, drift, fordulás és azonos
    feltételű teljes CPU/RSS A–B továbbra is hiányzik.
-3. **Rövid, felügyelt padlós teszt és hangolás.** Előre, hátra, kétirányú
-   fordulás, sebességtartás, STOP és véges Nav2 cél→STOP együtt ellenőrzendő.
-   A felhasználó ehhez a feladathoz kifejezett mozgásengedélyt adott.
-   Az 5 V-os encoder-táp és a Pico NXP-stílusú bemenetszűrése utáni
-   folytatásban három új live próba készült, 0,18 m/s / 0,55 rad/s korláttal.
-   A 12 s-os cruise COMPLETED, mindkét oldalon 11,19 s MCU-outputtal;
-   a felhasználó nem látott erős jobbra húzást. Encoder-acquisition fault
-   egyik próbán sem jelentkezett. A két 20 s-ra kért futás azonban FAILED:
-   friss elfogadott SLAM-fix mellett is tartóssá váló globális kovariancia
-   HOLD, végül abszolút session-watchdog. A lassú fordulást elakadásnak
-   tekintő progress timer és a missionnél gyorsabb recovery-jelöltek
-   szűk ROS-edge javítása elkészült; a teljes cruise-t ez még nem oldja meg.
-   A korrelációs regresszió javítása a meglévő ROS2/SLAM Toolbox ownerekre
-   támaszkodik: a globális posterior közvetlen átvétele után az új 20 s-os
-   cruise COMPLETED, végig GOOD lokalizációval és mindkét oldalon 17,05 s
-   tényleges MCU-outputtal. Az eredeti 1989 tick replaye MATCH, verify PASS.
-   A következő 60 s-os próba scan-feedback quality-kört tárt fel. A meglévő
-   ROS acceptance source-validityjának továbbadása megszüntette ezt a
-   visszaélt: az ismételt 60 s COMPLETED, 39,03/39,09 s kerék-outputtal,
-   végig GOOD globális minőséggel. A következő kapu a 120 s-os próba.
+3. **Felügyelt padlós teszt és hangolás folyamatban.** A felhasználó ehhez
+   kifejezett mozgásengedélyt adott. Az NXP-szűrés utáni korábbi 12 s sikerült;
+   a két korábbi 20 s-os covariance-HOLD regresszió forráselemzése elkészült.
+   A ROS2/SLAM posterior közvetlen átvételével az új **20 s COMPLETED**.
+   Az első 60 s-os folytatás scan-feedback quality-kört tárt fel; a validált
+   ROS-forrás érvényességének továbbadása után az ismételt **60 s COMPLETED**.
+   Mindegyik mostani futás 0,18 m/s / 0,55 rad/s korláttal ment.
+   A **120 s nem teljesült**: a felhasználó szerint szőnyegre felugráskor
+   megállt; a Pico `R2_MISSING_EDGE` faultot jelzett. A jobb count az utolsó
+   mintákban állt, aktív hajtás mellett. A 150 ms-os védelem változatlan.
+   Nincs automatikus faulttörlés vagy élő újraindítás; a következő fizikai
+   kapu a szőnyegszéli terhelés/elakadás kontrollált vizsgálata.
    Rövid/lassú egyenesből a tracking bolygókerék miatt nem állítunk chassis
    iránytartási vagy kalibrációs eredményt. Akadály-STOP és kifutás külön kapu.
 4. **További refaktor konkrét hibára.** Elsősorban a feltárt adat-/lifecycle-
    hibák szűk runtime-edge javítása; stabil L5–L11 kód általános átrendezése
    nem indokolt mérési bizonyíték nélkül. Capability/demand függetlenítés
    következő külön slice: erőforrás-visszaadás és V3 nélküli működés méréssel.
+   A 120 s-os hibából feltárt public-preemption/shutdown IDLE-várás javult;
+   a runtime és ROS ownerek elengedése, valamint a public-world olvasás
+   leállított V3 mellett ellenőrzött. Ez nem vision/perception elfogadás.
 
 ## Jelenlegi bizonyíték és fennmaradó probléma
 
 - `./r test`: **24 PASS**, `./r test release`: **34 PASS**;
-  a ROS/SLAM/scan-feedback csomag **39 PASS**, az utolsó posterior-pack **14 PASS**.
-- Az NXP utáni három eredeti, FULL 50 Hz MCAP mind a **11 417 tickje MATCH**;
-  mindhárom `verify-result` PASS. Az első capture hat független checkpoint-
-  ablakot, a második és harmadik folyamatos natív replayt használ.
-- A rövid cruise 0,631 m lokális becsült utat tett meg. A két 20 s-ra kért
-  próba nem teljesült; az utolsó két másodpercben 95–95 friss, nulla outputú,
-  állandó countú MCU-minta igazolja a STOP utáni keréknyugalmat a mért scope-ban.
-- A lokális transzláció és heading mindhárom EXPLORE alatt GOOD;
-  encoder/IMU végig OK. A második futás egy ticknyi LiDAR-stale STOP-ot is
-  tartalmaz; a harmadikban mind a négy kritikus forrás végig OK.
-- Az eredeti nav-lease lejárat nem teljes USB/session-hiba. A késői ACK,
-  lejárat miatt elutasított GOAL és ismert korábbi MCU-epoch munkája
-  restrictive STOP/eldobás; új mozgáshoz új L12-engedély kell.
-- STOP/CLEAR nem törli az ép acquisitiont. Egy motor-control mintavételi rés
-  nem fagyasztja örökre a count-mérést; aktív motor mellett a timing-fault
-  megmarad. Már leállított motor ismételt STOP-ja nem éhezteti a TIME_SYNC-et.
+  ROS/SLAM/scan-feedback **39 PASS**, végső posterior-pack **14 PASS**,
+  public-interface/shutdown **38 PASS**.
+- A mostani négy mozgásos FULL 50 Hz MCAP **14 183 tickje MATCH**;
+  mind a négy `verify-result` PASS. A sikertelen első 60 s hat független
+  checkpoint-ablak; a többi folyamatos natív replay. A korábbi NXP-futások
+  evidence-e a hivatkozott előző jelentésben marad.
+- A sikeres 20/60 s próbák mindkét keréken 17,05 / kb. 39,06 s tényleges
+  outputot adtak, 0,400 / 1,144 m lokális becsült úttal. Mindkettő végén
+  95 friss MCU-minta nulla outputot és állandó countokat mutat.
+- A 120 s-ra kért próba 42,22 s tényleges output és 3,973 m lokális becsült
+  út után MCU-faulttal zárult. A faultig a négy kritikus forrás OK, global
+  végig GOOD; két tick heading DEGRADED után helyreállás. A shutdown STOP
+  visszaigazolt, de nincs új, fault utáni 2 s-os MCU-nyugalmi mintaablak.
 
 A friss SLAM-fix ellenére tartós globális HOLD regressziója a 20 s-os próbán
 megszűnt. Küszöbemelés vagy kovariancia-nullázás nem történt: a host ismételt
@@ -196,8 +188,11 @@ helyett az elfogadott ROS-odom source-validityja lett a geometry authority.
 3 tick heading-romlás után helyreállt a navigáció; 423 ticknyi NAV2_STALE
 miatti restrictive STOP még timing-feladat. A STOP utáni 95 friss MCU-minta
 nulla outputot és állandó countokat mutatott.
-A korábbi firmware/5 V-os/szimulátoros evidence az előző dátumozott lapokon marad.
+Az első stale példákban a Nav2 által látott scan már 420–455 ms idős volt,
+friss guidance-publikáció mellett; source-élettartamot nem hosszabbítottunk.
 
-A korábbi felfüggesztést a felhasználó kifejezett folytatási és mozgásos kérése
-felváltotta. A következő lépés a hosszabb cruise-terhelés, majd konkrét mért
-hibák javítása és a capability/demand erőforrás-visszaadás vizsgálata.
+Jelenleg runtime **STOPPED**, a Pico fault nem lett törölve. A konkrét
+következő akadály a szőnyegszéli kerékterhelés/elakadás; külön timing-feladat
+a Nav2 scan-age miatti restrictive STOP. Részletes források, hash-ek és
+mérési scope a posterior-határ jelentésben. A következő szoftveres slice
+a meglévő producer→fogyasztó út késésének és demand-életciklusának mérése.

@@ -313,7 +313,8 @@ class RobotInterface:
             if (action.startswith("v3.command.") or action in {
                 "operator.runtime.start", "operator.runtime.stop", "operator.shutdown", "operator.panic", "operator.proba",
             }):
-                self._preempt_upper("PREEMPTED_BY:" + action)
+                self._preempt_upper("PREEMPTED_BY:" + action,
+                    wait_idle=action not in {"operator.runtime.stop", "operator.shutdown", "operator.panic"})
         adapter, capability = self._resolve(action, expected_kind="action")
         if capability.get("supported") is not True:
             raise RobotInterfaceError(f"action is not supported: {action}")
@@ -414,14 +415,17 @@ class RobotInterface:
             # No serialization, filesystem I/O or action-result rewriting here.
             pass
 
-    def _preempt_upper(self, reason: str) -> None:
+    def _preempt_upper(self, reason: str, *, wait_idle: bool = True) -> None:
         if self._public_robot is not None:
             try:
                 self._public_robot.client.preempt(reason)
             except (OSError, RuntimeError, ValueError, TimeoutError):
                 # Public knowledge/behavior availability is never a prerequisite
                 # for stopping or admitting an ordinary local V3 operation.
-                self.controller.stop()
+                if wait_idle:
+                    self.controller.stop()
+                else:
+                    self.controller.stop(wait_idle=False)
 
     def _resolve(
         self,

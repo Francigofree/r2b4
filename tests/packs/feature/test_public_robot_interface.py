@@ -247,7 +247,10 @@ def test_stopping_lifecycle_admits_stop_before_public_preemption(monkeypatch, co
     assert composed.controller.calls == [("stop", {}), (method, {})]
 
 
-def test_shutdown_does_not_require_healthy_idle_before_releasing_failed_runtime(monkeypatch, composed):
+@pytest.mark.parametrize("action", ("operator.runtime.stop", "operator.shutdown", "operator.panic"))
+@pytest.mark.parametrize("public_failed", (False, True))
+def test_shutdown_does_not_require_healthy_idle_before_releasing_failed_runtime(monkeypatch, composed,
+                                                                            action, public_failed):
     calls = []
     def stop(*, wait_idle=True):
         calls.append(("stop", wait_idle))
@@ -255,8 +258,13 @@ def test_shutdown_does_not_require_healthy_idle_before_releasing_failed_runtime(
             raise RuntimeError("critical acquisition unavailable")
     monkeypatch.setattr(composed.controller, "stop", stop)
     monkeypatch.setattr(composed.controller, "runtime_stop", lambda: calls.append(("shutdown", False)), raising=False)
-    assert composed.interface.execute("operator.runtime.stop") == {"status": "STOPPED"}
-    assert calls == [("stop", False), ("shutdown", False)]
+    monkeypatch.setattr(composed.controller, "panic", lambda: calls.append(("shutdown", False)), raising=False)
+    if public_failed:
+        def unavailable(*_args):
+            raise RuntimeError("public owner cannot read failed resident")
+        monkeypatch.setattr(PublicRobotClient, "preempt", unavailable)
+    assert composed.interface.execute(action) == {"status": "STOPPED"}
+    assert calls == [("stop", False)] * (2 if public_failed else 1) + [("shutdown", False)]
 
 
 def test_default_robot_context_keeps_public_memory_on_demand(composed):

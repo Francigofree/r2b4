@@ -143,3 +143,52 @@ forrás végig OK. Bal/jobb output 39,027/39,086 s, lokális becsült út
 állandó countokat mutat. A 423 tick NAV2_STALE és 491 tick NAV2_PENDING
 megtartott restrictive STOP; ezek a következő timing-vizsgálat tárgyai.
 A teljes futás nem folyamatos 60 s hajtás, hanem véges cruise-session.
+Mind a **3939 tick MATCH**, `verify-result` **PASS**, folyamatos natív replay.
+
+A végső **120 s-ra kért** próba **nem teljesült**, a runtime MCU-faulttal
+zárt. MCAP: `runtime/captures/v3_20261209_124223_21133_capture.mcap`, SHA-256
+`8b518f4ed6b7056249f1c54dad7267fa895d8b3cf04f92079b2a124793c10b14`.
+Mind a **3246 tick MATCH**, `verify-result` **PASS**, capture integrity complete,
+terminal status FAULT. A mozgás a faultig mindkét oldalon 42,223 s outputot,
+3,973 m lokális becsült utat adott. Az utolsó teljes L3-tickig 2800 EXPLORE
+tickből 2798-ban mindhárom quality GOOD; két tick heading DEGRADED után
+helyreállás. Global végig GOOD, a négy kritikus forrás OK. A hiányzó L3-at
+tartalmazó terminal fault-tick nem kerül be ezekbe a quality mutatókba.
+
+A felhasználó megfigyelése szerint a robot a szőnyegre felugráskor állt meg.
+A firmware enum szerint `fault=5` **R2_MISSING_EDGE**: aktív kerékcél mellett
+150 ms-ig nincs encoderél. A 3244. tick utolsó MCU-mintájában a jobb count
+77792-n állt, utolsó éle 132838 µs-os, miközben jobb output 129013 ppm;
+a bal count közben változott. Ez jobb oldali elakadással konzisztens;
+önmagában nem különíti el a fizikai kerékállást az encoderjel hiányától.
+Nem encoder-acquisition-faultot és nem covariance-HOLD-ot jelent.
+A `drive_core.c` védelmi küszöbét vagy a drive paramétereit nem módosítottuk.
+
+Az owner hibája: `ProtocolFault: control ACK rejected or invalid
+(result=2, kind=8, state=3, fault=5); shutdown STOP acknowledged=True`.
+A végső rögzített MCU-minták még fault előttiek; **nincs** post-fault 2 s-os,
+friss nulla-output/count-nyugalmi mintaablak. A STOP-ACK, a processzek
+elengedése és a humán megállásmegfigyelés eltérő bizonyítási scope.
+Nem történt automatikus CLEAR/rearm vagy új mozgás a fault után.
+
+A shutdown public-host hibája további szűk lifecycle-regressziót fedett fel:
+a `RobotInterface._preempt_upper` hibakezelője egészséges IDLE-ra várt,
+és ezzel megakadályozta az `operator.runtime.stop` végrehajtását. A stopping
+lifecycle műveleteknél a canonical STOP fallback most `wait_idle=False`;
+az erőforrás-lezárást a meglévő `runtime_stop` fejezi be. A normál mozgás-
+admission várakozása változatlan. Három stopping action × működő/hibás public
+owner célzott eset, a teljes interface-pack **38 PASS**. A végső `./r test`
+**24 PASS**, `./r test release` **34 PASS**, posterior-pack **14 PASS**.
+
+A decentralizációs terv következő slice-ához motormentes ellenőrzés is készült:
+canonical runtime-stop után a resident/ROS-localization/SLAM/Nav2 bridge és
+EKF/node processzek nincsenek jelen, a public host megmaradt, a `world.snapshot`
+olvasás `R2B4_PUBLIC_WORLD_MODEL_V1` eredményt adott V3 nélkül.
+`resource_release.json` tartalmazza a mérést. Ez cached public-world/read
+életciklus-evidence, nem friss perception vagy teljes capability-demand A–B.
+
+Fennmaradó konkrét feladatok: szőnyegszéli kerékterhelés kontrollált vizsgálata;
+Nav2 scan-age/producer késés (a 60 s-os stale példákban 420–455 ms-os scan,
+friss guidance publication mellett); teljes drift/CPU-RSS A–B és fizikai
+akadály-STOP/kifutás. A lokalizáció egzakt current-joint covariance korlátja
+a fenti standard ROS-határon továbbra sem bizonyított.
