@@ -20,6 +20,7 @@ controller_server:
       ax_max: 0.6
       ax_min: -0.6
       az_max: 2.5
+      max_angular_accel: 2.5
       track_width_m: 0.3557
       wheel_minimum_mps: 0.0
       wheel_maximum_mps: 0.582
