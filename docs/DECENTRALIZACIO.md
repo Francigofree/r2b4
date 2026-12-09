@@ -137,7 +137,7 @@ Ez a meglévő decentralizáció következő, hibavezérelt része; nem külön 
 | 2. Fault-tolerance | Pico acquisition/timing/missing-edge revokáció nem zárja be az USB-ownert. Friss, ép paired mérés és nulla output, fél másodperces cooldown, új L12-engedély → CLEAR/CONFIRM/ARM; új epochú final → GOAL. LiDAR-restart új transportot/szekvenciát kap. IMU/encoder acquisition független a recordertől. |
 | 3. ROS 2 stabilizálása | Meglévő EKF/SLAM/Nav2 ownerek; 600 ms navigációs freshness. Egy natív progress-checker; korai goal-preemption törölve. Coverage haladáshiány/no-path esetén új szektor, valódi controllerhibánál meglévő recovery. Mérésből 7 cm clearance és 20° C1-fedettségi rés. |
 | 4. Decentralizáció | A fenti szűk adapter/lifecycle változtatásokkal csökken a V3- és megfigyelési függőség. Csak ténylegesen kiváltott adatút törlendő; nincs általános L5–L11 átrendezés vagy új broker/framework. |
-| 5. Élő validáció | 30, 60, majd **240 s** Room Cruise, capture-rel. A végső kapu stabil, megfelelő mozgásminőségű autonóm 240 s, indokolatlan leállás és kézi beavatkozás nélkül. |
+| 5. Élő validáció | 30/60/240 s-os sorozat után a navigációs javítások ellenpróbája a felhasználó kérésére **120 s**: COMPLETED, négy elért cél, kb. 14 m, szemre folyamatosabb haladás. A végső forrásállapot 240 s-os próbája még nincs meg. |
 
 A korábbi 120 s-os szőnyegszéli `R2_MISSING_EDGE` hiba eredeti evidence-e
 megmarad a posterior-jelentésben. Az új slice ezt a lokális motorrevokációt
@@ -153,11 +153,19 @@ LiDAR/IMU-recovery tesztek külön bizonyítékok. A 30/60/240 s-os élő soroza
 eredménye és capture-scope-ja ott szerepel; mintavett behavior capture-ből
 nem állítunk minden tickre exact replayt.
 
-A 240 s-os execution-ablak teljesült és a felhasználó egyenletesnek látta a
-mozgást, de a capture tartós célon körözést mutatott. Ezért a navigációs
-kilépési feltétel nyitott: a következő próbákban a célonkénti haladás,
-recovery és tényleges feladatfolytatás is értékelendő; a duration-COMPLETED
-önmagában nem elfogadás.
+A korábbi 240 s-os próbák közül az egyik tartós körözést, a másik a végén
+costmap miatti megakadást mutatott; ezek nem navigációs elfogadások. A
+célpreemptálás törlése, az opcionális hibás célok lecserélése és az előre
+mutató szektorok preferálása után a kért 120 s-os próba négy célt elért,
+14,03 m lokalizált pályát tett meg, és a felhasználó folyamatosabbnak látta.
+A capture teljes a kért 5 Hz-en, a runtime szabályosan leállt. Ez a rövidebb
+ellenpróba igazolja a javulást; a korábbi 240 s-os kilépési feltételt nem
+minősíti teljesítettnek.
+
+Konkrét maradék: a 120 s végén egy controller-patience hiba után a costmap
+az aktuális footprintet is blokkolta. A bounded recovery feladta ezt a célt
+és másikat indított; az új cél fizikai végrehajtására a mérési ablakban már
+nem maradt idő. Nem következett terminális runtime-hiba vagy USB-owner-vesztés.
 
 Nem cél minden elméleti hiba előzetes megoldása vagy ipari üzembiztonság.
 A hosszú távú drift, egzakt jelen idejű joint map-kovariancia, független

@@ -197,3 +197,49 @@ A meglévő forward-score súlya .7 → 2.5; egy szabad előre mutató szektor
 nem veszít automatikusan egy új, de félfordulatot igénylő hátsó szektorral
 szemben. Célzott regresszió ezt ellenőrzi. Utolsó tesztek: **24 gate PASS**,
 **87 release + coverage/Nav2/recovery PASS**.
+
+## A kért 120 s-os navigációs ellenpróba eredménye
+
+Mindkét alábbi próba `.18 m/s`, `.55 rad/s` korláttal, 5 Hz-es passzív
+capture-rel, canonical Room Cruise/STOP úton futott. Mindkettő
+`COMPLETED / REQUESTED_DURATION_REACHED`; nem kontrollált A–B mérés,
+mert a kezdőpóz és a menet közben felépített térkép eltér.
+
+| Próba | Eredeti capture a `runtime/captures/` alatt | L3 pályahossz | Elért / választott cél | Recovery |
+| --- | --- | --- | --- | --- |
+| Áthelyezés után, régi célhiba-kezelés | `v3_20261209_155949_13461_capture.mcap` | 7,21 m | 1 / 3 | 2 epizód, 10 kísérlet, 8 sikertelen haladásigazolás, 1 igazolt folytatás |
+| Új célhiba-kezelés és forward-score | `v3_20261209_160457_14661_capture.mcap` | 14,03 m | 4 / 9 | 1 epizód, 1 elutasított detour-terv; nincs végrehajtott recovery-forgás |
+
+SHA-256 rendre:
+`6ccbb24a1bc5c4290a29ef29371ff3b57dd10beb418c1259d9758b52133ca816`,
+`d46cbbb8a5fd73cae4ee28a18d7269ad65a307e0b8e27262ceaad5f1e4ce4388`.
+Mindkettő `complete=true`, `sample_complete=true`, `replay_complete=false`;
+713, illetve 695 tick. A végső capture nem veszített ingress- vagy
+subscription-adatot; továbbra sem minden tickre exact replay vagy raw stream.
+
+A végső 120 s-os execution-ablakban három 105-ös hibát (3., 4., 7. cél)
+új szektor követett recovery-manőver nélkül. A leghosszabb megszakítatlan
+célkövetési szakasz kb. 27 s és 4,06 m; nincs a korábbihoz hasonló,
+háromperces célon körözés. A felhasználó visszajelzése: „Igen,
+folyamatosabban halad”. Ez és a célok elérése együtt bizonyítja a javulást;
+teljes szobai lefedettséget vagy minden helyben fordulás indokoltságát nem mér.
+
+A 119,43. s-nál a 8. cél 104-es `PATIENCE_EXCEEDED` hibát adott. A
+friss local costmap az aktuális footprintet blokkolta, ezért a reverse,
+spin és a natív Smac által visszaadott detour-path sem kapott mozgásengedélyt.
+A bounded epizód 0,16 s alatt kimerült; a 9. cél 119,93 s-nál megjelent.
+Nem lett runtime-leállás vagy USB-owner-vesztés, de az innen történő fizikai
+kiszabadulás a hátralevő időből nem bizonyítható. Ez a konkrét fennmaradó
+costmap/recovery-korlát; nem került be collision-check kivétel.
+
+A scan-kor p95 **342,93 ms**, maximum **477,42 ms**, 600 ms felett nulla
+minta. Mind a 641 EXPLORE-tickben GOOD lokális/heading/globális quality és
+OK encoder/IMU/LiDAR/lokális odometria. A STOP utáni 11 különálló friss
+MCU-minta 1,94 s-on át nulla outputot és változatlan countokat mutatott;
+a runtime és a Nav2 bridge végállapota `STOPPED`. Pico-reboot nem történt.
+
+A végső kód ellenőrzése változatlanul **24 gate PASS**, **87 release +
+coverage/Nav2/recovery PASS**; a clearance/coverage változás külön **61
+release + directional-LiDAR PASS** eredménye megmarad. Azóta csak a mérési
+eredményt leíró dokumentáció változott. A felhasználó 120 s-ot kért; a
+végső forrásállapot 240 s-os stabilitása nincs ezzel igazolva.

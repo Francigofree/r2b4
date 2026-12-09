@@ -98,7 +98,7 @@ a BackUp natív speedje ezt kapja. A Jazzy Spin configure-time sebességét a
 bridge csak csökkentheti a kiválasztott tiszta forgás irányában, az eredeti
 parancsidő/lejárat megtartásával. A natív `SimpleProgressChecker` 8 s alatt
 legalább 10 cm elmozdulást vár; forgás önmagában nem újítja meg az időablakot.
-A `FollowPath` hibája a meglévő RC-recoveryhez jut. Sikeres manőver után a
+A többi `FollowPath`-hiba a meglévő RC-recoveryhez jut. Sikeres manőver után a
 haladásigazolás legfeljebb 12 s, friss pozitív path-feedbacktől legfeljebb 10 s;
 ez a .55 rad/s-os félfordulatot és az utána szükséges .25 m transzlációt is
 megengedi. A bridge külön, forgást
