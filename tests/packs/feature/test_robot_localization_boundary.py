@@ -41,6 +41,7 @@ def test_external_pose_is_not_reintegrated_and_checkpoint_restores_exact_accepta
     first = estimator(frame(0, external()))
     assert first.local_pose.x_m == .2
     assert first.local_state_monotonic_ns == 1_010_000_000
+    assert first.local_odometry_valid is True
     restored = NativeStateEstimator(config())
     restored.restore(_decode_production_value(encode_value(estimator.checkpoint()),
                                              NativeEstimatorStateCheckpoint, "checkpoint"))
@@ -52,6 +53,7 @@ def test_external_pose_is_not_reintegrated_and_checkpoint_restores_exact_accepta
     assert actual.localization_quality.local_translation is QualityState.LOST
     assert actual.localization_quality.heading is QualityState.LOST
     assert actual.v_mps == actual.omega_rad_s == 0
+    assert actual.local_odometry_valid is False
 
 
 @pytest.mark.parametrize("changes", [dict(frame_id="map"), dict(owner_generation="new-owner"),
@@ -71,6 +73,7 @@ def test_failed_owner_revokes_cached_pose_without_selecting_native_ekf():
     assert actual.localization_quality.local_translation is QualityState.LOST
     assert actual.localization_quality.heading is QualityState.LOST
     assert actual.v_mps == 0
+    assert actual.local_odometry_valid is False
 
 
 def test_accumulated_coordinate_covariance_does_not_replace_current_motion_quality():

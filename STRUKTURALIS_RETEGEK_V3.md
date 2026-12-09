@@ -356,6 +356,26 @@ referencia. Replay a rögzített külső snapshotból fut, ROS nélkül. Egy tic
 hiányzó új measurement önmagában nem fault; tartós hiány, stale állapot és
 fizikai device health továbbra is L1/L2/L12 szerint fail-closed.
 
+Az aktív ROS2/SLAM Toolbox úton a globális posterior és a map→odom kapcsolat
+ownere a SLAM Toolbox. L3 a scan eredeti idejéhez párosított lokális pózzal
+veszi át az eredményt; nem végez rajta újabb Kalman-fúziót. A
+`SLAM_SCAN_POSTERIOR` quality-basis mellett `global_sigma_m` a legutóbbi
+elfogadott scan-posterior bizonytalansága, ideje `global_fix_last_accepted_ns`.
+A globális navigáció friss, megfelelő minőségű anchor **és** érvényes jelenlegi
+lokális transzláció/heading mellett engedélyezhető. Ez nem a jelen idejű
+map-póz kovarianciakorlátja: az utóbbi külön, konzervatív korlátként marad a
+`RobotEstimate.covariance_5x5` mezőben. A standard ROS margókovarianciákból
+egzakt időbeli keresztkovariancia nem rekonstruálható. Más session/generáció,
+ismételt vagy stale forrás nem frissítheti az anchort; a host nem állítja át
+vagy indítja újra önállóan a ROS ownereket.
+
+A scan-feldolgozás odometriájának használhatósága a validált ROS-forrásból
+származik (`local_odometry_valid`), nem az ugyanazon scan-eredményekkel
+helyreállítható L3 motion-qualityból. Friss, folytonos, megfelelő frame-ű és
+kovarianciájú ROS-odom feldolgozható akkor is, ha a mozgás HOLD-ban van.
+Stale/hibás forrás vagy elégtelen scanablak-lefedés nem adhat geometryt;
+a forrás érvényessége önmagában nem mozgásengedély.
+
 A host IMU-olvasási intervallum nem bizonyított fizikai sample-time. Explicit
 időminősítés esetén az eredeti konzervatív alsó/felső mintaidő megmarad L2/L3
 és replay felé; a freshness az alsó határból számítandó. Közös kerék–gyro

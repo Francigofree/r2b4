@@ -4718,3 +4718,24 @@ terminate called after throwing an instance of 'std::runtime_error'
 [INFO] [1796813251.902293114] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1796813251.907677708] [explore_node]: Exploration stopped.
 Failed to publish log message to rosout: publisher's context is invalid, at /home/runner/conda-bld/bld/rattler-build_ros2-rcl_1791449373/work/ros2-rcl/src/work/src/rcl/publisher.c:423
+[WARN] [1796815641.544415944] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796815641.544523703] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796815641.604682604] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1796815643.691312177] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1796815643.691575788] [explore_node]: Connected to move_base nav2 server
+[WARN] [1796815653.765063894] [explore_node]: All frontiers traversed/tried out, stopping.
+[INFO] [1796815653.765216634] [explore_node]: Exploration stopped.
+[INFO] [1796815653.773451747] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1796815653.773969672] [explore_node]: Exploration stopped.
+[WARN] [1796815852.865110726] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796815852.865223226] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796815852.931960515] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1796815857.033564593] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1796815857.034251223] [explore_node]: Connected to move_base nav2 server
+[WARN] [1796815861.124041649] [explore_node]: All frontiers traversed/tried out, stopping.
+[INFO] [1796815861.124196186] [explore_node]: Exploration stopped.
+[INFO] [1796815861.129822413] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1796815861.130167524] [explore_node]: Exploration stopped.
+[WARN] [1796816284.426676514] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1796816284.426723922] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1796816284.564271813] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap

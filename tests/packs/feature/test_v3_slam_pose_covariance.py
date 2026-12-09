@@ -41,8 +41,8 @@ def test_anisotropic_slam_posterior_survives_source_capture_without_host_refusio
     config = resolved_config().runtime.composition.live_control.control.estimation
     receiver = SlamLocalizationReceiver(11, 250_000_000)
     receiver.remember_scan(_scan())
-    packet = _pose(variance_x_m2=.01, variance_y_m2=.20, variance_yaw_rad2=.005)
-    assert _accept(receiver, packet) is not None
+    packet = _pose(generation=0, variance_x_m2=.01, variance_y_m2=.20, variance_yaw_rad2=.005)
+    assert _accept(receiver, packet, current_generation=0) is not None
     result = _slam_matcher_result(receiver, 2_040_000_000)
     raw = replace(_scan(), summary={
         "raw_safety_valid_point_count": 1,
@@ -85,15 +85,14 @@ def test_anisotropic_slam_posterior_survives_source_capture_without_host_refusio
     estimator(ros_frame(0))
     baseline(ros_frame(0))
     f = ros_frame(1)
-    # This fixture's independent bridge packet is bound to the local generation.
-    fields["slam_generation"] = 0
     fix = observation("lidar_pose", 1, f.context.monotonic_ns, **fields)
     estimate = estimator(replace(f, accepted=f.accepted + (fix,)))
     assert estimate.localization_quality.global_fix_status == "ACCEPTED"
     assert (estimate.global_pose.x_m, estimate.global_pose.y_m, estimate.global_pose.yaw_rad) == pytest.approx(
         (packet.x_m, packet.y_m, packet.yaw_rad))
     assert estimate.local_pose.x_m == estimate.local_pose.y_m == 0.
-    assert estimator.checkpoint().local_filter == baseline(f) and False
+    baseline(f)
+    assert estimator.checkpoint().local_filter == baseline.checkpoint().local_filter
 
 
 def test_delayed_slam_anchor_uses_source_pose_covariance_and_restores_exactly():
@@ -155,6 +154,22 @@ def test_rejected_source_and_republished_fix_cannot_refresh_anchor(changes):
     for tick in range(104, 304):
         stale = estimator(ros_frame(tick))
     assert stale.localization_quality.global_position is QualityState.LOST
+
+
+def test_local_generation_loss_revokes_cached_slam_anchor():
+    config = resolved_config().runtime.composition.live_control.control.estimation
+    estimator = NativeStateEstimator(config)
+    first = estimator(ros_frame(0, extra=(slam_fix(0, 1_000_000_000),)))
+    assert first.localization_quality.global_position is QualityState.GOOD
+    lost = estimator(ros_frame(2))  # Skipped control boundary: new odom generation.
+    assert lost.localization_quality.global_position is QualityState.LOST
+    assert lost.localization_quality.global_fix_last_accepted_ns is None
+    assert estimator.checkpoint().slam_posterior is None
+    old = estimator(ros_frame(3, extra=(slam_fix(3, 1_060_000_000),)))
+    assert old.localization_quality.global_fix_status == "SOURCE_REJECTED"
+    fresh = estimator(ros_frame(4, extra=(slam_fix(4, 1_080_000_000, slam_generation=1),)))
+    assert fresh.localization_quality.global_fix_status == "ACCEPTED"
+    assert fresh.localization_quality.global_fix_last_accepted_ns == 1_080_000_000
 
 
 @pytest.mark.parametrize("variances", ((0., .1, .1), (.1, float("nan"), .1), (.1, .1)))

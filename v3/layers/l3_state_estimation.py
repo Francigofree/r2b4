@@ -1424,7 +1424,8 @@ class _PoseFilter:
             omega_rad_s=self._last_omega if valid else 0.0,
             covariance_5x5=tuple(self._covariance[r][c] * (-1 if (r == 4) != (c == 4) else 1)
                                  for r in range(5) for c in range(5)),
-            local_state_monotonic_ns=(None if sample is None else values["estimate_monotonic_ns"]))
+            local_state_monotonic_ns=(None if sample is None else values["estimate_monotonic_ns"]),
+            local_odometry_valid=valid)
 
     def _estimate(
         self,
@@ -1707,6 +1708,11 @@ class NativeStateEstimator:
             and 0 < now-previous.monotonic_ns <= self._config.max_dt_ns)
         if not continuous:
             self._generation += 1
+            if self._config.global_provider == "slam_toolbox":
+                # An anchor paired to a previous odom generation cannot grant
+                # global authority after continuity is lost.
+                self._slam_posterior = None
+                self._last_fix_ns = None
             self._history.clear()
             self._unverified_sigma_m = cfg.local_lost_sigma_m
             self._last_relative_ns = None

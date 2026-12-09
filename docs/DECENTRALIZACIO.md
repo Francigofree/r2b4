@@ -8,7 +8,8 @@ bizonyíték: [Pico első fázis](analysis/20261207_decentralization_pico.md),
 [Room Cruise folytatás](analysis/20261208_room_cruise_decentralization.md),
 [mozgáscél/drive-state/acquisition szétválasztás és új élő próbák](analysis/20261209_nav_drive_acquisition.md),
 [5 V-os encoder és új Room Cruise próba](analysis/20261209_encoder_5v_room_cruise.md),
-[NXP-szűrés utáni cruise és recovery-javítás](analysis/20261209_nxp_room_cruise.md).
+[NXP-szűrés utáni cruise és recovery-javítás](analysis/20261209_nxp_room_cruise.md),
+[ROS2/SLAM posterior-határ és új live elfogadás](analysis/20261209_slam_posterior_boundary.md).
 
 ## A két contract felülvizsgálata
 
@@ -39,7 +40,7 @@ létezik, az aktív Pico-út nem használja.
 | L0 | `resident_live_control`, `multirate_inputs`: tickzárás | V3 adapter; később csak a safety/motion szükséges bemeneteit zárja |
 | L1 | `l1_acquisition.acquire`: lezárt samples/health | Nincs új I/O vagy központi polling |
 | L2 | `InputAdmission`: sorrend/idő/health | Egyszeri integráció és friss MCU-state külön nézet; valódi invalid/stale fail closed |
-| L3 / lokalizáció | `RobotLocalizationSource` → ROS `ekf_node` → `local_odometry` → L3 acceptance/map–odom | Aktív `local_provider=robot_localization`; a natív lokális EKF ezen az úton nem fut |
+| L3 / lokalizáció | ROS `ekf_node` → `local_odometry`; SLAM Toolbox → scan-posterior → L3 acceptance | Aktív `local_provider=robot_localization`, `global_provider=slam_toolbox`; nincs host lokális EKF vagy ismételt globális Kalman-fúzió |
 | L4 | `ShadowWorldModel`; full Nav2-ben natív mapping tiltva | Nincs második térkép; később kompakt world/track fogyasztó |
 | L5 | `MissionManager.evaluate`, canonical gateway | Kérés és mission identity marad; később a meglévő host behavior-ownerhez szűkül |
 | L6 | `TrajectoryNavigator.evaluate_with_nav2`, `_l6_nav2` | Nav2-acceptance/progress; a működő külső controller marad |
@@ -114,6 +115,15 @@ Nincs automatikus fallback vagy processz-restart. Az eredeti állapotidő jut a
 scan-pose historyba is. Replay rögzített külső snapshotból fut, ROS nélkül;
 a ROS algoritmus újrafuttatása külön shadow-bizonyíték.
 
+A SLAM Toolbox scan-pózát és kovarianciáját L3 közvetlenül veszi át, az
+eredeti scan-idejű lokális pózzal párosítva. A globális quality basis
+`SLAM_SCAN_POSTERIOR`: friss natív anchor és megfelelő jelenlegi lokális
+tracking együtt szükséges a globális navigációhoz. A jelen idejű map-póz
+konzervatív kovarianciája külön megmarad; az egzakt időbeli keresztkovariancia
+a standard ROS margóhatárból nem állítható helyre. Session/generation-váltás,
+duplicate vagy stale adat nem frissít anchort. Részletek és a történeti
+garanciák összevetése a fenti posterior-határ jelentésben.
+
 ## Következő fejlesztési sorrend és kilépési feltételek
 
 1. **Pico szoftveres integráció lezárva, terheléses elfogadás nyitott.**
@@ -139,8 +149,11 @@ a ROS algoritmus újrafuttatása külön shadow-bizonyíték.
    HOLD, végül abszolút session-watchdog. A lassú fordulást elakadásnak
    tekintő progress timer és a missionnél gyorsabb recovery-jelöltek
    szűk ROS-edge javítása elkészült; a teljes cruise-t ez még nem oldja meg.
-   A 60/120 s előtt a külső odom és map-alignment korrelációs határát kell
-   rendezni, majd új rövid live elfogadás szükséges.
+   A korrelációs regresszió javítása a meglévő ROS2/SLAM Toolbox ownerekre
+   támaszkodik: a globális posterior közvetlen átvétele után az új 20 s-os
+   cruise COMPLETED, végig GOOD lokalizációval és mindkét oldalon 17,05 s
+   tényleges MCU-outputtal. Az eredeti 1989 tick replaye MATCH, verify PASS.
+   A következő kapu azonos envelope mellett a 60/120 s-os terheléses próba.
    Rövid/lassú egyenesből a tracking bolygókerék miatt nem állítunk chassis
    iránytartási vagy kalibrációs eredményt. Akadály-STOP és kifutás külön kapu.
 4. **További refaktor konkrét hibára.** Elsősorban a feltárt adat-/lifecycle-
@@ -151,7 +164,7 @@ a ROS algoritmus újrafuttatása külön shadow-bizonyíték.
 ## Jelenlegi bizonyíték és fennmaradó probléma
 
 - `./r test`: **24 PASS**, `./r test release`: **34 PASS**;
-  az új célzott Nav2/recovery-ellenőrzés **49 PASS**.
+  a ROS/SLAM/Nav2 célzott ellenőrzés **52 PASS** (ebből a végső reset-pack 12).
 - Az NXP utáni három eredeti, FULL 50 Hz MCAP mind a **11 417 tickje MATCH**;
   mindhárom `verify-result` PASS. Az első capture hat független checkpoint-
   ablakot, a második és harmadik folyamatos natív replayt használ.
@@ -168,15 +181,14 @@ a ROS algoritmus újrafuttatása külön shadow-bizonyíték.
   nem fagyasztja örökre a count-mérést; aktív motor mellett a timing-fault
   megmarad. Már leállított motor ismételt STOP-ja nem éhezteti a TIME_SYNC-et.
 
-A konkrét blokkoló: az external ROS ág kumulatív odom-kovarianciája és az
-alignment konzervatív korrelációs korlátja friss globális fix után is túl nagy
-map-bizonytalanságot ad. R2 tick 1568-ban új ACCEPTED fix és GOOD local/heading
-mellett `global_sigma_m=0,50503`, ezért L6 HOLD. Küszöbemelés vagy kovariancia-
-nullázás nem történt. A [részletes új jelentés](analysis/20261209_nxp_room_cruise.md)
-rögzíti a source-határt és az eredeti artifactokat. A teljes fizikai stabilitás,
-drift, akadály-STOP/kifutás, maximális encoder-terhelés és CPU/RSS A–B nyitott.
+A friss SLAM-fix ellenére tartós globális HOLD regressziója a 20 s-os próbán
+megszűnt. Küszöbemelés vagy kovariancia-nullázás nem történt: a host ismételt
+globális fúzióját a natív SLAM-posterior átvétele váltotta. Az egzakt jelen
+idejű joint map-kovariancia továbbra sem áll rendelkezésre; nem nevezhető
+annak a scan-időpontbeli posterior. A teljes fizikai stabilitás, drift,
+akadály-STOP/kifutás, maximális encoder-terhelés és CPU/RSS A–B nyitott.
 A korábbi firmware/5 V-os/szimulátoros evidence az előző dátumozott lapokon marad.
 
 A korábbi felfüggesztést a felhasználó kifejezett folytatási és mozgásos kérése
-felváltotta. A mostani három próba után a runtime STOPPED; a következő lépés
-a fenti becslőhatár offline javítása, majd rövid live újraellenőrzése.
+felváltotta. A következő lépés a hosszabb cruise-terhelés, majd konkrét mért
+hibák javítása és a capability/demand erőforrás-visszaadás vizsgálata.

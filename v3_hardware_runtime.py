@@ -559,10 +559,14 @@ class NativeHardwareSensorOwner:
                         scan_estimate.yaw_rad,
                         generation=(estimate.localization_quality.generation
                                     if scan_estimate.frame_id == LOCAL_FRAME_ID else None),
-                        local_translation_valid=(estimate.localization_quality.local_translation == QualityState.GOOD
+                        local_translation_valid=((scan_estimate.local_odometry_valid
+                            if scan_estimate.local_odometry_valid is not None
+                            else estimate.localization_quality.local_translation == QualityState.GOOD)
                             and estimate.localization_quality.local_pose_continuous
                             and not estimate.localization_quality.pose_discontinuity),
-                        heading_valid=(estimate.localization_quality.heading == QualityState.GOOD
+                        heading_valid=((scan_estimate.local_odometry_valid
+                            if scan_estimate.local_odometry_valid is not None
+                            else estimate.localization_quality.heading == QualityState.GOOD)
                             and estimate.localization_quality.local_pose_continuous
                             and not estimate.localization_quality.pose_discontinuity),
                     )

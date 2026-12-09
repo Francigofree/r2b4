@@ -277,6 +277,13 @@ def test_control_enqueues_local_pose_scalars_and_quality_not_global_corrections(
     port.publish_slam_odometry(replace(estimate, localization_quality=replace(quality, pose_discontinuity=True)))
     assert len(port._pending_slam_odometry) == 1
     assert port._pending_slam_odometry[-1][-2:] == (False, False)
+    # Fresh ROS odometry can feed native SLAM recovery while the independent
+    # motion-quality gate remains LOST. Invalid source data still cannot.
+    lost = replace(quality, local_translation=QualityState.LOST, heading=QualityState.LOST)
+    for valid in (True, False):
+        port.publish_slam_odometry(replace(estimate, localization_quality=lost,
+                                          local_odometry_valid=valid))
+        assert port._pending_slam_odometry[-1][-2:] == (valid, valid)
 
 
 def test_real_owner_closure_revokes_old_generation_without_waiting_for_another_reply(monkeypatch):

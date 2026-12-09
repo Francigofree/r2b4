@@ -294,6 +294,9 @@ class RobotEstimate:
     local_v_mps: float | None = None
     local_omega_rad_s: float | None = None
     local_state_monotonic_ns: int | None = None
+    # External odometry acceptance for scan geometry, independent of motion
+    # quality. None belongs to native/historical estimates; never a ROS fallback.
+    local_odometry_valid: bool | None = None
 
     def in_local_frame(self) -> RobotEstimate:
         if self.local_pose is None or self.frame_id == self.local_pose.frame_id:
@@ -314,6 +317,8 @@ class RobotEstimate:
 
     def __post_init__(self) -> None:
         require_token(self.frame_id, "RobotEstimate.frame_id")
+        if self.local_odometry_valid is not None and type(self.local_odometry_valid) is not bool:
+            raise ContractValidationError("local_odometry_valid must be bool or None")
         if self.local_state_monotonic_ns is not None:
             require_nonnegative(self.local_state_monotonic_ns, "local_state_monotonic_ns")
             if self.local_state_monotonic_ns > self.context.monotonic_ns:

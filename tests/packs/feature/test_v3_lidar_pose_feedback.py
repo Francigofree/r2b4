@@ -11,7 +11,7 @@ from v3.adapters.native_lidar_port import TimedPoseReference
 from v3.adapters.process_vision_port import UnavailableVisionPort
 from v3.contracts import (
     FinalActuation, GLOBAL_FRAME_ID, LOCAL_FRAME_ID, Pose2D, RobotEstimate,
-    SafetyDecision, TickContext,
+    QualityState, SafetyDecision, TickContext,
 )
 from v3.engine import LayerRecord, TickResult, TickTrace
 from v3_hardware_runtime import NativeHardwareSensorOwner
@@ -62,6 +62,19 @@ def test_hardware_owner_selects_scan_feedback_frame_without_motor_output(backend
                 local_translation_valid=True, heading_valid=True)
             assert lidar.slam_odometry[-1] is estimate
         assert len(lidar.poses) == 2
+        if backend == "slam_toolbox":
+            # Scan preprocessing must be able to revalidate motion quality;
+            # its odometry source validity cannot depend on that same quality.
+            lost = replace(estimate.localization_quality,
+                local_translation=QualityState.LOST, heading=QualityState.LOST)
+            for tick, valid in ((2, False), (3, True)):
+                changed = replace(estimate, context=TickContext(tick, 1_000_000_000+tick*20_000_000),
+                    localization_quality=lost, local_odometry_valid=valid)
+                owner.publish_tick_result(TickResult(replace(final, context=changed.context), TickTrace(changed.context,
+                    (LayerRecord("L3", changed),))))
+                assert lidar.poses[-1].local_translation_valid is valid
+                assert lidar.poses[-1].heading_valid is valid
+                assert changed.localization_quality.heading is QualityState.LOST
     finally:
         owner.close()
     assert lidar.stop_calls == 1

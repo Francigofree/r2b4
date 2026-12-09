@@ -1051,8 +1051,10 @@ class ProcessLidarPort:
             estimate.context.tick_id, (estimate.local_state_monotonic_ns
                 if estimate.local_state_monotonic_ns is not None else estimate.context.monotonic_ns), quality.generation,
             pose.x_m, pose.y_m, pose.yaw_rad,
-            continuous and quality.local_translation is not QualityState.LOST,
-            continuous and quality.heading is not QualityState.LOST,
+            continuous and (estimate.local_odometry_valid if estimate.local_odometry_valid is not None
+                            else quality.local_translation is not QualityState.LOST),
+            continuous and (estimate.local_odometry_valid if estimate.local_odometry_valid is not None
+                            else quality.heading is not QualityState.LOST),
         ))
 
     def _recover_owner(self) -> None:
