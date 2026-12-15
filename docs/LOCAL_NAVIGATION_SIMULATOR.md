@@ -37,12 +37,21 @@ A továbbadott SLAM-odometria az eredeti becslési időt őrzi. A source binding
 a lokális adaptert, bridge-et, EKF-binárist és YAML-t is tartalmazza;
 `doctor` az aktív provider telepítési fájljait is ellenőrzi.
 
+A ROS becslő faliórája és a 20 ms-os plant-lépések eltérhetnek. A runtime
+legfeljebb 32 eredeti külső eredményt tart vissza a saját becslési idejéig;
+nem restampel vagy ad új mérési életet. A relatív LiDAR-intervallum csak a
+lezárt lokális pose-history végpontjáig jut be. A SLAM posterior a production
+session/generation identityt viszi át. Ezek mérési idő- és lineage-határok,
+nem truth-alapú lokalizációs javítások.
+
 ## Parancsok
 
 ```bash
 ./r sim doctor
 ./r sim simulate --scenario room
 ./r sim simulate --scenario room --drive-model pico
+./r sim simulate --scenario follow_person --drive-model pico --output tmp/EGYEDI_FP
+./r sim simulate --scenario follow_person_occluded --drive-model pico --output tmp/EGYEDI_FP_TAKARAS
 ./r sim simulate --scenario corridor
 ./r sim simulate --scenario room --save-map --output tmp/map_build
 ./r sim simulate --scenario room --restore-map tmp/map_build/run/slam_map --initial-pose 0 0 0 --output tmp/map_restore
@@ -76,10 +85,25 @@ Egy hiba utáni automatikus mozgásos live próbát egyik parancs sem jelent.
 
 A [scenario](../tools/navigation_simulator/scenario.py) validálja a véges világot,
 seedet, célt, falakat, mozgó akadályokat, plantet, faultokat és expect feltételeket.
-Beépített példák: room, corridor, dead_end, moving_obstacle, lidar_dropout, explore.
+Beépített példák: room, corridor, dead_end, moving_obstacle, lidar_dropout, explore,
+follow_person, follow_person_occluded.
 A geometriát és a kalibrációs görbéket a feloldott robotconfig adja; kerékválasz,
 traction és zaj a modell feltételezése. Ütközés lezárja a próbát; nincs
 kontaktmechanika vagy bizonyított talajmodell.
+
+A `followperson` behavior explicit `person` leírása `x_m`, `y_m`, `vx_mps`,
+`vy_mps`, `radius_m` és rendezett `occlusion_s: [[kezdés, vég], ...]` mezőket kér.
+A személy egyaránt raycast- és collision-geometria. A 10 Hz-es ideális kamera
+csak bearinget ad; a távolságot a production L4 társítja a LiDAR-hoz. Köztes
+tick nem fiatalítja meg a detekciót. Takaráskor friss üres detekció érkezik,
+a fizikai test megmarad; ez nem kamera-adatkimaradás. Fal is takarhatja a célt.
+A timeline megőrzi a személy középpontjának truth-távolságát és az FP evidence-et;
+a középponti stand-off RMS nem azonos a LiDAR-felület tracking-hibájával.
+
+Az új scenario végrehajthatósága nem FP-elfogadás. A
+[2026-12-09-i audit](analysis/20261209_follow_person_audit.md) az aktív full Nav2
+konfigurációban `LOCAL_COSTMAP_MISSING` miatt blokkolt FP-előremenetet mért.
+Az álló robot végső STOP-ja nem személyvesztési fékút-bizonyíték.
 
 A Pico-mód natív `cc` fordítót igényel; a kis C-kötés és a közös firmware-források
 könyvtára a futás saját outputjába fordul, eszköznyitás nélkül. A modell 1 kHz-en
@@ -128,6 +152,8 @@ Feldolgozási PASS nem robotikai feladatsiker.
 A szimulátor teljes 50 Hz-es capture-t készíthet, canonical replayjel.
 Replaykor ROS nem indul újra; a rögzített typed completionökből fut a V3.
 Valódi 5 Hz-es capture nem válik teljes replay inputtá; a hiány BLOCKED marad.
+A teljes virtuális capture lezárására a virtuális STOP és a ROS shutdown után
+30 s jut; a production capture alapértelmezett 3 s-os korlátja megmarad.
 
 A hosszú felvétel ablakos replaye közös strict batch-preflightot használ.
 Az összesítő és minden canonical gyermek külön hash-ellenőrzést kap;

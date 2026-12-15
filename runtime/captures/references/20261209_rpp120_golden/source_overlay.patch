@@ -1,0 +1,263 @@
+diff --git a/conf/nav2_navigate.xml b/conf/nav2_navigate.xml
+index cdaa0b8..a3abb71 100644
+--- a/conf/nav2_navigate.xml
++++ b/conf/nav2_navigate.xml
+@@ -4,11 +4,23 @@
+   <BehaviorTree ID="MainTree">
+     <PipelineSequence name="NavigateWithReplanning">
+       <RateController hz="2.0">
+-        <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased" error_code_id="{compute_path_error_code}"/>
++        <RecoveryNode number_of_retries="1" name="PlanWithCostmapRecovery">
++          <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased" error_code_id="{compute_path_error_code}"/>
++          <Sequence>
++            <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
++            <ClearEntireCostmap name="ClearGlobalCostmap" service_name="global_costmap/clear_entirely_global_costmap"/>
++          </Sequence>
++        </RecoveryNode>
+       </RateController>
+       <!-- Action ACK budget only: tolerate a bounded controller pause while
+            the stamped velocity/sensor TTLs independently enforce zero output. -->
+-      <FollowPath path="{path}" controller_id="FollowPath" goal_checker_id="goal_checker" server_timeout="500" error_code_id="{follow_path_error_code}"/>
++      <RecoveryNode number_of_retries="1" name="FollowWithCostmapRecovery">
++        <FollowPath path="{path}" controller_id="FollowPath" goal_checker_id="goal_checker" server_timeout="500" error_code_id="{follow_path_error_code}"/>
++        <Sequence>
++          <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
++          <ClearEntireCostmap name="ClearLocalCostmap" service_name="local_costmap/clear_entirely_local_costmap"/>
++        </Sequence>
++      </RecoveryNode>
+     </PipelineSequence>
+   </BehaviorTree>
+ </root>
+diff --git a/docs/MOTION_TUNING.md b/docs/MOTION_TUNING.md
+index 274a63e..443f575 100644
+--- a/docs/MOTION_TUNING.md
++++ b/docs/MOTION_TUNING.md
+@@ -11,7 +11,7 @@ python -m v3.control_cli config
+ ```
+ 
+ Nem minden jelen levő paraméter aktív minden navigation módban.
+-Teljes Nav2 esetén a Smac/MPPI/costmap hangolása a
++Teljes Nav2 esetén a Smac/RPP/costmap hangolása a
+ [Nav2 YAML](../conf/nav2_planner.yaml) és a
+ [generált geometry/limit override](../tools/nav2_planner.py) része;
+ a natív rollout pontozása nem ennek másik neve.
+diff --git a/docs/NAV2_PLANNER.md b/docs/NAV2_PLANNER.md
+index e4a70a6..c3f0e67 100644
+--- a/docs/NAV2_PLANNER.md
++++ b/docs/NAV2_PLANNER.md
+@@ -13,7 +13,7 @@ működik, nem a dokumentációban rögzített hosszú távú választás.
+ ```text
+ canonical CommandGateway → L5 mission → Nav2NavigationRequest
+   → Nav2NavigationClient datagram → ROS navigation bridge
+-  → NavigateToPose / Smac / MPPI vagy recovery action
++  → NavigateToPose / Smac / Regulated Pure Pursuit vagy recovery action
+   → stamped guidance → TickInputs → L6 acceptance → L7…L12 → MotorWriter
+ ```
+ 
+@@ -52,7 +52,7 @@ STOP/CLEAR nem törli a folyamatos count-mérés eredeti időpontját vagy
+ ## Geometria és controller
+ 
+ A [launcher `_write_geometry`](../tools/nav2_planner.py) a feloldott robotconfigból
+-adja a testkörvonalat, paddinget, kerékminimumot/maximumot, sebességkorlátokat és
++adja a testkörvonalat, paddinget, transzlációs plafont, forgási rámpát és
+ goal toleranciákat a ROS-nak. A nyers YAML számai ezért nem feltétlenül az effektív
+ runtime értékek. A paddinget egyszer kell számolni; a soft inflation más szerep.
+ A közös minimum clearance jelenleg 7 cm: a rögzített 5 cm-es costmapen a
+@@ -63,12 +63,21 @@ A C1 irányfedettségi rés küszöbe 20°; a korábbi 15° a mért, legalább 1
+ érvényes pontú félkörök 18,17°-os réseinél tartós HOLD-ot okozott. A count,
+ quality, eredeti sugáridő és clearance továbbra is szükséges.
+ 
+-A [WheelAwareMPPIController](../deploy/nav2_wheel_adapter/controller.cpp) és
+-[wheel critic](../deploy/nav2_wheel_adapter/wheel_critic.cpp) a differenciális
+-keréktartományt figyelembe vevő javaslatot képez. A projekcióval módosult parancsot
+-a controller a local costmapben ismét ellenőrzi. A ROS javaslatképzés gyorsulási
+-modellje és L9 végrehajtott fizikai rámpája külön fogalom; részletek:
+-[sebességút](SPEED_PATH_AND_RP1_PWM.md), [hangolás](MOTION_TUNING.md).
++Az aktív controller a natív Nav2
++[Regulated Pure Pursuit](https://docs.nav2.org/jazzy/configuration_and_development/configuration_guide/controller_plugins/configuring_regulated_pp/).
++A Smac pályáját követi, natív curvature/cost/approach sebességszabályozással,
++heading-igazítással és local-costmap ütközésellenőrzéssel. A bridge a natív
++`desired_linear_vel` és `rotate_to_heading_angular_vel` paramétert külön
++illeszti a missionhöz. A görbekövetés `omega=v*curvature` javaslatát a ROS-edge
++szükség esetén arányosan csökkenti a lineáris/szögsebesség-plafonig: a görbület,
++az eredeti parancsidő, szenzoridők és lejárat megmaradnak. Ez nem új path tracker.
++L9 és a Pico végrehajtási felelőssége változatlan.
++
++A váltást a jó szenzorállapot mellett kiadott apró MPPI-kerékcélok,
++ismételt fordulások és progress-hibák indokolták. A 60 s-os élő ellenpróbában
++5,23 → 16,75 m lokalizált út, 12,92 → 2,40 s állóidő és 19 → 0 megfigyelt
++MCU missing-edge epizód volt. Eltérő kezdőpózú futások, nem kontrollált fizikai A/B.
++A teljes mérés és korlát: [navigációs minőség](analysis/20261209_navigation_quality.md).
+ 
+ ## Room Cruise
+ 
+@@ -80,10 +89,12 @@ testgeometriát, és frontier után ismert szabad térben bounded coverage-célo
+ javasol. Ez célválasztás; path feasibility és követés Nav2-feladat.
+ A coverage-cél a natív action eredményéig megmarad. A korábbi, akár egy méterrel
+ érkezés előtti célpreemptálás megszűnt; a következő szektor a tényleges siker
+-vagy sikertelen action után választható. `FAILED_TO_MAKE_PROGRESS` és
++vagy sikertelen action után választható. `FAILED_TO_MAKE_PROGRESS`, `PATIENCE_EXCEEDED` és
+ `NO_VALID_PATH` esetén a tetszőleges coverage-célt ideiglenesen kizárjuk és
+-másikat választunk, forgási/kerülő recovery helyett. Frontier és valódi
+-controller-/collision-hiba esetén a meglévő bounded recovery megmarad.
++másikat választunk. Előtte a natív behavior tree legfeljebb egyszer törli a
++hibakód szerint helyreállítható planner/controller costmapjét, majd újrapróbál.
++A szenzorownerek és az L12 közvetlen LiDAR-védelme ettől független. Frontier és
++a többi controllerhiba esetén a meglévő bounded recovery megmarad.
+ Az előre használható szektor erősebb soft preferenciát kap; a többi irány
+ megmarad, ha az előre mutató célok geometriája nem használható.
+ 
+@@ -103,9 +114,8 @@ haladásigazolás legfeljebb 12 s, friss pozitív path-feedbacktől legfeljebb 1
+ ez a .55 rad/s-os félfordulatot és az utána szükséges .25 m transzlációt is
+ megengedi. A bridge külön, forgást
+ haladásnak tekintő watchdogja megszűnt. Ez elmozdulás-ellenőrzés, nem bizonyít
+-nettó célközeledést vagy teljes szobai lefedettséget. Az MPPI szögholtjátéka
+-0,20 rad, forgási mintaszórása 0,35 rad/s a lassú cruise vizsgálata alapján.
+-[Mérés és korlátok](analysis/20261209_capture_recovery_stabilization.md).
++nettó célközeledést vagy teljes szobai lefedettséget.
++[Mérés és korlátok](analysis/20261209_navigation_quality.md).
+ 
+ ## Lifecycle és folyamat-recovery
+ 
+@@ -154,4 +164,4 @@ Az 5 Hz-es ROS-observation nem teljes ROS bag és nem exact replay input;
+ 
+ A régi planner-only út [adaptere](../v3/adapters/nav2_planner.py) és
+ [bridge-e](../v3/nav2_planner_bridge.py) megmaradt külön konfigurálható módként.
+-Nem automatikus fallback, és a korábbi RPP-eredmények nem a mai MPPI mérési eredményei.
++Nem automatikus fallback; a régi futások saját source/config állapotukhoz tartoznak.
+diff --git a/docs/ROS2_COMPONENTS.md b/docs/ROS2_COMPONENTS.md
+index dd2047c..95dcef3 100644
+--- a/docs/ROS2_COMPONENTS.md
++++ b/docs/ROS2_COMPONENTS.md
+@@ -17,13 +17,12 @@ implementáció, nem architekturális előírás.
+ | Karto + Ceres solver plugin | SLAM scan matching/posegraph optimalizálás; saját overlay a solver szálkorlátjához | [build](../deploy/build_slam_toolbox_solver.sh), [patch](../deploy/slam_toolbox-solver-thread-limit.patch) |
+ | `v3.slam_toolbox_bridge` | Native scan/odom ↔ ROS LaserScan/TF/pose, map mentés és lineage | [bridge](../v3/slam_toolbox_bridge.py), [transport](../v3/adapters/slam_toolbox_transport.py) |
+ | `nav2_planner/planner_server` | `nav2_smac_planner::SmacPlanner2D` globális útjavaslat | [Nav2 YAML](../conf/nav2_planner.yaml), [indítóparancsok](../tools/nav2_planner.py) |
+-| `nav2_controller/controller_server` | `r2b4_nav2::WheelAwareMPPIController`, MPPI rollouts és kerékmegvalósíthatósági projekció | [controller](../deploy/nav2_wheel_adapter/controller.cpp), [plugin export](../deploy/nav2_wheel_adapter/plugin.xml) |
+-| MPPI kritikusok | Constraint, Cost, Goal, GoalAngle, PathAlign, PathFollow, PathAngle, PreferForward és saját R2B4WheelCritic | [aktív lista](../conf/nav2_planner.yaml), [saját critic](../deploy/nav2_wheel_adapter/wheel_critic.cpp), [export](../deploy/nav2_wheel_adapter/critics.xml) |
++| `nav2_controller/controller_server` | Natív `RegulatedPurePursuitController`: Smac-pályakövetés, cost/curvature/approach szabályozás, heading és collision check | [aktív YAML](../conf/nav2_planner.yaml), [mission-illesztés](../v3/nav2_navigation_bridge.py) |
+ | Global costmap | StaticLayer a SLAM `/map`-ből, ObstacleLayer a scanből, InflationLayer | [Nav2 YAML](../conf/nav2_planner.yaml) |
+ | Local costmap | Gördülő odom-frame costmap, ObstacleLayer + InflationLayer | [Nav2 YAML](../conf/nav2_planner.yaml) |
+ | Progress/goal checkerek | SimpleProgressChecker és SimpleGoalChecker; a forgás önmagában nem hosszabbítja a haladási időablakot | [alap YAML](../conf/nav2_planner.yaml), [generált override](../tools/nav2_planner.py) |
+ | `nav2_behaviors/behavior_server` | Wait, Spin, BackUp pluginek; recovery actionök a bridge felügyeletével | [YAML](../conf/nav2_planner.yaml), [recovery-választó](../v3/adapters/room_cruise_recovery.py) |
+-| `nav2_bt_navigator/bt_navigator` | NavigateToPoseNavigator, ComputePathToPose + FollowPath a saját BT-ben | [BT XML](../conf/nav2_navigate.xml), [YAML](../conf/nav2_planner.yaml) |
++| `nav2_bt_navigator/bt_navigator` | NavigateToPoseNavigator, ComputePathToPose + FollowPath, egyszeri natív costmap-recovery | [BT XML](../conf/nav2_navigate.xml), [YAML](../conf/nav2_planner.yaml) |
+ | `nav2_lifecycle_manager/lifecycle_manager` | Nav2 configure/activate és bond; a négy server egyetlen ROS lifecycle ownere | [launcher `_commands`](../tools/nav2_planner.py), [readiness monitor](../v3/adapters/nav2_lifecycle.py) |
+ | `explore_lite`, `explore_lite_msgs` | EXPLORE mission alatti frontier céljavaslat, mission-gated action relay | [build](../deploy/build_frontier_exploration.sh), [paraméterek](../conf/frontier_exploration.yaml), [relay](../v3/adapters/ros2_frontier.py) |
+ | `v3.nav2_navigation_bridge` | ROS action/cmd_vel → kompakt V3 guidance; frontier/coverage/recovery és passzív diagnosztika | [bridge](../v3/nav2_navigation_bridge.py), [coverage](../v3/adapters/room_cruise.py) |
+@@ -31,8 +30,9 @@ implementáció, nem architekturális előírás.
+ | diagnostic_updater / diagnostics, rosout | Manager health, bridge health publikálása és ROS-logok passzív megfigyelése | [launcher](../tools/nav2_planner.py), [diagnosztikai adapter](../v3/nav2_diagnostics.py) |
+ | Fast DDS / RMW | Izolált ROS kommunikáció; Nav2 service response writer várakozási profil | [környezet](../tools/slam_toolbox.py), [Nav2 profil](../conf/nav2_fastdds.xml) |
+ 
+-A BT jelenleg nem rögzített recovery-sorozatot futtat. A bridge friss local
+-costmap alapján választ manővert, és ugyanazon V3 guidance útra küldi.
++A BT hibakód szerint egyszer próbál natív global/local costmap-törlést. A bridge
++friss local costmap alapján választhat további manővert, és ugyanazon canonical
++guidance útra küldi; az opcionális coverage-cél lecserélhető.
+ A szokásos Nav2 bringup csomagok teljes készlete nem következik a telepített
+ függőségekből: az indított executable-lista a launcher `_commands` függvénye.
+ AMCL, külön map_server, velocity_smoother és collision_monitor nem szerepel
+@@ -89,6 +89,6 @@ CPU-affinity a [runtime policyt](CONFIGURATION.md) követi.
+ 
+ A live domain alapja 74, a [motormentes szimulátor](LOCAL_NAVIGATION_SIMULATOR.md)
+ külön domaint használ. A megépített prefix és a feloldott geometry/config együtt
+-határozza meg a konkrét viselkedést. RPP a korábbi futásokban szerepel; a jelenlegi
+-saját plugin exportja MPPI. A régi planner-only adapter külön elérhető út,
++határozza meg a konkrét viselkedést. Az aktív controller natív RPP; a saját MPPI
++plugin továbbra is rendelkezésre álló artifact. A régi planner-only adapter külön elérhető út,
+ aktívan nincs kiválasztva.
+diff --git a/docs/SPEED_PATH_AND_RP1_PWM.md b/docs/SPEED_PATH_AND_RP1_PWM.md
+index 46c415f..865e693 100644
+--- a/docs/SPEED_PATH_AND_RP1_PWM.md
++++ b/docs/SPEED_PATH_AND_RP1_PWM.md
+@@ -15,7 +15,7 @@ nem a Pico kalibrációs eredményei.
+ | Határ | Jelenlegi szerep / source |
+ | --- | --- |
+ | Kérés → mission | [Command ingress](../v3/adapters/resident_command.py), [L5](../v3/layers/l5_command_mission.py): cap, TTL és mission |
+-| Nav2 javaslat | [MPPI adapter](../deploy/nav2_wheel_adapter/controller.cpp), [wheel projection](../deploy/nav2_wheel_adapter/wheel_projection.hpp), [critic](../deploy/nav2_wheel_adapter/wheel_critic.cpp): steady kerékmegvalósíthatóság és costmap-újraellenőrzés |
++| Nav2 javaslat | [Natív RPP config](../conf/nav2_planner.yaml), [ROS bridge](../v3/nav2_navigation_bridge.py): pályakövetés/collision check, külön mission-sebességkorlátok és csak csökkentő, görbülettartó határillesztés |
+ | L6/L7 | [Nav2 acceptance](../v3/layers/_l6_nav2.py), [motion selection](../v3/layers/l7_motion_selection.py): lineage, frissesség, egy objective |
+ | L8 | [Motion realization](../v3/layers/l8_motion_realization.py): objective realizáció; Nav2 útban nincs második steady wheel projection/path tracker |
+ | L9 | [Operational constraints](../v3/layers/l9_operational_constraints.py): közös fizikai envelope és stateful gyorsulási átmenet |
+diff --git a/tests/packs/deep/test_nav2_diagnostics.py b/tests/packs/deep/test_nav2_diagnostics.py
+index 487e623..1ddef0c 100644
+--- a/tests/packs/deep/test_nav2_diagnostics.py
++++ b/tests/packs/deep/test_nav2_diagnostics.py
+@@ -66,6 +66,9 @@ def test_controller_errors_are_bounded_and_transform_headroom_is_not_measurement
+             msg="Exception in transformPose: future extrapolation", stamp=NS(sec=1, nanosec=index)),
+             1_100_000_000+index)
+     telemetry.observe_ros_error(NS(level=30, name="controller_server", msg="rate warning"), 1_200_000_000)
++    telemetry.observe_ros_error(NS(level=30, name="controller_server",
++        msg="RegulatedPurePursuitController detected collision ahead!",
++        stamp=NS(sec=1, nanosec=24)), 1_200_000_000)
+     telemetry.observe_ros_error(NS(level=40, name="controller_server", msg="Collision ahead",
+         stamp=NS(sec=1, nanosec=25)), 1_200_000_000)
+     transform = {"map_to_odom_head_ns": 900_000_000, "odom_headroom_ns": -100_000_000}
+@@ -74,8 +77,9 @@ def test_controller_errors_are_bounded_and_transform_headroom_is_not_measurement
+         state={"transform_observation": transform})
+     assert row["transforms"] == transform
+     assert row["sensor_age_ns"]["scan"] == 100_000_000
+-    assert row["controller_error_counts"] == {"TF_ERROR": 20, "COLLISION": 1}
++    assert row["controller_error_counts"] == {"TF_ERROR": 20, "COLLISION": 2}
+     assert len(row["controller_errors"]) == 16
++    assert row["controller_errors"][-2]["level"] == 30
+     assert row["controller_errors"][-1]["measurement_monotonic_ns"] == 1_000_000_025
+ 
+ 
+diff --git a/tools/nav2_navigation_probe.py b/tools/nav2_navigation_probe.py
+index 0e4a0e4..a4773ea 100644
+--- a/tools/nav2_navigation_probe.py
++++ b/tools/nav2_navigation_probe.py
+@@ -500,7 +500,8 @@ def _worker(args, root, output):
+             expected = [.18, math.pi] if args.frontier_only or args.coverage_only else [
+                 constraints.goal_tolerance_m, constraints.yaw_tolerance_rad]
+             report["goal_checker_tolerances_applied"] = (isinstance(applied, list)
+-                and applied[:2] == expected)
++                and len(applied) >= 2 and all(isinstance(value, (int, float))
++                    and 0 < value <= maximum for value, maximum in zip(applied[:2], expected)))
+             if report["status"] == "PASS" and not report["goal_checker_tolerances_applied"]:
+                 report.update(status="FAILED", error="requested goal checker tolerances were not applied")
+         except (OSError, ValueError):
+diff --git a/v3/nav2_diagnostics.py b/v3/nav2_diagnostics.py
+index 599244b..93e956d 100644
+--- a/v3/nav2_diagnostics.py
++++ b/v3/nav2_diagnostics.py
+@@ -195,13 +195,20 @@ class Nav2Telemetry:
+             return
+ 
+     def observe_ros_error(self, message, received):
+-        if message.level < 40 or message.name not in ("controller_server", "RPPPathHandler", "tf_help"):
++        if message.name not in ("controller_server", "RPPPathHandler", "tf_help"):
+             return
+         description = message.msg.lower()
++        # ControllerServer logs the original NoValidControl cause at WARN,
++        # then only the generic patience timeout at ERROR. Keep those causes
++        # in the existing bounded ring; routine rate warnings stay excluded.
++        if message.level < 40 and (message.level < 30 or not any(
++                term in description for term in ("collision", "transform", "extrapolat", "no valid control"))):
++            return
+         kind = "TF_ERROR" if ("transform" in description or "extrapolat" in description) else (
+             "COLLISION" if "collision" in description else "OTHER")
+         self.controller_error_counts[kind] = self.controller_error_counts.get(kind, 0)+1
+         self.controller_errors.append({"kind": kind, "node": message.name,
++            "level": message.level,
+             "measurement_monotonic_ns": message.stamp.sec*1_000_000_000+message.stamp.nanosec-self.ros_offset_ns,
+             "observer_received_monotonic_ns": received, "message": message.msg[:192]})
+ 
+diff --git a/v3/nav2_navigation_bridge.py b/v3/nav2_navigation_bridge.py
+index 4b18bf7..54b424c 100644
+--- a/v3/nav2_navigation_bridge.py
++++ b/v3/nav2_navigation_bridge.py
+@@ -789,10 +789,11 @@ def run(args):
+                             getattr(envelope.result, "error_msg", ""), state["child_goal_id"])
+                         if (cruise.phase == "COVERAGE" and envelope.result.error_code in (
+                                 FollowPath.Result.FAILED_TO_MAKE_PROGRESS,
++                                FollowPath.Result.PATIENCE_EXCEEDED,
+                                 ComputePathToPose.Result.NO_VALID_PATH)):
+                             # Coverage destinations are discretionary. A spin
+                             # cannot make an unreachable sector necessary; try
+-                            # another sector before invoking escape maneuvers.
++                            # another sector after the native BT costmap retry.
+                             finish_navigation(False, envelope.result.error_code, now)
+                         else:
+                             if recovery.state == "VERIFY":

@@ -66,6 +66,9 @@ def test_controller_errors_are_bounded_and_transform_headroom_is_not_measurement
             msg="Exception in transformPose: future extrapolation", stamp=NS(sec=1, nanosec=index)),
             1_100_000_000+index)
     telemetry.observe_ros_error(NS(level=30, name="controller_server", msg="rate warning"), 1_200_000_000)
+    telemetry.observe_ros_error(NS(level=30, name="controller_server",
+        msg="RegulatedPurePursuitController detected collision ahead!",
+        stamp=NS(sec=1, nanosec=24)), 1_200_000_000)
     telemetry.observe_ros_error(NS(level=40, name="controller_server", msg="Collision ahead",
         stamp=NS(sec=1, nanosec=25)), 1_200_000_000)
     transform = {"map_to_odom_head_ns": 900_000_000, "odom_headroom_ns": -100_000_000}
@@ -74,8 +77,9 @@ def test_controller_errors_are_bounded_and_transform_headroom_is_not_measurement
         state={"transform_observation": transform})
     assert row["transforms"] == transform
     assert row["sensor_age_ns"]["scan"] == 100_000_000
-    assert row["controller_error_counts"] == {"TF_ERROR": 20, "COLLISION": 1}
+    assert row["controller_error_counts"] == {"TF_ERROR": 20, "COLLISION": 2}
     assert len(row["controller_errors"]) == 16
+    assert row["controller_errors"][-2]["level"] == 30
     assert row["controller_errors"][-1]["measurement_monotonic_ns"] == 1_000_000_025
 
 

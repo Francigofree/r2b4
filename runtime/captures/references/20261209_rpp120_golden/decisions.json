@@ -1,0 +1,1838 @@
+{
+  "holds": [
+    {
+      "start_s": 72.679659265,
+      "end_s": 73.71977452,
+      "duration_s": 1.040115255,
+      "first_tick": 4179,
+      "resume_tick": 4231,
+      "first_quality": {
+        "__type__": "LocalizationQuality",
+        "accumulated_translation_bias_warning": false,
+        "accumulated_yaw_bias_warning": false,
+        "accumulated_yaw_error_rad": 0.009576754638900925,
+        "encoder_age_ns": 61892208,
+        "encoder_lidar_consistency_m": 0.019597931875234387,
+        "generation": 0,
+        "global_fix_age_ns": 409370872,
+        "global_fix_last_accepted_ns": 2581481244875,
+        "global_fix_measurement_ns": null,
+        "global_fix_source_sequence": null,
+        "global_fix_status": "NO_ADMITTED_FIX",
+        "global_position": "GOOD",
+        "global_position_basis": "SLAM_SCAN_POSTERIOR",
+        "global_sigma_m": 0.282842712474619,
+        "heading": "DEGRADED",
+        "imu_age_ns": 65670631,
+        "lidar_age_ns": 108314042,
+        "lidar_relative_consistency_m": 0.00820149523964219,
+        "local_pose_continuous": true,
+        "local_sigma_m": 0.04772380290497215,
+        "local_translation": "DEGRADED",
+        "observability": 0.451447471051645,
+        "pose_discontinuity": false,
+        "relative_age_ns": 1505377291,
+        "relative_interval_end_ns": 2580385238456,
+        "relative_interval_source_id": "RPLIDAR_C1",
+        "relative_interval_source_sequence": 811,
+        "relative_interval_start_ns": 2580288657043,
+        "relative_interval_translation_error_m": 0.0017491343266541988,
+        "relative_interval_yaw_error_rad": -0.0008300467201743621,
+        "slip_suspected": false,
+        "yaw_sigma_rad": 0.25512984921493803
+      },
+      "resume_quality": {
+        "__type__": "LocalizationQuality",
+        "accumulated_translation_bias_warning": false,
+        "accumulated_yaw_bias_warning": false,
+        "accumulated_yaw_error_rad": 0.009785112897628094,
+        "encoder_age_ns": 36613017,
+        "encoder_lidar_consistency_m": 0.01966912219891213,
+        "generation": 0,
+        "global_fix_age_ns": 245350747,
+        "global_fix_last_accepted_ns": 2582685380255,
+        "global_fix_measurement_ns": 2582685380255,
+        "global_fix_source_sequence": 396,
+        "global_fix_status": "ACCEPTED",
+        "global_position": "GOOD",
+        "global_position_basis": "SLAM_SCAN_POSTERIOR",
+        "global_sigma_m": 0.282842712474619,
+        "heading": "GOOD",
+        "imu_age_ns": 45795254,
+        "lidar_age_ns": 141223100,
+        "lidar_relative_consistency_m": 0.007463254079716392,
+        "local_pose_continuous": true,
+        "local_sigma_m": 0.01746325407971639,
+        "local_translation": "GOOD",
+        "observability": 0.5188945837663324,
+        "pose_discontinuity": false,
+        "relative_age_ns": 245350747,
+        "relative_interval_end_ns": 2582685380255,
+        "relative_interval_source_id": "RPLIDAR_C1",
+        "relative_interval_source_sequence": 834,
+        "relative_interval_start_ns": 2582482434119,
+        "relative_interval_translation_error_m": 0.0003543566802875865,
+        "relative_interval_yaw_error_rad": 0.00027292513085292196,
+        "slip_suspected": false,
+        "yaw_sigma_rad": 0.1343894672920631
+      }
+    },
+    {
+      "start_s": 78.379653427,
+      "end_s": 78.639777807,
+      "duration_s": 0.26012438,
+      "first_tick": 4464,
+      "resume_tick": 4477,
+      "first_quality": {
+        "__type__": "LocalizationQuality",
+        "accumulated_translation_bias_warning": false,
+        "accumulated_yaw_bias_warning": false,
+        "accumulated_yaw_error_rad": 0.014869357961172376,
+        "encoder_age_ns": 66227750,
+        "encoder_lidar_consistency_m": 0.01390440041299848,
+        "generation": 0,
+        "global_fix_age_ns": 310894323,
+        "global_fix_last_accepted_ns": 2587279715586,
+        "global_fix_measurement_ns": null,
+        "global_fix_source_sequence": null,
+        "global_fix_status": "NO_ADMITTED_FIX",
+        "global_position": "GOOD",
+        "global_position_basis": "SLAM_SCAN_POSTERIOR",
+        "global_sigma_m": 0.282842712474619,
+        "heading": "DEGRADED",
+        "imu_age_ns": 65665474,
+        "lidar_age_ns": 107445568,
+        "lidar_relative_consistency_m": 0.016009452103959473,
+        "local_pose_continuous": true,
+        "local_sigma_m": 0.056063812500740134,
+        "local_translation": "DEGRADED",
+        "observability": 0.6148015428941407,
+        "pose_discontinuity": false,
+        "relative_age_ns": 1514395132,
+        "relative_interval_end_ns": 2586076214777,
+        "relative_interval_source_id": "RPLIDAR_C1",
+        "relative_interval_source_sequence": 868,
+        "relative_interval_start_ns": 2585973823294,
+        "relative_interval_translation_error_m": 0.0015707517246918074,
+        "relative_interval_yaw_error_rad": 0.001917408402786147,
+        "slip_suspected": false,
+        "yaw_sigma_rad": 0.24892168989769828
+      },
+      "resume_quality": {
+        "__type__": "LocalizationQuality",
+        "accumulated_translation_bias_warning": false,
+        "accumulated_yaw_bias_warning": false,
+        "accumulated_yaw_error_rad": 0.01656082165111622,
+        "encoder_age_ns": 77376021,
+        "encoder_lidar_consistency_m": 0.011265059391926215,
+        "generation": 0,
+        "global_fix_age_ns": 367569948,
+        "global_fix_last_accepted_ns": 2587483164341,
+        "global_fix_measurement_ns": null,
+        "global_fix_source_sequence": null,
+        "global_fix_status": "NO_ADMITTED_FIX",
+        "global_position": "GOOD",
+        "global_position_basis": "SLAM_SCAN_POSTERIOR",
+        "global_sigma_m": 0.282842712474619,
+        "heading": "GOOD",
+        "imu_age_ns": 64657960,
+        "lidar_age_ns": 70688267,
+        "lidar_relative_consistency_m": 0.01393571622394369,
+        "local_pose_continuous": true,
+        "local_sigma_m": 0.023935716223943693,
+        "local_translation": "GOOD",
+        "observability": 0.6333310750525729,
+        "pose_discontinuity": false,
+        "relative_age_ns": 171898750,
+        "relative_interval_end_ns": 2587678835539,
+        "relative_interval_source_id": "RPLIDAR_C1",
+        "relative_interval_source_sequence": 884,
+        "relative_interval_start_ns": 2587578168856,
+        "relative_interval_translation_error_m": 0.00286867611105943,
+        "relative_interval_yaw_error_rad": 0.0017412750356324749,
+        "slip_suspected": false,
+        "yaw_sigma_rad": 0.1181201102232004
+      }
+    },
+    {
+      "start_s": 108.279658329,
+      "end_s": 108.319853812,
+      "duration_s": 0.040195483,
+      "first_tick": 5956,
+      "resume_tick": 5958,
+      "first_quality": {
+        "__type__": "LocalizationQuality",
+        "accumulated_translation_bias_warning": false,
+        "accumulated_yaw_bias_warning": false,
+        "accumulated_yaw_error_rad": -0.07051006428106842,
+        "encoder_age_ns": 78849014,
+        "encoder_lidar_consistency_m": 0.03086024816192739,
+        "generation": 0,
+        "global_fix_age_ns": 436594208,
+        "global_fix_last_accepted_ns": 2617054020603,
+        "global_fix_measurement_ns": null,
+        "global_fix_source_sequence": null,
+        "global_fix_status": "NO_ADMITTED_FIX",
+        "global_position": "GOOD",
+        "global_position_basis": "SLAM_SCAN_POSTERIOR",
+        "global_sigma_m": 0.282842712474619,
+        "heading": "DEGRADED",
+        "imu_age_ns": 125665571,
+        "lidar_age_ns": 141984224,
+        "lidar_relative_consistency_m": 0.014606887403289371,
+        "local_pose_continuous": true,
+        "local_sigma_m": 0.02553784582122885,
+        "local_translation": "GOOD",
+        "observability": 0.49578833228178726,
+        "pose_discontinuity": false,
+        "relative_age_ns": 239924334,
+        "relative_interval_end_ns": 2617250690477,
+        "relative_interval_source_id": "RPLIDAR_C1",
+        "relative_interval_source_sequence": 1180,
+        "relative_interval_start_ns": 2617054020603,
+        "relative_interval_translation_error_m": 0.004983037912491534,
+        "relative_interval_yaw_error_rad": 0.0034432676232090675,
+        "slip_suspected": false,
+        "yaw_sigma_rad": 0.13586606297641748
+      },
+      "resume_quality": {
+        "__type__": "LocalizationQuality",
+        "accumulated_translation_bias_warning": false,
+        "accumulated_yaw_bias_warning": false,
+        "accumulated_yaw_error_rad": -0.07051006428106842,
+        "encoder_age_ns": 57549641,
+        "encoder_lidar_consistency_m": 0.03086024816192739,
+        "generation": 0,
+        "global_fix_age_ns": 280119817,
+        "global_fix_last_accepted_ns": 2617250690477,
+        "global_fix_measurement_ns": 2617250690477,
+        "global_fix_source_sequence": 559,
+        "global_fix_status": "ACCEPTED",
+        "global_position": "GOOD",
+        "global_position_basis": "SLAM_SCAN_POSTERIOR",
+        "global_sigma_m": 0.282842712474619,
+        "heading": "GOOD",
+        "imu_age_ns": 45863295,
+        "lidar_age_ns": 79748735,
+        "lidar_relative_consistency_m": 0.014606887403289371,
+        "local_pose_continuous": true,
+        "local_sigma_m": 0.02719649946187853,
+        "local_translation": "GOOD",
+        "observability": 0.49578833228178726,
+        "pose_discontinuity": false,
+        "relative_age_ns": 280119817,
+        "relative_interval_end_ns": 2617250690477,
+        "relative_interval_source_id": "RPLIDAR_C1",
+        "relative_interval_source_sequence": 1180,
+        "relative_interval_start_ns": 2617054020603,
+        "relative_interval_translation_error_m": 0.004983037912491534,
+        "relative_interval_yaw_error_rad": 0.0034432676232090675,
+        "slip_suspected": false,
+        "yaw_sigma_rad": 0.13996876881180853
+      }
+    }
+  ],
+  "goal_selections": [
+    {
+      "time_s": 0.159458414,
+      "id": 1,
+      "goal": [
+        2.1987867670285124,
+        0.21851780581134417,
+        0.09905582401886973
+      ],
+      "counts": {
+        "coverage_failed": 0,
+        "coverage_goals": 1,
+        "coverage_reached": 0,
+        "cruise_phase": "COVERAGE"
+      },
+      "controller": {
+        "v_mps": 0.0,
+        "omega_rad_s": 0.125
+      },
+      "robot_global_pose": [
+        -5.478041055690599e-05,
+        -2.1441812659252884e-08,
+        0.00401724643136243
+      ]
+    },
+    {
+      "time_s": 7.669379979,
+      "id": 2,
+      "goal": [
+        3.366790214294557,
+        1.964637591089704,
+        0.9242473462979288
+      ],
+      "counts": {
+        "coverage_failed": 0,
+        "coverage_goals": 2,
+        "coverage_reached": 1,
+        "cruise_phase": "COVERAGE"
+      },
+      "controller": {
+        "v_mps": 0.0,
+        "omega_rad_s": 0.0
+      },
+      "robot_global_pose": [
+        2.0509049675311437,
+        0.2212195651304817,
+        -0.06419727385133808
+      ]
+    },
+    {
+      "time_s": 16.132607166,
+      "id": 3,
+      "goal": [
+        3.9313530443466758,
+        3.464637613441446,
+        1.0780034482636454
+      ],
+      "counts": {
+        "coverage_failed": 1,
+        "coverage_goals": 3,
+        "coverage_reached": 1,
+        "cruise_phase": "COVERAGE"
+      },
+      "controller": {
+        "v_mps": 0.0,
+        "omega_rad_s": 0.125
+      },
+      "robot_global_pose": [
+        3.0920814318858194,
+        1.9021733244822747,
+        0.33517952767652304
+      ]
+    },
+    {
+      "time_s": 22.382976823,
+      "id": 4,
+      "goal": [
+        4.531353053287372,
+        2.7677346796712334,
+        -0.6492088537096107
+      ],
+      "counts": {
+        "coverage_failed": 1,
+        "coverage_goals": 4,
+        "coverage_reached": 2,
+        "cruise_phase": "COVERAGE"
+      },
+      "controller": {
+        "v_mps": 0.0,
+        "omega_rad_s": -0.09528438206656192
+      },
+      "robot_global_pose": [
+        3.8221821559906357,
+        3.3556522736634324,
+        0.7345646959716613
+      ]
+    },
+    {
+      "time_s": 34.467275495,
+      "id": 5,
+      "goal": [
+        4.181353048071966,
+        1.916950357724735,
+        -1.5818327469926516
+      ],
+      "counts": {
+        "coverage_failed": 2,
+        "coverage_goals": 5,
+        "coverage_reached": 2,
+        "cruise_phase": "COVERAGE"
+      },
+      "controller": {
+        "v_mps": 0.0,
+        "omega_rad_s": 0.0
+      },
+      "robot_global_pose": [
+        4.1927784453531185,
+        2.952153185430563,
+        -0.6508703436117197
+      ]
+    },
+    {
+      "time_s": 46.34203291,
+      "id": 6,
+      "goal": [
+        0.9313529996431922,
+        -0.5330496787831098,
+        -2.2370201670154857
+      ],
+      "counts": {
+        "coverage_failed": 3,
+        "coverage_goals": 6,
+        "coverage_reached": 2,
+        "cruise_phase": "COVERAGE"
+      },
+      "controller": {
+        "v_mps": 0.0,
+        "omega_rad_s": -0.125
+      },
+      "robot_global_pose": [
+        3.1287688521671617,
+        2.2225276425826026,
+        -1.4286159523090713
+      ]
+    },
+    {
+      "time_s": 56.223500426,
+      "id": 7,
+      "goal": [
+        -0.3186470189832593,
+        0.06695033015758689,
+        2.7812297934618755
+      ],
+      "counts": {
+        "coverage_failed": 3,
+        "coverage_goals": 7,
+        "coverage_reached": 3,
+        "cruise_phase": "COVERAGE"
+      },
+      "controller": {
+        "v_mps": 0.0,
+        "omega_rad_s": 0.16085832389337457
+      },
+      "robot_global_pose": [
+        0.9385618162049223,
+        -0.4626568859993432,
+        -1.8160020141249642
+      ]
+    },
+    {
+      "time_s": 64.500435419,
+      "id": 8,
+      "goal": [
+        2.0813530167795276,
+        3.7169503845468252,
+        1.025043194044823
+      ],
+      "counts": {
+        "coverage_failed": 3,
+        "coverage_goals": 8,
+        "coverage_reached": 4,
+        "cruise_phase": "COVERAGE"
+      },
+      "controller": {
+        "v_mps": 0.0,
+        "omega_rad_s": 0.0
+      },
+      "robot_global_pose": [
+        -0.17616485765465467,
+        -0.0004924185200264053,
+        2.811281123675072
+      ]
+    },
+    {
+      "time_s": 81.825303331,
+      "id": 9,
+      "goal": [
+        2.7313530264652823,
+        3.1169503756061285,
+        1.396515523529336
+      ],
+      "counts": {
+        "coverage_failed": 4,
+        "coverage_goals": 9,
+        "coverage_reached": 4,
+        "cruise_phase": "COVERAGE"
+      },
+      "controller": {
+        "v_mps": 0.0,
+        "omega_rad_s": 0.0
+      },
+      "robot_global_pose": [
+        2.4678857394887252,
+        1.6205526412961158,
+        1.3787449340654885
+      ]
+    },
+    {
+      "time_s": 83.236015823,
+      "id": 10,
+      "goal": [
+        3.5813530391312693,
+        3.0669503748610705,
+        0.9155295278219499
+      ],
+      "counts": {
+        "coverage_failed": 5,
+        "coverage_goals": 10,
+        "coverage_reached": 4,
+        "cruise_phase": "COVERAGE"
+      },
+      "controller": {
+        "v_mps": 0.0,
+        "omega_rad_s": 0.0
+      },
+      "robot_global_pose": [
+        2.4675412993371713,
+        1.6194433063195182,
+        1.3761713528674469
+      ]
+    },
+    {
+      "time_s": 84.440745329,
+      "id": 11,
+      "goal": [
+        3.281353034660921,
+        2.4669503659203738,
+        0.8050734892883606
+      ],
+      "counts": {
+        "coverage_failed": 6,
+        "coverage_goals": 11,
+        "coverage_reached": 4,
+        "cruise_phase": "COVERAGE"
+      },
+      "controller": {
+        "v_mps": 0.0,
+        "omega_rad_s": -0.125
+      },
+      "robot_global_pose": [
+        2.46793574865433,
+        1.6206288803726676,
+        1.3771039718897558
+      ]
+    },
+    {
+      "time_s": 92.102099274,
+      "id": 12,
+      "goal": [
+        0.5813529944277858,
+        0.7169503398433417,
+        -2.746008168509755
+      ],
+      "counts": {
+        "coverage_failed": 7,
+        "coverage_goals": 12,
+        "coverage_reached": 4,
+        "cruise_phase": "COVERAGE"
+      },
+      "controller": {
+        "v_mps": 0.0,
+        "omega_rad_s": 0.125
+      },
+      "robot_global_pose": [
+        2.9718886543031533,
+        1.7091200680568448,
+        1.249569904262445
+      ]
+    },
+    {
+      "time_s": 102.576703234,
+      "id": 13,
+      "goal": [
+        4.531353053287372,
+        2.766950370390722,
+        0.5147019531654555
+      ],
+      "counts": {
+        "coverage_failed": 7,
+        "coverage_goals": 13,
+        "coverage_reached": 5,
+        "cruise_phase": "COVERAGE"
+      },
+      "controller": {
+        "v_mps": 0.0,
+        "omega_rad_s": 0.0
+      },
+      "robot_global_pose": [
+        0.6401123966875238,
+        0.5662664141135854,
+        2.328253849184419
+      ]
+    }
+  ],
+  "controller_message_counts": {
+    "RegulatedPurePursuitController detected collision ahead!": 143,
+    "Controller patience exceeded": 11,
+    "Failed to make progress": 1
+  },
+  "distinct_controller_messages": [
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2523735294063,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2523737968899
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2523829082604,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2523829605148
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2523928810323,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2523944506127
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524078963504,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524080338616
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524128328986,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524130650150
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524178334366,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524179610255
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524228377340,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524228751605
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524278620520,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524279391606
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524328332841,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524331071251
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524378894452,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524380718460
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524428329823,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524429712325
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524478684356,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524480443030
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524528913294,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524535141848
+    },
+    {
+      "kind": "OTHER",
+      "level": 40,
+      "measurement_monotonic_ns": 2524529061703,
+      "message": "Controller patience exceeded",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524539861065
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524666093299,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524670835017
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524666252783,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524671996867
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524716391887,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524716720873
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524766405988,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524766987922
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524816397108,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524817085099
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524866385468,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524866712306
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524916438663,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524917141877
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2524966393930,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2524966742973
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2525016423125,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2525018792233
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2525066529024,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2525067274072
+    },
+    {
+      "kind": "OTHER",
+      "level": 40,
+      "measurement_monotonic_ns": 2525066621433,
+      "message": "Controller patience exceeded",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2525068268883
+    },
+    {
+      "kind": "OTHER",
+      "level": 40,
+      "measurement_monotonic_ns": 2539457854358,
+      "message": "Failed to make progress",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2539462255162
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2543017933214,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2543018956951
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2543067930071,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2543068357392
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2543117910021,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2543120194553
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2543167915008,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2543168298550
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2543218150812,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2543219212420
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2543268165355,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2543271679997
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2543318095007,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2543318813499
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2543367971085,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2543368440721
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2543418006738,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2543418390762
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2543467931056,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2543468391988
+    },
+    {
+      "kind": "OTHER",
+      "level": 40,
+      "measurement_monotonic_ns": 2543468299487,
+      "message": "Controller patience exceeded",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2543469097498
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2589399054314,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2589399387781
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2589449289361,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2589450210428
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2589499020586,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2589499344239
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2589549917549,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2589551683979
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2589600025816,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2589600496193
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2589749012304,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2589751002201
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2589799024441,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2589800625980
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2589849439601,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2589854964025
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2589902860208,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2589904285578
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2589949527134,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2589951412918
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2589999008245,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2589999425472
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2590049319348,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590052742430
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2590100225774,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590100655594
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2590149095191,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590150729046
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2590199162995,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590200720164
+    },
+    {
+      "kind": "OTHER",
+      "level": 40,
+      "measurement_monotonic_ns": 2590199215755,
+      "message": "Controller patience exceeded",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590201142503
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2590268234622,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590268802389
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2590299558162,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590300939087
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2590348294967,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590348597952
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2590398425123,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590399497507
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2590448219181,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590448921413
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2590502373426,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590502800413
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2590548226266,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590548592271
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2590599256508,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590600253780
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2590648585152,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590650147710
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2590703301349,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590708718476
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2590749408119,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590750247796
+    },
+    {
+      "kind": "OTHER",
+      "level": 40,
+      "measurement_monotonic_ns": 2590749473416,
+      "message": "Controller patience exceeded",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2590751478498
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591006765872,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591010655460
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591056743970,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591057185994
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591106785846,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591108064844
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591157047207,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591157586992
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591206747523,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591207075268
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591256742325,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591257161571
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591306742942,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591307073668
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591358425339,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591358822974
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591406744989,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591407050864
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591456688308,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591457051146
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591506770295,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591507291746
+    },
+    {
+      "kind": "OTHER",
+      "level": 40,
+      "measurement_monotonic_ns": 2591506841870,
+      "message": "Controller patience exceeded",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591509079899
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591566577261,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591568820327
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591597430200,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591598363657
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591648309679,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591655254547
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591696286990,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591697965216
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591746935855,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591747438176
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591796317666,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591796786506
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591847595039,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591852290915
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591896325583,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591897296799
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591946543479,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2591947643104
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2591998390766,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592002186427
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2592046254039,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592049539082
+    },
+    {
+      "kind": "OTHER",
+      "level": 40,
+      "measurement_monotonic_ns": 2592046345096,
+      "message": "Controller patience exceeded",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592051828612
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2592304889470,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592307245501
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2592356301345,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592358598430
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2592404992869,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592409615096
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2592454984669,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592455736586
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2592505723348,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592511447275
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2592555032583,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592556911589
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2592604987382,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592606115415
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2592655288241,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592666564147
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2592704997889,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592706679726
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2592755096505,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592759994365
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2592806546119,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592809018670
+    },
+    {
+      "kind": "OTHER",
+      "level": 40,
+      "measurement_monotonic_ns": 2592806675714,
+      "message": "Controller patience exceeded",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592810143389
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2592866370251,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592868383462
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2592896233769,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592897158763
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2592945939639,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592946755687
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2592997878557,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2592998228246
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2593046064666,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2593047013808
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2593098993189,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2593102833554
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2593146081488,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2593146778867
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2593197724383,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2593198817082
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2593247174453,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2593264565883
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2593295948422,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2593296651005
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2593349387600,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2593352247063
+    },
+    {
+      "kind": "OTHER",
+      "level": 40,
+      "measurement_monotonic_ns": 2593349478175,
+      "message": "Controller patience exceeded",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2593354745577
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2596182664731,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2596183086088
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2596233611002,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2596234052989
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2597182616417,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597183404668
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2597232639027,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597233481668
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2597283168885,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597285071780
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2597332624396,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597333845208
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2597382630617,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597383580185
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2597432628967,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597433011805
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2597482915005,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597487620844
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2597532640092,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597535788096
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2597582742721,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597583608917
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2597632628088,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597634155145
+    },
+    {
+      "kind": "OTHER",
+      "level": 40,
+      "measurement_monotonic_ns": 2597632705459,
+      "message": "Controller patience exceeded",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597638954151
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2597764560996,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597765057947
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2597765984737,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597767799908
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2597815957419,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597816364054
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2597865967325,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597866954004
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2597915973212,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597922070420
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2597965954820,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2597967825363
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2599666151828,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2599667882665
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2599716100767,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2599719179381
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2599765947706,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2599766277765
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2599816362762,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2599817293885
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2600216278616,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2600217092682
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2600267211234,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2600267682555
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2600467686888,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2600469404577
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2600518011683,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2600518959436
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2600566790866,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2600567231261
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2600615992073,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2600616503320
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2600665959085,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2600666406628
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2600721746562,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2600724949955
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2600766042390,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2600766670880
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2600815967643,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2600816324259
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2600865986842,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2600867214969
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2600917086036,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2600919194822
+    },
+    {
+      "kind": "OTHER",
+      "level": 40,
+      "measurement_monotonic_ns": 2600918014603,
+      "message": "Controller patience exceeded",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2600920889548
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2628306342799,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2628307713483
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2628953255812,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2628953808707
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2629003247425,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2629004583127
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2629053307132,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2629054263662
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2629103339264,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2629103940827
+    },
+    {
+      "kind": "COLLISION",
+      "level": 30,
+      "measurement_monotonic_ns": 2629153304896,
+      "message": "RegulatedPurePursuitController detected collision ahead!",
+      "node": "controller_server",
+      "observer_received_monotonic_ns": 2629153725975
+    }
+  ],
+  "native_recovery_counters": {
+    "action_failed": 0,
+    "action_succeeded": 1,
+    "attempts": 1,
+    "episodes": 1,
+    "exhausted": 0,
+    "progress_verified": 1,
+    "verification_failed": 0
+  },
+  "optional_104_handoffs": [
+    {
+      "failed_goal_id": 2,
+      "next_goal_id": 3,
+      "result_to_observed_selection_s": 0.219347281
+    },
+    {
+      "failed_goal_id": 4,
+      "next_goal_id": 5,
+      "result_to_observed_selection_s": 0.152346305
+    },
+    {
+      "failed_goal_id": 8,
+      "next_goal_id": 9,
+      "result_to_observed_selection_s": 0.211548525
+    },
+    {
+      "failed_goal_id": 9,
+      "next_goal_id": 10,
+      "result_to_observed_selection_s": 0.341326713
+    },
+    {
+      "failed_goal_id": 10,
+      "next_goal_id": 11,
+      "result_to_observed_selection_s": 0.24689986
+    },
+    {
+      "failed_goal_id": 11,
+      "next_goal_id": 12,
+      "result_to_observed_selection_s": 0.350489247
+    }
+  ],
+  "handoff_scope": "Native result source time to first 5 Hz observation of selected replacement. Not physical departure or action ACK latency."
+}

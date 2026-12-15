@@ -4,11 +4,23 @@
   <BehaviorTree ID="MainTree">
     <PipelineSequence name="NavigateWithReplanning">
       <RateController hz="2.0">
-        <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased" error_code_id="{compute_path_error_code}"/>
+        <RecoveryNode number_of_retries="1" name="PlanWithCostmapRecovery">
+          <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased" error_code_id="{compute_path_error_code}"/>
+          <Sequence>
+            <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap" service_name="global_costmap/clear_entirely_global_costmap"/>
+          </Sequence>
+        </RecoveryNode>
       </RateController>
       <!-- Action ACK budget only: tolerate a bounded controller pause while
            the stamped velocity/sensor TTLs independently enforce zero output. -->
-      <FollowPath path="{path}" controller_id="FollowPath" goal_checker_id="goal_checker" server_timeout="500" error_code_id="{follow_path_error_code}"/>
+      <RecoveryNode number_of_retries="1" name="FollowWithCostmapRecovery">
+        <FollowPath path="{path}" controller_id="FollowPath" goal_checker_id="goal_checker" server_timeout="500" error_code_id="{follow_path_error_code}"/>
+        <Sequence>
+          <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+          <ClearEntireCostmap name="ClearLocalCostmap" service_name="local_costmap/clear_entirely_local_costmap"/>
+        </Sequence>
+      </RecoveryNode>
     </PipelineSequence>
   </BehaviorTree>
 </root>

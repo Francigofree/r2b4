@@ -13,7 +13,7 @@ működik, nem a dokumentációban rögzített hosszú távú választás.
 ```text
 canonical CommandGateway → L5 mission → Nav2NavigationRequest
   → Nav2NavigationClient datagram → ROS navigation bridge
-  → NavigateToPose / Smac / MPPI vagy recovery action
+  → NavigateToPose / Smac / Regulated Pure Pursuit vagy recovery action
   → stamped guidance → TickInputs → L6 acceptance → L7…L12 → MotorWriter
 ```
 
@@ -52,7 +52,7 @@ STOP/CLEAR nem törli a folyamatos count-mérés eredeti időpontját vagy
 ## Geometria és controller
 
 A [launcher `_write_geometry`](../tools/nav2_planner.py) a feloldott robotconfigból
-adja a testkörvonalat, paddinget, kerékminimumot/maximumot, sebességkorlátokat és
+adja a testkörvonalat, paddinget, transzlációs plafont, forgási rámpát és
 goal toleranciákat a ROS-nak. A nyers YAML számai ezért nem feltétlenül az effektív
 runtime értékek. A paddinget egyszer kell számolni; a soft inflation más szerep.
 A közös minimum clearance jelenleg 7 cm: a rögzített 5 cm-es costmapen a
@@ -63,12 +63,25 @@ A C1 irányfedettségi rés küszöbe 20°; a korábbi 15° a mért, legalább 1
 érvényes pontú félkörök 18,17°-os réseinél tartós HOLD-ot okozott. A count,
 quality, eredeti sugáridő és clearance továbbra is szükséges.
 
-A [WheelAwareMPPIController](../deploy/nav2_wheel_adapter/controller.cpp) és
-[wheel critic](../deploy/nav2_wheel_adapter/wheel_critic.cpp) a differenciális
-keréktartományt figyelembe vevő javaslatot képez. A projekcióval módosult parancsot
-a controller a local costmapben ismét ellenőrzi. A ROS javaslatképzés gyorsulási
-modellje és L9 végrehajtott fizikai rámpája külön fogalom; részletek:
-[sebességút](SPEED_PATH_AND_RP1_PWM.md), [hangolás](MOTION_TUNING.md).
+Az aktív controller a natív Nav2
+[Regulated Pure Pursuit](https://docs.nav2.org/jazzy/configuration_and_development/configuration_guide/controller_plugins/configuring_regulated_pp/).
+A Smac pályáját követi, natív curvature/cost/approach sebességszabályozással,
+heading-igazítással és local-costmap ütközésellenőrzéssel. A bridge a natív
+`desired_linear_vel` és `rotate_to_heading_angular_vel` paramétert külön
+illeszti a missionhöz. A görbekövetés `omega=v*curvature` javaslatát a ROS-edge
+szükség esetén arányosan csökkenti a lineáris/szögsebesség-plafonig: a görbület,
+az eredeti parancsidő, szenzoridők és lejárat megmaradnak. Ez nem új path tracker.
+L9 és a Pico végrehajtási felelőssége változatlan.
+
+A váltást a jó szenzorállapot mellett kiadott apró MPPI-kerékcélok,
+ismételt fordulások és progress-hibák indokolták. A 60 s-os élő ellenpróbában
+5,23 → 16,75 m lokalizált út, 12,92 → 2,40 s állóidő és 19 → 0 megfigyelt
+MCU missing-edge epizód volt. Eltérő kezdőpózú futások, nem kontrollált fizikai A/B.
+A következő, felhasználó által golden futásként elfogadott 120 s-os próba
+25,26 m-t és 4,50 m² natív becsült body rastert adott. Ebben 12 automatikusan
+helyreálló missing-edge epoch volt; a 60 s-os nulla-hibás eredmény nem általános
+hibamentességi garancia. A teljes mérés és korlát:
+[navigációs minőség](analysis/20261209_navigation_quality.md).
 
 ## Room Cruise
 
@@ -80,10 +93,12 @@ testgeometriát, és frontier után ismert szabad térben bounded coverage-célo
 javasol. Ez célválasztás; path feasibility és követés Nav2-feladat.
 A coverage-cél a natív action eredményéig megmarad. A korábbi, akár egy méterrel
 érkezés előtti célpreemptálás megszűnt; a következő szektor a tényleges siker
-vagy sikertelen action után választható. `FAILED_TO_MAKE_PROGRESS` és
+vagy sikertelen action után választható. `FAILED_TO_MAKE_PROGRESS`, `PATIENCE_EXCEEDED` és
 `NO_VALID_PATH` esetén a tetszőleges coverage-célt ideiglenesen kizárjuk és
-másikat választunk, forgási/kerülő recovery helyett. Frontier és valódi
-controller-/collision-hiba esetén a meglévő bounded recovery megmarad.
+másikat választunk. Előtte a natív behavior tree legfeljebb egyszer törli a
+hibakód szerint helyreállítható planner/controller costmapjét, majd újrapróbál.
+A szenzorownerek és az L12 közvetlen LiDAR-védelme ettől független. Frontier és
+a többi controllerhiba esetén a meglévő bounded recovery megmarad.
 Az előre használható szektor erősebb soft preferenciát kap; a többi irány
 megmarad, ha az előre mutató célok geometriája nem használható.
 
@@ -103,9 +118,8 @@ haladásigazolás legfeljebb 12 s, friss pozitív path-feedbacktől legfeljebb 1
 ez a .55 rad/s-os félfordulatot és az utána szükséges .25 m transzlációt is
 megengedi. A bridge külön, forgást
 haladásnak tekintő watchdogja megszűnt. Ez elmozdulás-ellenőrzés, nem bizonyít
-nettó célközeledést vagy teljes szobai lefedettséget. Az MPPI szögholtjátéka
-0,20 rad, forgási mintaszórása 0,35 rad/s a lassú cruise vizsgálata alapján.
-[Mérés és korlátok](analysis/20261209_capture_recovery_stabilization.md).
+nettó célközeledést vagy teljes szobai lefedettséget.
+[Mérés és korlátok](analysis/20261209_navigation_quality.md).
 
 ## Lifecycle és folyamat-recovery
 
@@ -154,4 +168,4 @@ Az 5 Hz-es ROS-observation nem teljes ROS bag és nem exact replay input;
 
 A régi planner-only út [adaptere](../v3/adapters/nav2_planner.py) és
 [bridge-e](../v3/nav2_planner_bridge.py) megmaradt külön konfigurálható módként.
-Nem automatikus fallback, és a korábbi RPP-eredmények nem a mai MPPI mérési eredményei.
+Nem automatikus fallback; a régi futások saját source/config állapotukhoz tartoznak.

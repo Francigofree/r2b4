@@ -1009,6 +1009,9 @@ class TrajectoryNavigator:
         world: WorldSnapshot,
         planner_input: PlannerInput | None = None,
     ) -> NavigationPlan:
+        # Evidence belongs to this evaluation. Capability/localization holds
+        # below can return before _evaluate and must not re-emit an old target.
+        self._follow_person_evidence = None
         estimate = estimate.in_local_frame()
         if mission.lifecycle is MissionLifecycle.ACTIVE and mission.context == estimate.context == world.context:
             if mission.mode in (CommandMode.FACE_PERSON, CommandMode.FOLLOW_PERSON):
@@ -1133,6 +1136,7 @@ class TrajectoryNavigator:
         return self._nav2_state.request
 
     def evaluate_with_nav2(self, mission, estimate, world, navigation_input, *, minimum_motion_horizon_ns=0):
+        self._follow_person_evidence = None
         if mission.mode in (CommandMode.NAVIGATE, CommandMode.EXPLORE, CommandMode.STOP):
             plan, self._nav2_state = accept_nav2_guidance(mission,
                 estimate.in_local_frame(), world, navigation_input, self._nav2_state,

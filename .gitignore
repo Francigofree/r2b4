@@ -51,3 +51,5 @@ replayer_data/
 *.partial
 /runtime/**/ros_logs/
 /runtime/**/bridge_status.tmp
+/runtime/captures/references/
+/runtime/captures/references/**/source_*.tar.gz

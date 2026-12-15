@@ -289,6 +289,7 @@ class Plant(DifferentialDriveExperiment):
         self.pending_geometry = None
         self.latest_geometry = ()
         self.environment_started_ns = None
+        self.person_samples = ()
         super().__init__(*args, **kwargs)
         if self.scenario.get('lidar_scan_duration_s', 0.):
             from .rolling_lidar import RollingLidar
@@ -335,6 +336,41 @@ class Plant(DifferentialDriveExperiment):
 
     def environment_elapsed_s(self):
         return 0. if self.environment_started_ns is None else max(0., (self.now_ns-self.environment_started_ns)/1e9)
+
+    def _additional_samples(self, sample):
+        """Ideal image bearings only; production L4 must obtain range from LiDAR.
+
+        Repeated reads preserve the original camera time and sequence. Explicit
+        occlusion hides the image detection while the physical person remains
+        in raycasting and collision truth.
+        """
+        elapsed = self.environment_elapsed_s()
+        position = self.world.person_position(elapsed)
+        if position is None:
+            return ()
+        if self.tick % 5 == 0:
+            person = self.scenario["person"]
+            dx, dy = position[0]-self.x, position[1]-self.y
+            distance = math.hypot(dx, dy)
+            angle = math.atan2(dy, dx)
+            bearing = math.atan2(math.sin(angle-self.yaw), math.cos(angle-self.yaw))
+            camera = self.config.world_model
+            camera_bearing = bearing-camera.person_camera_yaw_offset_rad
+            camera_bearing = math.atan2(math.sin(camera_bearing), math.cos(camera_bearing))
+            hidden = any(start <= elapsed < end for start, end in person["occlusion_s"])
+            line_clear = self.world.ray(self.x, self.y, angle, elapsed) >= distance-person["radius_m"]-1e-6
+            visible = (not hidden and line_clear
+                and abs(camera_bearing) < camera.person_camera_horizontal_fov_rad/2)
+            fields = dict(person_count=int(visible), person_detected=visible,
+                source_frame_sequence=self.tick//5+1, measurement_timing_valid=True,
+                measurement_stale=False, inference_duration_ns=0)
+            if visible:
+                half = math.asin(min(1., person["radius_m"]/max(person["radius_m"], distance)))
+                fields.update(primary_confidence=.95, primary_xmin=.3, primary_xmax=.7,
+                    geometry_projection_state="VALID", primary_bearing_left_rad=bearing+half,
+                    primary_bearing_right_rad=bearing-half)
+            self.person_samples = (sample("PERSON_DETECTOR_FRONT", "person_detection", **fields),)
+        return self.person_samples
 
     def _ray_ranges(self):
         cfg = self.resolved.lidar.matcher
@@ -632,6 +668,8 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
         from tools.slam_toolbox import with_initial_map_pose
         resolved = with_initial_map_pose(resolved, initial_pose)
     config = resolved.runtime.composition.live_control.control
+    if scenario["behavior"] == "followperson" and not config.world_model.person_tracking_enabled:
+        raise ValueError("Follow Person simulation requires production person_tracking_enabled")
     if drive_model not in {'duty','pico'}:
         raise ValueError('unsupported virtual drive model')
     if drive_model=='pico':
@@ -759,6 +797,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
         if session.failed:
             raise RuntimeError("SIMULATION_CAPTURE_INTEGRITY_FAILURE")
         nav, mission = layers.get("L6"),layers.get("L5")
+        follow = next((item for item in record.evidence if type(item).__name__ == "FollowPersonEvidence"), None)
         final = record.result.final_actuation
         clearance = plant.world.clearance(plant.x,plant.y,plant.yaw,plant.environment_elapsed_s())
         row = {"tick_id":plant.tick,"measurement_monotonic_ns":plant.now_ns,"active":active,
@@ -773,6 +812,11 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
                "applied_output":list(sink.applied_output) if drive_model=='pico'
                    else [final.left_output,final.right_output],
                "fault_layer":record.result.trace.fault_layer,"faults":sorted(plant.faults)}
+        if scenario["behavior"] == "followperson":
+            person = plant.world.person_position(plant.environment_elapsed_s())
+            row.update(person_position=list(person),
+                person_distance_m=math.hypot(person[0]-plant.x, person[1]-plant.y),
+                follow=encode_value(follow))
         if estimate is not None:
             pose = estimate.global_pose
             row["estimated_pose"] = [pose.x_m,pose.y_m,pose.yaw_rad]
@@ -801,7 +845,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
             awaiting_goal = row["navigation_status"] != "COMPLETE"
             stationary = stationary+plant.dt_ns/1e9 if stopped and awaiting_goal else 0.
             longest_stationary = max(longest_stationary,stationary)
-            reasons[row["navigation_reason"]] += 1
+            reasons[str(row["navigation_reason"])] += 1
             if stationary>scenario["expect"]["maximum_stationary_s"] and first_failure is None:
                 first_failure={"tick_id":plant.tick,"monotonic_ns":plant.now_ns,"layer":"behavior_observation",
                     "reason":"STATIONARY_INTERVAL_EXCEEDS_EXPECTATION","stationary_s":stationary,
@@ -869,6 +913,10 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
                     profile = resolved.roomcruise
                     plant.client.publish_explore("simulation.cruise",max_v_mps=profile.max_v_mps,
                         max_omega_rad_s=profile.max_omega_rad_s,preferences=profile.preferences,ttl_ns=200_000_000)
+                elif scenario["behavior"]=="followperson":
+                    profile = resolved.followperson
+                    plant.client.publish_follow_person("simulation.follow", max_v_mps=profile.max_v_mps,
+                        max_omega_rad_s=profile.max_omega_rad_s, ttl_ns=200_000_000)
                 else:
                     plant.client.publish_navigate("simulation.navigate",**scenario["goal"],frame_id="R2B4_ODOM_LOCAL",
                         max_v_mps=min(.25,ingress.maximum_linear_speed_mps),
@@ -1008,6 +1056,17 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
               "limitations":["Synthetic PWM/traction/sensors; physical calibration is not proven.",
                               "ROS scheduling is nondeterministic; compare behavior with repeated scenarios, replay only closed V3 inputs.",
                               "Tick wall time includes synthetic device generation and evidence publication, not isolated L0-L12 or GIL attribution."]}
+    if scenario["behavior"] == "followperson":
+        following = [row for row in timeline_rows if row["active"]]
+        distances = [row["person_distance_m"] for row in following]
+        states = Counter((row["follow"] or {}).get("state", "UNAVAILABLE") for row in following)
+        result["metrics"].update(
+            person_distance_min_m=min(distances, default=None),
+            person_standoff_error_rms_m=(math.sqrt(sum(
+                (distance-config.navigation.follow_person_stand_off_m)**2 for distance in distances
+            )/len(distances)) if distances else None),
+            follow_state_duration_s={key: count*resolved.runtime.tick_period_ns/1e9 for key, count in states.items()})
+        result["limitations"].append("Ideal camera bearings at 10 Hz; no image inference, camera calibration or visual identity validation.")
     if replay and capture:
         from .evidence import replay as replay_run
         result["replay"] = replay_run(capture,root,directory/"replay.json")

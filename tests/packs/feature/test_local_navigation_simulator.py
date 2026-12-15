@@ -149,6 +149,55 @@ def test_dynamic_world_clock_excludes_variable_ros_startup():
     assert plant.environment_elapsed_s() == .5
 
 
+def test_person_occlusion_preserves_physical_obstacle_and_camera_measurement_time():
+    from v3.contracts import DataField, DeviceSample
+    scene = builtin("follow_person")
+    scene["person"]["occlusion_s"] = [[.4, .8]]
+    scene = validate(scene)
+    plant = Plant.__new__(Plant)
+    plant.scenario = scene
+    plant.world = World(scene, (-.1, .26, -.18, .18))
+    plant.config = resolve_config(PROJECT_ROOT).runtime.composition.live_control.control
+    plant.environment_started_ns = plant.now_ns = 1_000_000_000
+    plant.tick = 0
+    plant.x = plant.y = plant.yaw = 0.
+    plant.person_samples = ()
+    def sample(device, kind, **values):
+        return DeviceSample(device, kind, plant.tick+1, plant.now_ns,
+            tuple(DataField(key, value) for key, value in values.items()))
+    first, = plant._additional_samples(sample)
+    assert dict((f.key, f.value) for f in first.values)["person_detected"]
+    plant.tick, plant.now_ns = 1, 1_020_000_000
+    assert plant._additional_samples(sample) == (first,)  # no restamping
+    plant.tick, plant.now_ns = 25, 1_500_000_000
+    hidden, = plant._additional_samples(sample)
+    assert not dict((f.key, f.value) for f in hidden.values)["person_detected"]
+    x, y = plant.world.person_position(.5)
+    assert plant.world.clearance(x, y, 0., .5) < 0  # camera loss never removes the body
+    plant.tick, plant.now_ns = 50, 2_000_000_000
+    visible, = plant._additional_samples(sample)
+    assert dict((f.key, f.value) for f in visible.values)["person_detected"]
+    assert visible.captured_monotonic_ns > hidden.captured_monotonic_ns > first.captured_monotonic_ns
+    scene["walls"] = [[.7, -.5, .8, .5]]
+    plant.world = World(scene, (-.1, .26, -.18, .18))
+    blocked, = plant._additional_samples(sample)
+    assert not dict((f.key, f.value) for f in blocked.values)["person_detected"]
+
+
+def test_follow_scenarios_require_explicit_person_and_valid_occlusion_intervals():
+    for name in ("follow_person", "follow_person_occluded"):
+        scene = builtin(name)
+        assert validate(scene) == scene
+    scene = builtin("follow_person")
+    scene["person"]["occlusion_s"] = [[2., 4.], [3., 5.]]
+    with pytest.raises(ValueError, match="ordered, disjoint"):
+        validate(scene)
+    scene = builtin("follow_person")
+    scene["behavior"] = "roomcruise"
+    with pytest.raises(ValueError, match="person requires"):
+        validate(scene)
+
+
 def test_wall_union_clearance_matches_independent_single_wall_queries():
     import math
     import random

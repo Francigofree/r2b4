@@ -1,8 +1,9 @@
 # Decentralizálás: aktív terv és állapot
 
 2026-12-09. Normatív alap: [robotalkotmány](../ROBOT_ALKOTMANY.md).
-Ez source-bound terv. A Pico és a külső lokális becslő szoftveresen be van
-kötve; a teljes padlós mozgás/navigáció elfogadása még nyitott. Részletes
+Ez source-bound terv. A Pico és a külső lokális becslő productionban működik;
+a felhasználó a natív RPP-s 120 s-os padlós próbát golden futásként elfogadta.
+Ez véges navigációs elfogadás, ismert recovery/HOLD korlátokkal. Részletes
 bizonyíték: [Pico első fázis](analysis/20261207_decentralization_pico.md),
 [ROS lokalizáció és padlós próbák](analysis/20261208_robot_localization_floor.md),
 [Room Cruise folytatás](analysis/20261208_room_cruise_decentralization.md),
@@ -10,7 +11,8 @@ bizonyíték: [Pico első fázis](analysis/20261207_decentralization_pico.md),
 [5 V-os encoder és új Room Cruise próba](analysis/20261209_encoder_5v_room_cruise.md),
 [NXP-szűrés utáni cruise és recovery-javítás](analysis/20261209_nxp_room_cruise.md),
 [ROS2/SLAM posterior-határ és új live elfogadás](analysis/20261209_slam_posterior_boundary.md),
-[capture-független recovery és stabilizáció](analysis/20261209_capture_recovery_stabilization.md).
+[capture-független recovery és stabilizáció](analysis/20261209_capture_recovery_stabilization.md),
+[RPP-referencia és 120 s-os golden futás](analysis/20261209_navigation_quality.md).
 
 ## A két contract felülvizsgálata
 
@@ -135,9 +137,9 @@ Ez a meglévő decentralizáció következő, hibavezérelt része; nem külön 
 | --- | --- |
 | 1. Capture egyszerűsítése | Nincs LiDAR-owner → raw capture queue/end-marker vagy capture miatti restarttiltás. Lezárt tick/measurement és meglévő ROS/Nav2/SLAM observation a forrás. Capture/status hiba nem runtime STOP-input; használt ring nem indítja újra az ownereket. |
 | 2. Fault-tolerance | Pico acquisition/timing/missing-edge revokáció nem zárja be az USB-ownert. Friss, ép paired mérés és nulla output, fél másodperces cooldown, új L12-engedély → CLEAR/CONFIRM/ARM; új epochú final → GOAL. LiDAR-restart új transportot/szekvenciát kap. IMU/encoder acquisition független a recordertől. |
-| 3. ROS 2 stabilizálása | Meglévő EKF/SLAM/Nav2 ownerek; 600 ms navigációs freshness. Egy natív progress-checker; korai goal-preemption törölve. Coverage haladáshiány/no-path esetén új szektor, valódi controllerhibánál meglévő recovery. Mérésből 7 cm clearance és 20° C1-fedettségi rés. |
+| 3. ROS 2 stabilizálása | Meglévő EKF/SLAM/Nav2 ownerek; 600 ms navigációs freshness. Natív Smac2D/RPP, egy progress-checker; korai goal-preemption nincs. Natív contextual costmap-retry után opcionális coverage 104/105/208 esetén új szektor; más hibánál meglévő bounded recovery. Mérésből 7 cm clearance és 20° C1-fedettségi rés. |
 | 4. Decentralizáció | A fenti szűk adapter/lifecycle változtatásokkal csökken a V3- és megfigyelési függőség. Csak ténylegesen kiváltott adatút törlendő; nincs általános L5–L11 átrendezés vagy új broker/framework. |
-| 5. Élő validáció | 30/60/240 s-os sorozat után a navigációs javítások ellenpróbája a felhasználó kérésére **120 s**: COMPLETED, négy elért cél, kb. 14 m, szemre folyamatosabb haladás. A végső forrásállapot 240 s-os próbája még nincs meg. |
+| 5. Élő validáció | Megőrzött RPP 60 s-os referencia: 16,75 m, 0,279 m/s, 4 elért cél. A contextual recovery/célcsere utáni **120 s golden**: COMPLETED, 25,26 m, 0,210 m/s, 5 elért cél, 4,50 m² becsült body raster. Felhasználó: „gyönyörű mozgás és viselkedés”, kérésére lezárva. |
 
 A korábbi 120 s-os szőnyegszéli `R2_MISSING_EDGE` hiba eredeti evidence-e
 megmarad a posterior-jelentésben. Az új slice ezt a lokális motorrevokációt
@@ -147,25 +149,41 @@ identity/config sérülés és overspeed nem válik egészséges mérési eviden
 
 ## Aktuális validáció és fennmaradó kapu
 
-A részletes source-, teszt- és live evidence a stabilizációs jelentésben van.
-A szoftveres gate/release és a célzott C motor-modell, capture-hibaizoláció,
-LiDAR/IMU-recovery tesztek külön bizonyítékok. A 30/60/240 s-os élő sorozat
-eredménye és capture-scope-ja ott szerepel; mintavett behavior capture-ből
-nem állítunk minden tickre exact replayt.
+A Follow Person első [source-first auditja és ROS/Pico-szimulációja](analysis/20261209_follow_person_audit.md)
+feltárta, hogy az FP előremenete még a kikapcsolt natív L4 costmapet kéri.
+A 12 s-os alapfutás minden aktív tickjében `LOCAL_COSTMAP_MISSING` volt;
+az FP jelenleg nem működő mozgási referencia. Az RC golden, az aktív Nav2/RPP
+konfiguráció és az alsó mozgásrendszer ezen iterációban nem változott.
 
-A korábbi 240 s-os próbák közül az egyik tartós körözést, a másik a végén
-costmap miatti megakadást mutatott; ezek nem navigációs elfogadások. A
-célpreemptálás törlése, az opcionális hibás célok lecserélése és az előre
-mutató szektorok preferálása után a kért 120 s-os próba négy célt elért,
-14,03 m lokalizált pályát tett meg, és a felhasználó folyamatosabbnak látta.
-A capture teljes a kért 5 Hz-en, a runtime szabályosan leállt. Ez a rövidebb
-ellenpróba igazolja a javulást; a korábbi 240 s-os kilépési feltételt nem
-minősíti teljesítettnek.
+A következő szűk kiváltás az upstream Nav2 dinamikus goal-update adaptációja,
+meglévő planner/controller használatával. Nincs második V3 térkép vagy új
+követőalgoritmus. Az FP-szimulátor mozgó személyt, takarást és eredeti idejű
+detekciót ad; a production evidence korábbi tickből való újraközlését javítottuk.
+A későbbi Motion Core refaktor előtt RC és FP külön elfogadott mozgási
+referenciát igényel. Élő személydetektálás mozgás nélkül már volt; fizikai
+személykövetési elfogadás még nincs.
 
-Konkrét maradék: a 120 s végén egy controller-patience hiba után a costmap
-az aktuális footprintet is blokkolta. A bounded recovery feladta ezt a célt
-és másikat indított; az új cél fizikai végrehajtására a mérési ablakban már
-nem maradt idő. Nem következett terminális runtime-hiba vagy USB-owner-vesztés.
+A részletes source-, teszt-, szimulátor/replay- és live evidence a
+[navigációs minőség jelentésében](analysis/20261209_navigation_quality.md) van.
+A golden eredeti MCAP-je és reprodukálható forrás/config állapota a
+`runtime/captures/references/20261209_rpp120_golden/` alatt megmarad;
+a 60 s-os referencia külön marad. Mindkét élő capture teljes a kért 10 Hz-en,
+nem exact tick-replay input. A felhasználó kifejezett golden-lezárása után
+nem indult további fizikai próba. Ezen a végső állapoton nincs új 240 s-os futás.
+
+A golden 13 coverage-célból ötöt elért, hetet sikertelenként cserélt, egy még
+aktív volt az időkorlátnál. A 104-es célok után 0,15–0,35 s-on belül új cél
+látszott; a kiválasztás nem fizikai érkezés. Egy bounded custom recovery
+valós transzlációval és path-progresszel helyreállt. A 143 külön rögzített
+natív RPP collision WARN bizonyítja a követési ütközés-előrejelzést; a valódi
+akadály, costmap-eltérés és saroklevágás közötti gyökérok még nincs szétválasztva.
+
+Konkrét maradék: 12 automatikusan helyreálló MCU missing-edge epoch és három
+lokalizációs HOLD, összesen 1,340 s. Kettő elöregedett scan–scan ellenőrzés,
+egy 40 ms-os HOLD a headinget korlátozó IMU-adatkor miatt történt. Nincs
+terminális runtime-hiba vagy USB-owner-vesztés. Az alsó mozgásrendszer nem változott.
+A golden a felhasználó által elfogadott mozgásminőségi referencia; nem jelenti
+minden metrika vagy az összes Pico előtti futás számszerű felülmúlását.
 
 Nem cél minden elméleti hiba előzetes megoldása vagy ipari üzembiztonság.
 A hosszú távú drift, egzakt jelen idejű joint map-kovariancia, független

@@ -1,0 +1,47 @@
+{
+  "capture": "runtime/captures/v3_20261209_211115_6795_capture.mcap",
+  "sha256": "de13f5d4b8129d3a64daa19eb70a99ae340b33c6ccb37a647a129661322e9b08",
+  "execution_window_ns": [
+    1440055779744,
+    1500055779744
+  ],
+  "requested_duration_s": 60.0,
+  "qualified_sampled_s": 59.900154495999956,
+  "qualified_path_m": 16.753191638624738,
+  "mean_path_mps": 0.27921986064374565,
+  "stationary_s": 2.703848137,
+  "spin_s": 12.401003657,
+  "stationary_episode_count": 7,
+  "longest_stationary_s": 0.7998208609999999,
+  "centerline_cells_025m": 51,
+  "centerline_cells_per_m": 3.0441960612698256,
+  "body_coverage": {
+    "available": true,
+    "basis": "localized_body_footprint_cell_centers",
+    "distance_m": 16.823262560554326,
+    "footprint_raster_area_m2": 3.5200000000000005,
+    "frame_id": "R2B4_BOOT_ROBOT_MAP",
+    "measurement_monotonic_ns": 1499877292154,
+    "pose": [
+      4.485511338924204,
+      2.073677812187053,
+      -1.859603555310054
+    ],
+    "resolution_m": 0.1,
+    "truncated": false,
+    "visited_cell_count": 352
+  },
+  "cruise": {
+    "coverage_failed": 1,
+    "coverage_goals": 6,
+    "coverage_reached": 4,
+    "cruise_phase": "COVERAGE"
+  },
+  "quality_counts": {
+    "('GOOD', 'GOOD', 'GOOD')": 592,
+    "('DEGRADED', 'DEGRADED', 'GOOD')": 7,
+    "('DEGRADED', 'GOOD', 'GOOD')": 1
+  },
+  "gaps": 0,
+  "semantics": "Original closed L3 local pose chord sum; <=0.5s, continuous same-generation GOOD/DEGRADED pairs. 0.25m centerline cells differ from native 0.1m global body raster. Neither is independent physical ground truth. Stationary abs(v)<0.02 and abs(w)<0.1. Spin abs(v)<0.03 and abs(w)>=0.15."
+}

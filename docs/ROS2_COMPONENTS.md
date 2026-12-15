@@ -17,13 +17,12 @@ implementáció, nem architekturális előírás.
 | Karto + Ceres solver plugin | SLAM scan matching/posegraph optimalizálás; saját overlay a solver szálkorlátjához | [build](../deploy/build_slam_toolbox_solver.sh), [patch](../deploy/slam_toolbox-solver-thread-limit.patch) |
 | `v3.slam_toolbox_bridge` | Native scan/odom ↔ ROS LaserScan/TF/pose, map mentés és lineage | [bridge](../v3/slam_toolbox_bridge.py), [transport](../v3/adapters/slam_toolbox_transport.py) |
 | `nav2_planner/planner_server` | `nav2_smac_planner::SmacPlanner2D` globális útjavaslat | [Nav2 YAML](../conf/nav2_planner.yaml), [indítóparancsok](../tools/nav2_planner.py) |
-| `nav2_controller/controller_server` | `r2b4_nav2::WheelAwareMPPIController`, MPPI rollouts és kerékmegvalósíthatósági projekció | [controller](../deploy/nav2_wheel_adapter/controller.cpp), [plugin export](../deploy/nav2_wheel_adapter/plugin.xml) |
-| MPPI kritikusok | Constraint, Cost, Goal, GoalAngle, PathAlign, PathFollow, PathAngle, PreferForward és saját R2B4WheelCritic | [aktív lista](../conf/nav2_planner.yaml), [saját critic](../deploy/nav2_wheel_adapter/wheel_critic.cpp), [export](../deploy/nav2_wheel_adapter/critics.xml) |
+| `nav2_controller/controller_server` | Natív `RegulatedPurePursuitController`: Smac-pályakövetés, cost/curvature/approach szabályozás, heading és collision check | [aktív YAML](../conf/nav2_planner.yaml), [mission-illesztés](../v3/nav2_navigation_bridge.py) |
 | Global costmap | StaticLayer a SLAM `/map`-ből, ObstacleLayer a scanből, InflationLayer | [Nav2 YAML](../conf/nav2_planner.yaml) |
 | Local costmap | Gördülő odom-frame costmap, ObstacleLayer + InflationLayer | [Nav2 YAML](../conf/nav2_planner.yaml) |
 | Progress/goal checkerek | SimpleProgressChecker és SimpleGoalChecker; a forgás önmagában nem hosszabbítja a haladási időablakot | [alap YAML](../conf/nav2_planner.yaml), [generált override](../tools/nav2_planner.py) |
 | `nav2_behaviors/behavior_server` | Wait, Spin, BackUp pluginek; recovery actionök a bridge felügyeletével | [YAML](../conf/nav2_planner.yaml), [recovery-választó](../v3/adapters/room_cruise_recovery.py) |
-| `nav2_bt_navigator/bt_navigator` | NavigateToPoseNavigator, ComputePathToPose + FollowPath a saját BT-ben | [BT XML](../conf/nav2_navigate.xml), [YAML](../conf/nav2_planner.yaml) |
+| `nav2_bt_navigator/bt_navigator` | NavigateToPoseNavigator, ComputePathToPose + FollowPath, egyszeri natív costmap-recovery | [BT XML](../conf/nav2_navigate.xml), [YAML](../conf/nav2_planner.yaml) |
 | `nav2_lifecycle_manager/lifecycle_manager` | Nav2 configure/activate és bond; a négy server egyetlen ROS lifecycle ownere | [launcher `_commands`](../tools/nav2_planner.py), [readiness monitor](../v3/adapters/nav2_lifecycle.py) |
 | `explore_lite`, `explore_lite_msgs` | EXPLORE mission alatti frontier céljavaslat, mission-gated action relay | [build](../deploy/build_frontier_exploration.sh), [paraméterek](../conf/frontier_exploration.yaml), [relay](../v3/adapters/ros2_frontier.py) |
 | `v3.nav2_navigation_bridge` | ROS action/cmd_vel → kompakt V3 guidance; frontier/coverage/recovery és passzív diagnosztika | [bridge](../v3/nav2_navigation_bridge.py), [coverage](../v3/adapters/room_cruise.py) |
@@ -31,8 +30,9 @@ implementáció, nem architekturális előírás.
 | diagnostic_updater / diagnostics, rosout | Manager health, bridge health publikálása és ROS-logok passzív megfigyelése | [launcher](../tools/nav2_planner.py), [diagnosztikai adapter](../v3/nav2_diagnostics.py) |
 | Fast DDS / RMW | Izolált ROS kommunikáció; Nav2 service response writer várakozási profil | [környezet](../tools/slam_toolbox.py), [Nav2 profil](../conf/nav2_fastdds.xml) |
 
-A BT jelenleg nem rögzített recovery-sorozatot futtat. A bridge friss local
-costmap alapján választ manővert, és ugyanazon V3 guidance útra küldi.
+A BT hibakód szerint egyszer próbál natív global/local costmap-törlést. A bridge
+friss local costmap alapján választhat további manővert, és ugyanazon canonical
+guidance útra küldi; az opcionális coverage-cél lecserélhető.
 A szokásos Nav2 bringup csomagok teljes készlete nem következik a telepített
 függőségekből: az indított executable-lista a launcher `_commands` függvénye.
 AMCL, külön map_server, velocity_smoother és collision_monitor nem szerepel
@@ -89,6 +89,6 @@ CPU-affinity a [runtime policyt](CONFIGURATION.md) követi.
 
 A live domain alapja 74, a [motormentes szimulátor](LOCAL_NAVIGATION_SIMULATOR.md)
 külön domaint használ. A megépített prefix és a feloldott geometry/config együtt
-határozza meg a konkrét viselkedést. RPP a korábbi futásokban szerepel; a jelenlegi
-saját plugin exportja MPPI. A régi planner-only adapter külön elérhető út,
+határozza meg a konkrét viselkedést. Az aktív controller natív RPP; a saját MPPI
+plugin továbbra is rendelkezésre álló artifact. A régi planner-only adapter külön elérhető út,
 aktívan nincs kiválasztva.

@@ -1,0 +1,92 @@
+{
+  "designation": "golden",
+  "reference": "20261209_rpp120_golden",
+  "user_observation": "gyönyörű mozgás és viselkedés. zárd le golden futásként.",
+  "command": "./r rc 120 c full c 10 --json",
+  "original_capture": "runtime/captures/v3_20261209_212906_9283_capture.mcap",
+  "retained_capture": "capture.mcap",
+  "sha256": "c8b3fbf6f0d2be932dedcdefcf78d5df5f78e2ba627efc2143410553b4ffd96c",
+  "execution_window_ns": [
+    2509210956482,
+    2629210956482
+  ],
+  "source_base_commit": "710b4c14f8d2688b3fb2c83d2124c366c6072e21",
+  "source_archive": "source_base_710b4c1.tar.gz",
+  "source_archive_sha256": "2abfb3cc466e832431ea06abfbaaa677c3ae3fd8e14699a147ddc38de6a6a766",
+  "source_overlay": "source_overlay.patch",
+  "source_overlay_sha256": "4473713d010664ee195c68a06e9c60fdf30808daa70c76a37a5e9c2c133f3c27",
+  "source_reconstruction": "Extract base archive, then apply source_overlay.patch. Overlay was saved before launch; all four navigation source/config hashes match after run. Later documentation edits are outside the measured code.",
+  "source_hashes": {
+    "conf/nav2_navigate.xml": "493dfb46c3bb42ad9ae064954dcbfe1c6420053aec50b05213ef6c598e4f7eb9",
+    "conf/nav2_planner.yaml": "7223db35ce089dc09d64f3b4d5045c8dba76010ed923083853ec36f2714328c0",
+    "v3/nav2_navigation_bridge.py": "29c7b414c0538cdd4253f63bf59e7ef3be2b645ab5805cedbe7df1f5111d0980",
+    "v3/nav2_diagnostics.py": "bd2928348802256b193f9a4a9f96a87ac15858c17e0fb86042ee374cda05531a"
+  },
+  "native_controller_artifacts": [
+    {
+      "path": "runtime/deps/nav2-planner/lib/libnav2_regulated_pure_pursuit_controller.so",
+      "sha256": "9f7359297866080105b929e392a3f5b67df30e4167fe6a3ba5baaf9218ac0cd6"
+    }
+  ],
+  "behavior_outcome": "COMPLETED / REQUESTED_DURATION_REACHED",
+  "runtime_after": "STOPPED",
+  "capture_hz": 10,
+  "integrity": "PASS",
+  "sample_complete": true,
+  "exact_tick_replay_complete": false,
+  "quality_summary": {
+    "capture": "runtime/captures/v3_20261209_212906_9283_capture.mcap",
+    "sha256": "c8b3fbf6f0d2be932dedcdefcf78d5df5f78e2ba627efc2143410553b4ffd96c",
+    "execution_window_ns": [
+      2509210956482,
+      2629210956482
+    ],
+    "requested_duration_s": 120.0,
+    "qualified_sampled_s": 119.87851308999997,
+    "qualified_path_m": 25.256442507099088,
+    "mean_path_mps": 0.21047035422582575,
+    "stationary_s": 15.799775795999995,
+    "spin_s": 34.42916216399999,
+    "stationary_episode_count": 14,
+    "longest_stationary_s": 6.300025567999998,
+    "centerline_cells_025m": 72,
+    "centerline_cells_per_m": 2.8507577810993063,
+    "body_coverage": {
+      "available": true,
+      "basis": "localized_body_footprint_cell_centers",
+      "distance_m": 25.572937913985353,
+      "footprint_raster_area_m2": 4.5,
+      "frame_id": "R2B4_BOOT_ROBOT_MAP",
+      "measurement_monotonic_ns": 2629084949224,
+      "pose": [
+        4.22825373316528,
+        2.9309990132405557,
+        -0.4498504991801806
+      ],
+      "resolution_m": 0.1,
+      "truncated": false,
+      "visited_cell_count": 450
+    },
+    "cruise": {
+      "coverage_failed": 7,
+      "coverage_goals": 13,
+      "coverage_reached": 5,
+      "cruise_phase": "COVERAGE"
+    },
+    "quality_counts": {
+      "('GOOD', 'GOOD', 'GOOD')": 1185,
+      "('DEGRADED', 'DEGRADED', 'GOOD')": 13,
+      "('GOOD', 'DEGRADED', 'GOOD')": 1,
+      "('DEGRADED', 'GOOD', 'GOOD')": 1
+    },
+    "gaps": 0,
+    "semantics": "Original closed L3 local pose chord sum; <=0.5s, continuous same-generation GOOD/DEGRADED pairs. 0.25m centerline cells differ from native 0.1m global body raster. Neither is independent physical ground truth. Stationary abs(v)<0.02 and abs(w)<0.1. Spin abs(v)<0.03 and abs(w)>=0.15."
+  },
+  "limitations": [
+    "User-accepted physical golden run; not a claim that every metric exceeds the 60 s reference or historical best.",
+    "Local pose path and native global body raster are estimates, not independent physical ground truth.",
+    "12 automatically recovered MCU missing-edge epochs; no motor/firmware changes.",
+    "Three localization holds totaling 1.340435118 s; two stale relative intervals and one 40 ms heading hold from IMU age, same mission resumed.",
+    "7 skipped/failed optional goals, 5 arrivals, 1 active goal at deadline; skips are not successes."
+  ]
+}

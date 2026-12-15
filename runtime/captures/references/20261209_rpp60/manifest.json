@@ -1,0 +1,24 @@
+{
+  "reference": "20261209_rpp60",
+  "original_capture": "runtime/captures/v3_20261209_211115_6795_capture.mcap",
+  "retained_capture": "capture.mcap",
+  "sha256": "de13f5d4b8129d3a64daa19eb70a99ae340b33c6ccb37a647a129661322e9b08",
+  "execution_window_ns": [
+    1440055779744,
+    1500055779744
+  ],
+  "source_commit": "710b4c14f8d2688b3fb2c83d2124c366c6072e21",
+  "source_archive": "source_710b4c1.tar.gz",
+  "source_archive_sha256": "2abfb3cc466e832431ea06abfbaaa677c3ae3fd8e14699a147ddc38de6a6a766",
+  "native_controller_artifacts": [
+    {
+      "path": "runtime/deps/nav2-planner/lib/libnav2_regulated_pure_pursuit_controller.so",
+      "sha256": "9f7359297866080105b929e392a3f5b67df30e4167fe6a3ba5baaf9218ac0cd6"
+    }
+  ],
+  "capture_hz": 10,
+  "sample_complete": true,
+  "exact_tick_replay_complete": false,
+  "user_observation": "Szép futás volt. Hatalmas minőségi ugrás a navigációban, szinte az elvárt minőség. Őrizd meg referenciaállapotként.",
+  "scope": "Original MCAP retained with a hard link. Source archive and dependency hashes preserve the navigation reference; sampled local pose and native coverage are not independent physical ground truth. Native contextual costmap recovery added after this run is excluded from reference commit."
+}

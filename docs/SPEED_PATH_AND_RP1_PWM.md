@@ -15,7 +15,7 @@ nem a Pico kalibrációs eredményei.
 | Határ | Jelenlegi szerep / source |
 | --- | --- |
 | Kérés → mission | [Command ingress](../v3/adapters/resident_command.py), [L5](../v3/layers/l5_command_mission.py): cap, TTL és mission |
-| Nav2 javaslat | [MPPI adapter](../deploy/nav2_wheel_adapter/controller.cpp), [wheel projection](../deploy/nav2_wheel_adapter/wheel_projection.hpp), [critic](../deploy/nav2_wheel_adapter/wheel_critic.cpp): steady kerékmegvalósíthatóság és costmap-újraellenőrzés |
+| Nav2 javaslat | [Natív RPP config](../conf/nav2_planner.yaml), [ROS bridge](../v3/nav2_navigation_bridge.py): pályakövetés/collision check, külön mission-sebességkorlátok és csak csökkentő, görbülettartó határillesztés |
 | L6/L7 | [Nav2 acceptance](../v3/layers/_l6_nav2.py), [motion selection](../v3/layers/l7_motion_selection.py): lineage, frissesség, egy objective |
 | L8 | [Motion realization](../v3/layers/l8_motion_realization.py): objective realizáció; Nav2 útban nincs második steady wheel projection/path tracker |
 | L9 | [Operational constraints](../v3/layers/l9_operational_constraints.py): közös fizikai envelope és stateful gyorsulási átmenet |

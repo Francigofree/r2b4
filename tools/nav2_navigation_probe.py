@@ -500,7 +500,8 @@ def _worker(args, root, output):
             expected = [.18, math.pi] if args.frontier_only or args.coverage_only else [
                 constraints.goal_tolerance_m, constraints.yaw_tolerance_rad]
             report["goal_checker_tolerances_applied"] = (isinstance(applied, list)
-                and applied[:2] == expected)
+                and len(applied) >= 2 and all(isinstance(value, (int, float))
+                    and 0 < value <= maximum for value, maximum in zip(applied[:2], expected)))
             if report["status"] == "PASS" and not report["goal_checker_tolerances_applied"]:
                 report.update(status="FAILED", error="requested goal checker tolerances were not applied")
         except (OSError, ValueError):

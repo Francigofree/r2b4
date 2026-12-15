@@ -11,7 +11,7 @@ python -m v3.control_cli config
 ```
 
 Nem minden jelen levő paraméter aktív minden navigation módban.
-Teljes Nav2 esetén a Smac/MPPI/costmap hangolása a
+Teljes Nav2 esetén a Smac/RPP/costmap hangolása a
 [Nav2 YAML](../conf/nav2_planner.yaml) és a
 [generált geometry/limit override](../tools/nav2_planner.py) része;
 a natív rollout pontozása nem ennek másik neve.

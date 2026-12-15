@@ -789,10 +789,11 @@ def run(args):
                             getattr(envelope.result, "error_msg", ""), state["child_goal_id"])
                         if (cruise.phase == "COVERAGE" and envelope.result.error_code in (
                                 FollowPath.Result.FAILED_TO_MAKE_PROGRESS,
+                                FollowPath.Result.PATIENCE_EXCEEDED,
                                 ComputePathToPose.Result.NO_VALID_PATH)):
                             # Coverage destinations are discretionary. A spin
                             # cannot make an unreachable sector necessary; try
-                            # another sector before invoking escape maneuvers.
+                            # another sector after the native BT costmap retry.
                             finish_navigation(False, envelope.result.error_code, now)
                         else:
                             if recovery.state == "VERIFY":

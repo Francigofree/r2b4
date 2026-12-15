@@ -195,13 +195,20 @@ class Nav2Telemetry:
             return
 
     def observe_ros_error(self, message, received):
-        if message.level < 40 or message.name not in ("controller_server", "RPPPathHandler", "tf_help"):
+        if message.name not in ("controller_server", "RPPPathHandler", "tf_help"):
             return
         description = message.msg.lower()
+        # ControllerServer logs the original NoValidControl cause at WARN,
+        # then only the generic patience timeout at ERROR. Keep those causes
+        # in the existing bounded ring; routine rate warnings stay excluded.
+        if message.level < 40 and (message.level < 30 or not any(
+                term in description for term in ("collision", "transform", "extrapolat", "no valid control"))):
+            return
         kind = "TF_ERROR" if ("transform" in description or "extrapolat" in description) else (
             "COLLISION" if "collision" in description else "OTHER")
         self.controller_error_counts[kind] = self.controller_error_counts.get(kind, 0)+1
         self.controller_errors.append({"kind": kind, "node": message.name,
+            "level": message.level,
             "measurement_monotonic_ns": message.stamp.sec*1_000_000_000+message.stamp.nanosec-self.ros_offset_ns,
             "observer_received_monotonic_ns": received, "message": message.msg[:192]})
 

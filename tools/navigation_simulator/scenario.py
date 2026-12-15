@@ -16,15 +16,33 @@ TARGETS = {"slam", "slam_bridge", "bridge", "controller_server", "planner_server
 
 def validate(value):
     value = deepcopy(value)
-    extra = {"schema", "behavior", "walls", "moving_obstacles", "faults", "expect", "provenance", "map_origin", "lidar_scan_duration_s"}
+    extra = {"schema", "behavior", "walls", "moving_obstacles", "person", "faults", "expect", "provenance", "map_origin", "lidar_scan_duration_s"}
     if not isinstance(value, dict) or value.get("schema") != SCHEMA:
         raise ValueError("expected " + SCHEMA)
-    if value.get("behavior", "navigate") not in {"navigate", "roomcruise"}:
-        raise ValueError("behavior must be navigate or roomcruise")
+    if value.get("behavior", "navigate") not in {"navigate", "roomcruise", "followperson"}:
+        raise ValueError("behavior must be navigate, roomcruise or followperson")
     plant = motion_scenario({k: v for k, v in value.items() if k not in extra}, maximum_duration_s=120.)
     if plant["v3_overrides"]:
         raise ValueError("use an explicit config overlay, not scenario v3_overrides")
     result = {**plant, "schema": SCHEMA, "behavior": value.get("behavior", "navigate")}
+    if result["behavior"] == "followperson":
+        person = value.get("person")
+        fields = {"x_m", "y_m", "vx_mps", "vy_mps", "radius_m"}
+        if not isinstance(person, dict) or set(person) != fields | {"occlusion_s"}:
+            raise ValueError("followperson requires person x_m,y_m,vx_mps,vy_mps,radius_m,occlusion_s")
+        result["person"] = {key: _number(person[key], "person."+key,
+            .05 if key == "radius_m" else -20., .5 if key == "radius_m" else 20.) for key in sorted(fields)}
+        spans = []
+        for span in _rows(person["occlusion_s"], "person.occlusion_s", 8):
+            if not isinstance(span, list) or len(span) != 2:
+                raise ValueError("person occlusion requires [start_s,end_s] intervals")
+            start, end = [_number(v, "person.occlusion_s", 0., plant["duration_s"]) for v in span]
+            if start >= end or spans and start < spans[-1][1]:
+                raise ValueError("person occlusions must be ordered, disjoint positive intervals")
+            spans.append([start, end])
+        result["person"]["occlusion_s"] = spans
+    elif "person" in value:
+        raise ValueError("person requires followperson behavior")
     result["lidar_scan_duration_s"] = _number(value.get("lidar_scan_duration_s", 0.),
         "lidar_scan_duration_s", 0., .1)
     origin = value.get("map_origin", [0., 0., 0.])
@@ -99,12 +117,18 @@ def builtin(name="room"):
         value.update(faults=[dict(kind="lidar_drop", start_s=3., duration_s=1.)])
     elif name == "explore":
         value.update(behavior="roomcruise", expect={"minimum_path_m": .1, "maximum_stationary_s": 15.})
+    elif name in {"follow_person", "follow_person_occluded"}:
+        value.update(behavior="followperson", duration_s=12.,
+            person=dict(x_m=1.8, y_m=0., vx_mps=.08, vy_mps=.02, radius_m=.18,
+                occlusion_s=[[4., 5.]] if name == "follow_person_occluded" else []),
+            expect={"minimum_path_m": .15, "maximum_stationary_s": 5.})
     elif name != "room":
         raise ValueError("unknown built-in scenario: " + name)
     return validate(value)
 
 
-BUILTINS = ("room", "corridor", "dead_end", "moving_obstacle", "lidar_dropout", "explore")
+BUILTINS = ("room", "corridor", "dead_end", "moving_obstacle", "lidar_dropout", "explore",
+            "follow_person", "follow_person_occluded")
 
 
 class World:
@@ -113,9 +137,18 @@ class World:
         room = scenario["room"]
         self.room = (room["x_min_m"], room["y_min_m"], room["x_max_m"], room["y_max_m"])
 
+    def person_position(self, elapsed):
+        person = self.scenario.get("person")
+        if person is None:
+            return None
+        elapsed = max(0., elapsed)
+        return person["x_m"]+person["vx_mps"]*elapsed, person["y_m"]+person["vy_mps"]*elapsed
+
     def circles(self, elapsed):
         elapsed = max(0., elapsed)  # Rolling rays before mission start see the initial world.
-        return [*self.scenario["obstacles"], *[
+        person = self.person_position(elapsed)
+        return [*self.scenario["obstacles"], *([] if person is None else [
+            dict(x_m=person[0], y_m=person[1], radius_m=self.scenario["person"]["radius_m"])]), *[
             {"x_m": row["x_m"] + row["vx_mps"] * elapsed,
              "y_m": row["y_m"] + row["vy_mps"] * elapsed, "radius_m": row["radius_m"]}
             for row in self.scenario["moving_obstacles"]]]

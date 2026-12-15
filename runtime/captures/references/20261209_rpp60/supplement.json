@@ -1,0 +1,66 @@
+{
+  "mcu_identities": [
+    [
+      15822798329637704707,
+      1358030641054246304,
+      3,
+      69896105
+    ]
+  ],
+  "health": {
+    "('WHEEL_ENCODERS', 'OK', None)": 600,
+    "('BNO055_IMU', 'OK', None)": 600,
+    "('RPLIDAR_C1', 'OK', None)": 600,
+    "('LOCAL_ODOMETRY', 'OK', None)": 600
+  },
+  "scan_age_ms": {
+    "count": 297,
+    "minimum": 140.155157,
+    "p05": 161.953764,
+    "p95": 317.379487,
+    "maximum": 351.955501
+  },
+  "scan_over600": 0,
+  "body_clearance_m": {
+    "count": 297,
+    "minimum": 0.1553328332792059,
+    "p05": 0.19336787394577154,
+    "p95": 0.7231170623614176,
+    "maximum": 0.9133839696221677
+  },
+  "max_abs_raw_v": null,
+  "max_abs_raw_w": null,
+  "last_cruise": {
+    "coverage_failed": 1,
+    "coverage_goals": 6,
+    "coverage_reached": 4,
+    "cruise_phase": "COVERAGE"
+  },
+  "last_rc_counters": {
+    "action_failed": 0,
+    "action_succeeded": 2,
+    "attempts": 3,
+    "episodes": 1,
+    "exhausted": 0,
+    "progress_verified": 0,
+    "verification_failed": 2
+  },
+  "stop": {
+    "last_nonzero_tick": 3616,
+    "first_zero_tick": 3622,
+    "sample_interval_s": 0.119574534,
+    "first_zero_from_deadline_s": 0.17999105,
+    "last_nonzero_to_tail_count_distance_m": {
+      "left": 0.05312499997,
+      "right": 0.071359797257
+    },
+    "after_first_zero_count_distance_m": {
+      "left": 0.022111486474,
+      "right": 0.030295608091
+    },
+    "zero_span_s": 0.525638313,
+    "zero_samples": 7,
+    "all_after_deadline_zero": false
+  },
+  "limits": "5 Hz sampled local/encoder estimates; no independent ground truth or brake-distance certification"
+}

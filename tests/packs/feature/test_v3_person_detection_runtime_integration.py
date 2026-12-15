@@ -360,8 +360,10 @@ def _check_follow_person_closed_camera_health_revokes_motion_and_replays_failure
     assert pending.status is NavigationStatus.IDLE and not pending.route
     active, *_ = step(2, DeviceHealthState.OK)
     assert active.status is NavigationStatus.ACTIVE
+    assert navigator.follow_person_evidence.target_visible
     stale, *_ = step(3, DeviceHealthState.DEGRADED)
     assert stale.status is NavigationStatus.IDLE and not stale.route
+    assert navigator.follow_person_evidence is None
     failed, *_ = step(4, DeviceHealthState.FAILED)
     assert failed.reason == 'PERSON_CAPABILITY_FAILED' and not failed.route
     restored = TrajectoryNavigator(control.navigation, async_config=control.async_l6)
@@ -371,6 +373,17 @@ def _check_follow_person_closed_camera_health_revokes_motion_and_replays_failure
     assert still_failed.reason == 'PERSON_CAPABILITY_FAILED'
     new_mission, *_ = step(6, DeviceHealthState.OK, mission_id='new-follow-health')
     assert new_mission.status is NavigationStatus.ACTIVE
+    _, mission, estimate, world = step(7, DeviceHealthState.OK, mission_id='new-follow-health')
+    from v3.contracts import QualityState
+    held_estimate = replace(estimate, localization_quality=replace(
+        estimate.localization_quality, heading=QualityState.LOST))
+    navigator.evaluate(mission, held_estimate, world)
+    assert navigator.follow_person_evidence is None
+    step(8, DeviceHealthState.OK, mission_id='new-follow-health')
+    assert navigator.follow_person_evidence is not None
+    navigator.evaluate_with_nav2(replace(mission, mode=CommandMode.STOP,
+        lifecycle=MissionLifecycle.IDLE, stop_reason='TEST_STOP'), estimate, world, None)
+    assert navigator.follow_person_evidence is None
 
     # Restart retains physical frame sequence but changes owner identity. An
     # old generation cannot return after the new one has entered input closure.

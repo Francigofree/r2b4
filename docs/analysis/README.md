@@ -10,6 +10,8 @@ minősíti át az eredeti mérési állítást újonnan ellenőrzött bizonyít�
 
 | Idő / fájl | Téma |
 | --- | --- |
+| [20261209_navigation_quality](20261209_navigation_quality.md) | Natív RPP, megőrzött 60 s-os referencia, recovery/célváltás és lokalizációs HOLD vizsgálata; ROS/Pico szimuláció és élő visszamérés |
+| [20261209_follow_person_audit](20261209_follow_person_audit.md) | FP production costmap-blokkolás, ROS/Pico személy/takarás szimuláció, evidence-frissesség javítása és motormentes élő vision |
 | [20261209_capture_recovery_stabilization](20261209_capture_recovery_stabilization.md) | Capture-független szenzor/Pico-recovery, 30/60/240 s live sorozat; a mért körözés miatt folytatott Nav2-stabilizáció |
 | [20261209_nxp_room_cruise](20261209_nxp_room_cruise.md) | NXP-szűrés után három live cruise; 12 s COMPLETED, két 20 s FAILED; recovery-korlát/progress javítás, globális kovariancia HOLD, 11 417 tick MATCH |
 | [20261209_nav_drive_acquisition](20261209_nav_drive_acquisition.md) | Nav2-cél, Pico drive-state és encoder-acquisition szétválasztás; három élő próba, 869 tick MATCH, ismételt bal encoder-integritási blokkoló |

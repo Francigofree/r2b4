@@ -1,0 +1,4944 @@
+{
+  "capture": "runtime/captures/v3_20261209_212906_9283_capture.mcap",
+  "sha256": "c8b3fbf6f0d2be932dedcdefcf78d5df5f78e2ba627efc2143410553b4ffd96c",
+  "integrity": {
+    "capture_hz": 10,
+    "capture_id": "v3_20261209_212906_9283_capture",
+    "capture_mode": "append_only",
+    "captured_checkpoint_count": 0,
+    "captured_event_count_before_final": 6235,
+    "captured_raw_lidar_count": 0,
+    "captured_tick_count": 1330,
+    "event_type": "capture_finalized",
+    "integrity": {
+      "capacity_eviction_count": 0,
+      "captured_tick_sequence_gap_count": 0,
+      "captured_tick_sequence_gap_details_truncated": false,
+      "captured_tick_sequence_gaps": [],
+      "complete": true,
+      "core_capacity_eviction_count": 0,
+      "digest_scope": "all MCAP messages before capture_finalized event",
+      "first_dropped_monotonic_ns": null,
+      "ingress_drop_count": 0,
+      "integrity_reasons": [],
+      "integrity_warnings": [
+        "TICK_STREAM_SAMPLED_NOT_REPLAY_COMPLETE"
+      ],
+      "last_dropped_monotonic_ns": null,
+      "local_costmap_available_count": 0,
+      "local_costmap_requested": false,
+      "local_costmap_snapshot_count": 0,
+      "message_stream_sha256": "cb2e313357fdcb922bcea3b49408f4c3094160577abf07f78f33333d77870a62",
+      "navigation_map_complete": false,
+      "navigation_map_hz": 0,
+      "navigation_map_integrity_reasons": [],
+      "navigation_map_requested": false,
+      "navigation_map_transport": {
+        "end": false,
+        "produced_count": 0,
+        "received_count": 0,
+        "superseded_count": 0,
+        "written_count": 0
+      },
+      "observation_subscription": {
+        "__type__": "SubscriptionSnapshot",
+        "accepted_count": 7565,
+        "capacity": 4096,
+        "closed": true,
+        "consumed_count": 7565,
+        "first_lost_sequence": null,
+        "high_water_mark": 79,
+        "last_lost_sequence": null,
+        "lost_count": 0,
+        "matched_count": 7565,
+        "mode": "RELIABLE",
+        "name": "capture-process",
+        "queued": 0,
+        "required": true,
+        "superseded_count": 0
+      },
+      "post_window_complete": true,
+      "pre_window_complete": true,
+      "raw_capacity_eviction_count": 0,
+      "raw_evidence_complete": false,
+      "raw_evidence_requested": false,
+      "raw_integrity_reasons": [],
+      "raw_lidar_duplicate_count": 0,
+      "raw_lidar_expected_scan_count": 0,
+      "raw_lidar_gap_missing_revisions": [],
+      "raw_lidar_loss_fraction": 0.0,
+      "raw_lidar_loss_missing_revisions": [],
+      "raw_lidar_loss_tolerance_fraction": 0.05,
+      "raw_lidar_loss_within_tolerance": true,
+      "raw_lidar_max_consecutive_missing": 0,
+      "raw_lidar_max_consecutive_missing_allowed": 2,
+      "raw_lidar_missing_count": 0,
+      "raw_lidar_missing_revisions": [],
+      "raw_lidar_out_of_order_count": 0,
+      "raw_lidar_revision_gaps": [],
+      "raw_lidar_truncated_count": 0,
+      "raw_transport_end": false,
+      "raw_transport_produced_count": 0,
+      "raw_transport_superseded_count": 0,
+      "replay_complete": false,
+      "replay_integrity_reasons": [],
+      "sample_complete": true,
+      "sampled_tick_skip_count": 5303,
+      "session_byte_limit": 4294967296,
+      "session_record_limit": 1000000,
+      "session_records_dropped": 0,
+      "session_records_seen": 7565,
+      "session_start_short_pre_window": false,
+      "terminal_short_post_window": false,
+      "tick_sample_hz": 10
+    },
+    "metrics": {
+      "bytes_before_finalization": 81747029,
+      "elapsed_ns": 144300042843,
+      "process_cpu_ns": 14482682356,
+      "process_max_rss_bytes": 73383936,
+      "runtime_tick_timing": {
+        "completion_latency_max_ns": 62639616,
+        "completion_latency_sum_ns": 9917300928,
+        "period_count": 1329,
+        "period_max_ns": 126555399,
+        "period_sum_ns": 132842573756,
+        "tick_count": 1330
+      },
+      "subscription_high_water_mark": 79,
+      "write_duration_ns": 4362897593
+    },
+    "status": "PASS",
+    "trigger_monotonic_ns": null,
+    "trigger_reason": "APPEND_ONLY"
+  },
+  "constraints": [
+    {
+      "__type__": "MissionConstraints",
+      "corridor_radius_m": 0.3,
+      "goal_tolerance_m": 0.08,
+      "max_omega_rad_s": 1.2,
+      "max_v_mps": 0.45,
+      "yaw_tolerance_rad": 0.1
+    }
+  ],
+  "execution_window": [
+    2509210956482,
+    2629210956482
+  ],
+  "behavior": {
+    "lifecycle": "COMPLETED",
+    "reason": "REQUESTED_DURATION_REACHED",
+    "execution_started_ns": 2509210956482,
+    "deadline_ns": 2629210956482,
+    "requested_duration_ns": 120000000000
+  },
+  "explore_s": 120.0,
+  "sample_covered_s": 119.87851309,
+  "active_samples": 1200,
+  "max_sample_gap_s": 0.126555399,
+  "path_m": 25.256442507099088,
+  "mean_path_mps": 0.21047035422582575,
+  "integral_abs_local_v_m": 25.501957829839323,
+  "stationary_s": 15.099130038999997,
+  "spin_s": 34.42916216399999,
+  "translation_s": 68.67495210499997,
+  "positive_l9_s": 65.43750665899996,
+  "nav": {
+    "NAV2_ACTIVE": 1164,
+    "NAV2_PENDING": 21,
+    "NAV2_LOCALIZATION_HOLD": 14,
+    "NAV2_STALE": 1
+  },
+  "safety": {
+    "None": 1086,
+    "ACTUATION_REVOKED": 114
+  },
+  "mcu_fault_sample_counts": {
+    "0": 1029,
+    "1": 111,
+    "5": 60
+  },
+  "qualities": {
+    "('GOOD', 'GOOD', 'GOOD')": 1185,
+    "('DEGRADED', 'DEGRADED', 'GOOD')": 13,
+    "('GOOD', 'DEGRADED', 'GOOD')": 1,
+    "('DEGRADED', 'GOOD', 'GOOD')": 1
+  },
+  "missing_edge": [
+    {
+      "at": {
+        "tick": 1678,
+        "time_ns": 2531793355130,
+        "nav": "NAV2_ACTIVE",
+        "safety": null,
+        "target": {
+          "left_mps": 0.05593810913983325,
+          "right_mps": -0.05593810913983325
+        },
+        "allowed": {
+          "allowed_v_mps": 0.0,
+          "allowed_omega_rad_s": -0.31452408850060865
+        },
+        "mcu": {
+          "state": 3,
+          "fault": 5,
+          "arm_epoch": 93,
+          "capture_us": 2537279084,
+          "left_edge_us": 2537249633,
+          "right_edge_us": 2537262753,
+          "left_count": 192358,
+          "right_count": 185946,
+          "left_output_ppm": 0,
+          "right_output_ppm": 0
+        }
+      },
+      "before": [
+        {
+          "tick": 1653,
+          "time_ns": 2531290625402,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.29635989316887285,
+            "right_mps": 0.3221123738775818
+          },
+          "allowed": {
+            "allowed_v_mps": 0.3092361335232273,
+            "allowed_omega_rad_s": 0.07239943972085718
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 90,
+            "capture_us": 2536791084,
+            "left_edge_us": 2536790821,
+            "right_edge_us": 2536790733,
+            "left_count": 191934,
+            "right_count": 185611,
+            "left_output_ppm": 365760,
+            "right_output_ppm": 384000
+          }
+        },
+        {
+          "tick": 1658,
+          "time_ns": 2531390605220,
+          "nav": "NAV2_ACTIVE",
+          "safety": "ACTUATION_REVOKED",
+          "target": {
+            "left_mps": 0.0,
+            "right_mps": 0.0
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": 0.0
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 1,
+            "arm_epoch": 91,
+            "capture_us": 2536891085,
+            "left_edge_us": 2536890884,
+            "right_edge_us": 2536891051,
+            "left_count": 192160,
+            "right_count": 185849,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1663,
+          "time_ns": 2531490607424,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.012564191082525296,
+            "right_mps": -0.012564191082525296
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.07064487535859036
+          },
+          "mcu": {
+            "state": 0,
+            "fault": 0,
+            "arm_epoch": 92,
+            "capture_us": 2536993084,
+            "left_edge_us": 2536992858,
+            "right_edge_us": 2536992937,
+            "left_count": 192321,
+            "right_count": 186017,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1668,
+          "time_ns": 2531590792538,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.01694632735053804,
+            "right_mps": -0.01694632735053804
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.09528438206656192
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 92,
+            "capture_us": 2537094085,
+            "left_edge_us": 2537092543,
+            "right_edge_us": 2537093545,
+            "left_count": 192359,
+            "right_count": 186017,
+            "left_output_ppm": 100853,
+            "right_output_ppm": -114987
+          }
+        },
+        {
+          "tick": 1672,
+          "time_ns": 2531671057197,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.031250112425,
+            "right_mps": -0.031250112425
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.1757105
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 92,
+            "capture_us": 2537175085,
+            "left_edge_us": 2537092543,
+            "right_edge_us": 2537174819,
+            "left_count": 192359,
+            "right_count": 185974,
+            "left_output_ppm": 110293,
+            "right_output_ppm": -117653
+          }
+        }
+      ],
+      "after": [
+        {
+          "tick": 1683,
+          "time_ns": 2531892190873,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.045336870303452216,
+            "right_mps": -0.045336870303452216
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.2549163356955424
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 93,
+            "capture_us": 2537362084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537262753,
+            "left_count": 192358,
+            "right_count": 185946,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1687,
+          "time_ns": 2531971224348,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.020391005719124177,
+            "right_mps": -0.020391005719124177
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.11465282945810613
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 93,
+            "capture_us": 2537464084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537262753,
+            "left_count": 192358,
+            "right_count": 185946,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1692,
+          "time_ns": 2532071375480,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 93,
+            "capture_us": 2537565084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537262753,
+            "left_count": 192358,
+            "right_count": 185946,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1697,
+          "time_ns": 2532171185570,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 93,
+            "capture_us": 2537666085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537262753,
+            "left_count": 192358,
+            "right_count": 185946,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1702,
+          "time_ns": 2532272044268,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 0,
+            "fault": 0,
+            "arm_epoch": 94,
+            "capture_us": 2537769084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537262753,
+            "left_count": 192358,
+            "right_count": 185946,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        }
+      ]
+    },
+    {
+      "at": {
+        "tick": 1713,
+        "time_ns": 2532490614127,
+        "nav": "NAV2_ACTIVE",
+        "safety": null,
+        "target": {
+          "left_mps": 0.031149342729453286,
+          "right_mps": -0.031149342729453286
+        },
+        "allowed": {
+          "allowed_v_mps": 0.0,
+          "allowed_omega_rad_s": -0.1751439006435383
+        },
+        "mcu": {
+          "state": 3,
+          "fault": 5,
+          "arm_epoch": 95,
+          "capture_us": 2537994085,
+          "left_edge_us": 2537249633,
+          "right_edge_us": 2537990191,
+          "left_count": 192358,
+          "right_count": 185915,
+          "left_output_ppm": 0,
+          "right_output_ppm": 0
+        }
+      },
+      "before": [
+        {
+          "tick": 1687,
+          "time_ns": 2531971224348,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.020391005719124177,
+            "right_mps": -0.020391005719124177
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.11465282945810613
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 93,
+            "capture_us": 2537464084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537262753,
+            "left_count": 192358,
+            "right_count": 185946,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1692,
+          "time_ns": 2532071375480,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 93,
+            "capture_us": 2537565084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537262753,
+            "left_count": 192358,
+            "right_count": 185946,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1697,
+          "time_ns": 2532171185570,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 93,
+            "capture_us": 2537666085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537262753,
+            "left_count": 192358,
+            "right_count": 185946,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1702,
+          "time_ns": 2532272044268,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 0,
+            "fault": 0,
+            "arm_epoch": 94,
+            "capture_us": 2537769084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537262753,
+            "left_count": 192358,
+            "right_count": 185946,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1708,
+          "time_ns": 2532392047724,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 94,
+            "capture_us": 2537892085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537889616,
+            "left_count": 192358,
+            "right_count": 185932,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -128427
+          }
+        }
+      ],
+      "after": [
+        {
+          "tick": 1717,
+          "time_ns": 2532570931507,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.03601659264910436,
+            "right_mps": -0.03601659264910436
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.2025110635316523
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 95,
+            "capture_us": 2538055084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537990191,
+            "left_count": 192358,
+            "right_count": 185915,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1723,
+          "time_ns": 2532694656181,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.020030473035779286,
+            "right_mps": -0.020030473035779286
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.11262565665324309
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 95,
+            "capture_us": 2538157085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537990191,
+            "left_count": 192358,
+            "right_count": 185915,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1728,
+          "time_ns": 2532790687843,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 95,
+            "capture_us": 2538280084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537990191,
+            "left_count": 192358,
+            "right_count": 185915,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1733,
+          "time_ns": 2532890658563,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 95,
+            "capture_us": 2538383085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537990191,
+            "left_count": 192358,
+            "right_count": 185915,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1738,
+          "time_ns": 2532992707905,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 0,
+            "fault": 0,
+            "arm_epoch": 96,
+            "capture_us": 2538486085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537990191,
+            "left_count": 192358,
+            "right_count": 185915,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        }
+      ]
+    },
+    {
+      "at": {
+        "tick": 1753,
+        "time_ns": 2533292044888,
+        "nav": "NAV2_ACTIVE",
+        "safety": null,
+        "target": {
+          "left_mps": 0.03120565280265669,
+          "right_mps": -0.03120565280265669
+        },
+        "allowed": {
+          "allowed_v_mps": 0.0,
+          "allowed_omega_rad_s": -0.17546051618024566
+        },
+        "mcu": {
+          "state": 3,
+          "fault": 5,
+          "arm_epoch": 97,
+          "capture_us": 2538796085,
+          "left_edge_us": 2537249633,
+          "right_edge_us": 2538678358,
+          "left_count": 192358,
+          "right_count": 185895,
+          "left_output_ppm": 0,
+          "right_output_ppm": 0
+        }
+      },
+      "before": [
+        {
+          "tick": 1728,
+          "time_ns": 2532790687843,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 95,
+            "capture_us": 2538280084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537990191,
+            "left_count": 192358,
+            "right_count": 185915,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1733,
+          "time_ns": 2532890658563,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 95,
+            "capture_us": 2538383085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537990191,
+            "left_count": 192358,
+            "right_count": 185915,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1738,
+          "time_ns": 2532992707905,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 0,
+            "fault": 0,
+            "arm_epoch": 96,
+            "capture_us": 2538486085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2537990191,
+            "left_count": 192358,
+            "right_count": 185915,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1743,
+          "time_ns": 2533090604780,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 96,
+            "capture_us": 2538590085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2538585799,
+            "left_count": 192358,
+            "right_count": 185911,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -126720
+          }
+        },
+        {
+          "tick": 1748,
+          "time_ns": 2533190622778,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 96,
+            "capture_us": 2538672084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2538668205,
+            "left_count": 192358,
+            "right_count": 185897,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -127627
+          }
+        }
+      ],
+      "after": [
+        {
+          "tick": 1758,
+          "time_ns": 2533390670329,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.0196111769744378,
+            "right_mps": -0.0196111769744378
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.11026807407611919
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 97,
+            "capture_us": 2538878085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2538678358,
+            "left_count": 192358,
+            "right_count": 185895,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1763,
+          "time_ns": 2533490611231,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 97,
+            "capture_us": 2538982085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2538678358,
+            "left_count": 192358,
+            "right_count": 185895,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1768,
+          "time_ns": 2533590612189,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 97,
+            "capture_us": 2539084084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2538678358,
+            "left_count": 192358,
+            "right_count": 185895,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1773,
+          "time_ns": 2533692046446,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 97,
+            "capture_us": 2539186085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2538678358,
+            "left_count": 192358,
+            "right_count": 185895,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1778,
+          "time_ns": 2533790607161,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 98,
+            "capture_us": 2539289084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2539259703,
+            "left_count": 192358,
+            "right_count": 185893,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -133600
+          }
+        }
+      ]
+    },
+    {
+      "at": {
+        "tick": 1788,
+        "time_ns": 2533990607319,
+        "nav": "NAV2_ACTIVE",
+        "safety": null,
+        "target": {
+          "left_mps": 0.028259159676900632,
+          "right_mps": -0.028259159676900632
+        },
+        "allowed": {
+          "allowed_v_mps": 0.0,
+          "allowed_omega_rad_s": -0.15889322281079915
+        },
+        "mcu": {
+          "state": 3,
+          "fault": 5,
+          "arm_epoch": 99,
+          "capture_us": 2539495085,
+          "left_edge_us": 2537249633,
+          "right_edge_us": 2539430772,
+          "left_count": 192358,
+          "right_count": 185884,
+          "left_output_ppm": 0,
+          "right_output_ppm": 0
+        }
+      },
+      "before": [
+        {
+          "tick": 1763,
+          "time_ns": 2533490611231,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 97,
+            "capture_us": 2538982085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2538678358,
+            "left_count": 192358,
+            "right_count": 185895,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1768,
+          "time_ns": 2533590612189,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 97,
+            "capture_us": 2539084084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2538678358,
+            "left_count": 192358,
+            "right_count": 185895,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1773,
+          "time_ns": 2533692046446,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 97,
+            "capture_us": 2539186085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2538678358,
+            "left_count": 192358,
+            "right_count": 185895,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1778,
+          "time_ns": 2533790607161,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 98,
+            "capture_us": 2539289084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2539259703,
+            "left_count": 192358,
+            "right_count": 185893,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -133600
+          }
+        },
+        {
+          "tick": 1782,
+          "time_ns": 2533870967670,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 98,
+            "capture_us": 2539372085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2539371203,
+            "left_count": 192358,
+            "right_count": 185885,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -125440
+          }
+        }
+      ],
+      "after": [
+        {
+          "tick": 1793,
+          "time_ns": 2534090972375,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.019114187820036797,
+            "right_mps": -0.019114187820036797
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.10747364531929601
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 99,
+            "capture_us": 2539577084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2539430772,
+            "left_count": 192358,
+            "right_count": 185884,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1798,
+          "time_ns": 2534192654598,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 99,
+            "capture_us": 2539678085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2539430772,
+            "left_count": 192358,
+            "right_count": 185884,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1803,
+          "time_ns": 2534290653879,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 99,
+            "capture_us": 2539779084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2539430772,
+            "left_count": 192358,
+            "right_count": 185884,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1808,
+          "time_ns": 2534393183707,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 99,
+            "capture_us": 2539859084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2539430772,
+            "left_count": 192358,
+            "right_count": 185884,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1813,
+          "time_ns": 2534490652534,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 100,
+            "capture_us": 2539983084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2539973500,
+            "left_count": 192358,
+            "right_count": 185883,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -129067
+          }
+        }
+      ]
+    },
+    {
+      "at": {
+        "tick": 1823,
+        "time_ns": 2534692016447,
+        "nav": "NAV2_ACTIVE",
+        "safety": null,
+        "target": {
+          "left_mps": 0.02650405261051125,
+          "right_mps": -0.02650405261051125
+        },
+        "allowed": {
+          "allowed_v_mps": 0.0,
+          "allowed_omega_rad_s": -0.14902475462755832
+        },
+        "mcu": {
+          "state": 3,
+          "fault": 5,
+          "arm_epoch": 101,
+          "capture_us": 2540188085,
+          "left_edge_us": 2537249633,
+          "right_edge_us": 2540129696,
+          "left_count": 192358,
+          "right_count": 185874,
+          "left_output_ppm": 0,
+          "right_output_ppm": 0
+        }
+      },
+      "before": [
+        {
+          "tick": 1798,
+          "time_ns": 2534192654598,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 99,
+            "capture_us": 2539678085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2539430772,
+            "left_count": 192358,
+            "right_count": 185884,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1803,
+          "time_ns": 2534290653879,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 99,
+            "capture_us": 2539779084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2539430772,
+            "left_count": 192358,
+            "right_count": 185884,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1808,
+          "time_ns": 2534393183707,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 99,
+            "capture_us": 2539859084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2539430772,
+            "left_count": 192358,
+            "right_count": 185884,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1813,
+          "time_ns": 2534490652534,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 100,
+            "capture_us": 2539983084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2539973500,
+            "left_count": 192358,
+            "right_count": 185883,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -129067
+          }
+        },
+        {
+          "tick": 1818,
+          "time_ns": 2534590670860,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 100,
+            "capture_us": 2540086084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540079376,
+            "left_count": 192358,
+            "right_count": 185877,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -133707
+          }
+        }
+      ],
+      "after": [
+        {
+          "tick": 1828,
+          "time_ns": 2534791170038,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02528687383342565,
+            "right_mps": -0.02528687383342565
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.142180904320639
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 101,
+            "capture_us": 2540292084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540129696,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1833,
+          "time_ns": 2534890614431,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 101,
+            "capture_us": 2540393084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540129696,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1838,
+          "time_ns": 2534990621442,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 101,
+            "capture_us": 2540494085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540129696,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1843,
+          "time_ns": 2535091214628,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 101,
+            "capture_us": 2540576084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540129696,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1848,
+          "time_ns": 2535191070841,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 102,
+            "capture_us": 2540679084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540676568,
+            "left_count": 192358,
+            "right_count": 185873,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -128747
+          }
+        }
+      ]
+    },
+    {
+      "at": {
+        "tick": 1858,
+        "time_ns": 2535391081327,
+        "nav": "NAV2_ACTIVE",
+        "safety": null,
+        "target": {
+          "left_mps": 0.02223125,
+          "right_mps": -0.02223125
+        },
+        "allowed": {
+          "allowed_v_mps": 0.0,
+          "allowed_omega_rad_s": -0.125
+        },
+        "mcu": {
+          "state": 3,
+          "fault": 5,
+          "arm_epoch": 103,
+          "capture_us": 2540881084,
+          "left_edge_us": 2537249633,
+          "right_edge_us": 2540835052,
+          "left_count": 192358,
+          "right_count": 185874,
+          "left_output_ppm": 0,
+          "right_output_ppm": 0
+        }
+      },
+      "before": [
+        {
+          "tick": 1833,
+          "time_ns": 2534890614431,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 101,
+            "capture_us": 2540393084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540129696,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1838,
+          "time_ns": 2534990621442,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 101,
+            "capture_us": 2540494085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540129696,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1843,
+          "time_ns": 2535091214628,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 101,
+            "capture_us": 2540576084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540129696,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1848,
+          "time_ns": 2535191070841,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 102,
+            "capture_us": 2540679084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540676568,
+            "left_count": 192358,
+            "right_count": 185873,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -128747
+          }
+        },
+        {
+          "tick": 1853,
+          "time_ns": 2535290610235,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 102,
+            "capture_us": 2540780084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540676568,
+            "left_count": 192358,
+            "right_count": 185873,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -128747
+          }
+        }
+      ],
+      "after": [
+        {
+          "tick": 1863,
+          "time_ns": 2535490607533,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 103,
+            "capture_us": 2540984085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540835052,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1868,
+          "time_ns": 2535590664932,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 103,
+            "capture_us": 2541085084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540835052,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1873,
+          "time_ns": 2535693340127,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 103,
+            "capture_us": 2541166085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540835052,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1877,
+          "time_ns": 2535771971311,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 103,
+            "capture_us": 2541269085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540835052,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1883,
+          "time_ns": 2535890674847,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 104,
+            "capture_us": 2541392083,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2541391577,
+            "left_count": 192358,
+            "right_count": 185873,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -128747
+          }
+        }
+      ]
+    },
+    {
+      "at": {
+        "tick": 1893,
+        "time_ns": 2536090607364,
+        "nav": "NAV2_ACTIVE",
+        "safety": null,
+        "target": {
+          "left_mps": 0.02223125,
+          "right_mps": -0.02223125
+        },
+        "allowed": {
+          "allowed_v_mps": 0.0,
+          "allowed_omega_rad_s": -0.125
+        },
+        "mcu": {
+          "state": 3,
+          "fault": 5,
+          "arm_epoch": 105,
+          "capture_us": 2541577084,
+          "left_edge_us": 2537249633,
+          "right_edge_us": 2541550020,
+          "left_count": 192358,
+          "right_count": 185874,
+          "left_output_ppm": 0,
+          "right_output_ppm": 0
+        }
+      },
+      "before": [
+        {
+          "tick": 1868,
+          "time_ns": 2535590664932,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 103,
+            "capture_us": 2541085084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540835052,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1873,
+          "time_ns": 2535693340127,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 103,
+            "capture_us": 2541166085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540835052,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1877,
+          "time_ns": 2535771971311,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 103,
+            "capture_us": 2541269085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2540835052,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1883,
+          "time_ns": 2535890674847,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 104,
+            "capture_us": 2541392083,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2541391577,
+            "left_count": 192358,
+            "right_count": 185873,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -128747
+          }
+        },
+        {
+          "tick": 1888,
+          "time_ns": 2535990605985,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 104,
+            "capture_us": 2541495084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2541391577,
+            "left_count": 192358,
+            "right_count": 185873,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -128747
+          }
+        }
+      ],
+      "after": [
+        {
+          "tick": 1897,
+          "time_ns": 2536171528173,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 105,
+            "capture_us": 2541657085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2541550020,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1902,
+          "time_ns": 2536270936544,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 105,
+            "capture_us": 2541758085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2541550020,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1908,
+          "time_ns": 2536390606539,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 105,
+            "capture_us": 2541879085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2541550020,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1913,
+          "time_ns": 2536495072776,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 105,
+            "capture_us": 2541980085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2541550020,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1918,
+          "time_ns": 2536590614348,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 0,
+            "fault": 0,
+            "arm_epoch": 106,
+            "capture_us": 2542084085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2541550020,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        }
+      ]
+    },
+    {
+      "at": {
+        "tick": 1927,
+        "time_ns": 2536771095396,
+        "nav": "NAV2_ACTIVE",
+        "safety": null,
+        "target": {
+          "left_mps": 0.02223125,
+          "right_mps": -0.02223125
+        },
+        "allowed": {
+          "allowed_v_mps": 0.0,
+          "allowed_omega_rad_s": -0.125
+        },
+        "mcu": {
+          "state": 3,
+          "fault": 5,
+          "arm_epoch": 107,
+          "capture_us": 2542266086,
+          "left_edge_us": 2537249633,
+          "right_edge_us": 2542111649,
+          "left_count": 192358,
+          "right_count": 185873,
+          "left_output_ppm": 0,
+          "right_output_ppm": 0
+        }
+      },
+      "before": [
+        {
+          "tick": 1902,
+          "time_ns": 2536270936544,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 105,
+            "capture_us": 2541758085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2541550020,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1908,
+          "time_ns": 2536390606539,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 105,
+            "capture_us": 2541879085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2541550020,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1913,
+          "time_ns": 2536495072776,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 105,
+            "capture_us": 2541980085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2541550020,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1918,
+          "time_ns": 2536590614348,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 0,
+            "fault": 0,
+            "arm_epoch": 106,
+            "capture_us": 2542084085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2541550020,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1922,
+          "time_ns": 2536672053033,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 106,
+            "capture_us": 2542165084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2542111649,
+            "left_count": 192358,
+            "right_count": 185873,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -128747
+          }
+        }
+      ],
+      "after": [
+        {
+          "tick": 1933,
+          "time_ns": 2536890746073,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 107,
+            "capture_us": 2542389084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2542270044,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1938,
+          "time_ns": 2536990606078,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 107,
+            "capture_us": 2542491084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2542270044,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1943,
+          "time_ns": 2537090614677,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 107,
+            "capture_us": 2542592084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2542270044,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1948,
+          "time_ns": 2537190662888,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 107,
+            "capture_us": 2542693085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2542270044,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1952,
+          "time_ns": 2537271119781,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 0,
+            "fault": 0,
+            "arm_epoch": 108,
+            "capture_us": 2542775084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2542270044,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        }
+      ]
+    },
+    {
+      "at": {
+        "tick": 1963,
+        "time_ns": 2537490610311,
+        "nav": "NAV2_ACTIVE",
+        "safety": null,
+        "target": {
+          "left_mps": 0.02223125,
+          "right_mps": -0.02223125
+        },
+        "allowed": {
+          "allowed_v_mps": 0.0,
+          "allowed_omega_rad_s": -0.125
+        },
+        "mcu": {
+          "state": 3,
+          "fault": 5,
+          "arm_epoch": 109,
+          "capture_us": 2542981084,
+          "left_edge_us": 2537249633,
+          "right_edge_us": 2542954958,
+          "left_count": 192358,
+          "right_count": 185870,
+          "left_output_ppm": 0,
+          "right_output_ppm": 0
+        }
+      },
+      "before": [
+        {
+          "tick": 1938,
+          "time_ns": 2536990606078,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 107,
+            "capture_us": 2542491084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2542270044,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1943,
+          "time_ns": 2537090614677,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 107,
+            "capture_us": 2542592084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2542270044,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1948,
+          "time_ns": 2537190662888,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 107,
+            "capture_us": 2542693085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2542270044,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1952,
+          "time_ns": 2537271119781,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 0,
+            "fault": 0,
+            "arm_epoch": 108,
+            "capture_us": 2542775084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2542270044,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1958,
+          "time_ns": 2537390609714,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 108,
+            "capture_us": 2542877085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2542867146,
+            "left_count": 192358,
+            "right_count": 185872,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -133760
+          }
+        }
+      ],
+      "after": [
+        {
+          "tick": 1967,
+          "time_ns": 2537571113536,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 109,
+            "capture_us": 2543062085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543036838,
+            "left_count": 192358,
+            "right_count": 185871,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1973,
+          "time_ns": 2537690750710,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02008423405638193,
+            "right_mps": -0.02008423405638193
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.11292793959168922
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 109,
+            "capture_us": 2543187085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543078886,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1978,
+          "time_ns": 2537790619620,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 109,
+            "capture_us": 2543289085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543078886,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1983,
+          "time_ns": 2537890625920,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 109,
+            "capture_us": 2543391084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543078886,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1988,
+          "time_ns": 2537990613276,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 0,
+            "fault": 0,
+            "arm_epoch": 110,
+            "capture_us": 2543493084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543078886,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        }
+      ]
+    },
+    {
+      "at": {
+        "tick": 1998,
+        "time_ns": 2538191823745,
+        "nav": "NAV2_ACTIVE",
+        "safety": null,
+        "target": {
+          "left_mps": 0.02604910160633458,
+          "right_mps": -0.02604910160633458
+        },
+        "allowed": {
+          "allowed_v_mps": 0.0,
+          "allowed_omega_rad_s": -0.14646669444101534
+        },
+        "mcu": {
+          "state": 3,
+          "fault": 5,
+          "arm_epoch": 111,
+          "capture_us": 2543676085,
+          "left_edge_us": 2537249633,
+          "right_edge_us": 2543673826,
+          "left_count": 192358,
+          "right_count": 185864,
+          "left_output_ppm": 0,
+          "right_output_ppm": 0
+        }
+      },
+      "before": [
+        {
+          "tick": 1973,
+          "time_ns": 2537690750710,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02008423405638193,
+            "right_mps": -0.02008423405638193
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.11292793959168922
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 109,
+            "capture_us": 2543187085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543078886,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1978,
+          "time_ns": 2537790619620,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 109,
+            "capture_us": 2543289085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543078886,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1983,
+          "time_ns": 2537890625920,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 109,
+            "capture_us": 2543391084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543078886,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1988,
+          "time_ns": 2537990613276,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 0,
+            "fault": 0,
+            "arm_epoch": 110,
+            "capture_us": 2543493084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543078886,
+            "left_count": 192358,
+            "right_count": 185874,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 1993,
+          "time_ns": 2538090872117,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 110,
+            "capture_us": 2543575084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543572681,
+            "left_count": 192358,
+            "right_count": 185870,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -131840
+          }
+        }
+      ],
+      "after": [
+        {
+          "tick": 2003,
+          "time_ns": 2538290702622,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.024377744778117647,
+            "right_mps": -0.024377744778117647
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.13706913004283186
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 111,
+            "capture_us": 2543777085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543673826,
+            "left_count": 192358,
+            "right_count": 185864,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 2007,
+          "time_ns": 2538371029752,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 111,
+            "capture_us": 2543860084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543673826,
+            "left_count": 192358,
+            "right_count": 185864,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 2012,
+          "time_ns": 2538471135626,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 111,
+            "capture_us": 2543962085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543952367,
+            "left_count": 192358,
+            "right_count": 185863,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 2017,
+          "time_ns": 2538570995274,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 111,
+            "capture_us": 2544063085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543952367,
+            "left_count": 192358,
+            "right_count": 185863,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 2023,
+          "time_ns": 2538691028025,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.026825916307059997,
+            "right_mps": -0.026825916307059997
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.15083450271048635
+          },
+          "mcu": {
+            "state": 0,
+            "fault": 0,
+            "arm_epoch": 112,
+            "capture_us": 2544185084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543952367,
+            "left_count": 192358,
+            "right_count": 185863,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        }
+      ]
+    },
+    {
+      "at": {
+        "tick": 2038,
+        "time_ns": 2538990705988,
+        "nav": "NAV2_ACTIVE",
+        "safety": null,
+        "target": {
+          "left_mps": 0.06074995970261947,
+          "right_mps": -0.06074995970261947
+        },
+        "allowed": {
+          "allowed_v_mps": 0.0,
+          "allowed_omega_rad_s": -0.3415797565511356
+        },
+        "mcu": {
+          "state": 3,
+          "fault": 5,
+          "arm_epoch": 113,
+          "capture_us": 2544494085,
+          "left_edge_us": 2537249633,
+          "right_edge_us": 2544422636,
+          "left_count": 192358,
+          "right_count": 185768,
+          "left_output_ppm": 0,
+          "right_output_ppm": 0
+        }
+      },
+      "before": [
+        {
+          "tick": 2012,
+          "time_ns": 2538471135626,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 111,
+            "capture_us": 2543962085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543952367,
+            "left_count": 192358,
+            "right_count": 185863,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 2017,
+          "time_ns": 2538570995274,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 111,
+            "capture_us": 2544063085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543952367,
+            "left_count": 192358,
+            "right_count": 185863,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 2023,
+          "time_ns": 2538691028025,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.026825916307059997,
+            "right_mps": -0.026825916307059997
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.15083450271048635
+          },
+          "mcu": {
+            "state": 0,
+            "fault": 0,
+            "arm_epoch": 112,
+            "capture_us": 2544185084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2543952367,
+            "left_count": 192358,
+            "right_count": 185863,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 2028,
+          "time_ns": 2538790607020,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 112,
+            "capture_us": 2544291084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2544290288,
+            "left_count": 192358,
+            "right_count": 185834,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -116853
+          }
+        },
+        {
+          "tick": 2032,
+          "time_ns": 2538870957075,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.031140065069750002,
+            "right_mps": -0.031140065069750002
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.175091735
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 112,
+            "capture_us": 2544372085,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2544370596,
+            "left_count": 192358,
+            "right_count": 185785,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -105333
+          }
+        }
+      ],
+      "after": [
+        {
+          "tick": 2042,
+          "time_ns": 2539072433747,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.043921163898637816,
+            "right_mps": -0.043921163898637816
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.24695622096507064
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 113,
+            "capture_us": 2544555084,
+            "left_edge_us": 2537249633,
+            "right_edge_us": 2544422636,
+            "left_count": 192358,
+            "right_count": 185768,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 2048,
+          "time_ns": 2539190616564,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.03104378181510116,
+            "right_mps": -0.03104378181510116
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.17455036162553364
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 113,
+            "capture_us": 2544681084,
+            "left_edge_us": 2544612082,
+            "right_edge_us": 2544679618,
+            "left_count": 192356,
+            "right_count": 185767,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 2053,
+          "time_ns": 2539291225926,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.07577721939435116,
+            "right_mps": -0.07577721939435116
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.42607376662553365
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 113,
+            "capture_us": 2544782084,
+            "left_edge_us": 2544777792,
+            "right_edge_us": 2544780317,
+            "left_count": 192343,
+            "right_count": 185725,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 2058,
+          "time_ns": 2539390606011,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.0521213903678685,
+            "right_mps": -0.0521213903678685
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.2930637636652713
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 113,
+            "capture_us": 2544884085,
+            "left_edge_us": 2544796543,
+            "right_edge_us": 2544853995,
+            "left_count": 192343,
+            "right_count": 185706,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 2063,
+          "time_ns": 2539490944200,
+          "nav": "NAV2_ACTIVE",
+          "safety": "ACTUATION_REVOKED",
+          "target": {
+            "left_mps": 0.0,
+            "right_mps": 0.0
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": 0.0
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 1,
+            "arm_epoch": 115,
+            "capture_us": 2544987084,
+            "left_edge_us": 2544987022,
+            "right_edge_us": 2544986222,
+            "left_count": 192353,
+            "right_count": 185699,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        }
+      ]
+    },
+    {
+      "at": {
+        "tick": 3464,
+        "time_ns": 2567590610424,
+        "nav": "NAV2_ACTIVE",
+        "safety": null,
+        "target": {
+          "left_mps": 0.014053708879231592,
+          "right_mps": -0.014053708879231592
+        },
+        "allowed": {
+          "allowed_v_mps": 0.0,
+          "allowed_omega_rad_s": -0.07902001056638511
+        },
+        "mcu": {
+          "state": 3,
+          "fault": 5,
+          "arm_epoch": 127,
+          "capture_us": 2573096085,
+          "left_edge_us": 2573025600,
+          "right_edge_us": 2573008505,
+          "left_count": 233917,
+          "right_count": 222825,
+          "left_output_ppm": 0,
+          "right_output_ppm": 0
+        }
+      },
+      "before": [
+        {
+          "tick": 3438,
+          "time_ns": 2567071030282,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": -0.01337715367101519,
+            "right_mps": 0.01337715367101519
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": 0.07521593292670897
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 126,
+            "capture_us": 2572560085,
+            "left_edge_us": 2572559094,
+            "right_edge_us": 2572556142,
+            "left_count": 233967,
+            "right_count": 222759,
+            "left_output_ppm": -101920,
+            "right_output_ppm": 75253
+          }
+        },
+        {
+          "tick": 3443,
+          "time_ns": 2567171221609,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": -0.01477151121503877,
+            "right_mps": 0.01477151121503877
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": 0.08305600908090396
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 126,
+            "capture_us": 2572662085,
+            "left_edge_us": 2572659103,
+            "right_edge_us": 2572660065,
+            "left_count": 233946,
+            "right_count": 222781,
+            "left_output_ppm": -100853,
+            "right_output_ppm": 76320
+          }
+        },
+        {
+          "tick": 3448,
+          "time_ns": 2567272158038,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": -0.01260402164183956,
+            "right_mps": 0.01260402164183956
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": 0.07086883127264301
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 126,
+            "capture_us": 2572765085,
+            "left_edge_us": 2572763013,
+            "right_edge_us": 2572761459,
+            "left_count": 233927,
+            "right_count": 222800,
+            "left_output_ppm": -96000,
+            "right_output_ppm": 75040
+          }
+        },
+        {
+          "tick": 3454,
+          "time_ns": 2567390608058,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": -0.0014211422613451237,
+            "right_mps": 0.0014211422613451237
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": 0.00799067900671984
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 126,
+            "capture_us": 2572889085,
+            "left_edge_us": 2572850688,
+            "right_edge_us": 2572881258,
+            "left_count": 233916,
+            "right_count": 222817,
+            "left_output_ppm": -102667,
+            "right_output_ppm": 77387
+          }
+        },
+        {
+          "tick": 3458,
+          "time_ns": 2567473163532,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": -0.0001461210377563608,
+            "right_mps": 0.0001461210377563608
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": 0.0008215970635724532
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 126,
+            "capture_us": 2572952083,
+            "left_edge_us": 2572850688,
+            "right_edge_us": 2572949665,
+            "left_count": 233916,
+            "right_count": 222824,
+            "left_output_ppm": -99307,
+            "right_output_ppm": 68000
+          }
+        }
+      ],
+      "after": [
+        {
+          "tick": 3468,
+          "time_ns": 2567671056129,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 127,
+            "capture_us": 2573157085,
+            "left_edge_us": 2573025600,
+            "right_edge_us": 2573008505,
+            "left_count": 233917,
+            "right_count": 222825,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 3474,
+          "time_ns": 2567790713810,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 127,
+            "capture_us": 2573279085,
+            "left_edge_us": 2573025600,
+            "right_edge_us": 2573008505,
+            "left_count": 233917,
+            "right_count": 222825,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 3479,
+          "time_ns": 2567891443198,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 127,
+            "capture_us": 2573381084,
+            "left_edge_us": 2573025600,
+            "right_edge_us": 2573008505,
+            "left_count": 233917,
+            "right_count": 222825,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 3484,
+          "time_ns": 2567991270462,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 3,
+            "fault": 5,
+            "arm_epoch": 127,
+            "capture_us": 2573484084,
+            "left_edge_us": 2573025600,
+            "right_edge_us": 2573008505,
+            "left_count": 233917,
+            "right_count": 222825,
+            "left_output_ppm": 0,
+            "right_output_ppm": 0
+          }
+        },
+        {
+          "tick": 3489,
+          "time_ns": 2568091552121,
+          "nav": "NAV2_ACTIVE",
+          "safety": null,
+          "target": {
+            "left_mps": 0.02223125,
+            "right_mps": -0.02223125
+          },
+          "allowed": {
+            "allowed_v_mps": 0.0,
+            "allowed_omega_rad_s": -0.125
+          },
+          "mcu": {
+            "state": 2,
+            "fault": 0,
+            "arm_epoch": 128,
+            "capture_us": 2573586083,
+            "left_edge_us": 2573577203,
+            "right_edge_us": 2573581428,
+            "left_count": 233918,
+            "right_count": 222823,
+            "left_output_ppm": 105387,
+            "right_output_ppm": -126027
+          }
+        }
+      ]
+    }
+  ],
+  "goals": [
+    {
+      "time_ns": 2505747734723,
+      "goal_id": 0,
+      "goal": null
+    },
+    {
+      "time_ns": 2509169372913,
+      "goal_id": 1,
+      "goal": [
+        2.1987867670285124,
+        0.21851780581134417,
+        0.09905582401886973
+      ]
+    },
+    {
+      "time_ns": 2516880336461,
+      "goal_id": 2,
+      "goal": [
+        3.366790214294557,
+        1.964637591089704,
+        0.9242473462979288
+      ]
+    },
+    {
+      "time_ns": 2525140884500,
+      "goal_id": 2,
+      "goal": null
+    },
+    {
+      "time_ns": 2525343563648,
+      "goal_id": 3,
+      "goal": [
+        3.9313530443466758,
+        3.464637613441446,
+        1.0780034482636454
+      ]
+    },
+    {
+      "time_ns": 2531593933305,
+      "goal_id": 4,
+      "goal": [
+        4.531353053287372,
+        2.7677346796712334,
+        -0.6492088537096107
+      ]
+    },
+    {
+      "time_ns": 2543678231977,
+      "goal_id": 5,
+      "goal": [
+        4.181353048071966,
+        1.916950357724735,
+        -1.5818327469926516
+      ]
+    },
+    {
+      "time_ns": 2555351510560,
+      "goal_id": 5,
+      "goal": null
+    },
+    {
+      "time_ns": 2555552989392,
+      "goal_id": 6,
+      "goal": [
+        0.9313529996431922,
+        -0.5330496787831098,
+        -2.2370201670154857
+      ]
+    },
+    {
+      "time_ns": 2565434456908,
+      "goal_id": 7,
+      "goal": [
+        -0.3186470189832593,
+        0.06695033015758689,
+        2.7812297934618755
+      ]
+    },
+    {
+      "time_ns": 2573711391901,
+      "goal_id": 8,
+      "goal": [
+        2.0813530167795276,
+        3.7169503845468252,
+        1.025043194044823
+      ]
+    },
+    {
+      "time_ns": 2590831933475,
+      "goal_id": 8,
+      "goal": null
+    },
+    {
+      "time_ns": 2591036259813,
+      "goal_id": 9,
+      "goal": [
+        2.7313530264652823,
+        3.1169503756061285,
+        1.396515523529336
+      ]
+    },
+    {
+      "time_ns": 2592245215006,
+      "goal_id": 9,
+      "goal": null
+    },
+    {
+      "time_ns": 2592446972305,
+      "goal_id": 10,
+      "goal": [
+        3.5813530391312693,
+        3.0669503748610705,
+        0.9155295278219499
+      ]
+    },
+    {
+      "time_ns": 2593451360760,
+      "goal_id": 10,
+      "goal": null
+    },
+    {
+      "time_ns": 2593651701811,
+      "goal_id": 11,
+      "goal": [
+        3.281353034660921,
+        2.4669503659203738,
+        0.8050734892883606
+      ]
+    },
+    {
+      "time_ns": 2601112122691,
+      "goal_id": 11,
+      "goal": null
+    },
+    {
+      "time_ns": 2601313055756,
+      "goal_id": 12,
+      "goal": [
+        0.5813529944277858,
+        0.7169503398433417,
+        -2.746008168509755
+      ]
+    },
+    {
+      "time_ns": 2611787659716,
+      "goal_id": 13,
+      "goal": [
+        4.531353053287372,
+        2.766950370390722,
+        0.5147019531654555
+      ]
+    }
+  ],
+  "cruise": {
+    "coverage_failed": 7,
+    "coverage_goals": 13,
+    "coverage_reached": 5,
+    "cruise_phase": "COVERAGE"
+  },
+  "rc_recovery": {
+    "counters": {
+      "action_failed": 0,
+      "action_succeeded": 1,
+      "attempts": 1,
+      "episodes": 1,
+      "exhausted": 0,
+      "progress_verified": 1,
+      "verification_failed": 0
+    },
+    "episode": 1,
+    "event_count": 11,
+    "events": [
+      {
+        "component": "rc_recovery",
+        "episode": 1,
+        "event": "episode_started",
+        "goal": [
+          4.181353048071966,
+          1.916950357724735,
+          -1.5818327469926516
+        ],
+        "measurement_monotonic_ns": 2548305980302,
+        "reason": "navigation_failed",
+        "sequence": 1
+      },
+      {
+        "candidate": "reverse",
+        "component": "rc_recovery",
+        "episode": 1,
+        "event": "candidate_checked",
+        "first_blocking": null,
+        "frame_id": "R2B4_ODOM_LOCAL",
+        "map_measurement_ns": 2548259492278,
+        "measurement_monotonic_ns": 2548458769448,
+        "modified": [
+          -0.19,
+          0.0
+        ],
+        "ok": true,
+        "original": [
+          -0.19,
+          0.0
+        ],
+        "sequence": 2,
+        "trajectory": {
+          "duration_s": 1.3157894736842106,
+          "model": "constant_twist_arc",
+          "omega_rad_s": 0.0,
+          "sampling_guard_m": 0.00625,
+          "start": [
+            3.810041180300569,
+            3.066908060466331,
+            2.9396156835133276
+          ],
+          "steps": 20,
+          "v_mps": -0.19
+        }
+      },
+      {
+        "candidate": "spin_left",
+        "component": "rc_recovery",
+        "episode": 1,
+        "event": "candidate_checked",
+        "first_blocking": null,
+        "frame_id": "R2B4_ODOM_LOCAL",
+        "map_measurement_ns": 2548259492278,
+        "measurement_monotonic_ns": 2548458769448,
+        "modified": [
+          0.0,
+          1.1
+        ],
+        "ok": true,
+        "original": [
+          0.0,
+          1.1
+        ],
+        "sequence": 3,
+        "trajectory": {
+          "duration_s": 0.6363636363636362,
+          "model": "constant_twist_arc",
+          "omega_rad_s": 1.1,
+          "sampling_guard_m": 0.006166224026693331,
+          "start": [
+            3.810041180300569,
+            3.066908060466331,
+            2.9396156835133276
+          ],
+          "steps": 22,
+          "v_mps": 0.0
+        }
+      },
+      {
+        "candidate": "spin_right",
+        "component": "rc_recovery",
+        "episode": 1,
+        "event": "candidate_checked",
+        "first_blocking": null,
+        "frame_id": "R2B4_ODOM_LOCAL",
+        "map_measurement_ns": 2548259492278,
+        "measurement_monotonic_ns": 2548458769448,
+        "modified": [
+          0.0,
+          -1.1
+        ],
+        "ok": true,
+        "original": [
+          0.0,
+          -1.1
+        ],
+        "sequence": 4,
+        "trajectory": {
+          "duration_s": 0.6363636363636362,
+          "model": "constant_twist_arc",
+          "omega_rad_s": -1.1,
+          "sampling_guard_m": 0.006166224026693331,
+          "start": [
+            3.810041180300569,
+            3.066908060466331,
+            2.9396156835133276
+          ],
+          "steps": 22,
+          "v_mps": 0.0
+        }
+      },
+      {
+        "candidate": "detour_left",
+        "component": "rc_recovery",
+        "episode": 1,
+        "event": "detour_endpoint_checked",
+        "first_blocking": {
+          "cell": [
+            24,
+            19
+          ],
+          "cost": 100,
+          "pose": [
+            3.404988892160593,
+            2.5585453514950984,
+            4.039615683513327
+          ],
+          "reason": "lethal_cell"
+        },
+        "frame_id": "R2B4_ODOM_LOCAL",
+        "map_measurement_ns": 2548259492278,
+        "measurement_monotonic_ns": 2548458769448,
+        "ok": false,
+        "pose": [
+          3.810041180300569,
+          3.066908060466331,
+          2.9396156835133276
+        ],
+        "sequence": 5,
+        "trajectory": {
+          "endpoint": [
+            3.404988892160593,
+            2.5585453514950984,
+            4.039615683513327
+          ],
+          "model": "smac_plan_required"
+        }
+      },
+      {
+        "candidate": "detour_right",
+        "component": "rc_recovery",
+        "episode": 1,
+        "event": "detour_endpoint_checked",
+        "first_blocking": null,
+        "frame_id": "R2B4_ODOM_LOCAL",
+        "map_measurement_ns": 2548259492278,
+        "measurement_monotonic_ns": 2548458769448,
+        "ok": true,
+        "pose": [
+          3.810041180300569,
+          3.066908060466331,
+          2.9396156835133276
+        ],
+        "sequence": 6,
+        "trajectory": {
+          "endpoint": [
+            3.6374054823785533,
+            3.693563400986922,
+            1.8396156835133275
+          ],
+          "model": "smac_plan_required"
+        }
+      },
+      {
+        "candidate": "spin_right",
+        "component": "rc_recovery",
+        "episode": 1,
+        "event": "maneuver_selected",
+        "measurement_monotonic_ns": 2548458769448,
+        "sequence": 7,
+        "tried": [
+          "spin_right"
+        ]
+      },
+      {
+        "action_kind": "SPIN",
+        "component": "rc_recovery",
+        "episode": 1,
+        "error_code": 0,
+        "error_message": "",
+        "event": "native_action_result",
+        "first_blocking": null,
+        "measurement_monotonic_ns": 2549499557348,
+        "native_internal_trajectory_exposed": false,
+        "rejecting_component": null,
+        "requested_maneuver": {
+          "duration": 0.6363636363636362,
+          "kind": "SPIN",
+          "name": "spin_right",
+          "v": 0.0,
+          "w": -1.1
+        },
+        "robot_pose": [
+          3.74835935364276,
+          3.08094216302708,
+          2.242084467258848
+        ],
+        "sequence": 8,
+        "status": 4
+      },
+      {
+        "action_succeeded": true,
+        "candidate": "spin_right",
+        "component": "rc_recovery",
+        "episode": 1,
+        "event": "action_finished",
+        "measurement_monotonic_ns": 2549499557348,
+        "sequence": 9
+      },
+      {
+        "component": "rc_recovery",
+        "distance_remaining_m": 2.79069447517395,
+        "episode": 1,
+        "event": "verification_started",
+        "measurement_monotonic_ns": 2549700979337,
+        "sequence": 10
+      },
+      {
+        "component": "rc_recovery",
+        "episode": 1,
+        "event": "episode_resolved",
+        "measurement_monotonic_ns": 2553042048251,
+        "reason": "resumed_navigation_progress",
+        "remaining_drop_m": 0.29042840003967285,
+        "sequence": 11,
+        "translation_m": 0.25592505663744985
+      }
+    ],
+    "goal": null,
+    "remaining_drop_m": null,
+    "retained_events": 11,
+    "selected": null,
+    "state": "IDLE",
+    "translation_m": 0.0,
+    "tried": []
+  },
+  "navigation_errors": [
+    {
+      "code": 104,
+      "goal_id": 2,
+      "kind": "NAVIGATION_FAILED",
+      "measurement_monotonic_ns": 2525124216367,
+      "message": ""
+    },
+    {
+      "code": 104,
+      "goal_id": 4,
+      "kind": "NAVIGATION_FAILED",
+      "measurement_monotonic_ns": 2543525885672,
+      "message": ""
+    },
+    {
+      "code": 207,
+      "goal_id": 5,
+      "kind": "NAVIGATION_FAILED",
+      "measurement_monotonic_ns": 2548305980302,
+      "message": ""
+    },
+    {
+      "code": 208,
+      "goal_id": 5,
+      "kind": "NAVIGATION_FAILED",
+      "measurement_monotonic_ns": 2555339049683,
+      "message": ""
+    },
+    {
+      "code": 104,
+      "goal_id": 8,
+      "kind": "NAVIGATION_FAILED",
+      "measurement_monotonic_ns": 2590824711288,
+      "message": ""
+    },
+    {
+      "code": 104,
+      "goal_id": 9,
+      "kind": "NAVIGATION_FAILED",
+      "measurement_monotonic_ns": 2592105645592,
+      "message": ""
+    },
+    {
+      "code": 104,
+      "goal_id": 10,
+      "kind": "NAVIGATION_FAILED",
+      "measurement_monotonic_ns": 2593404801951,
+      "message": ""
+    },
+    {
+      "code": 104,
+      "goal_id": 11,
+      "kind": "NAVIGATION_FAILED",
+      "measurement_monotonic_ns": 2600962566509,
+      "message": ""
+    }
+  ],
+  "scan_age_ms": {
+    "max": 390.764411,
+    "p95": 353.252638
+  },
+  "events": [
+    {
+      "component": "rc_recovery",
+      "episode": 1,
+      "event": "episode_started",
+      "goal": [
+        4.181353048071966,
+        1.916950357724735,
+        -1.5818327469926516
+      ],
+      "measurement_monotonic_ns": 2548305980302,
+      "reason": "navigation_failed",
+      "sequence": 1
+    },
+    {
+      "candidate": "reverse",
+      "component": "rc_recovery",
+      "episode": 1,
+      "event": "candidate_checked",
+      "first_blocking": null,
+      "frame_id": "R2B4_ODOM_LOCAL",
+      "map_measurement_ns": 2548259492278,
+      "measurement_monotonic_ns": 2548458769448,
+      "modified": [
+        -0.19,
+        0.0
+      ],
+      "ok": true,
+      "original": [
+        -0.19,
+        0.0
+      ],
+      "sequence": 2,
+      "trajectory": {
+        "duration_s": 1.3157894736842106,
+        "model": "constant_twist_arc",
+        "omega_rad_s": 0.0,
+        "sampling_guard_m": 0.00625,
+        "start": [
+          3.810041180300569,
+          3.066908060466331,
+          2.9396156835133276
+        ],
+        "steps": 20,
+        "v_mps": -0.19
+      }
+    },
+    {
+      "candidate": "spin_left",
+      "component": "rc_recovery",
+      "episode": 1,
+      "event": "candidate_checked",
+      "first_blocking": null,
+      "frame_id": "R2B4_ODOM_LOCAL",
+      "map_measurement_ns": 2548259492278,
+      "measurement_monotonic_ns": 2548458769448,
+      "modified": [
+        0.0,
+        1.1
+      ],
+      "ok": true,
+      "original": [
+        0.0,
+        1.1
+      ],
+      "sequence": 3,
+      "trajectory": {
+        "duration_s": 0.6363636363636362,
+        "model": "constant_twist_arc",
+        "omega_rad_s": 1.1,
+        "sampling_guard_m": 0.006166224026693331,
+        "start": [
+          3.810041180300569,
+          3.066908060466331,
+          2.9396156835133276
+        ],
+        "steps": 22,
+        "v_mps": 0.0
+      }
+    },
+    {
+      "candidate": "spin_right",
+      "component": "rc_recovery",
+      "episode": 1,
+      "event": "candidate_checked",
+      "first_blocking": null,
+      "frame_id": "R2B4_ODOM_LOCAL",
+      "map_measurement_ns": 2548259492278,
+      "measurement_monotonic_ns": 2548458769448,
+      "modified": [
+        0.0,
+        -1.1
+      ],
+      "ok": true,
+      "original": [
+        0.0,
+        -1.1
+      ],
+      "sequence": 4,
+      "trajectory": {
+        "duration_s": 0.6363636363636362,
+        "model": "constant_twist_arc",
+        "omega_rad_s": -1.1,
+        "sampling_guard_m": 0.006166224026693331,
+        "start": [
+          3.810041180300569,
+          3.066908060466331,
+          2.9396156835133276
+        ],
+        "steps": 22,
+        "v_mps": 0.0
+      }
+    },
+    {
+      "candidate": "detour_left",
+      "component": "rc_recovery",
+      "episode": 1,
+      "event": "detour_endpoint_checked",
+      "first_blocking": {
+        "cell": [
+          24,
+          19
+        ],
+        "cost": 100,
+        "pose": [
+          3.404988892160593,
+          2.5585453514950984,
+          4.039615683513327
+        ],
+        "reason": "lethal_cell"
+      },
+      "frame_id": "R2B4_ODOM_LOCAL",
+      "map_measurement_ns": 2548259492278,
+      "measurement_monotonic_ns": 2548458769448,
+      "ok": false,
+      "pose": [
+        3.810041180300569,
+        3.066908060466331,
+        2.9396156835133276
+      ],
+      "sequence": 5,
+      "trajectory": {
+        "endpoint": [
+          3.404988892160593,
+          2.5585453514950984,
+          4.039615683513327
+        ],
+        "model": "smac_plan_required"
+      }
+    },
+    {
+      "candidate": "detour_right",
+      "component": "rc_recovery",
+      "episode": 1,
+      "event": "detour_endpoint_checked",
+      "first_blocking": null,
+      "frame_id": "R2B4_ODOM_LOCAL",
+      "map_measurement_ns": 2548259492278,
+      "measurement_monotonic_ns": 2548458769448,
+      "ok": true,
+      "pose": [
+        3.810041180300569,
+        3.066908060466331,
+        2.9396156835133276
+      ],
+      "sequence": 6,
+      "trajectory": {
+        "endpoint": [
+          3.6374054823785533,
+          3.693563400986922,
+          1.8396156835133275
+        ],
+        "model": "smac_plan_required"
+      }
+    },
+    {
+      "candidate": "spin_right",
+      "component": "rc_recovery",
+      "episode": 1,
+      "event": "maneuver_selected",
+      "measurement_monotonic_ns": 2548458769448,
+      "sequence": 7,
+      "tried": [
+        "spin_right"
+      ]
+    },
+    {
+      "action_kind": "SPIN",
+      "component": "rc_recovery",
+      "episode": 1,
+      "error_code": 0,
+      "error_message": "",
+      "event": "native_action_result",
+      "first_blocking": null,
+      "measurement_monotonic_ns": 2549499557348,
+      "native_internal_trajectory_exposed": false,
+      "rejecting_component": null,
+      "requested_maneuver": {
+        "duration": 0.6363636363636362,
+        "kind": "SPIN",
+        "name": "spin_right",
+        "v": 0.0,
+        "w": -1.1
+      },
+      "robot_pose": [
+        3.74835935364276,
+        3.08094216302708,
+        2.242084467258848
+      ],
+      "sequence": 8,
+      "status": 4
+    },
+    {
+      "action_succeeded": true,
+      "candidate": "spin_right",
+      "component": "rc_recovery",
+      "episode": 1,
+      "event": "action_finished",
+      "measurement_monotonic_ns": 2549499557348,
+      "sequence": 9
+    },
+    {
+      "component": "rc_recovery",
+      "distance_remaining_m": 2.79069447517395,
+      "episode": 1,
+      "event": "verification_started",
+      "measurement_monotonic_ns": 2549700979337,
+      "sequence": 10
+    },
+    {
+      "component": "rc_recovery",
+      "episode": 1,
+      "event": "episode_resolved",
+      "measurement_monotonic_ns": 2553042048251,
+      "reason": "resumed_navigation_progress",
+      "remaining_drop_m": 0.29042840003967285,
+      "sequence": 11,
+      "translation_m": 0.25592505663744985
+    }
+  ],
+  "tail": [
+    {
+      "tick": 6534,
+      "time_ns": 2629072769722,
+      "nav": "NAV2_ACTIVE",
+      "safety": "ACTUATION_REVOKED",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 157,
+        "capture_us": 2634560085,
+        "left_edge_us": 2634559951,
+        "right_edge_us": 2634559246,
+        "left_count": 327351,
+        "right_count": 318167,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6539,
+      "time_ns": 2629171440433,
+      "nav": "NAV2_ACTIVE",
+      "safety": "ACTUATION_REVOKED",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 157,
+        "capture_us": 2634663084,
+        "left_edge_us": 2634661583,
+        "right_edge_us": 2634662496,
+        "left_count": 327460,
+        "right_count": 318233,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6545,
+      "time_ns": 2629290687063,
+      "nav": "NAV2_ACTIVE",
+      "safety": "ACTUATION_REVOKED",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 157,
+        "capture_us": 2634785085,
+        "left_edge_us": 2634732254,
+        "right_edge_us": 2634714416,
+        "left_count": 327488,
+        "right_count": 318247,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6550,
+      "time_ns": 2629390610159,
+      "nav": "NAV2_ACTIVE",
+      "safety": "ACTUATION_REVOKED",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 157,
+        "capture_us": 2634866085,
+        "left_edge_us": 2634814671,
+        "right_edge_us": 2634714416,
+        "left_count": 327486,
+        "right_count": 318247,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6555,
+      "time_ns": 2629490608976,
+      "nav": "NAV2_ACTIVE",
+      "safety": "ACTUATION_REVOKED",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 157,
+        "capture_us": 2634989084,
+        "left_edge_us": 2634814671,
+        "right_edge_us": 2634714416,
+        "left_count": 327486,
+        "right_count": 318247,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6559,
+      "time_ns": 2629571223742,
+      "nav": "NAV2_ACTIVE",
+      "safety": "ACTUATION_REVOKED",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 157,
+        "capture_us": 2635049085,
+        "left_edge_us": 2634814671,
+        "right_edge_us": 2634714416,
+        "left_count": 327486,
+        "right_count": 318247,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6565,
+      "time_ns": 2629691375880,
+      "nav": "NAV2_ACTIVE",
+      "safety": null,
+      "target": {
+        "left_mps": 0.059838121800000005,
+        "right_mps": 0.008900177742898169
+      },
+      "allowed": {
+        "allowed_v_mps": 0.03436914977144909,
+        "allowed_omega_rad_s": -0.1432047907143712
+      },
+      "mcu": {
+        "state": 2,
+        "fault": 0,
+        "arm_epoch": 158,
+        "capture_us": 2635191084,
+        "left_edge_us": 2635189312,
+        "right_edge_us": 2635190384,
+        "left_count": 327489,
+        "right_count": 318252,
+        "left_output_ppm": 117600,
+        "right_output_ppm": 93973
+      }
+    },
+    {
+      "tick": 6569,
+      "time_ns": 2629771921552,
+      "nav": "NAV2_ACTIVE",
+      "safety": "ACTUATION_REVOKED",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 159,
+        "capture_us": 2635271085,
+        "left_edge_us": 2635253388,
+        "right_edge_us": 2635228618,
+        "left_count": 327496,
+        "right_count": 318258,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6574,
+      "time_ns": 2629871411566,
+      "nav": "NAV2_ACTIVE",
+      "safety": "ACTUATION_REVOKED",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 159,
+        "capture_us": 2635375085,
+        "left_edge_us": 2635253388,
+        "right_edge_us": 2635228618,
+        "left_count": 327496,
+        "right_count": 318258,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6580,
+      "time_ns": 2629991687336,
+      "nav": "NAV2_ACTIVE",
+      "safety": "ACTUATION_REVOKED",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 159,
+        "capture_us": 2635477085,
+        "left_edge_us": 2635253388,
+        "right_edge_us": 2635228618,
+        "left_count": 327496,
+        "right_count": 318258,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6585,
+      "time_ns": 2630090606177,
+      "nav": "NAV2_ACTIVE",
+      "safety": "ACTUATION_REVOKED",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 2,
+        "fault": 0,
+        "arm_epoch": 160,
+        "capture_us": 2635579085,
+        "left_edge_us": 2635253388,
+        "right_edge_us": 2635228618,
+        "left_count": 327496,
+        "right_count": 318258,
+        "left_output_ppm": 108640,
+        "right_output_ppm": 102240
+      }
+    },
+    {
+      "tick": 6590,
+      "time_ns": 2630191709619,
+      "nav": "NAV2_ACTIVE",
+      "safety": "ACTUATION_REVOKED",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 161,
+        "capture_us": 2635681084,
+        "left_edge_us": 2635599847,
+        "right_edge_us": 2635607163,
+        "left_count": 327496,
+        "right_count": 318260,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6594,
+      "time_ns": 2630271216797,
+      "nav": "NAV2_ACTIVE",
+      "safety": "ACTUATION_REVOKED",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 161,
+        "capture_us": 2635763082,
+        "left_edge_us": 2635599847,
+        "right_edge_us": 2635607163,
+        "left_count": 327496,
+        "right_count": 318260,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6600,
+      "time_ns": 2630390724964,
+      "nav": "NAV2_ACTIVE",
+      "safety": null,
+      "target": {
+        "left_mps": 0.0593306376,
+        "right_mps": 0.008824695768433654
+      },
+      "allowed": {
+        "allowed_v_mps": 0.03407766668421683,
+        "allowed_omega_rad_s": -0.14199027785090343
+      },
+      "mcu": {
+        "state": 1,
+        "fault": 0,
+        "arm_epoch": 162,
+        "capture_us": 2635885084,
+        "left_edge_us": 2635599847,
+        "right_edge_us": 2635607163,
+        "left_count": 327496,
+        "right_count": 318260,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6605,
+      "time_ns": 2630490670872,
+      "nav": "COMMAND_STOP",
+      "safety": "NOT_ACTIVE",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 163,
+        "capture_us": 2635987084,
+        "left_edge_us": 2635955945,
+        "right_edge_us": 2635951490,
+        "left_count": 327507,
+        "right_count": 318268,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6609,
+      "time_ns": 2630571141356,
+      "nav": "COMMAND_STOP",
+      "safety": "NOT_ACTIVE",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 163,
+        "capture_us": 2636069083,
+        "left_edge_us": 2635955945,
+        "right_edge_us": 2635951490,
+        "left_count": 327507,
+        "right_count": 318268,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6614,
+      "time_ns": 2630671041540,
+      "nav": "COMMAND_STOP",
+      "safety": "NOT_ACTIVE",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 163,
+        "capture_us": 2636170085,
+        "left_edge_us": 2635955945,
+        "right_edge_us": 2635951490,
+        "left_count": 327507,
+        "right_count": 318268,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6620,
+      "time_ns": 2630794672885,
+      "nav": "COMMAND_STOP",
+      "safety": "NOT_ACTIVE",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 163,
+        "capture_us": 2636292085,
+        "left_edge_us": 2635955945,
+        "right_edge_us": 2635951490,
+        "left_count": 327507,
+        "right_count": 318268,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6625,
+      "time_ns": 2630890621003,
+      "nav": "COMMAND_STOP",
+      "safety": "NOT_ACTIVE",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 163,
+        "capture_us": 2636393084,
+        "left_edge_us": 2635955945,
+        "right_edge_us": 2635951490,
+        "left_count": 327507,
+        "right_count": 318268,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6629,
+      "time_ns": 2630971074135,
+      "nav": "COMMAND_STOP",
+      "safety": "NOT_ACTIVE",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 163,
+        "capture_us": 2636454084,
+        "left_edge_us": 2635955945,
+        "right_edge_us": 2635951490,
+        "left_count": 327507,
+        "right_count": 318268,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    },
+    {
+      "tick": 6632,
+      "time_ns": 2631013483061,
+      "nav": "COMMAND_STOP",
+      "safety": "NOT_ACTIVE",
+      "target": {
+        "left_mps": 0.0,
+        "right_mps": 0.0
+      },
+      "allowed": {
+        "allowed_v_mps": 0.0,
+        "allowed_omega_rad_s": 0.0
+      },
+      "mcu": {
+        "state": 3,
+        "fault": 1,
+        "arm_epoch": 163,
+        "capture_us": 2636515084,
+        "left_edge_us": 2635955945,
+        "right_edge_us": 2635951490,
+        "left_count": 327507,
+        "right_count": 318268,
+        "left_output_ppm": 0,
+        "right_output_ppm": 0
+      }
+    }
+  ]
+}
