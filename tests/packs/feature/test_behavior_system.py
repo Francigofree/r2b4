@@ -493,28 +493,29 @@ def test_finite_cruise_admission_and_absolute_watchdog_cannot_report_success():
     assert system.snapshot().lifecycle is BehaviorLifecycle.FAILED
 
 
-@pytest.mark.parametrize("resumes", [True, False])
-def test_finite_cruise_final_hold_waits_only_inside_absolute_watchdog(resumes):
+@pytest.mark.parametrize("navigation,reason", [
+    ("IDLE", "NAV2_LOCALIZATION_HOLD"),
+    ("IDLE", "NAV2_PENDING"),
+    ("ACTIVE", "NAV2_ACTIVE"),
+])
+def test_finite_cruise_final_hold_stops_at_execution_deadline(navigation, reason):
     clock, robot, system = setup_system()
     state = system.start("room_cruise", {"session_watchdog_s": 35},
                          max_duration_s=5, completion_on_duration=True)
     robot.observe(state)
     active = system.step()
     clock.now = active.deadline_ns
-    robot.observe(active, navigation="IDLE", reason="NAV2_LOCALIZATION_HOLD")
+    robot.observe(active, navigation=navigation, reason=reason)
     robot.status.update(safety_decision="STOP", safety_reason="ACTUATION_REVOKED")
-    held = system.step()
-    assert held.lifecycle is BehaviorLifecycle.ACTIVE and robot.stops == 0
-    assert held.deadline_ns == active.deadline_ns
-    if resumes:
-        clock.now += 20_000_000
-        robot.observe(held)
-        assert system.step().lifecycle is BehaviorLifecycle.COMPLETED
-    else:
-        clock.now = state.started_ns+35_000_000_000
-        robot.observe(held)
-        assert system.step().reason == "DURATION_LIMIT"
-        assert system.snapshot().lifecycle is BehaviorLifecycle.FAILED
+    failed = system.step()
+    assert failed.lifecycle is BehaviorLifecycle.FAILED
+    assert failed.reason == "REQUESTED_EXECUTION_UNPROVEN"
+    assert failed.deadline_ns == active.deadline_ns
+    assert robot.stops == 1
+    # Fresh permission after the requested interval cannot restart this run.
+    clock.now += 20_000_000
+    robot.observe(failed)
+    assert system.step() is failed
     assert robot.stops == 1
 
 

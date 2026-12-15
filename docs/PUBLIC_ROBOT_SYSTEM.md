@@ -28,6 +28,11 @@ A [BehaviorSystem](../r2b4_orchestration/behavior_system.py) a tartós behavior
 action, world_wait, branch és report node-okat, explicit bounded retryt ír le;
 nem második navigation state machine.
 
+A véges behavior végrehajtási határidejét az indításhoz adott admission/watchdog
+keret nem hosszabbíthatja meg. A kért idő végén canonical STOP következik;
+ha a friss végállapot HOLD miatt nem igazol végrehajtást, az eredmény
+`REQUESTED_EXECUTION_UNPROVEN`, nem újabb mozgásengedélyre várás.
+
 A [LocalTaskPlanner](../r2b4_orchestration/local_task_planner.py) és a
 [ConversationService](../r2b4_voice/conversation_service.py) helyben kezelhető
 kéréseket és szükség szerinti specialistát használ. Az LLM nincs a 50 Hz-es

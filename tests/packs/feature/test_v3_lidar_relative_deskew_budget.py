@@ -144,6 +144,50 @@ def test_relative_measurement_expiring_while_heading_is_read_cannot_reach_worker
     assert owner.get_runtime_status()["last_matcher_reason"] == "HEADING_BRACKET_TIMEOUT"
 
 
+@pytest.mark.parametrize("expires", [False, True])
+def test_new_physical_scan_cannot_starve_fresh_pending_relative_heading(expires):
+    owner, state, scan, budget = _relative_owner(250_000_000, 250_000_000)
+    latest = scan
+    heading_until = END-1
+    original_heading = owner._pose_provider
+    owner._driver.get_latest_scan = lambda: latest
+    owner._pose_provider = lambda ns: original_heading(ns) if ns <= heading_until else None
+    state.heading_ready = True
+    owner.poll_once_for_test()
+    assert owner._input_queue.empty()
+
+    # The next scan arrives before its own heading endpoint. The old scan
+    # now has a complete bracket and is still within its original budget.
+    step = 100_000_000
+    latest = replace(scan, revision=scan.revision+1,
+        captured_monotonic_ns=END+step, scan_start_monotonic_ns=START+step,
+        scan_end_monotonic_ns=END+step, measurement_monotonic_ns=MID+step,
+        points=tuple(replace(p, received_monotonic_ns=p.received_monotonic_ns+step,
+            measurement_monotonic_ns=p.measurement_monotonic_ns+step) for p in scan.points))
+    state.now = MID+budget+1 if expires else END+step+10_000_000
+    heading_until = END-1 if expires else END
+    owner.poll_once_for_test()
+    if expires:
+        assert owner._input_queue.empty()
+        assert owner.get_runtime_status()["last_matcher_reason"] == "HEADING_BRACKET_TIMEOUT"
+    else:
+        packet = owner._input_queue.get_nowait()
+        assert packet["source_scan_revision"] == scan.revision
+        assert packet["measurement_monotonic_ns"] == MID
+        assert packet["captured_monotonic_ns"] == END
+    # Relative work cannot replace the newest physical safety measurement.
+    physical = owner.get_raw_scan_snapshot()
+    assert physical.raw_scan_id == latest.revision
+    assert physical.raw_scan is latest.points and physical.health == "OK"
+
+    heading_until = END+step
+    state.now += 10_000_000
+    owner.poll_once_for_test()
+    assert owner._input_queue.get_nowait()["source_scan_revision"] == latest.revision
+    owner.poll_once_for_test()
+    assert owner._input_queue.empty()
+
+
 @pytest.mark.parametrize("input_budget,result_budget", (
     (150_000_000, 250_000_000), (250_000_000, 150_000_000),
 ))

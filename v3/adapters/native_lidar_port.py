@@ -510,6 +510,7 @@ class NativeLidarPort:
         self._relative_result: LidarRelativeMotionReading | None = None
         self._last_relative_scan_revision = 0
         self._last_queued_scan_revision = 0
+        self._pending_relative_scan: RplidarScan | None = None
         self._last_matched_scan_revision = 0
         self._source_sequence_base = source_sequence_base
         self._matcher_result_revision = source_sequence_base
@@ -603,6 +604,7 @@ class NativeLidarPort:
             self._matcher_result = None
             self._relative_result = None
             self._last_queued_scan_revision = 0
+            self._pending_relative_scan = None
             self._last_matched_scan_revision = 0
             self._last_relative_scan_revision = 0
             self._matcher_result_revision = self._source_sequence_base
@@ -642,6 +644,7 @@ class NativeLidarPort:
             self._input_queue = None
             self._result_queue = None
             self._stop_event = None
+            self._pending_relative_scan = None
         if first_error is not None:
             raise first_error
 
@@ -821,9 +824,19 @@ class NativeLidarPort:
     def _poll_once(self) -> None:
         with self._lock:
             generation = self._raw_generation
-        scan = self._driver.get_latest_scan()
+        latest = self._driver.get_latest_scan()
+        if latest is not None and latest.revision > self._last_queued_scan_revision:
+            self._publish_raw_scan(latest, generation)
+        pending = self._pending_relative_scan
+        if pending is not None and latest is not None and pending.generation != latest.generation:
+            self._pending_relative_scan = pending = None
+        scan = pending if pending is not None else latest
         if scan is not None and scan.revision > self._last_queued_scan_revision:
-            self._publish_raw_scan(scan, generation)
+            if self._config.global_backend == "slam_toolbox":
+                # External heading can arrive after the next physical scan.
+                # Finish one fresh pending relative input before replacing it;
+                # raw safety above always uses the newest physical geometry.
+                self._pending_relative_scan = scan
             if scan.time_source!='HOST_PACKET_RECEIPT' and (
                     scan.timestamp_uncertainty_ns is None
                     or (self._config.global_backend == "slam_toolbox"
@@ -832,6 +845,7 @@ class NativeLidarPort:
                 # acquisition-delay bound. Preserve raw evidence, but neither
                 # safety nor SLAM may treat it as a timed observation.
                 self._last_queued_scan_revision=scan.revision
+                self._pending_relative_scan = None
                 self._last_matcher_reason='SCAN_TIME_UNBOUNDED'
                 return
             pose_reference = self._pose_provider(scan.measurement_monotonic_ns)
@@ -914,6 +928,10 @@ class NativeLidarPort:
                     self._queue_drops += put_latest(input_queue, packet)
                     self._last_queued_scan_revision = scan.revision
                     self._last_matcher_reason = ""
+
+        if (self._pending_relative_scan is not None
+                and self._pending_relative_scan.revision <= self._last_queued_scan_revision):
+            self._pending_relative_scan = None
 
         result_queue = self._result_queue
         if result_queue is None:

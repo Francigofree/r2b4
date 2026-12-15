@@ -639,16 +639,16 @@ class BehaviorSystem:
                         or navigation.get("status") != "ACTIVE" or status.get("safety_decision") != "ALLOW")
                     or state.name == "follow_person" and isinstance(navigation, Mapping)
                     and navigation.get("reason") == "PERSON_TARGET_NOT_AVAILABLE")
-            if execution_unproven and (session_deadline_ns is None or execution_started_ns is None):
+            if execution_unproven:
                 return self._finish(BehaviorLifecycle.FAILED, "REQUESTED_EXECUTION_UNPROVEN",
                                     generation=generation, stop=True)
-            if not execution_unproven:
-                return self._finish(BehaviorLifecycle.COMPLETED, "REQUESTED_DURATION_REACHED",
-                                    generation=generation, stop=True, measurement_ns=stamp,
-                                    result=update.result or state.result)
-            # A bounded session can wait through its final nonterminal hold.
-            # Keep the original deadline and require fresh execution to finish;
-            # the absolute watchdog above still fails, never reports success.
+            # The session watchdog includes admission time; it cannot extend
+            # an execution interval that has already started. A final HOLD
+            # must stop at this deadline, never wait for positive permission
+            # just to report completion.
+            return self._finish(BehaviorLifecycle.COMPLETED, "REQUESTED_DURATION_REACHED",
+                                generation=generation, stop=True, measurement_ns=stamp,
+                                result=update.result or state.result)
         with self._lock:
             if generation != self._generation or self._state.lifecycle not in _RUNNING:
                 return self._state

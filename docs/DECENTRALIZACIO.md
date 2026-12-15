@@ -149,6 +149,15 @@ identity/config sérülés és overspeed nem válik egészséges mérési eviden
 
 ## Aktuális validáció és fennmaradó kapu
 
+A [2026-12-15-i RC-kontroll](analysis/20261215_rc_quality.md) megtartotta a
+golden alsó hajtásútját és natív navigációját. A host behavior határidő utáni
+ALLOW-várását javította: végső HOLD nem hosszabbíthatja meg a már megkezdett
+futást az admission-watchdogig. A 60 s-os élő próba COMPLETED, 16,598 m,
+0,277 m/s, négy elért cél, MCU-fault és lokalizációs HOLD nélkül;
+teljes 50 Hz-es capture és verified replay MATCH. Ez nem új golden-elfogadás.
+Konkrét maradék: 180 ms Nav2-stale a friss fizikai scan és a ROS scan-adatút
+között; a részletes evidence és a célzott következő vizsgálat a jelentésben.
+
 A Follow Person első [source-first auditja és ROS/Pico-szimulációja](analysis/20261209_follow_person_audit.md)
 feltárta, hogy az FP előremenete még a kikapcsolt natív L4 costmapet kéri.
 A 12 s-os alapfutás minden aktív tickjében `LOCAL_COSTMAP_MISSING` volt;
