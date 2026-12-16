@@ -5346,3 +5346,21 @@ Failed to publish log message to rosout: publisher's context is invalid, at /hom
 [INFO] [1797411577.038697217] [explore_node]: Exploration stopped.
 [INFO] [1797411577.044314894] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1797411577.045572974] [explore_node]: Exploration stopped.
+[WARN] [1797417836.596353636] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797417836.598716967] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1797417836.663149614] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1797417838.751929726] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1797417838.752164098] [explore_node]: Connected to move_base nav2 server
+[WARN] [1797417838.864328375] [explore_node]: No frontiers found, stopping.
+[INFO] [1797417838.864463487] [explore_node]: Exploration stopped.
+[INFO] [1797417838.872338465] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1797417838.873345175] [explore_node]: Exploration stopped.
+[WARN] [1797418001.654935160] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797418001.654979161] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1797418001.710054920] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1797418005.140544850] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1797418005.140943962] [explore_node]: Connected to move_base nav2 server
+[WARN] [1797418005.232751342] [explore_node]: No frontiers found, stopping.
+[INFO] [1797418005.232880657] [explore_node]: Exploration stopped.
+[INFO] [1797418005.239197082] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1797418005.240151140] [explore_node]: Exploration stopped.

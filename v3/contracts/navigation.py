@@ -66,7 +66,7 @@ class Nav2NavigationRequest:
             raise ValueError("unsupported Nav2 request mode")
         if ((self.mode in (CommandMode.NAVIGATE, CommandMode.FOLLOW_PERSON) and not isinstance(self.goal, Waypoint))
                 or (self.mode is CommandMode.EXPLORE and self.goal is not None)):
-            raise ValueError("navigation/follow requests require a map goal")
+            raise ValueError("navigation/follow requests require a goal")
         target = (self.target_id, self.target_measurement_ns, self.target_valid_until_ns)
         if self.mode is CommandMode.FOLLOW_PERSON:
             _identity(self.target_id, "target_id")

@@ -83,11 +83,11 @@ def _paths(root):
             "socket": root / "runtime" / ("nav2_navigation.sock" if full else "nav2_planner.sock"),
             "prefix": root / "runtime" / "deps" / "nav2-planner",
             "overlay": root / "runtime" / "deps" / "nav2-wheel-adapter",
+            "following": root / "runtime" / "deps" / "nav2-following",
             "frontier": root / "runtime" / "deps" / "frontier-exploration",
             "frontier_params": root / "conf" / "frontier_exploration.yaml",
             "params": root / "conf" / "nav2_planner.yaml", "geometry": work / "geometry.yaml",
-            "bt": root / "conf" / "nav2_navigate.xml",
-            "follow_bt": root / "conf" / "nav2_follow_person.xml"}
+            "bt": root / "conf" / "nav2_navigate.xml"}
 
 
 def _resolved_config(root):
@@ -113,6 +113,9 @@ def _navigation_environment(paths, root):
     env["AMENT_PREFIX_PATH"] = str(frontier) + os.pathsep + env["AMENT_PREFIX_PATH"]
     env["LD_LIBRARY_PATH"] = str(frontier / "lib") + os.pathsep + env["LD_LIBRARY_PATH"]
     env["PYTHONPATH"] = str(frontier / "lib/python3.12/site-packages") + os.pathsep + env.get("PYTHONPATH", "")
+    following = paths["following"]
+    env["AMENT_PREFIX_PATH"] = str(following) + os.pathsep + env["AMENT_PREFIX_PATH"]
+    env["LD_LIBRARY_PATH"] = str(following / "lib") + os.pathsep + env["LD_LIBRARY_PATH"]
     return env
 
 
@@ -150,6 +153,12 @@ def _write_geometry(paths, control):
     # Load the maintained tree during lifecycle activation, before admission.
     text += ("bt_navigator:\n  ros__parameters:\n"
              f"    default_nav_to_pose_bt_xml: {json.dumps(str(paths['bt']))}\n")
+    text += ("following_server:\n  ros__parameters:\n"
+             f"    desired_distance: {navigation.follow_person_stand_off_m}\n"
+             f"    linear_tolerance: {navigation.follow_person_distance_deadband_m}\n"
+             f"    controller.v_linear_max: {limits.max_v_mps}\n"
+             f"    controller.v_angular_max: {limits.max_omega_rad_s}\n"
+             f"    controller.rotate_to_heading_max_angular_accel: {limits.max_angular_acceleration_rad_s2}\n")
     paths["geometry"].write_text(text)
     return radius
 
@@ -172,10 +181,16 @@ def _commands(paths, *, full, radius, robot_geometry=None, controller_limits=Non
         if executable in ("controller_server", "behavior_server"):
             command += ["-r", "cmd_vel:=/r2b4/nav2/cmd_vel"]
         commands.append((executable, command))
+    if full:
+        commands.append(("following_server", [str(paths["following"] / "lib/opennav_following/opennav_following"),
+            "--ros-args", *log_args, "--params-file", str(paths["params"]),
+            "--params-file", str(paths["geometry"]), "-r", "cmd_vel:=/r2b4/nav2/follow_cmd_vel"]))
     # The manager is the sole ROS lifecycle owner. Process supervision remains
     # here; disable manager respawn so two independent recovery loops cannot
     # reconfigure the same servers.
     managed = [executable for _, executable in servers]
+    if full:
+        managed.append("following_server")
     commands.append(("lifecycle_manager", [str(paths["prefix"] / "lib" /
         "nav2_lifecycle_manager" / "lifecycle_manager"), "--ros-args",
         *log_args,
@@ -192,7 +207,6 @@ def _commands(paths, *, full, radius, robot_geometry=None, controller_limits=Non
         if controller_limits is None:
             raise ValueError("Nav2 requires resolved controller velocity limits")
         command += ["--behavior-tree", str(paths["bt"]),
-                    "--follow-behavior-tree", str(paths["follow_bt"]),
                     "--frontier-executable", str(paths["frontier"] / "lib/explore_lite/explore"),
                     "--frontier-params", str(paths["frontier_params"]),
                     "--robot-geometry", json.dumps(robot_geometry, allow_nan=False, separators=(",", ":")),
@@ -316,8 +330,7 @@ def _start_locked(root, *, ros_domain_id=74):
                     paths["prefix"] / "lib" / "libnav2_smac_planner.so",
                     paths["prefix"] / "lib" / "nav2_lifecycle_manager" / "lifecycle_manager"]
     if full:
-        dependencies += [paths["bt"], paths["follow_bt"],
-                         paths["prefix"] / "lib" / "libnav2_goal_updater_node_bt_node.so",
+        dependencies += [paths["bt"], paths["following"] / "lib/opennav_following/opennav_following",
                          paths["prefix"] / "lib" / "nav2_controller" / "controller_server",
                          paths["prefix"] / "lib" / "nav2_behaviors" / "behavior_server",
                          paths["prefix"] / "lib" / "nav2_bt_navigator" / "bt_navigator",

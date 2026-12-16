@@ -56,9 +56,9 @@ def accept_nav2_guidance(mission: MissionIntent, estimate: RobotEstimate,
     quality = estimate.localization_quality
     localization_ready = (quality.local_translation is not QualityState.LOST
         and quality.heading is QualityState.GOOD
-        and quality.global_position is QualityState.GOOD)
+        and (following or quality.global_position is QualityState.GOOD))
     if (not quality.local_pose_continuous or quality.pose_discontinuity
-            or estimate.map_to_odom is None or estimate.frame_id != LOCAL_FRAME_ID):
+            or (not following and estimate.map_to_odom is None) or estimate.frame_id != LOCAL_FRAME_ID):
         return hold("NAV2_LOCALIZATION_HOLD"), replace(state, request=None)
     if not localization_ready and (state.request is None
             or state.request.odom_generation != quality.generation):
@@ -188,7 +188,7 @@ def accept_nav2_guidance(mission: MissionIntent, estimate: RobotEstimate,
     validity = MotionValidity(guidance.source_context, until, LOCAL_FRAME_ID,
         f"NAV2:{mission.mode.value}:odom{quality.generation}:edge{guidance.worker_generation}"
         + (f":{request.goal_id}:{request.target_id}" if following else ""),
-        LocalizationRequirement(True, True, True))
+        LocalizationRequirement(True, True, not following))
     progress = 0.0
     if mission.mode is CommandMode.NAVIGATE and goal is not None:
         pose = estimate.global_pose

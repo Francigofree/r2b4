@@ -11,7 +11,7 @@ from v3.capture import CaptureSink
 from v3.composition.full_fake import OfflineMotorSink
 from v3.composition.native_control import NativeControlComposition
 from v3.contracts import (CommandMode, DataField, DeviceHealth, DeviceHealthState,
-    DeviceSample, NavigationStatus, VelocitySource, Waypoint)
+    DeviceSample, NavigationStatus, QualityState, VelocitySource, Waypoint)
 from v3.execution import ExecutionRecord
 from v3.layers._l6_nav2 import Nav2GuidanceState, accept_nav2_guidance
 from v3.layers.l6_navigation import TrajectoryRolloutComputer
@@ -92,7 +92,7 @@ def person_inputs(config, tick, guidance=None, *, x=1.8, y=0., observed=True,
                 None if health is DeviceHealthState.OK else "TEST_UNAVAILABLE"),)))
 
 
-@pytest.mark.parametrize("handoff", ["close", "hold", "pivot", "loss", "capability", "stop"])
+@pytest.mark.parametrize("handoff", ["close", "loss", "capability", "stop"])
 def test_follow_native_chain_handoff_rejects_late_action_and_replays(tmp_path, monkeypatch, handoff):
     def forbidden(*args, **kwargs):
         pytest.fail("full Nav2 following ran a second V3 rollout")
@@ -110,7 +110,7 @@ def test_follow_native_chain_handoff_rejects_late_action_and_replays(tmp_path, m
         assert initial["L4"].local_costmap is None
         first = control._navigation.pending_navigation_request
         assert first.mode is CommandMode.FOLLOW_PERSON
-        assert 0 < first.goal.x_m < 1.8
+        assert first.goal.x_m == 1.8  # Native Following Server receives the person, not a stand-off goal.
         proposal = _guidance(first, v_mps=.15)
         active, _ = step(1, proposal)
         assert active["L6"].velocity_source is VelocitySource.NAV2
@@ -122,13 +122,12 @@ def test_follow_native_chain_handoff_rejects_late_action_and_replays(tmp_path, m
         next_tick = 21 if handoff == "loss" else 3
         for tick in range(3, next_tick):
             step(tick, observed=False)
-        options = dict(close=dict(x=.6), hold=dict(x=1.1), pivot=dict(x=1.6, y=1.5),
+        options = dict(close=dict(x=.6),
             loss=dict(observed=False), capability=dict(health=DeviceHealthState.DEGRADED),
             stop=dict(mode=CommandMode.STOP))[handoff]
         held, result = step(next_tick, proposal, **options)
         assert control._navigation.pending_navigation_request is None
-        if handoff != "pivot":
-            _zero(result)
+        _zero(result)
         # A local handoff ends the old forward action immediately. A later
         # forward request cannot reuse its still-queued native proposal.
         if handoff != "stop":
@@ -143,6 +142,22 @@ def test_follow_native_chain_handoff_rejects_late_action_and_replays(tmp_path, m
     capture = sink.finalize("PASS", tmp_path / "follow.json")
     replay = replay_capture(capture, project_root=ROOT)
     assert replay["status"] == "MATCH", replay["diagnostics"]
+
+
+@pytest.mark.parametrize("x,y", [(1.1, 0.), (1.6, 1.5)])
+def test_native_following_owns_standoff_and_steering_without_action_handoff(x, y):
+    config = _config()
+    control = NativeControlComposition(OfflineMotorSink(), config)
+    try:
+        control.run_tick(person_inputs(config, 0))
+        first = control._navigation.pending_navigation_request
+        active = control.run_tick(person_inputs(config, 1, _guidance(first), x=x, y=y))
+        request = control._navigation.pending_navigation_request
+        assert request.goal_id == first.goal_id
+        assert _layers(active)["L6"].velocity_source is VelocitySource.NAV2
+        assert request_packet(request)["frame_id"] == "R2B4_ODOM_LOCAL"
+    finally:
+        control.close()
 
 
 def test_fresh_person_cannot_reauthorize_a_cached_command_from_expired_target():
@@ -176,5 +191,36 @@ def test_fresh_person_cannot_reauthorize_a_cached_command_from_expired_target():
         assert plan.reason == "NAV2_PERSON_STALE" and plan.velocity_target is None
         fresh = _guidance(state.request, sequence=2, v_mps=.15)
         assert step(4, target, fresh).status is NavigationStatus.ACTIVE
+    finally:
+        control.close()
+
+
+def test_following_requires_local_pose_but_has_no_global_map_dependency():
+    config = _config()
+    control = NativeControlComposition(OfflineMotorSink(), config)
+    try:
+        layers = _layers(control.run_tick(person_inputs(config, 0)))
+        mission, estimate, world = (layers[key] for key in ("L5", "L3", "L4"))
+        target = world.obstacle_tracks[0]
+        estimate = replace(estimate.in_local_frame(), map_to_odom=None, local_pose=None, global_pose=None,
+            localization_quality=replace(estimate.localization_quality, global_position=QualityState.LOST))
+        _, state = accept_nav2_guidance(mission, estimate, world, None,
+            Nav2GuidanceState(), max_scan_age_ns=600_000_000, max_odom_age_ns=600_000_000,
+            follow_goal=Waypoint(target.x_m, target.y_m), follow_target=target)
+        context = replace(mission.context, tick_id=1, monotonic_ns=mission.context.monotonic_ns+20_000_000)
+        mission, estimate, world = (replace(value, context=context) for value in (mission, estimate, world))
+        plan, _ = accept_nav2_guidance(mission, estimate, world,
+            Nav2NavigationInput(mission.context, _guidance(state.request)), state,
+            max_scan_age_ns=600_000_000, max_odom_age_ns=600_000_000,
+            follow_goal=Waypoint(target.x_m, target.y_m), follow_target=target)
+        assert plan.status is NavigationStatus.ACTIVE
+        assert not plan.motion_validity.localization_requirement.global_position
+        lost = replace(estimate, localization_quality=replace(estimate.localization_quality,
+            local_translation=QualityState.LOST))
+        plan, _ = accept_nav2_guidance(mission, lost, world,
+            Nav2NavigationInput(mission.context, _guidance(state.request)), state,
+            max_scan_age_ns=600_000_000, max_odom_age_ns=600_000_000,
+            follow_goal=Waypoint(target.x_m, target.y_m), follow_target=target)
+        assert plan.velocity_target is None
     finally:
         control.close()

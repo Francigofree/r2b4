@@ -125,7 +125,7 @@ def test_fastdds_service_wait_is_bounded_only_in_navigation_environment(monkeypa
     import xml.etree.ElementTree as ET
     root = Path(__file__).resolve().parents[3]
     monkeypatch.setattr(host, "_ros_environment", lambda *_: {"UNCHANGED": "kept"})
-    env = _navigation_environment({key: root / key for key in ("prefix", "overlay", "frontier")}, root)
+    env = _navigation_environment({key: root / key for key in ("prefix", "overlay", "frontier", "following")}, root)
     assert env["UNCHANGED"] == "kept"
     profile = Path(env["FASTRTPS_DEFAULT_PROFILES_FILE"])
     ns = {"dds": "http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles"}
@@ -142,7 +142,7 @@ def test_fastdds_service_wait_is_bounded_only_in_navigation_environment(monkeypa
 @pytest.mark.parametrize("full", [False, True])
 def test_supervisor_spawns_one_manager_with_exact_managed_servers(full):
     paths = {key: Path("/isolated") / key for key in
-             ("prefix", "params", "geometry", "socket", "status", "bt", "follow_bt", "frontier", "frontier_params")}
+             ("prefix", "params", "geometry", "socket", "status", "bt", "following", "frontier", "frontier_params")}
     geometry = {"body_bounds_m": [-.10, .26, -.18, .18], "lidar_xy_m": [-.005, 0.]}
     limits = (.45, -.20, 1.4)
     commands = _commands(paths, full=full, radius=.3, robot_geometry=geometry, controller_limits=limits)
@@ -157,6 +157,7 @@ def test_supervisor_spawns_one_manager_with_exact_managed_servers(full):
     assert commands[-1][0] == "bridge"
     if full:
         assert "behavior_server" in nodes
+        assert "following_server" in nodes
         for name, command in commands:
             if name in ("controller_server", "behavior_server"):
                 assert "cmd_vel:=/r2b4/nav2/cmd_vel" in command

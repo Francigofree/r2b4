@@ -72,7 +72,7 @@ def doctor(root):
     resolved=_resolved_config(root)
     paths=_paths(root)
     required=[paths["prefix"]/"bin/python",paths["prefix"]/"lib/libnav2_regulated_pure_pursuit_controller.so",
-              paths["follow_bt"], paths["prefix"]/"lib/libnav2_goal_updater_node_bt_node.so",
+              paths["following"]/"lib/opennav_following/opennav_following",
               paths["frontier"]/"lib/explore_lite/explore",root/"runtime/deps/slam-toolbox/bin/python",
               root/"runtime/deps/slam-toolbox/lib/slam_toolbox/async_slam_toolbox_node"]
     required.extend(paths["prefix"]/"lib"/package/executable for package,executable in (

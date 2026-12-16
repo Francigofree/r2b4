@@ -54,7 +54,8 @@ class Nav2NavigationConfig:
 def request_packet(request):
     return dict(operation="NAVIGATE", mission_id=request.mission_id, goal_id=request.goal_id,
         source_ns=request.context.monotonic_ns, source_tick_id=request.context.tick_id,
-        frame_id=GLOBAL_FRAME_ID, mode=request.mode.value,
+        frame_id=LOCAL_FRAME_ID if request.mode is CommandMode.FOLLOW_PERSON else GLOBAL_FRAME_ID,
+        mode=request.mode.value,
         goal=None if request.goal is None else [request.goal.x_m, request.goal.y_m, request.goal.yaw_rad],
         max_v_mps=request.max_v_mps, max_omega_rad_s=request.max_omega_rad_s,
         goal_tolerance_m=request.goal_tolerance_m, yaw_tolerance_rad=request.yaw_tolerance_rad,

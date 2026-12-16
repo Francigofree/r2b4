@@ -90,7 +90,8 @@ def validate_request(packet, now_ns):
             raise ValueError("invalid navigation identity")
     if packet.get("operation") == "CANCEL":
         return
-    if packet.get("operation") != "NAVIGATE" or packet.get("frame_id") != GLOBAL_FRAME_ID:
+    expected_frame = LOCAL_FRAME_ID if packet.get("mode") == "FOLLOW_PERSON" else GLOBAL_FRAME_ID
+    if packet.get("operation") != "NAVIGATE" or packet.get("frame_id") != expected_frame:
         raise ValueError("invalid navigation operation/frame")
     for key in ("source_ns", "source_tick_id", "odom_generation", "transform_revision"):
         if type(packet.get(key)) is not int or packet[key] < 0:
@@ -198,7 +199,7 @@ def run(args):
     from nav_msgs.msg import OccupancyGrid, Odometry, Path as RosPath
     from nav2_msgs.msg import BehaviorTreeLog
     from sensor_msgs.msg import LaserScan
-    from nav2_msgs.action import NavigateToPose, BackUp, Spin, ComputePathToPose, FollowPath
+    from nav2_msgs.action import NavigateToPose, BackUp, Spin, ComputePathToPose, FollowPath, FollowObject
     from std_msgs.msg import String
     from v3.adapters.nav2_lifecycle import Nav2LifecycleMonitor
     from rcl_interfaces.srv import SetParametersAtomically
@@ -256,10 +257,12 @@ def run(args):
     cruise = RoomCruiseGoals(geometry["body_bounds_m"], geometry["padding_m"])
     recovery = RoomCruiseRecovery(geometry["body_bounds_m"], geometry["padding_m"])
     navigator = ActionClient(node, NavigateToPose, "/navigate_to_pose")
+    following = ActionClient(node, FollowObject, "/follow_object")
     backup = ActionClient(node, BackUp, "/backup")
     spin = ActionClient(node, Spin, "/spin")
     planner = ActionClient(node, ComputePathToPose, "/compute_path_to_pose")
     goal_parameters = node.create_client(SetParametersAtomically, "/controller_server/set_parameters_atomically")
+    following_parameters = node.create_client(SetParametersAtomically, "/following_server/set_parameters_atomically")
     parameter_future, parameter_values, applied_tolerances, parameter_started_ns = None, None, None, 0
     tf_buffer = Buffer()
     tf_listener = TransformListener(tf_buffer, node)
@@ -287,7 +290,7 @@ def run(args):
     spin_timing = dict(count=0, max_wall_ns=0, max_cpu_ns=0)
     edge_timing = {}
     latest_source_ns = -1
-    goal_updates = node.create_publisher(PoseStamped, "/r2b4/nav2/follow_goal", 1)
+    goal_updates = node.create_publisher(PoseStamped, "/r2b4/nav2/follow_target", 1)
 
     def edge_call(name, function, *values, **options):
         # Fixed call sites in this ROS edge only. Separate CPU work, middleware
@@ -420,13 +423,14 @@ def run(args):
             if not odom_history or measured > odom_history[-1]:
                 odom_history.append(measured)
 
-    def velocity_callback(message, info):
+    def velocity_callback(message, info, *, following_command=False):
         nonlocal last_velocity_produced_ns
         callback = time.monotonic_ns()
         diagnostics.observe_callback("command", stamp_ns(message), callback, info, wall_ns=time.time_ns())
         diagnostics.observe_command(message, stamp_ns(message), time.monotonic_ns())
         if (current is None or handle is None or cancelling or not active
-                or terminal_status is not None or action_kind == "PLAN_DETOUR"):
+                or terminal_status is not None or action_kind == "PLAN_DETOUR"
+                or (current[0]["mode"] == "FOLLOW_PERSON") != following_command):
             return
         if current[0]["mode"] == "EXPLORE" and cruise.phase == "FRONTIER" and (frontier_goal is None
                 or frontier_goal is not frontier.proposal or frontier_goal.completion.done()):
@@ -492,6 +496,8 @@ def run(args):
     node.create_subscription(LaserScan, "/r2b4/slam/scan", scan_callback, latest_sensor_qos)
     node.create_subscription(Odometry, "/r2b4/odom", odom_callback, latest_sensor_qos)
     node.create_subscription(TwistStamped, "/r2b4/nav2/cmd_vel", velocity_callback, 1)
+    node.create_subscription(TwistStamped, "/r2b4/nav2/follow_cmd_vel",
+        lambda message, info: velocity_callback(message, info, following_command=True), 1)
     node.create_subscription(TwistStamped, "/r2b4/nav2/raw_cmd_vel",
         lambda message: diagnostics.observe_raw_command(message, stamp_ns(message), time.monotonic_ns()), 1)
     node.create_subscription(String, "/r2b4/nav2/motion_evidence",
@@ -542,9 +548,9 @@ def run(args):
         reply("PENDING" if current[0]["mode"] == "EXPLORE" else terminal_status)
         recovery.reset()
 
-    def goal_pose(values, source_ns=None):
+    def goal_pose(values, source_ns=None, frame_id=GLOBAL_FRAME_ID):
         pose = PoseStamped()
-        pose.header.frame_id = GLOBAL_FRAME_ID
+        pose.header.frame_id = frame_id
         pose.header.stamp = (node.get_clock().now().to_msg() if source_ns is None
             else Time(nanoseconds=source_ns+ros_offset_ns).to_msg())
         pose.pose.position.x, pose.pose.position.y = map(float, values[:2])
@@ -564,7 +570,7 @@ def run(args):
         if time.monotonic_ns() >= packet["target_valid_until_ns"]:
             return
         selected_goal = packet["goal"]
-        goal_updates.publish(goal_pose(selected_goal, packet["source_ns"]))
+        goal_updates.publish(goal_pose(selected_goal, packet["target_measurement_ns"], LOCAL_FRAME_ID))
         state["follow_goal_updates"] = state.get("follow_goal_updates", 0) + 1
 
     def dispatch_navigation(values, kind="NAVIGATE"):
@@ -579,14 +585,21 @@ def run(args):
         next_generation = action_generation+1
         action_kind = kind
         action_generation = next_generation
-        goal = NavigateToPose.Goal()
-        following = current[0]["mode"] == "FOLLOW_PERSON"
-        goal.pose = goal_pose(values, current[0]["source_ns"] if following else None)
-        goal.behavior_tree = args.follow_behavior_tree if following else args.behavior_tree
         diagnostics.recovery_feedback = None
-        sending = edge_call("navigate_request", navigator.send_goal_async, goal, feedback_callback=(
-            lambda message, child_id=state["child_goal_id"], mission_id=current[0]["mission_id"], action_id=next_generation:
-                navigation_feedback(message, child_id, mission_id, action_id)))
+        if current[0]["mode"] == "FOLLOW_PERSON":
+            goal = FollowObject.Goal()
+            goal.pose_topic = "/r2b4/nav2/follow_target"
+            # Host skill/heartbeat owns the finite session. Target loss cancels
+            # this action before any native retry can acquire motion authority.
+            sending = edge_call("following_request", following.send_goal_async, goal)
+            state["following_dispatches"] = state.get("following_dispatches", 0) + 1
+        else:
+            goal = NavigateToPose.Goal()
+            goal.pose = goal_pose(values)
+            goal.behavior_tree = args.behavior_tree
+            sending = edge_call("navigate_request", navigator.send_goal_async, goal, feedback_callback=(
+                lambda message, child_id=state["child_goal_id"], mission_id=current[0]["mission_id"], action_id=next_generation:
+                    navigation_feedback(message, child_id, mission_id, action_id)))
         reply("PENDING")
         return True
 
@@ -652,7 +665,8 @@ def run(args):
             robot_pose = None
             try:
                 transform = edge_call("pose_lookup", tf_buffer.lookup_transform,
-                    GLOBAL_FRAME_ID, "base_link", Time())
+                    LOCAL_FRAME_ID if current is not None and current[0]["mode"] == "FOLLOW_PERSON"
+                        else GLOBAL_FRAME_ID, "base_link", Time())
                 tf_ns = stamp_ns(transform)
                 if not tf_history or tf_ns > tf_history[-1]:
                     tf_history.append(tf_ns)
@@ -780,6 +794,7 @@ def run(args):
                     accepted_ns = now
                     last_active_until_ns = 0
                     result_future = edge_call("result_request", handle.get_result_async)
+                    update_follow_goal()
                     if cancelling:
                         cancel_future = edge_call("cancel_request", handle.cancel_goal_async)
             if result_future is not None and result_future.done():
@@ -860,22 +875,28 @@ def run(args):
                     applied_tolerances, parameter_future = parameter_values, None
                 elif now-parameter_started_ns > 2_000_000_000:
                     raise RuntimeError("NAV2_GOAL_TOLERANCE_TIMEOUT")
-            desired = None if current is None else (
-                controller_goal_parameters(current[0])
-                + controller_velocity_parameters(current[0], args.controller_limits))
+            is_following = current is not None and current[0]["mode"] == "FOLLOW_PERSON"
+            parameter_client = following_parameters if is_following else goal_parameters
+            parameter_names = (("controller.v_linear_max", "controller.v_angular_max") if is_following
+                else ("goal_checker.xy_goal_tolerance", "goal_checker.yaw_goal_tolerance",
+                      "FollowPath.desired_linear_vel", "FollowPath.rotate_to_heading_angular_vel"))
+            desired = None if current is None else ((
+                min(current[0]["max_v_mps"], args.controller_limits[0]),
+                min(current[0]["max_omega_rad_s"], args.controller_limits[2])) if is_following else (
+                    controller_goal_parameters(current[0])
+                    + controller_velocity_parameters(current[0], args.controller_limits)))
             if (current is not None and active and not cancelling and sending is None and handle is None
                     and terminal_status is None and now >= settle_until_ns):
-                if parameter_future is None and applied_tolerances != desired and goal_parameters.service_is_ready():
+                if parameter_future is None and applied_tolerances != desired and parameter_client.service_is_ready():
                     parameters = SetParametersAtomically.Request()
                     parameters.parameters = [Parameter(name=name,
                         value=ParameterValue(type=ParameterType.PARAMETER_DOUBLE, double_value=value))
-                        for name, value in zip(("goal_checker.xy_goal_tolerance", "goal_checker.yaw_goal_tolerance",
-                            "FollowPath.desired_linear_vel", "FollowPath.rotate_to_heading_angular_vel"), desired)]
+                        for name, value in zip(parameter_names, desired)]
                     parameter_values, parameter_started_ns = desired, now
-                    parameter_future = edge_call("parameter_request", goal_parameters.call_async, parameters)
-            fresh = (map_valid and 0 <= now-map_received_ns <= 6_000_000_000
-                and 0 <= now-map_stamp_ns <= 6_000_000_000
-                and sensors_fresh)
+                    parameter_future = edge_call("parameter_request", parameter_client.call_async, parameters)
+            fresh = (sensors_fresh and (is_following or map_valid
+                and 0 <= now-map_received_ns <= 6_000_000_000
+                and 0 <= now-map_stamp_ns <= 6_000_000_000))
             if current is not None and sensor_hold.active:
                 sensor_hold.revalidate(now, current[0]["source_ns"], (scan_ns, odom_ns, tf_ns),
                     fresh=fresh, action_pending=(cancelling or sending is not None or handle is not None))
@@ -948,7 +969,7 @@ def run(args):
             if (current is not None and active and not cancelling and sending is None and handle is None
                     and terminal_status is None and parameter_future is None
                     and applied_tolerances == desired
-                    and now >= settle_until_ns and navigator.server_is_ready() and fresh
+                    and now >= settle_until_ns and (following if is_following else navigator).server_is_ready() and fresh
                     and (current[0]["mode"] != "EXPLORE" or cruise.grid is not None
                         and 0 <= now-cruise.grid_ns <= 3_000_000_000)
                     and recovery.state in ("IDLE", "RESOLVED", "VERIFY")):
@@ -1078,7 +1099,6 @@ def main():
     parser.add_argument("--robot-geometry", required=True, type=json.loads)
     parser.add_argument("--controller-limits", required=True, type=json.loads)
     parser.add_argument("--behavior-tree", required=True)
-    parser.add_argument("--follow-behavior-tree", required=True)
     parser.add_argument("--frontier-executable", required=True)
     parser.add_argument("--frontier-params", required=True)
     parser.add_argument("--max-map-cells", type=int, default=250000)
