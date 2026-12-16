@@ -89,12 +89,23 @@ def _result(status: str, **values: object) -> dict[str, object]:
     }
 
 
-def _active_preflight(status_path: Path) -> None:
+def _active_preflight(status_path: Path, *, timeout_s: float = 2.0) -> None:
     from v3.resident_status import status_is_fresh
-    status = _read_status(status_path)
-    if (not status_is_fresh(status) or status.get("state") != "RUNNING"
-            or status.get("ready_for_active") is not True):
-        raise ValueError("resident runtime is not ready for an ACTIVE command")
+    # Readiness can fall between host STOP/prepare and this cold interpreter's
+    # first publication. Wait only before admission, without creating an ACTIVE
+    # request or starting/renewing its heartbeat or absolute execution budget.
+    deadline = time.monotonic() + timeout_s
+    while True:
+        status = _read_status(status_path)
+        fresh = status_is_fresh(status)
+        if fresh and status.get("state") == "RUNNING" and status.get("ready_for_active") is True:
+            return
+        remaining = deadline - time.monotonic()
+        if (remaining <= 0 or status.get("state") != "RUNNING"
+                or status.get("fault_layer") or status.get("safety_decision") == "FAULT"):
+            raise ValueError("resident runtime is not ready for an ACTIVE command: "
+                f"state={status.get('state')}, fresh={fresh}, ready={status.get('ready_for_active')}")
+        time.sleep(min(.05, remaining))
 
 
 def _pid_alive(pid: int) -> bool:

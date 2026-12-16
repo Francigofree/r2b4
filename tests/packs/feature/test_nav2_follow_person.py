@@ -18,6 +18,7 @@ from v3.layers.l6_navigation import TrajectoryRolloutComputer
 from v3.contracts.navigation import Nav2NavigationInput
 from v3.nav2_navigation_bridge import same_navigation_session, validate_request, velocity_lifetime, velocity_request
 from v3.replay import replay_capture
+from v3 import control_cli
 
 
 def follow_request(now=1_000_000_000, **changes):
@@ -52,6 +53,27 @@ def test_target_republication_never_extends_original_expiry():
         validate_request(packet, deadline)
     assert velocity_lifetime(packet, now_ns=deadline, produced_ns=deadline,
         accepted_ns=packet["source_ns"], scan_ns=deadline, odom_ns=deadline, tf_ns=deadline) is None
+
+
+def test_command_admission_waits_for_current_readiness_without_publishing(tmp_path, monkeypatch):
+    clock = [1.]
+    reads = []
+    def status(path):
+        reads.append(clock[0])
+        return dict(state="RUNNING", ready_for_active=clock[0] >= 1.1,
+            monotonic_ns=int(clock[0]*1e9))
+    monkeypatch.setattr(control_cli, "_read_status", status)
+    monkeypatch.setattr(control_cli.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(control_cli.time, "monotonic_ns", lambda: int(clock[0]*1e9))
+    monkeypatch.setattr(control_cli.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0]+seconds))
+    control_cli._active_preflight(tmp_path / "status")
+    assert len(reads) > 1 and 1.1 <= clock[0] < 1.2
+    monkeypatch.setattr(control_cli, "_read_status", lambda path: dict(state="RUNNING",
+        ready_for_active=False, monotonic_ns=int(clock[0]*1e9)))
+    started = clock[0]
+    with pytest.raises(ValueError, match="ready=False"):
+        control_cli._active_preflight(tmp_path / "status", timeout_s=.2)
+    assert clock[0] == pytest.approx(started+.2)
 
 
 def person_inputs(config, tick, guidance=None, *, x=1.8, y=0., observed=True,
