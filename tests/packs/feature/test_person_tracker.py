@@ -276,3 +276,26 @@ def test_older_unmatched_image_cannot_block_newer_qualified_person(config):
     assert target.measurement_ns == 1_280_000_000
     assert owner.tracker.stats["skipped_unready_images"] == 1
     assert not owner.pending_images
+
+
+def test_perception_diagnostics_distinguish_received_processed_and_bound_evidence(config):
+    owner = FollowingPerception(config)
+    owner.tracker = PersonTracker(generation="worker1", odom_generation=2, config=config)
+    owner.poses = TrackingPoseHistory(2)
+    stamp = 1_000_000_000
+    owner.add_pose(stamp,0.,0.,0.)
+    owner.add_scan(stamp,((2.,0.),))
+    owner._wire.append(wire(stamp))
+    target=owner.poll(stamp+10_000_000)
+    later=stamp+200_000_000
+    owner._wire.append(wire(later,sequence=2))
+    # Received image has no completed pose/scan yet: diagnostics must not
+    # relabel the processed image or bound target with its newer timestamp.
+    assert owner.poll(later+10_000_000) == target
+    snapshot=owner.snapshot()
+    assert snapshot["latest_image"]["measurement_ns"] == later
+    assert snapshot["processed_image"]["measurement_ns"] == stamp
+    assert snapshot["target_observation"]["measurement_ns"] == stamp
+    assert snapshot["counters"]["last_spatial_image_ns"] == stamp
+    owner.close()
+    assert owner.snapshot()["latest_image"] == snapshot["latest_image"]

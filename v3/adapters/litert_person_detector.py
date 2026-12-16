@@ -85,15 +85,20 @@ def _repo_relative_path(path_value: str) -> Path:
     return path.resolve()
 
 
-def _nearest_resize_rgb(image: np.ndarray, out_height: int, out_width: int) -> np.ndarray:
+def _bilinear_resize_rgb(image: np.ndarray, out_height: int, out_width: int) -> np.ndarray:
     if image.ndim != 3 or image.shape[2] != 3:
         raise ValueError("person detector expects HxWx3 RGB input")
     in_height, in_width, _ = image.shape
     if in_height == out_height and in_width == out_width:
         return np.ascontiguousarray(image)
-    y = np.minimum((np.arange(out_height) * in_height // out_height), in_height - 1)
-    x = np.minimum((np.arange(out_width) * in_width // out_width), in_width - 1)
-    return np.ascontiguousarray(image[y[:, None], x[None, :], :])
+    # Match the TFLite Task ObjectDetector preprocessing: bilinear resize to
+    # the tensor dimensions without preserving the input aspect ratio.
+    # OpenCV is already required by the calibrated production camera path.
+    import cv2  # type: ignore[import-not-found]
+
+    return np.ascontiguousarray(
+        cv2.resize(image, (out_width, out_height), interpolation=cv2.INTER_LINEAR)
+    )
 
 
 def _frame_rgb(frame: object) -> np.ndarray:
@@ -174,7 +179,7 @@ class LiteRtSsdPersonDetector:
 
     def detect(self, frame: object) -> tuple[PersonDetection, ...]:
         image = _frame_rgb(frame)
-        resized = _nearest_resize_rgb(image, self._input_height, self._input_width)
+        resized = _bilinear_resize_rgb(image, self._input_height, self._input_width)
         tensor = self._prepare_input(resized)
         self._interpreter.set_tensor(int(self._input_detail["index"]), tensor)
         self._interpreter.invoke()
@@ -235,10 +240,26 @@ class LiteRtSsdPersonDetector:
         boxes = np.asarray(flattened[boxes_index], dtype=np.float32)
 
         count = len(boxes)
-        for detail, item in zip(self._output_details, flattened):
-            if item.size == 1 and ("count" in _output_name(detail) or "num" in _output_name(detail)):
-                count = max(0, int(round(float(item.reshape(-1)[0]))))
-                break
+        count_candidates = [
+            i for i, item in enumerate(flattened)
+            if i != boxes_index and item.size == 1
+        ]
+        count_index = next(
+            (
+                i for i in count_candidates
+                if "count" in _output_name(self._output_details[i])
+                or "num" in _output_name(self._output_details[i])
+            ),
+            None,
+        )
+        # The installed EfficientDet model exposes StatefulPartitionedCall:*;
+        # its Detection_PostProcess count is the unique scalar output.
+        if count_index is None and len(count_candidates) == 1:
+            count_index = count_candidates[0]
+        if count_index is not None:
+            count = max(0, int(round(float(flattened[count_index].reshape(-1)[0]))))
+        if count == 0:
+            return boxes[:0], np.empty(0, dtype=np.float32), np.empty(0, dtype=np.float32), 0
 
         one_dim: list[tuple[int, np.ndarray]] = []
         for i, item in enumerate(flattened):

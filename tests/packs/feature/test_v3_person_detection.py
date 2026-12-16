@@ -4,7 +4,11 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 import numpy as np
-from v3.adapters.litert_person_detector import LiteRtPersonDetectorConfig, LiteRtSsdPersonDetector
+from v3.adapters.litert_person_detector import (
+    LiteRtPersonDetectorConfig,
+    LiteRtSsdPersonDetector,
+    _bilinear_resize_rgb,
+)
 from v3.adapters.person_detection import NativePersonDetector, PersonBox, PersonDetection
 
 @dataclass(frozen=True)
@@ -153,6 +157,71 @@ def _check_picamera2_rgb888_memory_is_reordered_to_model_rgb(tmp_path: Path):
     detector.detect(_Frame(1, 10, image_bytes=payload))
     assert created[0].input[0, 0, 0].tolist() == [30, 20, 10]
     assert created[0].input[0, 0, 1].tolist() == [60, 50, 40]
+    detector.detect(_Frame(2, 20, pixel_format='BGR888', image_bytes=payload))
+    assert created[0].input[0, 0, 0].tolist() == [10, 20, 30]
+    assert created[0].input[0, 1, 0].tolist() == [70, 80, 90]
+
+
+def test_person_resize_uses_bilinear_interpolation_without_letterboxing():
+    # At the midpoint of each 2x2 input cell, bilinear interpolation is its
+    # arithmetic mean. Nearest-neighbor would select the all-zero top-left.
+    image = np.array(
+        [
+            [[0, 0, 0], [200, 80, 40], [0, 0, 0], [200, 80, 40]],
+            [[100, 160, 240], [100, 80, 120], [100, 160, 240], [100, 80, 120]],
+        ],
+        dtype=np.uint8,
+    )
+    resized = _bilinear_resize_rgb(image, out_height=1, out_width=2)
+    assert resized.shape == (1, 2, 3)
+    assert resized.dtype == np.uint8
+    assert resized.flags.c_contiguous
+    assert resized.tolist() == [[[100, 80, 100], [100, 80, 100]]]
+    # A non-square input fills the square tensor, as the reference detector
+    # does; constant RGB values expose any accidental letterbox pixels.
+    constant = np.full((2, 4, 3), [10, 20, 30], dtype=np.uint8)
+    assert _bilinear_resize_rgb(constant, 4, 4).tolist() == [
+        [[10, 20, 30]] * 4
+    ] * 4
+
+
+@pytest.mark.parametrize('count', [0, 1])
+def test_person_decode_respects_scalar_count_with_installed_model_output_names(tmp_path, count):
+    model = tmp_path / 'model.tflite'
+    model.write_bytes(b'fake')
+
+    class ModelNamedInterpreter(_FakeInterpreter):
+        def get_output_details(self):
+            return [
+                {'index': 2, 'name': 'StatefulPartitionedCall:3'},
+                {'index': 3, 'name': 'StatefulPartitionedCall:2'},
+                {'index': 4, 'name': 'StatefulPartitionedCall:1'},
+                {'index': 5, 'name': 'StatefulPartitionedCall:0'},
+            ]
+
+        def get_tensor(self, index):
+            # A high-score tail must never turn into a detection beyond count.
+            values = {
+                2: np.array([[[0.1, 0.2, 0.9, 0.8]] * 25], dtype=np.float32),
+                3: np.zeros((1, 25), dtype=np.float32),
+                4: np.full((1, 25), 0.9, dtype=np.float32),
+                5: np.array([count], dtype=np.float32),
+            }
+            # Detection_PostProcess may return count0 with zero-filled vectors.
+            # This must be an empty result, not a class/score inference error.
+            if count == 0 and index in {2, 3, 4}:
+                return np.zeros_like(values[index])
+            return values[index]
+
+    detector = LiteRtSsdPersonDetector(
+        LiteRtPersonDetectorConfig(model_path=str(model)),
+        interpreter_factory=ModelNamedInterpreter,
+    )
+    result = detector.detect(_Frame(1, 10))
+    assert len(result) == count
+    if result:
+        assert result[0].confidence == pytest.approx(0.9)
+        assert result[0].box.xmin == pytest.approx(0.2)
 
 
 def _check_person_detector_preserves_frame_lineage_and_isolates_invalid_or_failed_evidence():

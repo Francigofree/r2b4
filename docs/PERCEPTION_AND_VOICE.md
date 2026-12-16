@@ -27,6 +27,16 @@ konfigurált modellút nem bizonyít telepített, működő modellt. A productio
 frame sequence, eredeti measurement time, calibration identity, rectified K és
 owner generation szükséges; a JPEG elkészültének ideje nem a fizikai expozíció ideje.
 
+A detektor a 640×360 RGB képet bilineárisan méretezi a 320×320 modellinputra,
+a képarány megőrzése nélkül, a [TFLite Task ObjectDetector előfeldolgozásával](https://github.com/tensorflow/tflite-support/blob/master/tensorflow_lite_support/cc/task/vision/object_detector.h)
+egyezően. Az aktív uint8 modell nyers RGB bájtokat kap; a Picamera2 `BGR888`
+formátumának memóriabeli RGB sorrendjét a [natív implementáció](https://github.com/raspberrypi/picamera2/blob/main/picamera2/request.py)
+határozza meg. A `StatefulPartitionedCall:*` kimenetneveknél is az egyetlen
+skalár Detection_PostProcess darabszám korlátozza az eredményt; nulla darab üres
+észlelés. A bilineáris interpoláció a korábbi nearest-neighbor mintavételezést
+váltja ki; a küszöböket és a képarány kezelését nem változtatja. Ennek élő
+követési minőségre gyakorolt hatását külön mérés igazolhatja.
+
 ```bash
 ./r cam status
 ./r help cam

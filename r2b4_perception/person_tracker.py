@@ -219,6 +219,8 @@ class PersonTracker:
             return False
         self.last_image = image
         self.stats["images"] += 1
+        if not image.detections:
+            self.stats["empty_images"] += 1
         spatial = localize_people(image.detections, scan.points, scan.pose, pose, self.fusion) if scan else ()
         self.stats["spatial_measurements"] += len(spatial)
         if spatial:
@@ -228,6 +230,7 @@ class PersonTracker:
                 image.measurement_ns+self.config["person_track_prediction_max_age_ns"],
                 scan.pose.monotonic_ns+self.config["maximum_scan_age_ns"])
             self.stats["last_fused_scan_ns"] = scan.pose.monotonic_ns
+            self.stats["last_spatial_image_ns"] = image.measurement_ns
             self.store.associate_people(tuple(PersonMeasurement(s.confidence, s.x_m, s.y_m, s.image_region)
                 for s in spatial), captured_ns=image.measurement_ns, observed_ns=now_ns,
                 radius_m=self.config["person_track_radius_m"],

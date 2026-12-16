@@ -53,6 +53,7 @@ class FollowingPerception:
         self.received_states = 0
         self.hold_reason = "INACTIVE"
         self.target_observation = None
+        self.latest_image = None
         self._closed_snapshot = dict(error=None, bound_track_id=None, tracker_generation=None,
             vision_generation=None, pending_images=0, pending_scans=0, dropped=0, counters={})
 
@@ -64,6 +65,7 @@ class FollowingPerception:
         self.bound_track_id, self.requested_track_id = None, requested_track_id
         self.target, self.error = None, None
         self.hold_reason, self.target_observation = "ACQUIRING_PERSON", None
+        self.latest_image = None
         self.received_states = 0
         self.pending_scans.clear()
         self.pending_images.clear()
@@ -137,6 +139,7 @@ class FollowingPerception:
                 image = image_observation_from_vision(state)
                 if image is None:
                     continue
+                self.latest_image = image
                 if self.pending_images and image.sequence == self.pending_images[-1].sequence:
                     if image != self.pending_images[-1]:
                         raise ValueError("person image measurement rewritten")
@@ -197,9 +200,18 @@ class FollowingPerception:
     def snapshot(self):
         if self.tracker is None:
             return {**self._closed_snapshot, "running": False}
+        def image_summary(image):
+            return None if image is None else dict(sequence=image.sequence,
+                measurement_ns=image.measurement_ns, completed_ns=image.completed_ns,
+                person_count=len(image.detections),
+                maximum_confidence=max((d.confidence for d in image.detections), default=None))
         return dict(running=True, receiver_connected=self._session is not None,
             received_states=self.received_states, error=self.error,
             hold_reason=self.hold_reason, target_observation=self.target_observation, bound_track_id=self.bound_track_id,
+            latest_image=image_summary(self.latest_image),
+            processed_image=image_summary(self.tracker.last_image),
+            latest_scan_ns=self.tracker.scans[-1].pose.monotonic_ns if self.tracker.scans else None,
+            latest_pose_ns=self.poses.samples[-1].monotonic_ns if self.poses.samples else None,
             tracker_generation=None if self.tracker is None else self.tracker.generation,
             vision_generation=None if self.tracker is None else self.tracker.vision_generation,
             pending_images=len(self.pending_images), pending_scans=len(self.pending_scans),

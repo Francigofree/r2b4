@@ -219,7 +219,11 @@ futtatható. Az álló roboton mért önálló perception és az első új 12 s-
 mentett FP-skill működött; a felhasználó túl lassúnak találta. A 0,519 m-es
 becsült út mellett kilenc action-dispatch látszott, sensor-hold nélkül.
 A várakozó képek FIFO-blokkolását javítottuk, de az élő megállások oka még
-nem bizonyított. A mozgásminőség, az L4 teljes kivezetése és a minimális
+nem bizonyított. A következő 20 s-os próbán a felhasználó szerint követett,
+de gyakran megállt; mind a tizenegy hold céladat-lejárat volt. Álló emberrel
+a megkötés utáni követési adat folyamatos volt. A detektor bilineáris
+előfeldolgozásra váltott, ugyanazon képen kedvezőbb pontszámmal; élő hatása
+még mérendő. A mozgásminőség, az L4 teljes kivezetése és a minimális
 Motion Core továbbra is hátralévő munka; új 60 s-os RC/FP elfogadás nincs.
 Élő futásnál 5 Hz capture használatos; az 50 Hz-es szimulációs replay nem
 bizonyítja az élő rögzítés terhelésfüggetlenségét.

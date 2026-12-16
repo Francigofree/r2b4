@@ -67,7 +67,7 @@ a fizikai mozgásminőség ezzel nem bizonyított. Validáció: 113 célzott tes
 
 A takarásos `fp_external_occluded_20261216_h/run` PASS/MATCH: 1,406 m,
 1,305 m minimumtávolság, 10,90 s ACTIVE és 0,86 s STALE; két dispatch,
-azonos kötött személy, 179 helyett itt 110 térbeli mérés, bridgehiba és
+azonos kötött személy, 110 térbeli mérés, bridgehiba és
 eldobott wire-adat nélkül. Az `rc_external_following_exit_20261216_h/run`
 PASS/MATCH, mentett RC-skill SUCCEEDED, 3,952 m út a Following service
 4 s-nál injektált kiesése mellett. A production supervisor teljes recoveryje
@@ -131,6 +131,34 @@ nem bizonyított. A passzív Following snapshot már tartalmazza a hold okát
 megtartja. Nincs új raw payload vagy aktív diagnosztikai adatút.
 Az 5 Hz-es élő profil mintavett behavior-evidence, nem teljes tick replay.
 
+A FIFO-javítás utáni takarásos `fp_external_freshness_20261216_m/run`
+PASS/MATCH: 1,409 m, minimum személytávolság 1,304 m, két dispatch és nulla
+sensor-hold. A 20 s-os élő próba viszont továbbra is szaggatott:
+`v3_20261216_183752_8495_capture.mcap`, 5 Hz, integritás PASS, skill SUCCEEDED,
+canonical STOP. Becsült út 0,805 m; 103 FP-mintából 36 ACTIVE, 62 STALE,
+5 PENDING. Tizenegy dispatch és tizenegy rögzített hold-esemény, mind
+`TARGET_MEASUREMENT_EXPIRED`, az eredeti kép után 350–356 ms-nál;
+sensor-hold továbbra sincs. Felhasználó: „Követett, de sokszor megállt”.
+A FIFO-javítás ezért önmagában nem magyarázza vagy oldja meg a hibát.
+
+A következő álló próba `v3_20261216_184248_9526_capture.mcap` integritása
+PASS, motorparancs nélkül, 5 Hz-es compact időzítési mintákkal. A személy
+megkötése után 73 mintában folyamatosan érvényes cél; a kamerás 84 mintában
+mind volt személy. A képeredmény elkészülési kora medián 75 ms, a scan kora
+234 ms, az odometriáé 91 ms. A scan–kép párosítás késhet, de ebben a
+szembenálló próbában nem okozott célvesztést. A mozgás alatti detekciós,
+párosítási és asszociációs kihagyások elkülönítéséhez a passzív perception
+snapshot a legutóbbi fogadott és feldolgozott kép eredeti idejét külön tartja.
+
+A detektor előfeldolgozása a hivatalos TFLite Task mintájára bilineáris
+átméretezésre váltott; képarány és küszöb nem változott. A telepített modell
+névtelen scalar count kimenetét már figyelembe veszi; nulla detekció üres
+eredmény, nem output-felismerési hiba. Az álló próba ugyanazon JPEG-jén a
+nearest/bilinear személy-score 0,586/0,668; egy másik, eltérő jelenetű képen
+egyik sem adott küszöb feletti találatot. Ez két képes offline összevetés,
+nem recall- vagy élő mozgásminőségi bizonyítás. Részletek és elsődleges
+referencia: [perception](../PERCEPTION_AND_VOICE.md).
+
 ## Fennmaradó kapuk
 
 Az élő FP megállásainak és mozgásminőségének javítása; önálló perifériák,
@@ -138,3 +166,12 @@ L4/legacy L6 kivezetés, V3-tól független
 Motion Core és alrendszerek; követési és navigációs minőség; új, felhasználó
 által elfogadott 60 s RC és 60 s FP. Egyik élő elfogadási kapu sem teljesült
 ebben az iterációban.
+
+Source-first audit további konkrét függőségei: a vision driver/owner még V3
+csomagokat és ConfigResolvert használ; Pico/IMU/LiDAR/EKF életciklusa a
+residenthez kötött. Az EKF kerék/IMU feedje és a LiDAR/SLAM pose feedje is
+V3-read/tick közvetítésű. L4 eltávolítása előtt a FACE_PERSON, SearchAnyPerson,
+tanított személyazonosság és semantic/spatial projekció átvezetendő. A jelenlegi
+missziónként új tracker-session miatt korábbi L4 vagy FP track-ID átadása új,
+bound FP-misszióhoz nem működő azonossági handoff. Az unbound élő próbák ezt
+nem bizonyítják; számbeli person-ID alapján újrakötés nem megoldás.
