@@ -129,7 +129,7 @@ class MotionRealizer:
             target = objective.velocity_target
             if target is None:
                 return self._stopped(objective, "VELOCITY_TARGET_MISSING")
-            if abs(target.v_mps) <= 1e-12 and abs(target.omega_rad_s) <= 1e-12:
+            if abs(target.v_mps) <= 1e-12 and abs(target.omega_rad_s) <= 1e-12 and not objective.controlled_stop:
                 return self._stopped(objective, "ZERO_VELOCITY")
             if objective.velocity_source is VelocitySource.NAV2:
                 # Nav2's controller already closes path tracking. V3 retains

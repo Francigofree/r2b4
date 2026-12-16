@@ -424,6 +424,13 @@ javaslat lejáratát fogadja el vagy vonja vissza. A lokális FOLLOW nem igénye
 globális map-pózt. Az alábbi natív L6 planning-szabályok a natív konfigurációra
 vonatkoznak; külső controller nem kap motor- vagy végső safety-authorityt.
 
+A Following Server elkülönített, friss stand-off nulla parancsa az aktuális
+actionhöz kötött explicit `controlled_stop` javaslatot adhat. Feedback-üzenet
+nem motion input. Ez
+közönséges nullára lassítás a meglévő L9 rámpán, eredeti target/command
+lejárattal. STOP, hibás/stale guidance, célvesztés és safety-tiltás továbbra
+is azonnali visszavonás; más Nav2 nulla parancs nem kap ilyen jelölést.
+
 Az L7→L12→MotorWriter lánc stabil canonical motion core. Új command/mission/behavior ne kerülje meg; ha a meglévő motion contract elég, CommandGateway/L5/L6 oldalon kapcsolódjon be.
 
 Production motion live teszt a teljes CommandGateway→L5→L6→L7→L8→L9→L10→L11→L12→MotorWriter láncon fut. Szűk actuator/hardware teszt nem bizonyítja a teljes production motion utat.

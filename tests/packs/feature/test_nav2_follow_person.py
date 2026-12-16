@@ -16,7 +16,8 @@ from v3.execution import ExecutionRecord
 from v3.layers._l6_nav2 import Nav2GuidanceState, accept_nav2_guidance
 from v3.layers.l6_navigation import TrajectoryRolloutComputer
 from v3.contracts.navigation import Nav2NavigationInput
-from v3.nav2_navigation_bridge import same_navigation_session, validate_request, velocity_lifetime, velocity_request
+from v3.nav2_navigation_bridge import (NativeVelocityOrder, same_navigation_session,
+    validate_request, velocity_lifetime, velocity_request)
 from v3.replay import replay_capture
 from v3 import control_cli
 
@@ -39,6 +40,23 @@ def test_dynamic_goal_is_same_action_but_target_and_fixed_goal_changes_are_not()
     # Production-time request binding cannot relabel a queued old command.
     assert velocity_request([(first, "old"), (moved, "new")], (moved, "new"),
         moved["source_ns"]-1)[0] is first
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("same_stamp", [False, True])
+def test_native_output_ports_share_order_and_hard_revoke_cannot_resume(reverse, same_stamp):
+    order = NativeVelocityOrder()
+    motion = (10, False, False)
+    standoff = (10 if same_stamp else 20, True, True)
+    for stamp, zero, normal in ([standoff, motion] if reverse else [motion, standoff]):
+        order.accept(stamp, zero=zero, standoff=normal, action=1, following=True)
+    assert order.last == (standoff[0], 1)
+    hard_stamp = standoff[0] if same_stamp else 30
+    assert order.accept(hard_stamp, zero=True, standoff=False, action=1, following=True)
+    assert not order.accept(40, zero=True, standoff=True, action=1, following=True)
+    assert not order.accept(50, zero=False, standoff=False, action=1, following=True)
+    assert not order.accept(5, zero=False, standoff=False, action=2, following=True)
+    assert order.accept(60, zero=False, standoff=False, action=2, following=True)
 
 
 def test_target_republication_never_extends_original_expiry():
@@ -171,6 +189,60 @@ def test_target_prediction_is_not_published_as_a_new_measurement():
         assert repeated.goal.x_m == pytest.approx(original.goal.x_m)
         assert repeated.target_measurement_ns == original.target_measurement_ns
         assert repeated.target_valid_until_ns == original.target_valid_until_ns
+    finally:
+        control.close()
+
+
+@pytest.mark.parametrize("revocation", ["stop", "capability", "expired"])
+def test_native_standoff_brakes_within_ramp_but_revocation_is_immediate_and_replays(tmp_path, revocation):
+    config = _config()
+    control = NativeControlComposition(OfflineMotorSink(), config)
+    sink = CaptureSink("following-brake", configuration={"production_control": config})
+    try:
+        def step(tick, guidance=None, **options):
+            inputs = person_inputs(config, tick, guidance, **options)
+            result = control.run_tick(inputs)
+            sink.write(ExecutionRecord(inputs, result))
+            return _layers(result), result
+        step(0)
+        for tick in range(1, 9):
+            request = control._navigation.pending_navigation_request
+            previous, _ = step(tick, _guidance(request, sequence=tick, v_mps=.25))
+        request = control._navigation.pending_navigation_request
+        zero = _guidance(request, sequence=9, v_mps=0., omega_rad_s=0., controlled_stop=True)
+        braking, _ = step(9, zero)
+        assert braking["L8"].stop_reason is None
+        assert not braking["L9"].motion_revoked
+        assert 0 < braking["L9"].allowed_v_mps < previous["L9"].allowed_v_mps
+        tick = 30 if revocation == "expired" else 10
+        for intermediate in range(10, tick):
+            step(intermediate, zero)
+        options = {"mode": CommandMode.STOP} if revocation == "stop" else (
+            {"health": DeviceHealthState.DEGRADED} if revocation == "capability" else {})
+        held, result = step(tick, zero, **options)
+        assert held["L9"].motion_revoked
+        _zero(result)
+    finally:
+        control.close()
+    capture = sink.finalize("PASS", tmp_path / "braking.json")
+    replay = replay_capture(capture, project_root=ROOT)
+    assert replay["status"] == "MATCH", replay["diagnostics"]
+
+
+def test_standoff_marker_cannot_smooth_other_nav2_stops_or_positive_guidance():
+    config = _config()
+    control = NativeControlComposition(OfflineMotorSink(), config)
+    try:
+        control.run_tick(person_inputs(config, 0, mode=CommandMode.NAVIGATE))
+        request = control._navigation.pending_navigation_request
+        with pytest.raises(ValueError, match="active zero"):
+            _guidance(request, controlled_stop=True)
+        zero = _guidance(request, v_mps=0., omega_rad_s=0., controlled_stop=True)
+        result = control.run_tick(person_inputs(config, 1, zero, mode=CommandMode.NAVIGATE))
+        layers = _layers(result)
+        assert not layers["L6"].controlled_stop
+        assert layers["L9"].motion_revoked
+        _zero(result)
     finally:
         control.close()
 

@@ -74,7 +74,8 @@ def decode_guidance(packet):
             "odom_measurement_ns", "v_mps", "omega_rad_s", "odom_generation", "transform_revision")},
         status=Nav2NavigationStatus(packet["status"]),
         selected_goal=None if packet.get("selected_goal") is None else Waypoint(*packet["selected_goal"]),
-        map_revision=packet.get("map_revision", 0), child_goal_id=packet.get("child_goal_id", 0))
+        map_revision=packet.get("map_revision", 0), child_goal_id=packet.get("child_goal_id", 0),
+        controlled_stop=packet.get("controlled_stop", False))
 
 
 class Nav2NavigationClient:

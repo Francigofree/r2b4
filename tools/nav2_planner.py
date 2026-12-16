@@ -184,7 +184,8 @@ def _commands(paths, *, full, radius, robot_geometry=None, controller_limits=Non
     if full:
         commands.append(("following_server", [str(paths["following"] / "lib/opennav_following/opennav_following"),
             "--ros-args", *log_args, "--params-file", str(paths["params"]),
-            "--params-file", str(paths["geometry"]), "-r", "cmd_vel:=/r2b4/nav2/follow_cmd_vel"]))
+            "--params-file", str(paths["geometry"]), "-r", "cmd_vel:=/r2b4/nav2/follow_cmd_vel",
+            "-r", "standoff_cmd_vel:=/r2b4/nav2/follow_standoff_cmd_vel"]))
     # The manager is the sole ROS lifecycle owner. Process supervision remains
     # here; disable manager respawn so two independent recovery loops cannot
     # reconfigure the same servers.

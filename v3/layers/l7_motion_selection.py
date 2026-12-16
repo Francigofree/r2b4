@@ -334,6 +334,7 @@ def select_motion(plan: NavigationPlan) -> MotionObjective:
             target_waypoint=None,
             velocity_target=plan.velocity_target,
             velocity_source=plan.velocity_source,
+            controlled_stop=plan.controlled_stop,
             constraints=plan.constraints,
             validity=plan.motion_validity,
             geometry_proof=plan.geometry_proof,

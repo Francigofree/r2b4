@@ -1,0 +1,132 @@
+--- a/nav2_following/opennav_following/src/following_server.cpp
++++ b/nav2_following/opennav_following/src/following_server.cpp
+@@ -86,6 +86,8 @@
+   filtered_dynamic_pose_pub_ =
+     create_publisher<geometry_msgs::msg::PoseStamped>("filtered_dynamic_pose", 1);
+ 
++  standoff_publisher_ = create_publisher<geometry_msgs::msg::TwistStamped>("standoff_cmd_vel", 1);
++
+   // Initialize static object detection variables
+   static_timer_initialized_ = false;
+   static_object_start_time_ = rclcpp::Time(0);
+@@ -100,6 +102,7 @@
+ 
+   tf2_listener_ = std::make_unique<tf2_ros::TransformListener>(*tf2_buffer_, this, true);
+   vel_publisher_->on_activate();
++  standoff_publisher_->on_activate();
+   filtered_dynamic_pose_pub_->on_activate();
+   following_action_server_->activate();
+   param_handler_->activate();
+@@ -117,6 +120,7 @@
+ 
+   following_action_server_->deactivate();
+   vel_publisher_->on_deactivate();
++  standoff_publisher_->on_deactivate();
+   filtered_dynamic_pose_pub_->on_deactivate();
+   param_handler_->deactivate();
+ 
+@@ -136,6 +140,7 @@
+   following_action_server_.reset();
+   controller_.reset();
+   vel_publisher_.reset();
++  standoff_publisher_.reset();
+   filtered_dynamic_pose_pub_.reset();
+   odom_sub_.reset();
+   return nav2_util::CallbackReturn::SUCCESS;
+@@ -263,7 +268,7 @@
+             get_logger(), *get_clock(), 1000,
+             "Reached object. Stopping until goal is moved again.");
+           publishFollowingFeedback(FollowObject::Feedback::STOPPING);
+-          publishZeroVelocity();
++          publishStandoffVelocity();
+ 
+           // Stop if the object has been static for some time
+           if (params_->static_object_timeout > 0.0) {
+@@ -346,8 +351,17 @@
+ {
+   rclcpp::Rate loop_rate(params_->controller_frequency);
+   while (rclcpp::ok()) {
+-    // Update the iteration start time
+-    iteration_start_time_ = this->now();
++    // Use the latest completed robot pose, as current upstream Following does.
++    // Asking for wall-clock now repeatedly waits for future odometry/TF.
++    const auto robot_transform = tf2_buffer_->lookupTransform(
++      params_->fixed_frame, params_->base_frame, tf2::TimePointZero);
++    iteration_start_time_ = robot_transform.header.stamp;
++    const auto pose_age = this->now() - iteration_start_time_;
++    if (pose_age.nanoseconds() < 0 ||
++      pose_age > rclcpp::Duration::from_seconds(params_->transform_tolerance))
++    {
++      throw tf2::TransformException("Following robot pose is stale or future-dated");
++    }
+ 
+     publishFollowingFeedback(FollowObject::Feedback::CONTROLLING);
+ 
+@@ -373,6 +387,8 @@
+     const double effective_distance = params_->desired_distance - backward_projection;
+     target_pose = getPoseAtDistance(object_pose, effective_distance);
+ 
++    // The projected local target and robot pose use the same completed TF.
++    target_pose.header.stamp = iteration_start_time_;
+     // ... and transform the target_pose into base_frame
+     try {
+       tf2_buffer_->transform(
+@@ -496,6 +512,16 @@
+ 
+   // If we exhausted all search angles and did not detect the object, fail
+   throw opennav_docking_core::FailedToControl("Failed to rotate to object");
++}
++
++void FollowingServer::publishStandoffVelocity()
++{
++  // Normal stand-off arrival is a zero target; cancellation/error remains on
++  // cmd_vel. Distinct stamped ports avoid cross-topic feedback ordering races.
++  auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
++  command->header.frame_id = params_->base_frame;
++  command->header.stamp = now();
++  standoff_publisher_->publish(std::move(command));
+ }
+ 
+ void FollowingServer::publishZeroVelocity()
+@@ -648,6 +674,9 @@
+   double dx = pose.pose.position.x - robot_pose.pose.position.x;
+   double dy = pose.pose.position.y - robot_pose.pose.position.y;
+   const double dist = std::hypot(dx, dy);
++  if (dist < 1e-6) {
++    return pose;
++  }
+   geometry_msgs::msg::PoseStamped forward_pose = pose;
+   forward_pose.pose.position.x -= distance * (dx / dist);
+   forward_pose.pose.position.y -= distance * (dy / dist);
+--- a/nav2_following/opennav_following/include/opennav_following/following_server.hpp
++++ b/nav2_following/opennav_following/include/opennav_following/following_server.hpp
+@@ -159,6 +159,7 @@
+    * @brief Publish zero velocity at terminal condition
+    */
+   void publishZeroVelocity();
++  void publishStandoffVelocity();
+ 
+ protected:
+   /**
+@@ -239,6 +240,7 @@
+   // Filtering of detected poses
+   std::unique_ptr<opennav_docking::PoseFilter> filter_;
+ 
++  rclcpp_lifecycle::LifecyclePublisher<geometry_msgs::msg::TwistStamped>::SharedPtr standoff_publisher_;
+   std::unique_ptr<nav2_util::TwistPublisher> vel_publisher_;
+   std::unique_ptr<nav2_util::OdomSmoother> odom_sub_;
+   std::unique_ptr<FollowingActionServer> following_action_server_;
+--- a/nav2_docking/opennav_docking/src/controller.cpp
++++ b/nav2_docking/opennav_docking/src/controller.cpp
+@@ -155,6 +155,11 @@
+ bool Controller::isTrajectoryCollisionFree(
+   const geometry_msgs::msg::Pose & target_pose, bool is_docking, bool backward)
+ {
++  // With collision checking disabled, this path is visualization only.
++  // Its TF lookup/trajectory publication must not block or reject control.
++  if (!use_collision_detection_) {
++    return true;
++  }
+   // Visualization of the trajectory
+   nav_msgs::msg::Path trajectory;
+   trajectory.header.frame_id = base_frame_;

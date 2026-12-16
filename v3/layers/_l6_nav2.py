@@ -202,4 +202,5 @@ def accept_nav2_guidance(mission: MissionIntent, estimate: RobotEstimate,
         mission.constraints.corridor_radius_m, progress, NavigationStatus.ACTIVE,
         "NAV2_ACTIVE", motion_validity=validity, velocity_source=VelocitySource.NAV2,
         nav2_goal=guidance.selected_goal or goal, nav2_map_revision=guidance.map_revision,
-        nav2_child_goal_id=guidance.child_goal_id), state
+        nav2_child_goal_id=guidance.child_goal_id,
+        controlled_stop=following and guidance.controlled_stop), state

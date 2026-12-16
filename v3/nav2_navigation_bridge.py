@@ -24,6 +24,26 @@ _REQUEST_IDENTITY = ("mission_id", "goal_id", "odom_generation", "mode", "goal",
                      "goal_tolerance_m", "yaw_tolerance_rad", "max_v_mps", "max_omega_rad_s")
 
 
+@dataclass
+class NativeVelocityOrder:
+    """One order across motion, stand-off and hard-zero native output ports."""
+    last: tuple[int, int] = (-1, -1)
+    revoked_following_action: int | None = None
+
+    def newer(self, stamp, *, zero, standoff, action, following):
+        order = (stamp, 2 if zero and not standoff else 1 if standoff else 0)
+        return (order > self.last
+            and not (following and self.revoked_following_action == action))
+
+    def accept(self, stamp, *, zero, standoff, action, following):
+        if not self.newer(stamp, zero=zero, standoff=standoff, action=action, following=following):
+            return False
+        self.last = (stamp, 2 if zero and not standoff else 1 if standoff else 0)
+        if following and zero and not standoff:
+            self.revoked_following_action = action
+        return True
+
+
 def same_navigation_session(left, right):
     following = left["mode"] == right["mode"] == "FOLLOW_PERSON"
     return (all(left[key] == right[key] for key in _REQUEST_IDENTITY
@@ -286,7 +306,7 @@ def run(args):
     scan_history, odom_history, tf_history = deque(maxlen=32), deque(maxlen=32), deque(maxlen=32)
     sequence, last_status_ns, last_reply_ns = 0, 0, 0
     last_active_until_ns = 0
-    last_velocity_produced_ns = 0
+    velocity_order = NativeVelocityOrder()
     spin_timing = dict(count=0, max_wall_ns=0, max_cpu_ns=0)
     edge_timing = {}
     latest_source_ns = -1
@@ -311,7 +331,7 @@ def run(args):
         return message.header.stamp.sec*1_000_000_000+message.header.stamp.nanosec-ros_offset_ns
 
     def reply(status, *, produced_ns=None, valid_until_ns=None, v=0., omega=0., evidence=None,
-              binding=None):
+              binding=None, controlled_stop=False):
         nonlocal sequence, last_reply_ns, last_active_until_ns
         if current is None:
             return
@@ -332,6 +352,8 @@ def run(args):
             scan_measurement_ns=min(scan_evidence, produced_ns), odom_measurement_ns=min(odom_evidence, produced_ns),
             v_mps=v, omega_rad_s=omega, selected_goal=selected_goal,
             map_revision=state["map_revision"], child_goal_id=state["child_goal_id"])
+        if controlled_stop:
+            output["controlled_stop"] = True
         try:
             ingress.sendto(encode_packet(output), address)
             last_reply_ns = now
@@ -423,8 +445,7 @@ def run(args):
             if not odom_history or measured > odom_history[-1]:
                 odom_history.append(measured)
 
-    def velocity_callback(message, info, *, following_command=False):
-        nonlocal last_velocity_produced_ns
+    def velocity_callback(message, info, *, following_command=False, standoff_command=False):
         callback = time.monotonic_ns()
         diagnostics.observe_callback("command", stamp_ns(message), callback, info, wall_ns=time.time_ns())
         diagnostics.observe_command(message, stamp_ns(message), time.monotonic_ns())
@@ -438,7 +459,9 @@ def run(args):
         now, produced = time.monotonic_ns(), stamp_ns(message)
         # Controller and behavior publishers may be interleaved by DDS. An
         # older command, including zero, cannot revoke a newer accepted one.
-        if produced <= last_velocity_produced_ns:
+        zero = message.twist.linear.x == message.twist.angular.z == 0.
+        if not velocity_order.newer(produced, zero=zero, standoff=standoff_command,
+                action=action_generation, following=following_command):
             return
         if produced < accepted_ns:
             # A queued command from before the current action acceptance is
@@ -464,6 +487,10 @@ def run(args):
                 deadline = None
         v, omega = message.twist.linear.x, message.twist.angular.z
         if (deadline is None or message.header.frame_id not in ("", "base_link")
+                or standoff_command and message.header.frame_id != "base_link"
+                or standoff_command and (v != 0. or omega != 0.)
+                or standoff_command and any(value != 0. for value in (message.twist.linear.y,
+                    message.twist.linear.z, message.twist.angular.x, message.twist.angular.y))
                 or not math.isfinite(v) or not math.isfinite(omega)
                 or any(abs(value) > 1e-8 for value in (message.twist.linear.y,
                     message.twist.linear.z, message.twist.angular.x, message.twist.angular.y))):
@@ -479,9 +506,12 @@ def run(args):
         v, omega = bounded_controller_velocity(v, omega,
             min(current[0]["max_v_mps"], args.controller_limits[0]),
             min(current[0]["max_omega_rad_s"], args.controller_limits[2]))
-        last_velocity_produced_ns = produced
+        if not velocity_order.accept(produced, zero=zero, standoff=standoff_command,
+                action=action_generation, following=following_command):
+            return
         reply("ACTIVE", produced_ns=produced, valid_until_ns=deadline, v=v, omega=omega,
-              evidence=evidence[:2], binding=binding)
+              evidence=evidence[:2], binding=binding,
+              controlled_stop=standoff_command)
         state["commands"] += 1
 
     qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
@@ -498,6 +528,9 @@ def run(args):
     node.create_subscription(TwistStamped, "/r2b4/nav2/cmd_vel", velocity_callback, 1)
     node.create_subscription(TwistStamped, "/r2b4/nav2/follow_cmd_vel",
         lambda message, info: velocity_callback(message, info, following_command=True), 1)
+    node.create_subscription(TwistStamped, "/r2b4/nav2/follow_standoff_cmd_vel",
+        lambda message, info: velocity_callback(message, info,
+            following_command=True, standoff_command=True), 1)
     node.create_subscription(TwistStamped, "/r2b4/nav2/raw_cmd_vel",
         lambda message: diagnostics.observe_raw_command(message, stamp_ns(message), time.monotonic_ns()), 1)
     node.create_subscription(String, "/r2b4/nav2/motion_evidence",
@@ -520,6 +553,10 @@ def run(args):
             "distance_remaining_m": float(feedback.distance_remaining)}
         if action_kind == "NAVIGATE":
             recovery.feedback(float(feedback.distance_remaining), time.monotonic_ns())
+
+    def following_feedback(message, action_id):
+        if action_id == action_generation and current is not None and not cancelling:
+            state["following_state"] = int(message.feedback.state)
 
     def begin_cancel(now, *, stop_frontier=True):
         nonlocal cancelling, cancel_started_ns, cancel_future, last_active_until_ns
@@ -591,7 +628,8 @@ def run(args):
             goal.pose_topic = "/r2b4/nav2/follow_target"
             # Host skill/heartbeat owns the finite session. Target loss cancels
             # this action before any native retry can acquire motion authority.
-            sending = edge_call("following_request", following.send_goal_async, goal)
+            sending = edge_call("following_request", following.send_goal_async, goal,
+                feedback_callback=lambda message, action_id=next_generation: following_feedback(message, action_id))
             state["following_dispatches"] = state.get("following_dispatches", 0) + 1
         else:
             goal = NavigateToPose.Goal()
@@ -864,6 +902,9 @@ def run(args):
                             recovery.begin(selected_goal, now, "navigation_failed")
                             settle_until_ns = now+150_000_000
                     else:
+                        if current[0]["mode"] == "FOLLOW_PERSON":
+                            diagnostics.record_error(now, "FOLLOWING_FAILED", envelope.result.error_code,
+                                getattr(envelope.result, "error_msg", ""), state["child_goal_id"])
                         finish_navigation(False, envelope.result.error_code, now)
             if cancelling and now-cancel_started_ns > 2_000_000_000:
                 raise RuntimeError("NAV2_CANCELLATION_TIMEOUT")

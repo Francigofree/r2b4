@@ -146,6 +146,11 @@ heading, scan, TF és az eredeti target-lejárat továbbra is szükséges.
 A külön `/r2b4/nav2/follow_cmd_vel` topicot kizárólag az aktív FP action fogadja.
 Minden javaslat ugyanazon L6 acceptance → L7…L12 → Pico útra kerül.
 
+Az aktuális action külön `follow_standoff_cmd_vel` portján érkező friss nulla
+parancs normál stand-off lassítás: typed `controlled_stop` jelöléssel az L9 meglévő rámpáját
+használja. A jelölés nem hosszabbít target- vagy command-élettartamot.
+Más nulla parancs, STOP, célvesztés és hibás guidance azonnal visszavon.
+
 A túl közeli, elveszett vagy nem használható target és a detektor hibája
 visszavonja a korábbi actiont. Újrakezdés előtt annak lezárása és új identity
 kell; másik látható személy nem válthatja fel a kötött célt. Automatikus

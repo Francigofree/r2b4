@@ -107,8 +107,12 @@ class Nav2VelocityGuidance:
     selected_goal: Waypoint | None = None
     map_revision: int = 0
     child_goal_id: int = 0
+    controlled_stop: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.controlled_stop) is not bool or (self.controlled_stop
+                and (self.status is not Nav2NavigationStatus.ACTIVE or self.v_mps != 0. or self.omega_rad_s != 0.)):
+            raise ValueError("controlled stop requires active zero guidance")
         if not isinstance(self.source_context, TickContext) or not isinstance(self.status, Nav2NavigationStatus):
             raise TypeError("Nav2 guidance requires typed source and status")
         for name in ("mission_id", "goal_id"):

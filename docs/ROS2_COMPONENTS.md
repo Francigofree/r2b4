@@ -88,6 +88,15 @@ Ezek reprodukciós telepítési/build parancsok. A Following build az installed
 Jazzy 1.3.13-mal azonos `f4108e5b1c2bce804a1aa0c7be6673a8eb4a1501` upstream
 revisiont használja; overlayje `runtime/deps/nav2-following`. A szükséges graceful
 control law és docking könyvtárak fordulnak, külön docking node nem indul.
+A [szűk adapterpatch](../deploy/nav2-following-completed-pose.patch) a jelenlegi
+upstream Following mintájára elkészült, korhatárral ellenőrzött robot-TF-et
+használ az iterációban. Kikapcsolt collision detection mellett a docking
+könyvtár pusztán vizualizációs pálya/TF munkája kimarad: diagnosztikai TF-várakozás
+nem akadályozhatja a követést. A patch hash-e az overlayben és a simulator
+source-bindingban megmarad.
+A patch a normál stand-off nulla javaslatot külön stamped portra adja. A
+hibás/cancel nulla a korábbi porton marad; a bridge közös időrendi watermarkkal
+és actionhöz kötött hard-revokációval fogadja mindkettőt.
 A solver- és frontier-build
 pinnelt upstream source-ot használ; a wheel adapter a repo saját C++ forrása.
 A solver szálkorlátja nem jelenti az összes ROS-szál megszüntetését. OMP/BLAS

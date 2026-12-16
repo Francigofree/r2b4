@@ -12,6 +12,8 @@ git -C "${build_dir}/source" fetch --quiet --depth 1 \
   https://github.com/ros-navigation/navigation2.git "${upstream_sha}"
 git -C "${build_dir}/source" checkout --quiet --detach FETCH_HEAD
 test "$(git -C "${build_dir}/source" rev-parse HEAD)" = "${upstream_sha}"
+git -C "${build_dir}/source" apply --check "${repo_dir}/deploy/nav2-following-completed-pose.patch"
+git -C "${build_dir}/source" apply "${repo_dir}/deploy/nav2-following-completed-pose.patch"
 
 source "${base_prefix}/setup.bash"
 export LD_LIBRARY_PATH="${overlay_prefix}/lib:${base_prefix}/lib:${LD_LIBRARY_PATH:-}"
@@ -30,4 +32,5 @@ for package in nav2_graceful_controller nav2_docking/opennav_docking_core \
   source "${overlay_prefix}/share/${name}/local_setup.bash"
 done
 printf '%s\n' "${upstream_sha}" > "${overlay_prefix}/upstream_revision"
+sha256sum "${repo_dir}/deploy/nav2-following-completed-pose.patch" > "${overlay_prefix}/adaptation.sha256"
 printf 'Installed Nav2 Following Server %s at %s\n' "${upstream_sha}" "${overlay_prefix}"

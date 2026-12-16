@@ -942,8 +942,13 @@ class NavigationPlan:
     nav2_goal: Waypoint | None = None
     nav2_map_revision: int = 0
     nav2_child_goal_id: int = 0
+    controlled_stop: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.controlled_stop) is not bool or (self.controlled_stop and (
+                self.status is not NavigationStatus.ACTIVE or self.velocity_source is not VelocitySource.NAV2
+                or self.velocity_target != VelocityTarget(0., 0.))):
+            raise ContractValidationError("controlled stop requires active native zero guidance")
         if self.nav2_goal is not None and not isinstance(self.nav2_goal, Waypoint):
             raise ContractValidationError("Nav2 selected goal must be typed")
         require_nonnegative(self.nav2_map_revision, "nav2_map_revision")
@@ -1013,8 +1018,13 @@ class MotionObjective:
     transition_allowed: bool = False
     geometry_proof: LocalMotionProof | None = None
     velocity_source: VelocitySource = VelocitySource.V3
+    controlled_stop: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.controlled_stop) is not bool or (self.controlled_stop and (
+                self.kind is not MotionObjectiveKind.VELOCITY or self.velocity_source is not VelocitySource.NAV2
+                or self.velocity_target != VelocityTarget(0., 0.))):
+            raise ContractValidationError("controlled stop requires a native zero velocity objective")
         if not isinstance(self.velocity_source, VelocitySource):
             raise ContractValidationError("velocity source must be typed")
         if self.velocity_source is VelocitySource.NAV2 and (self.kind is not MotionObjectiveKind.VELOCITY or self.validity is None):

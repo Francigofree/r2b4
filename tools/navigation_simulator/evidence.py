@@ -45,6 +45,7 @@ def source_snapshot(root):
                   "r2b4_orchestration/motion_simulation.py", "tools/tuners/r2b4_navigation_autotuner.py",
                   "tools/tuners/r2b4_motion_tuner.py", "conf/nav2_planner.yaml", "conf/slam_toolbox.yaml",
                   "conf/nav2_navigate.xml", "deploy/build_nav2_following.sh",
+                  "deploy/nav2-following-completed-pose.patch",
                   "conf/frontier_exploration.yaml", "conf/nav2_fastdds.xml"))
     paths.update(("robot_skills/room_cruise.py", "r2b4_orchestration/robot_sdk.py",
                   "r2b4_orchestration/robot_runtime.py", "r2b4_orchestration/robot_protocol.py",
@@ -66,6 +67,7 @@ def source_snapshot(root):
                      "runtime/deps/nav2-following/lib/libpose_filter.so",
                      "runtime/deps/nav2-following/lib/libsmooth_control_law.so",
                      "runtime/deps/nav2-following/upstream_revision",
+                     "runtime/deps/nav2-following/adaptation.sha256",
                      "runtime/deps/nav2-planner/lib/libmppi_critics.so",
                      "runtime/deps/slam-toolbox/lib/libasync_slam_toolbox.so",
                      "runtime/deps/slam-toolbox/lib/liblocalization_slam_toolbox.so",
