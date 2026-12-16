@@ -237,6 +237,8 @@ def test_followperson_admission_uses_own_active_mission_even_during_stop_hold(
     monkeypatch.setattr(ConfigResolver, "for_project", lambda root: SimpleNamespace(resolve=lambda: resolved))
     controller, status = roomcruise_ack_status
     stops = []
+    preparations = []
+    monkeypatch.setattr(controller, "prepare_navigation", lambda: preparations.append(True))
     monkeypatch.setattr(controller, "ensure_runtime", lambda *args: 123)
     monkeypatch.setattr(controller, "stop", lambda **kwargs: stops.append(kwargs))
     monkeypatch.setattr(controller, "current_capture_mode", lambda: "nincs")
@@ -269,6 +271,7 @@ def test_followperson_admission_uses_own_active_mission_even_during_stop_hold(
             controller.followperson(capture=False, capture_mode="nincs")
         assert stops == [{}, {"wait_idle": False}]
     assert status["enabled"] is False and status["left_output"] == status["right_output"] == 0
+    assert preparations == [True]
 
 
 def test_stop_cleanup_preserves_concurrent_stop_and_passive_clients(tmp_path, monkeypatch):

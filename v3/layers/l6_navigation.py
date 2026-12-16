@@ -1154,9 +1154,8 @@ class TrajectoryNavigator:
             if plan.reason == "PERSON_NAV2_GOAL":
                 target = next(item for item in world.obstacle_tracks
                     if item.track_id == self._follow_person_track_id)
-                goal = plan.route[0]
-                if local.map_to_odom is not None:
-                    goal = Waypoint(*local.map_to_odom.apply(goal.x_m, goal.y_m, goal.yaw_rad))
+                goal = plan.nav2_goal
+                assert goal is not None
                 plan, self._nav2_state = accept_nav2_guidance(mission, local, world,
                     navigation_input, self._nav2_state,
                     max_scan_age_ns=self._config.max_world_freshness_ns,
@@ -2068,13 +2067,16 @@ class TrajectoryNavigator:
 
         if with_nav2:
             travel_m = distance_m - self._config.follow_person_stand_off_m
+            if estimate.map_to_odom is None:
+                return self._inactive(mission, NavigationStatus.IDLE, "NAV2_LOCALIZATION_HOLD")
+            goal = Waypoint(*estimate.map_to_odom.apply(
+                estimate.x_m + travel_m * math.cos(desired_yaw),
+                estimate.y_m + travel_m * math.sin(desired_yaw), None))
             # A request candidate carries no positive motion authority. Only
             # evaluate_with_nav2 can admit a native controller proposal.
-            return NavigationPlan(mission.context, mission.mission_id,
-                (Waypoint(estimate.x_m + travel_m * math.cos(desired_yaw),
-                          estimate.y_m + travel_m * math.sin(desired_yaw)),),
+            return NavigationPlan(mission.context, mission.mission_id, (),
                 None, mission.constraints, 0.0, 0.0, NavigationStatus.IDLE,
-                "PERSON_NAV2_GOAL")
+                "PERSON_NAV2_GOAL", nav2_goal=goal)
 
         costmap = world.local_costmap
         if costmap is None:

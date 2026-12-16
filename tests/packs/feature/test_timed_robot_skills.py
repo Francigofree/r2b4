@@ -60,8 +60,8 @@ def test_finite_skill_uses_canonical_duration_and_preserves_resident_capture(mon
     assert params["session_watchdog_s"] > 300
     assert params.get("capture_mode") == ("full" if resident else None)
     assert params.get("capture_hz") == (50 if resident else None)
-    assert [action for action, _ in robot.calls] == (
-        (["motion.prepare"] if not resident or skill is room_cruise else []) + ["behavior." + skill.__name__.split(".")[-1]])
+    assert [action for action, _ in robot.calls] == ["motion.prepare", "behavior." + skill.__name__.split(".")[-1]]
+    assert robot.calls[0][1]["navigation"] is True
 
 
 @pytest.mark.parametrize("terminal", ["FAILED", "CANCELLED", "INTERRUPTED"])
