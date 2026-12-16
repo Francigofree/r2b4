@@ -51,17 +51,31 @@ class Nav2NavigationRequest:
     # always supplies the canonical mission's actual tolerances explicitly.
     goal_tolerance_m: float = .08
     yaw_tolerance_rad: float = .1
+    # FOLLOW_PERSON liveness, independent of the native planner's path age.
+    # Heartbeats and predicted target positions never renew this measurement.
+    target_id: str | None = None
+    target_measurement_ns: int | None = None
+    target_valid_until_ns: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.context, TickContext):
             raise TypeError("navigation request requires TickContext")
         for name in ("mission_id", "goal_id"):
             _identity(getattr(self, name), name)
-        if self.mode not in (CommandMode.NAVIGATE, CommandMode.EXPLORE):
-            raise ValueError("Nav2 requests require NAVIGATE or EXPLORE")
-        if ((self.mode is CommandMode.NAVIGATE and not isinstance(self.goal, Waypoint))
+        if self.mode not in (CommandMode.NAVIGATE, CommandMode.EXPLORE, CommandMode.FOLLOW_PERSON):
+            raise ValueError("unsupported Nav2 request mode")
+        if ((self.mode in (CommandMode.NAVIGATE, CommandMode.FOLLOW_PERSON) and not isinstance(self.goal, Waypoint))
                 or (self.mode is CommandMode.EXPLORE and self.goal is not None)):
-            raise ValueError("only NAVIGATE carries a fixed map goal")
+            raise ValueError("navigation/follow requests require a map goal")
+        target = (self.target_id, self.target_measurement_ns, self.target_valid_until_ns)
+        if self.mode is CommandMode.FOLLOW_PERSON:
+            _identity(self.target_id, "target_id")
+            for name in ("target_measurement_ns", "target_valid_until_ns"):
+                _nonnegative(getattr(self, name), name)
+            if not self.target_measurement_ns <= self.context.monotonic_ns < self.target_valid_until_ns:
+                raise ValueError("follow request requires a live original target measurement")
+        elif any(value is not None for value in target):
+            raise ValueError("only follow requests carry person liveness")
         for name in ("max_v_mps", "max_omega_rad_s"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:

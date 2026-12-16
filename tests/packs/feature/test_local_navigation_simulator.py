@@ -198,6 +198,19 @@ def test_follow_scenarios_require_explicit_person_and_valid_occlusion_intervals(
         validate(scene)
 
 
+def test_stopping_person_keeps_the_same_camera_and_collision_body():
+    scene = builtin("follow_person")
+    scene["person"]["stop_s"] = 3.
+    world = World(validate(scene), (-.1, .26, -.18, .18))
+    assert world.person_position(2.) != world.person_position(3.)
+    assert world.person_position(3.) == world.person_position(8.)
+    x, y = world.person_position(8.)
+    assert world.clearance(x, y, 0., 8.) < 0
+    scene["person"]["stop_s"] = -1.
+    with pytest.raises(ValueError, match="person.stop_s"):
+        validate(scene)
+
+
 def test_wall_union_clearance_matches_independent_single_wall_queries():
     import math
     import random

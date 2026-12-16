@@ -28,7 +28,8 @@ def validate(value):
     if result["behavior"] == "followperson":
         person = value.get("person")
         fields = {"x_m", "y_m", "vx_mps", "vy_mps", "radius_m"}
-        if not isinstance(person, dict) or set(person) != fields | {"occlusion_s"}:
+        if (not isinstance(person, dict) or not fields | {"occlusion_s"} <= set(person)
+                or set(person) - fields - {"occlusion_s", "stop_s"}):
             raise ValueError("followperson requires person x_m,y_m,vx_mps,vy_mps,radius_m,occlusion_s")
         result["person"] = {key: _number(person[key], "person."+key,
             .05 if key == "radius_m" else -20., .5 if key == "radius_m" else 20.) for key in sorted(fields)}
@@ -41,6 +42,8 @@ def validate(value):
                 raise ValueError("person occlusions must be ordered, disjoint positive intervals")
             spans.append([start, end])
         result["person"]["occlusion_s"] = spans
+        if "stop_s" in person:
+            result["person"]["stop_s"] = _number(person["stop_s"], "person.stop_s", 0., plant["duration_s"])
     elif "person" in value:
         raise ValueError("person requires followperson behavior")
     result["lidar_scan_duration_s"] = _number(value.get("lidar_scan_duration_s", 0.),
@@ -142,6 +145,8 @@ class World:
         if person is None:
             return None
         elapsed = max(0., elapsed)
+        if "stop_s" in person:
+            elapsed = min(elapsed, person["stop_s"])
         return person["x_m"]+person["vx_mps"]*elapsed, person["y_m"]+person["vy_mps"]*elapsed
 
     def circles(self, elapsed):

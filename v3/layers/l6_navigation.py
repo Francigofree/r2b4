@@ -1008,6 +1008,7 @@ class TrajectoryNavigator:
         estimate: RobotEstimate,
         world: WorldSnapshot,
         planner_input: PlannerInput | None = None,
+        *, _follow_with_nav2: bool = False,
     ) -> NavigationPlan:
         # Evidence belongs to this evaluation. Capability/localization holds
         # below can return before _evaluate and must not re-emit an old target.
@@ -1035,7 +1036,8 @@ class TrajectoryNavigator:
         else:
             self._localization_recovery_started_ns = None
             self._localization_recovery_mission_id = None
-        plan = self._evaluate(mission, estimate, world, planner_input)
+        plan = self._evaluate(mission, estimate, world, planner_input,
+            follow_with_nav2=_follow_with_nav2)
         if (plan.status is NavigationStatus.ACTIVE and self._escape_candidate is None
                 and plan.local_goal is not None):
             viable = tuple(c for c in plan.trajectory_candidates if not c.collision and c.progress_viable)
@@ -1143,6 +1145,29 @@ class TrajectoryNavigator:
                 max_scan_age_ns=self._config.max_world_freshness_ns,
                 max_odom_age_ns=self._config.max_world_freshness_ns,
                 minimum_motion_horizon_ns=minimum_motion_horizon_ns)
+            return plan
+        if mission.mode is CommandMode.FOLLOW_PERSON:
+            local = estimate.in_local_frame()
+            # Reuse the existing lock, capability, close-person, stand-off and
+            # loss/search policy. Only forward path planning is replaced.
+            plan = self.evaluate(mission, local, world, _follow_with_nav2=True)
+            if plan.reason == "PERSON_NAV2_GOAL":
+                target = next(item for item in world.obstacle_tracks
+                    if item.track_id == self._follow_person_track_id)
+                goal = plan.route[0]
+                if local.map_to_odom is not None:
+                    goal = Waypoint(*local.map_to_odom.apply(goal.x_m, goal.y_m, goal.yaw_rad))
+                plan, self._nav2_state = accept_nav2_guidance(mission, local, world,
+                    navigation_input, self._nav2_state,
+                    max_scan_age_ns=self._config.max_world_freshness_ns,
+                    max_odom_age_ns=self._config.max_world_freshness_ns,
+                    minimum_motion_horizon_ns=minimum_motion_horizon_ns,
+                    follow_goal=goal, follow_target=target)
+                return plan
+            # Local HOLD/search/pivot revokes the old action in this tick.
+            # A resumed forward episode gets a fresh goal identity and cannot
+            # accept a late command from before the local handoff.
+            self._nav2_state = Nav2GuidanceState()
             return plan
         self._nav2_state = Nav2GuidanceState()
         return self.evaluate(mission, estimate, world)
@@ -1390,6 +1415,7 @@ class TrajectoryNavigator:
         estimate: RobotEstimate,
         world: WorldSnapshot,
         planner_input: PlannerInput | None = None,
+        *, follow_with_nav2: bool = False,
     ) -> NavigationPlan:
         if planner_input is not None and planner_input.context != mission.context:
             raise ValueError("planner input context mismatch")
@@ -1450,7 +1476,8 @@ class TrajectoryNavigator:
         if mission.mode is CommandMode.FACE_PERSON:
             return self._face_person_plan(mission, estimate, world)
         if mission.mode is CommandMode.FOLLOW_PERSON:
-            return self._follow_person_plan(mission, estimate, world)
+            return self._follow_person_plan(mission, estimate, world,
+                with_nav2=follow_with_nav2)
         if mission.mode is CommandMode.EXPLORE:
             return self._exploration_plan(mission, estimate, world)
 
@@ -1745,8 +1772,9 @@ class TrajectoryNavigator:
         mission: MissionIntent,
         estimate: RobotEstimate,
         world: WorldSnapshot,
+        *, with_nav2: bool = False,
     ) -> NavigationPlan:
-        plan = self._follow_person_plan_impl(mission, estimate, world)
+        plan = self._follow_person_plan_impl(mission, estimate, world, with_nav2=with_nav2)
         self._follow_person_evidence = self._build_follow_person_evidence(mission, estimate, world)
         return plan
 
@@ -1817,6 +1845,7 @@ class TrajectoryNavigator:
         mission: MissionIntent,
         estimate: RobotEstimate,
         world: WorldSnapshot,
+        *, with_nav2: bool = False,
     ) -> NavigationPlan:
         if self._mission_id != mission.mission_id:
             self._reset()
@@ -2036,6 +2065,16 @@ class TrajectoryNavigator:
                 status=NavigationStatus.ACTIVE,
                 reason="PERSON_DISTANCE_HOLD",
             )
+
+        if with_nav2:
+            travel_m = distance_m - self._config.follow_person_stand_off_m
+            # A request candidate carries no positive motion authority. Only
+            # evaluate_with_nav2 can admit a native controller proposal.
+            return NavigationPlan(mission.context, mission.mission_id,
+                (Waypoint(estimate.x_m + travel_m * math.cos(desired_yaw),
+                          estimate.y_m + travel_m * math.sin(desired_yaw)),),
+                None, mission.constraints, 0.0, 0.0, NavigationStatus.IDLE,
+                "PERSON_NAV2_GOAL")
 
         costmap = world.local_costmap
         if costmap is None:

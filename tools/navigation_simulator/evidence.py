@@ -44,7 +44,8 @@ def source_snapshot(root):
                   "conf/robot_localization.yaml",
                   "r2b4_orchestration/motion_simulation.py", "tools/tuners/r2b4_navigation_autotuner.py",
                   "tools/tuners/r2b4_motion_tuner.py", "conf/nav2_planner.yaml", "conf/slam_toolbox.yaml",
-                  "conf/nav2_navigate.xml", "conf/frontier_exploration.yaml", "conf/nav2_fastdds.xml"))
+                  "conf/nav2_navigate.xml", "conf/nav2_follow_person.xml",
+                  "conf/frontier_exploration.yaml", "conf/nav2_fastdds.xml"))
     paths.update(("robot_skills/room_cruise.py", "r2b4_orchestration/robot_sdk.py",
                   "r2b4_orchestration/robot_runtime.py", "r2b4_orchestration/robot_protocol.py",
                   "r2b4_orchestration/skill_runtime.py", "r2b4_orchestration/skill_worker.py",
@@ -59,6 +60,7 @@ def source_snapshot(root):
                      "runtime/deps/nav2-planner/lib/libmppi_controller.so",
                      "runtime/deps/nav2-planner/lib/libnav2_rotation_shim_controller.so",
                      "runtime/deps/nav2-planner/lib/libnav2_regulated_pure_pursuit_controller.so",
+                     "runtime/deps/nav2-planner/lib/libnav2_goal_updater_node_bt_node.so",
                      "runtime/deps/nav2-planner/lib/libmppi_critics.so",
                      "runtime/deps/slam-toolbox/lib/libasync_slam_toolbox.so",
                      "runtime/deps/slam-toolbox/lib/liblocalization_slam_toolbox.so",

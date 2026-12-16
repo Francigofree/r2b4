@@ -86,7 +86,8 @@ def _paths(root):
             "frontier": root / "runtime" / "deps" / "frontier-exploration",
             "frontier_params": root / "conf" / "frontier_exploration.yaml",
             "params": root / "conf" / "nav2_planner.yaml", "geometry": work / "geometry.yaml",
-            "bt": root / "conf" / "nav2_navigate.xml"}
+            "bt": root / "conf" / "nav2_navigate.xml",
+            "follow_bt": root / "conf" / "nav2_follow_person.xml"}
 
 
 def _resolved_config(root):
@@ -191,6 +192,7 @@ def _commands(paths, *, full, radius, robot_geometry=None, controller_limits=Non
         if controller_limits is None:
             raise ValueError("Nav2 requires resolved controller velocity limits")
         command += ["--behavior-tree", str(paths["bt"]),
+                    "--follow-behavior-tree", str(paths["follow_bt"]),
                     "--frontier-executable", str(paths["frontier"] / "lib/explore_lite/explore"),
                     "--frontier-params", str(paths["frontier_params"]),
                     "--robot-geometry", json.dumps(robot_geometry, allow_nan=False, separators=(",", ":")),
@@ -314,7 +316,9 @@ def _start_locked(root, *, ros_domain_id=74):
                     paths["prefix"] / "lib" / "libnav2_smac_planner.so",
                     paths["prefix"] / "lib" / "nav2_lifecycle_manager" / "lifecycle_manager"]
     if full:
-        dependencies += [paths["bt"], paths["prefix"] / "lib" / "nav2_controller" / "controller_server",
+        dependencies += [paths["bt"], paths["follow_bt"],
+                         paths["prefix"] / "lib" / "libnav2_goal_updater_node_bt_node.so",
+                         paths["prefix"] / "lib" / "nav2_controller" / "controller_server",
                          paths["prefix"] / "lib" / "nav2_behaviors" / "behavior_server",
                          paths["prefix"] / "lib" / "nav2_bt_navigator" / "bt_navigator",
                          paths["prefix"] / "lib" / "libmppi_controller.so",

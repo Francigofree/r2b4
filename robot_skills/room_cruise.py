@@ -48,12 +48,13 @@ async def _run_timed_behavior(robot, name, duration_s, max_v_mps,
         parameters.update(capture_mode=session["recording"]["mode"], capture_hz=session["recording"]["hz"])
     elif session.get("running") is not False:
         raise RuntimeError("MOTION_SESSION_UNAVAILABLE")
-    if session.get("running") is False or name == "room_cruise":
+    needs_navigation = name in {"room_cruise", "follow_person"}
+    if session.get("running") is False or needs_navigation:
         # Cold device readiness is preparation, not part of the requested
         # execution interval or the behavior's bounded admission deadline.
         await robot.call("motion.prepare", **{
             key: value for key, value in parameters.items() if key in {"capture_mode", "capture_hz"}
-        }, **({"navigation": True} if name == "room_cruise" else {}))
+        }, **({"navigation": True} if needs_navigation else {}))
     parameters.update(max_duration_s=duration_s, completion_on_duration=True,
                       session_watchdog_s=duration_s + 30)
     state = await robot.call("behavior." + name, **parameters)

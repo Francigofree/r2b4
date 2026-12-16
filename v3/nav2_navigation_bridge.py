@@ -24,6 +24,13 @@ _REQUEST_IDENTITY = ("mission_id", "goal_id", "odom_generation", "mode", "goal",
                      "goal_tolerance_m", "yaw_tolerance_rad", "max_v_mps", "max_omega_rad_s")
 
 
+def same_navigation_session(left, right):
+    following = left["mode"] == right["mode"] == "FOLLOW_PERSON"
+    return (all(left[key] == right[key] for key in _REQUEST_IDENTITY
+                if not following or key != "goal")
+            and (not following or left["target_id"] == right["target_id"]))
+
+
 @dataclass
 class NavigationSensorHold:
     """Bounded cancellation of an action whose physical sensors went stale.
@@ -74,7 +81,7 @@ def velocity_request(history, current, produced_ns):
         return None
     return next((item for item in reversed(history)
         if item[0]["source_ns"] <= produced_ns
-        and all(item[0][key] == current[0][key] for key in _REQUEST_IDENTITY)), None)
+        and same_navigation_session(item[0], current[0])), None)
 
 
 def validate_request(packet, now_ns):
@@ -102,7 +109,7 @@ def validate_request(packet, now_ns):
     if packet.get("mode") == "EXPLORE":
         if goal is not None:
             raise ValueError("EXPLORE goal belongs to map selector")
-    elif packet.get("mode") == "NAVIGATE":
+    elif packet.get("mode") in ("NAVIGATE", "FOLLOW_PERSON"):
         if (not isinstance(goal, list) or len(goal) != 3 or any(
                 (value is None and index != 2) or (value is not None and
                     (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)))
@@ -110,6 +117,17 @@ def validate_request(packet, now_ns):
             raise ValueError("invalid navigation goal")
     else:
         raise ValueError("invalid navigation mode")
+    if packet["mode"] == "FOLLOW_PERSON":
+        if not isinstance(packet.get("target_id"), str) or not 0 < len(packet["target_id"]) <= 256:
+            raise ValueError("invalid follow target identity")
+        for key in ("target_measurement_ns", "target_valid_until_ns"):
+            if type(packet.get(key)) is not int or packet[key] < 0:
+                raise ValueError("invalid follow target time")
+        if not packet["target_measurement_ns"] <= packet["source_ns"] <= now_ns < packet["target_valid_until_ns"]:
+            raise ValueError("follow target measurement expired")
+    elif any(packet.get(key) is not None for key in (
+            "target_id", "target_measurement_ns", "target_valid_until_ns")):
+        raise ValueError("unexpected follow target")
 
 
 def velocity_lifetime(packet, *, now_ns, produced_ns, accepted_ns, scan_ns, odom_ns, tf_ns):
@@ -122,12 +140,14 @@ def velocity_lifetime(packet, *, now_ns, produced_ns, accepted_ns, scan_ns, odom
     deadline = min(produced_ns+COMMAND_TTL_NS, packet["source_ns"]+HEARTBEAT_MAX_AGE_NS,
                    scan_ns+SENSOR_MAX_AGE_NS,
                    odom_ns+SENSOR_MAX_AGE_NS, tf_ns+SENSOR_MAX_AGE_NS)
+    if packet["mode"] == "FOLLOW_PERSON":
+        deadline = min(deadline, packet["target_valid_until_ns"])
     return deadline if now_ns < deadline else None
 
 
 def controller_goal_parameters(packet):
     cruising = packet["mode"] == "EXPLORE"
-    yaw_required = not cruising and packet["goal"][2] is not None
+    yaw_required = packet["mode"] == "NAVIGATE" and packet["goal"][2] is not None
     # Leave acceptance headroom for the canonical scan-time pose check.
     return (.18 if cruising else packet["goal_tolerance_m"]*.5,
         packet["yaw_tolerance_rad"]*.5 if yaw_required else math.pi)
@@ -267,6 +287,7 @@ def run(args):
     spin_timing = dict(count=0, max_wall_ns=0, max_cpu_ns=0)
     edge_timing = {}
     latest_source_ns = -1
+    goal_updates = node.create_publisher(PoseStamped, "/r2b4/nav2/follow_goal", 1)
 
     def edge_call(name, function, *values, **options):
         # Fixed call sites in this ROS edge only. Separate CPU work, middleware
@@ -427,9 +448,16 @@ def run(args):
         evidence = [next((stamp for stamp in reversed(history) if stamp <= produced), 0)
                     for history in (scan_history, odom_history, tf_history)]
         binding = velocity_request(request_history, current, produced)
+        # A fresh native command is qualified by the locked person's original
+        # measurement lifetime at production, plus its current liveness. This
+        # does not label the controller's existing path as newly planned.
         deadline = None if binding is None else velocity_lifetime(binding[0], now_ns=now,
             produced_ns=produced, accepted_ns=accepted_ns,
             scan_ns=evidence[0], odom_ns=evidence[1], tf_ns=evidence[2])
+        if deadline is not None and current[0]["mode"] == "FOLLOW_PERSON":
+            deadline = min(deadline, current[0]["target_valid_until_ns"])
+            if now >= deadline:
+                deadline = None
         v, omega = message.twist.linear.x, message.twist.angular.z
         if (deadline is None or message.header.frame_id not in ("", "base_link")
                 or not math.isfinite(v) or not math.isfinite(omega)
@@ -514,10 +542,11 @@ def run(args):
         reply("PENDING" if current[0]["mode"] == "EXPLORE" else terminal_status)
         recovery.reset()
 
-    def goal_pose(values):
+    def goal_pose(values, source_ns=None):
         pose = PoseStamped()
         pose.header.frame_id = GLOBAL_FRAME_ID
-        pose.header.stamp = node.get_clock().now().to_msg()
+        pose.header.stamp = (node.get_clock().now().to_msg() if source_ns is None
+            else Time(nanoseconds=source_ns+ros_offset_ns).to_msg())
         pose.pose.position.x, pose.pose.position.y = map(float, values[:2])
         yaw = values[2]
         if yaw is None and robot_pose is not None:
@@ -526,10 +555,24 @@ def run(args):
         pose.pose.orientation.z, pose.pose.orientation.w = math.sin(yaw/2), math.cos(yaw/2)
         return pose
 
+    def update_follow_goal():
+        nonlocal selected_goal
+        if (current is None or current[0]["mode"] != "FOLLOW_PERSON"
+                or cancelling or handle is None or terminal_status is not None):
+            return
+        packet = current[0]
+        if time.monotonic_ns() >= packet["target_valid_until_ns"]:
+            return
+        selected_goal = packet["goal"]
+        goal_updates.publish(goal_pose(selected_goal, packet["source_ns"]))
+        state["follow_goal_updates"] = state.get("follow_goal_updates", 0) + 1
+
     def dispatch_navigation(values, kind="NAVIGATE"):
         nonlocal sending, action_kind, action_generation
         dispatch_ns = time.monotonic_ns()
         if (current is None or dispatch_ns-current[0]["source_ns"] > HEARTBEAT_MAX_AGE_NS
+                or (current[0]["mode"] == "FOLLOW_PERSON"
+                    and dispatch_ns >= current[0]["target_valid_until_ns"])
                 or any(not 0 < stamp <= dispatch_ns or dispatch_ns-stamp > SENSOR_MAX_AGE_NS
                        for stamp in (scan_ns, odom_ns, tf_ns))):
             return False
@@ -537,7 +580,9 @@ def run(args):
         action_kind = kind
         action_generation = next_generation
         goal = NavigateToPose.Goal()
-        goal.pose, goal.behavior_tree = goal_pose(values), args.behavior_tree
+        following = current[0]["mode"] == "FOLLOW_PERSON"
+        goal.pose = goal_pose(values, current[0]["source_ns"] if following else None)
+        goal.behavior_tree = args.follow_behavior_tree if following else args.behavior_tree
         diagnostics.recovery_feedback = None
         sending = edge_call("navigate_request", navigator.send_goal_async, goal, feedback_callback=(
             lambda message, child_id=state["child_goal_id"], mission_id=current[0]["mission_id"], action_id=next_generation:
@@ -648,8 +693,7 @@ def run(args):
                 if packet["source_ns"] <= latest_source_ns:
                     continue
                 latest_source_ns = packet["source_ns"]
-                same = current is not None and all(packet[key] == current[0][key]
-                    for key in _REQUEST_IDENTITY)
+                same = current is not None and same_navigation_session(packet, current[0])
                 if same and packet["source_ns"] <= current[0]["source_ns"]:
                     continue
                 if not same:
@@ -664,6 +708,7 @@ def run(args):
                     sensor_hold = NavigationSensorHold()
                 current = packet, address
                 request_history.append(current)
+                update_follow_goal()
                 if packet["mode"] == "EXPLORE":
                     session = tuple(packet[key] for key in ("mission_id", "goal_id", "odom_generation"))
                     cruise.begin(session)
@@ -672,7 +717,9 @@ def run(args):
                     # fresh sensors/map/TF and applied mission tolerances.
                     if cruise.phase == "FRONTIER":
                         edge_call("frontier_start", frontier.start, session)
-            if current is not None and now-current[0]["source_ns"] > HEARTBEAT_MAX_AGE_NS:
+            if current is not None and (now-current[0]["source_ns"] > HEARTBEAT_MAX_AGE_NS
+                    or (current[0]["mode"] == "FOLLOW_PERSON"
+                        and now >= current[0]["target_valid_until_ns"])):
                 reply("STALE")
                 begin_cancel(now)
                 cruise.stop()
@@ -683,7 +730,7 @@ def run(args):
                 request_history.clear()
             sensors_fresh = all(0 < stamp <= now and now-stamp <= SENSOR_MAX_AGE_NS
                 for stamp in (scan_ns, odom_ns, tf_ns))
-            if (current is not None and current[0]["mode"] == "NAVIGATE"
+            if (current is not None and current[0]["mode"] in ("NAVIGATE", "FOLLOW_PERSON")
                     and terminal_status is None and not sensor_hold.active
                     and not cancelling and (sending is not None or handle is not None)
                     and not (result_future is not None and result_future.done())
@@ -974,6 +1021,10 @@ def run(args):
                     frontier_running=frontier.session is not None,
                     frontier_pid=None if frontier.process is None else frontier.process.pid,
                     frontier_goals=frontier.accepted, frontier_rejected=frontier.rejected)
+                state["navigation_mode"] = None if current is None else current[0]["mode"]
+                state["follow_target"] = (None if current is None or current[0]["mode"] != "FOLLOW_PERSON"
+                    else {key: current[0][key] for key in (
+                        "target_id", "target_measurement_ns", "target_valid_until_ns")})
                 state["frontier_startup"] = frontier.startup_timing
                 state["bridge_execution"] = dict(navigation_executor=dict(spin_timing),
                     edge_calls=edge_timing, status_writer=status_writer.snapshot())
@@ -1027,6 +1078,7 @@ def main():
     parser.add_argument("--robot-geometry", required=True, type=json.loads)
     parser.add_argument("--controller-limits", required=True, type=json.loads)
     parser.add_argument("--behavior-tree", required=True)
+    parser.add_argument("--follow-behavior-tree", required=True)
     parser.add_argument("--frontier-executable", required=True)
     parser.add_argument("--frontier-params", required=True)
     parser.add_argument("--max-map-cells", type=int, default=250000)

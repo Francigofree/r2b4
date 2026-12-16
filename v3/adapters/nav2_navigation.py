@@ -7,7 +7,7 @@ import math
 import os
 import socket
 
-from v3.contracts import GLOBAL_FRAME_ID, LOCAL_FRAME_ID, TickContext, Waypoint
+from v3.contracts import CommandMode, GLOBAL_FRAME_ID, LOCAL_FRAME_ID, TickContext, Waypoint
 from v3.contracts.navigation import (
     Nav2NavigationInput, Nav2NavigationRequest, Nav2NavigationStatus, Nav2VelocityGuidance,
 )
@@ -58,7 +58,9 @@ def request_packet(request):
         goal=None if request.goal is None else [request.goal.x_m, request.goal.y_m, request.goal.yaw_rad],
         max_v_mps=request.max_v_mps, max_omega_rad_s=request.max_omega_rad_s,
         goal_tolerance_m=request.goal_tolerance_m, yaw_tolerance_rad=request.yaw_tolerance_rad,
-        odom_generation=request.odom_generation, transform_revision=request.transform_revision)
+        odom_generation=request.odom_generation, transform_revision=request.transform_revision,
+        target_id=request.target_id, target_measurement_ns=request.target_measurement_ns,
+        target_valid_until_ns=request.target_valid_until_ns)
 
 
 def decode_guidance(packet):
@@ -93,13 +95,17 @@ class Nav2NavigationClient:
 
     def submit(self, request: Nav2NavigationRequest | None):
         previous, self._request = self._request, request
+        # A moving goal updates the same native action. Its original target
+        # lifetime remains in every request; it is not an action identity.
+        dynamic = (previous is not None and request is not None
+            and previous.mode is request.mode is CommandMode.FOLLOW_PERSON)
         changed = (previous is None or request is None or
-            (previous.mission_id, previous.goal_id, previous.odom_generation, previous.goal,
+            (previous.mission_id, previous.goal_id, previous.odom_generation, None if dynamic else previous.goal,
              previous.mode, previous.max_v_mps, previous.max_omega_rad_s,
-             previous.goal_tolerance_m, previous.yaw_tolerance_rad)
-            != (request.mission_id, request.goal_id, request.odom_generation, request.goal,
+             previous.goal_tolerance_m, previous.yaw_tolerance_rad, previous.target_id)
+            != (request.mission_id, request.goal_id, request.odom_generation, None if dynamic else request.goal,
                 request.mode, request.max_v_mps, request.max_omega_rad_s,
-                request.goal_tolerance_m, request.yaw_tolerance_rad))
+                request.goal_tolerance_m, request.yaw_tolerance_rad, request.target_id))
         if changed:
             self._guidance = None
             self._deferred = None

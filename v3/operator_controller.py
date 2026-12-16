@@ -1307,7 +1307,7 @@ class OperatorController:
             else:
                 self._unlink(self.movement_capture_file)
 
-        if navigate_command_id is not None or mission_mode == "EXPLORE":
+        if navigate_command_id is not None or mission_mode in ("EXPLORE", "FOLLOW_PERSON"):
             self.prepare_navigation()
         status = self._read_status_optional()
         baseline = self._tick(status) if status else -1

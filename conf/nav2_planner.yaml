@@ -177,6 +177,7 @@ behavior_server:
       plugin: nav2_behaviors::BackUp
 bt_navigator:
   ros__parameters:
+    goal_updater_topic: /r2b4/nav2/follow_goal
     use_sim_time: false
     global_frame: R2B4_BOOT_ROBOT_MAP
     robot_base_frame: base_link
