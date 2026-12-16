@@ -11,12 +11,17 @@ korhatárral ellenőrzött robot-TF-et használja. A collision detection nélkü
 futó docking-controller diagnosztikai trajektóriaépítése nem feltétele a
 vezérlésnek. Az algoritmus a natív SmoothControlLaw marad.
 
-L6 full-Nav2 módban csak a kötött személyt minősíti és az eredeti idejű lokális
-targetet adja át. Nincs V3 rollout, lokális pivot/search vagy planner-handoff.
+A Following bridge full-Nav2 módban közvetlen PERSON sessionből és ROS
+scanből állítja elő az eredeti idejű lokális targetet. Az L4-ből kiemelt
+fúzió és tracktároló a V3-független `r2b4_perception` csomagban van;
+a pose history csak completed odometriából, rövid bracketen interpolál.
+L6 követési szándékot küld és a visszakapott kötött személy/worker,
+mérésidő és lejárat alapján fogadja el a javaslatot. Nincs V3 rollout, lokális pivot/search vagy planner-handoff.
 A natív parancs, annak ideje, az alkalmazott detekció ideje és a stand-off
 jelölés egyetlen bounded proposal-packetben érkezik; a külön feedback/topic
-sorrendjéből nem származhat motion authority. A detekció eredeti ideje konkrét
-request-snapshothoz kötődik. A stand-off nulla a meglévő L9 lassítást használja;
+sorrendjéből nem származhat motion authority. A detekció eredeti ideje konkrét, változatlan publikált targethez és a
+parancskori mission-heartbeathez kötődik. A fúzióban használt scan eredeti
+lejárata is korlátozza az engedélyt. A stand-off nulla a meglévő L9 lassítást használja;
 actionhöz kötött hard-zero revokáció zárja ki a késői pozitív újraengedélyezést.
 STOP, hibás/stale guidance és célvesztés nem lágyul. Új action a natív
 detekciós és filtersnapshotot is visszaállítja; a régi subscription callbackje
@@ -47,6 +52,11 @@ elvesztése mellett is PASS/MATCH: a mentett RC-skill végigfutott, 4,080 m útt
 Ez a service-ek külön processz- és action-adatútját bizonyítja; a szimulátor
 nem futtatja a production supervisor teljes újraindítási ciklusát.
 
+Az atomikus target-provenance bevezetése után a korábbi L4-perceptionnel
+`fp_following_provenance_20261216_f/run` PASS/MATCH (1,392 m), a takarásos
+`fp_following_provenance_occluded_20261216_f/run` PASS/MATCH (37 célvesztési
+tick, két natív dispatch). Ezek az önálló perception bekötése előtti referenciák.
+
 ## Élő hiba reprodukciója
 
 Eredeti forrás: `runtime/captures/v3_20261216_124932_29106_capture.mcap`.
@@ -74,7 +84,8 @@ A felhasználó kérésére a további élő futások 5 Hz capture-t használnak
 
 ## Fennmaradó kapuk
 
-Önálló személyfúzió és perifériák, L4/legacy L6 kivezetés, V3-tól független
+Az önálló személyfúzió új adatútjának élő bizonyítása; önálló perifériák,
+L4/legacy L6 kivezetés, V3-tól független
 Motion Core és alrendszerek; követési és navigációs minőség; új, felhasználó
 által elfogadott 60 s RC és 60 s FP. Egyik élő elfogadási kapu sem teljesült
 ebben az iterációban.

@@ -1145,78 +1145,14 @@ class TrajectoryNavigator:
                 minimum_motion_horizon_ns=minimum_motion_horizon_ns)
             return plan
         if mission.mode is CommandMode.FOLLOW_PERSON:
-            local = estimate.in_local_frame()
-            plan = self._following_target(mission, local, world)
-            if plan.reason == "PERSON_NAV2_GOAL":
-                target = next(item for item in world.obstacle_tracks
-                    if item.track_id == self._follow_person_track_id)
-                goal = plan.nav2_goal
-                assert goal is not None
-                plan, self._nav2_state = accept_nav2_guidance(mission, local, world,
-                    navigation_input, self._nav2_state,
-                    max_scan_age_ns=self._config.max_world_freshness_ns,
-                    max_odom_age_ns=self._config.max_world_freshness_ns,
-                    minimum_motion_horizon_ns=minimum_motion_horizon_ns,
-                    follow_goal=goal, follow_target=target)
-                return plan
-            # Revocation creates a fresh episode. Native stand-off/steering
-            # remain in Following Server and never trigger a local handoff.
-            self._nav2_state = Nav2GuidanceState()
+            plan, self._nav2_state = accept_nav2_guidance(mission,
+                estimate.in_local_frame(), world, navigation_input, self._nav2_state,
+                max_scan_age_ns=self._config.max_world_freshness_ns,
+                max_odom_age_ns=self._config.max_world_freshness_ns,
+                minimum_motion_horizon_ns=minimum_motion_horizon_ns)
             return plan
         self._nav2_state = Nav2GuidanceState()
         return self.evaluate(mission, estimate, world)
-
-    def _following_target(self, mission, estimate, world):
-        """Lock and qualify a person; Following Server owns all tracking motion."""
-        if self._mission_id != mission.mission_id:
-            self._reset()
-            self._mission_id = mission.mission_id
-        reason = None
-        target = None
-        now = mission.context.monotonic_ns
-        if mission.context != estimate.context or mission.context != world.context:
-            reason = "NAV2_CONTEXT_MISMATCH"
-        elif mission.lifecycle is not MissionLifecycle.ACTIVE:
-            reason = mission.stop_reason or "NAV2_INACTIVE"
-        elif (self._person_capability_failed_mission_id == mission.mission_id
-                or world.person_detection_state is DeviceHealthState.FAILED):
-            self._person_capability_failed_mission_id = mission.mission_id
-            reason = "PERSON_CAPABILITY_FAILED"
-        elif world.person_detection_state is not DeviceHealthState.OK:
-            reason = "PERSON_CAPABILITY_UNAVAILABLE"
-        else:
-            retention = self._config.follow_person_retention_min_confidence
-            if retention is None:
-                retention = self._config.follow_person_min_confidence
-            eligible = tuple(t for t in world.obstacle_tracks
-                if t.track_id.startswith("person-")
-                and (mission.target_track_id is None or t.track_id == mission.target_track_id)
-                and t.usable_at(now) and t.measurement_monotonic_ns is not None
-                and now < t.prediction_valid_until_ns
-                and t.confidence >= (retention if t.track_id == self._follow_person_track_id
-                    else self._config.follow_person_min_confidence))
-            if self._follow_person_track_id is None and eligible:
-                self._follow_person_track_id = min(eligible, key=lambda t: (-t.confidence,
-                    math.hypot(t.x_m-estimate.x_m, t.y_m-estimate.y_m), t.track_id)).track_id
-            target = next((t for t in eligible if t.track_id == self._follow_person_track_id), None)
-            if target is None:
-                reason = "PERSON_TARGET_NOT_AVAILABLE" if self._follow_person_track_id is None else "PERSON_TARGET_LOST"
-            elif math.hypot(target.x_m-estimate.x_m, target.y_m-estimate.y_m) <= self._config.follow_person_min_safe_distance_m:
-                reason = "PERSON_TOO_CLOSE"
-        self._follow_person_state = (_FollowPersonState.ACQUIRE if self._follow_person_track_id is None
-            else _FollowPersonState.OCCLUDED_HOLD if reason else _FollowPersonState.FOLLOW)
-        self._follow_person_lost_since_ns = (None if reason is None else
-            self._follow_person_lost_since_ns or now)
-        self._follow_person_evidence = self._build_follow_person_evidence(mission, estimate, world)
-        if reason:
-            return self._inactive(mission, NavigationStatus.IDLE, reason)
-        # L4's latest view is extrapolated to now. Publish the original local
-        # measurement pose/stamp, so heartbeats cannot move or rejuvenate it.
-        dt = (now-target.measurement_monotonic_ns)/1e9
-        goal = Waypoint(target.x_m-target.vx_mps*dt, target.y_m-target.vy_mps*dt)
-        return NavigationPlan(mission.context, mission.mission_id, (), None,
-            mission.constraints, 0., 0., NavigationStatus.IDLE,
-            "PERSON_NAV2_GOAL", nav2_goal=goal)
 
     def _reject_unexecutable_explore_family(
         self, mission: MissionIntent, estimate: RobotEstimate,

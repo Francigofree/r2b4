@@ -205,7 +205,7 @@ között; a részletes evidence és a célzott következő vizsgálat a jelenté
 A Follow Person az upstream Jazzy `FollowObject`/Following Server útjára
 került; a régi GoalUpdater-tree megszűnt. L6 a személyazonosságot és a natív
 guidance eredeti élettartamát fogadja el, nem futtat második követőcontrollert.
-A normál stand-off nulla külön natív porton érkezik, és az L9 rámpáját használja;
+A normál stand-off nulla atomikus natív proposalban érkezik, és az L9 rámpáját használja;
 STOP, célvesztés és lejárat továbbra is azonnali revokáció. A Following és RC
 külön service/lifecycle/bridge hibadomént kapott. Részletek és mért határok:
 [Following integráció](analysis/20261216_following_server.md).
@@ -213,8 +213,10 @@ külön service/lifecycle/bridge hibadomént kapott. Részletek és mért határ
 A motormentes követési és takarásos ROS-szimuláció natív replayje MATCH.
 Az első élő próbában minden motoroutput nulla volt. A képi detekció és L4
 közötti geometriahiány, valamint a belépési bizalomküszöb akadályozta a követést;
-ez még nem fizikai FP-elfogadás. A személyfúzió önálló ownerbe vitele, az L4
-kivezetése és a minimális Motion Core továbbra is hátralévő munka.
+ez még nem fizikai FP-elfogadás. A személyfúzió a Following bridge saját
+PERSON/ROS scan adatútjára került; a tiszta tracker V3 nélkül importálható és
+futtatható. Az új production bekötés élő bizonyítása, az L4 teljes kivezetése
+és a minimális Motion Core továbbra is hátralévő munka.
 Élő futásnál 5 Hz capture használatos; az 50 Hz-es szimulációs replay nem
 bizonyítja az élő rögzítés terhelésfüggetlenségét.
 

@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 import math
 
 from r2b4_orchestration.value_contracts import require_finite, require_nonnegative, require_token
-from .contracts import TrackEstimateStatus
+from .contracts import TrackEstimateStatus, MAX_FOLLOW_TARGET_AGE_NS
 from .person_fusion import PersonFusionConfig, PersonImageDetection, localize_people
 from .temporal_tracking import TemporalTrackStore, PersonMeasurement
 
@@ -131,6 +131,27 @@ def image_observation_from_vision(state):
         raw["measurement_monotonic_ns"], raw["completed_monotonic_ns"], tuple(parsed))
 
 
+def validate_tracker_config(config):
+    for key in ("person_track_prediction_max_age_ns", "person_track_reacquire_max_age_ns",
+            "scan_history_max_age_ns", "person_lidar_max_skew_ns", "person_track_max_age_ns",
+            "maximum_result_age_ns", "maximum_scan_age_ns"):
+        require_nonnegative(config[key], key)
+        if config[key] <= 0 or config[key] > 30_000_000_000:
+            raise ValueError("person tracker age out of bounds: "+key)
+    if config["person_track_prediction_max_age_ns"] > MAX_FOLLOW_TARGET_AGE_NS:
+        raise ValueError("person prediction exceeds following evidence lifetime")
+    if config["person_track_reacquire_max_age_ns"] <= config["person_track_max_age_ns"]:
+        raise ValueError("person dormant age must exceed active age")
+    for key in ("person_track_max_speed_mps", "person_track_radius_m", "person_track_max_association_distance_m"):
+        require_finite(config[key], key)
+        if config[key] <= 0:
+            raise ValueError("person tracker positive bound required: "+key)
+    for key in ("person_track_alpha", "person_track_beta"):
+        require_finite(config[key], key)
+        if not 0 < config[key] <= 1:
+            raise ValueError("person tracker gain out of bounds: "+key)
+
+
 class PersonTracker:
     """The existing fusion/store with a separate bounded scan history.
 
@@ -142,6 +163,7 @@ class PersonTracker:
         require_token(generation, "person tracker generation")
         require_nonnegative(odom_generation, "person tracker odom generation")
         self.generation, self.odom_generation = generation, odom_generation
+        validate_tracker_config(config)
         self.config = dict(config)
         self.fusion = PersonFusionConfig(**{k: config[k] for k in (
             "person_lidar_angular_margin_rad", "person_lidar_cluster_depth_m", "person_lidar_min_points")})
@@ -153,6 +175,7 @@ class PersonTracker:
         self.vision_generation = None
         self.last_image = None
         self.stats = Counter()
+        self.measurement_expiries = {}
 
     def add_scan(self, scan: TrackingScan):
         if scan.pose.odom_generation != self.odom_generation:
@@ -199,6 +222,12 @@ class PersonTracker:
         spatial = localize_people(image.detections, scan.points, scan.pose, pose, self.fusion) if scan else ()
         self.stats["spatial_measurements"] += len(spatial)
         if spatial:
+            self.measurement_expiries = {stamp: until for stamp, until in self.measurement_expiries.items()
+                if now_ns-stamp <= self.config["person_track_reacquire_max_age_ns"]}
+            self.measurement_expiries[image.measurement_ns] = min(
+                image.measurement_ns+self.config["person_track_prediction_max_age_ns"],
+                scan.pose.monotonic_ns+self.config["maximum_scan_age_ns"])
+            self.stats["last_fused_scan_ns"] = scan.pose.monotonic_ns
             self.store.associate_people(tuple(PersonMeasurement(s.confidence, s.x_m, s.y_m, s.image_region)
                 for s in spatial), captured_ns=image.measurement_ns, observed_ns=now_ns,
                 radius_m=self.config["person_track_radius_m"],
@@ -213,7 +242,7 @@ class PersonTracker:
         return tuple(replace(state.track,
             track_id=f"{state.track.track_id}:{self.generation}",
             measurement_monotonic_ns=state.captured_ns,
-            prediction_valid_until_ns=state.captured_ns+self.config["person_track_prediction_max_age_ns"],
+            prediction_valid_until_ns=self.measurement_expiries[state.captured_ns],
             estimate_status=TrackEstimateStatus.OBSERVED if
-                now_ns < state.captured_ns+self.config["person_track_prediction_max_age_ns"]
+                now_ns < self.measurement_expiries[state.captured_ns]
                 else TrackEstimateStatus.DEGRADED) for state in self.store.checkpoint().states)

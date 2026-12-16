@@ -165,7 +165,29 @@ def _write_geometry(paths, control):
     return radius
 
 
-def _commands(paths, *, full, radius, robot_geometry=None, controller_limits=None, service="navigation"):
+def _person_config(resolved):
+    """One resolved configuration for the independent Following consumer."""
+    control = resolved.runtime.composition.live_control.control
+    world, nav = control.world_model, control.navigation
+    keys = ("person_lidar_angular_margin_rad", "person_lidar_cluster_depth_m", "person_lidar_min_points",
+        "person_track_alpha", "person_track_beta", "person_track_prediction_max_age_ns",
+        "person_track_max_speed_mps", "person_track_reacquire_max_age_ns", "scan_history_max_age_ns",
+        "person_lidar_max_skew_ns", "person_track_radius_m", "person_track_max_association_distance_m",
+        "person_track_max_age_ns")
+    from v3.adapters.nav2_navigation import SENSOR_MAX_AGE_NS
+    source = resolved.runtime.sensor_inputs.inputs.person_detection_source
+    if source is None:
+        raise ValueError("Following requires a configured person detector")
+    return {**{key: getattr(world, key) for key in keys},
+        "maximum_result_age_ns": source.maximum_result_age_ns,
+        "maximum_scan_age_ns": SENSOR_MAX_AGE_NS,
+        "acquisition_min_confidence": nav.follow_person_min_confidence,
+        "retention_min_confidence": (nav.follow_person_retention_min_confidence
+            if nav.follow_person_retention_min_confidence is not None else nav.follow_person_min_confidence),
+        "minimum_safe_distance_m": nav.follow_person_min_safe_distance_m}
+
+
+def _commands(paths, *, full, radius, robot_geometry=None, controller_limits=None, service="navigation", person_config=None):
     following_only = service == "following"
     if service not in {"navigation", "following"} or following_only and not full:
         raise ValueError("unsupported navigation service mode")
@@ -217,6 +239,10 @@ def _commands(paths, *, full, radius, robot_geometry=None, controller_limits=Non
                     "--frontier-params", str(paths["frontier_params"]),
                     "--robot-geometry", json.dumps(robot_geometry, allow_nan=False, separators=(",", ":")),
                     "--controller-limits", json.dumps(controller_limits, allow_nan=False)]
+    if following_only:
+        if person_config is None:
+            raise ValueError("Following requires resolved person configuration")
+        command += ["--person-config", json.dumps(person_config, allow_nan=False, separators=(",", ":"))]
     return commands + [("bridge", command)]
 
 
@@ -485,7 +511,8 @@ def _supervise(root, ros_domain_id, *, service="navigation"):
         limits = control.operational_constraints
         controller_limits = (limits.max_v_mps, -min(.20, limits.max_v_mps), limits.max_omega_rad_s)
         commands = _commands(paths, full=full, radius=radius, robot_geometry=robot_geometry,
-                             controller_limits=controller_limits, service=service)
+                             controller_limits=controller_limits, service=service,
+                             person_config=_person_config(resolved) if service == "following" else None)
         restarts = attempts = 0
         while not stopped:
             state.update(state="STARTING" if restarts == 0 else "RESTARTING",

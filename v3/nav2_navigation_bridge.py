@@ -20,6 +20,8 @@ from v3.contracts import GLOBAL_FRAME_ID, LOCAL_FRAME_ID
 from v3.adapters.room_cruise_recovery import spin_velocity
 from v3.nav2_diagnostics import NAV2_SAMPLE_PERIOD_NS, Nav2Diagnostics, Nav2StatusWriter
 from r2b4_orchestration.following_protocol import decode_following_command
+from r2b4_perception.following_perception import FollowingPerception
+from r2b4_orchestration.vision_client import VisionClient
 
 _REQUEST_IDENTITY = ("mission_id", "goal_id", "odom_generation", "mode", "goal",
                      "goal_tolerance_m", "yaw_tolerance_rad", "max_v_mps", "max_omega_rad_s")
@@ -49,7 +51,7 @@ def same_navigation_session(left, right):
     following = left["mode"] == right["mode"] == "FOLLOW_PERSON"
     return (all(left[key] == right[key] for key in _REQUEST_IDENTITY
                 if not following or key != "goal")
-            and (not following or left["target_id"] == right["target_id"]))
+            and (not following or left.get("target_id") == right.get("target_id")))
 
 
 @dataclass
@@ -133,7 +135,9 @@ def validate_request(packet, now_ns):
         if goal is not None:
             raise ValueError("EXPLORE goal belongs to map selector")
     elif packet.get("mode") in ("NAVIGATE", "FOLLOW_PERSON"):
-        if (not isinstance(goal, list) or len(goal) != 3 or any(
+        if packet["mode"] == "FOLLOW_PERSON" and goal is None:
+            pass
+        elif (not isinstance(goal, list) or len(goal) != 3 or any(
                 (value is None and index != 2) or (value is not None and
                     (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)))
                 for index, value in enumerate(goal))):
@@ -141,13 +145,11 @@ def validate_request(packet, now_ns):
     else:
         raise ValueError("invalid navigation mode")
     if packet["mode"] == "FOLLOW_PERSON":
-        if not isinstance(packet.get("target_id"), str) or not 0 < len(packet["target_id"]) <= 256:
-            raise ValueError("invalid follow target identity")
-        for key in ("target_measurement_ns", "target_valid_until_ns"):
-            if type(packet.get(key)) is not int or packet[key] < 0:
-                raise ValueError("invalid follow target time")
-        if not packet["target_measurement_ns"] <= packet["source_ns"] <= now_ns < packet["target_valid_until_ns"]:
-            raise ValueError("follow target measurement expired")
+        if packet.get("target_id") is not None and (not isinstance(packet["target_id"], str)
+                or not 0 < len(packet["target_id"]) <= 256):
+            raise ValueError("invalid requested follow identity")
+        if packet.get("target_measurement_ns") is not None or packet.get("target_valid_until_ns") is not None:
+            raise ValueError("person measurements belong to Following owner")
     elif any(packet.get(key) is not None for key in (
             "target_id", "target_measurement_ns", "target_valid_until_ns")):
         raise ValueError("unexpected follow target")
@@ -314,6 +316,10 @@ def run(args):
     edge_timing = {}
     latest_source_ns = -1
     goal_updates = node.create_publisher(PoseStamped, "/r2b4/nav2/follow_target", 1)
+    perception = (FollowingPerception(args.person_config,
+        vision_client=VisionClient(args.vision_socket)) if service == "following" else None)
+    target_history = deque(maxlen=64)
+    last_published_target = None
 
     def edge_call(name, function, *values, **options):
         # Fixed call sites in this ROS edge only. Separate CPU work, middleware
@@ -357,6 +363,9 @@ def run(args):
             map_revision=state["map_revision"], child_goal_id=state["child_goal_id"])
         if controlled_stop:
             output["controlled_stop"] = True
+        if status == "ACTIVE" and packet["mode"] == "FOLLOW_PERSON":
+            output.update({key: packet[key] for key in (
+                "target_id", "target_measurement_ns", "target_valid_until_ns")})
         try:
             ingress.sendto(encode_packet(output), address)
             last_reply_ns = now
@@ -426,6 +435,11 @@ def run(args):
                         for value in message.ranges)):
             scan_ns = max(scan_ns, measured)
             diagnostics.observe_scan(message, measured)
+            if perception is not None:
+                x, y = geometry["lidar_xy_m"]
+                perception.add_scan(measured, tuple((x+value*math.cos(message.angle_min+i*message.angle_increment),
+                    y+value*math.sin(message.angle_min+i*message.angle_increment))
+                    for i, value in enumerate(message.ranges) if math.isfinite(value)))
             if not scan_history or measured > scan_history[-1]:
                 scan_history.append(measured)
 
@@ -443,6 +457,11 @@ def run(args):
             if measured >= odom_ns:
                 diagnostics.local_pose = (measured, (p.x, p.y,
                     math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))))
+            if perception is not None and measured >= odom_ns:
+                try:
+                    perception.add_pose(measured, *diagnostics.local_pose[1])
+                except ValueError as exc:
+                    perception.error = f"PERSON_ODOMETRY_INVALID:{exc}"[:256]
             odom_ns = max(odom_ns, measured)
             diagnostics.observe_odometry(message, measured)
             if not odom_history or measured > odom_history[-1]:
@@ -484,10 +503,17 @@ def run(args):
         # Use already-observed measurements that existed at command production.
         evidence = [next((stamp for stamp in reversed(history) if stamp <= produced), 0)
                     for history in (scan_history, odom_history, tf_history)]
-        binding = velocity_request(request_history, current, produced,
-            target_measurement_ns=target_measurement_ns if following_command else None)
-        if following_command and target_measurement_ns is None:
-            binding = None
+        binding = velocity_request(request_history, current, produced)
+        if following_command:
+            target = next((target for published, target in reversed(target_history)
+                if published <= produced and target.measurement_ns == target_measurement_ns), None)
+            if binding is None or target is None:
+                binding = None
+            else:
+                packet, address = binding
+                binding = ({**packet, "target_id": target.track_id,
+                    "target_measurement_ns": target.measurement_ns,
+                    "target_valid_until_ns": target.valid_until_ns}, address)
         # A fresh native command is qualified by the locked person's original
         # measurement lifetime at production, plus its current liveness. This
         # does not label the controller's existing path as newly planned.
@@ -495,8 +521,9 @@ def run(args):
             produced_ns=produced, accepted_ns=accepted_ns,
             scan_ns=evidence[0], odom_ns=evidence[1], tf_ns=evidence[2])
         if deadline is not None and current[0]["mode"] == "FOLLOW_PERSON":
-            deadline = min(deadline, current[0]["target_valid_until_ns"])
-            if now >= deadline:
+            target = perception.target
+            deadline = min(deadline, target.valid_until_ns) if target is not None else None
+            if deadline is None or now >= deadline:
                 deadline = None
         v, omega = message.twist.linear.x, message.twist.angular.z
         if (deadline is None or message.header.frame_id not in ("", "base_link")
@@ -556,7 +583,8 @@ def run(args):
     # five retains up to 100ms of old odometry after a delayed ROS turn, causing
     # avoidable command revocation even when newer measurements are available.
     latest_sensor_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
-    node.create_subscription(LaserScan, "/r2b4/slam/scan", scan_callback, latest_sensor_qos)
+    scan_qos = QoSProfile(depth=8, reliability=ReliabilityPolicy.BEST_EFFORT) if service == "following" else latest_sensor_qos
+    node.create_subscription(LaserScan, "/r2b4/slam/scan", scan_callback, scan_qos)
     node.create_subscription(Odometry, "/r2b4/odom", odom_callback, latest_sensor_qos)
     if service == "following":
         node.create_subscription(String, "/r2b4/nav2/follow_proposal", following_velocity_callback, 1)
@@ -630,15 +658,24 @@ def run(args):
         return pose
 
     def update_follow_goal():
-        nonlocal selected_goal
+        nonlocal selected_goal, last_published_target
         if (current is None or current[0]["mode"] != "FOLLOW_PERSON"
                 or cancelling or handle is None or terminal_status is not None):
             return
-        packet = current[0]
-        if time.monotonic_ns() >= packet["target_valid_until_ns"]:
+        target = perception.target
+        if target is None or time.monotonic_ns() >= target.valid_until_ns:
             return
-        selected_goal = packet["goal"]
-        goal_updates.publish(goal_pose(selected_goal, packet["target_measurement_ns"], LOCAL_FRAME_ID))
+        if last_published_target is not None and target.measurement_ns == last_published_target.measurement_ns:
+            if target != last_published_target:
+                raise RuntimeError("FOLLOW_TARGET_MEASUREMENT_REWRITTEN")
+            return
+        selected_goal = [target.x_m, target.y_m, None]
+        # Record before publish; native output must reference exactly this
+        # immutable measurement, even when a newer target callback arrives.
+        published = time.monotonic_ns()
+        target_history.append((published, target))
+        last_published_target = target
+        goal_updates.publish(goal_pose(selected_goal, target.measurement_ns, LOCAL_FRAME_ID))
         state["follow_goal_updates"] = state.get("follow_goal_updates", 0) + 1
 
     def dispatch_navigation(values, kind="NAVIGATE"):
@@ -646,7 +683,7 @@ def run(args):
         dispatch_ns = time.monotonic_ns()
         if (current is None or dispatch_ns-current[0]["source_ns"] > HEARTBEAT_MAX_AGE_NS
                 or (current[0]["mode"] == "FOLLOW_PERSON"
-                    and dispatch_ns >= current[0]["target_valid_until_ns"])
+                    and (perception.target is None or dispatch_ns >= perception.target.valid_until_ns))
                 or any(not 0 < stamp <= dispatch_ns or dispatch_ns-stamp > SENSOR_MAX_AGE_NS
                        for stamp in (scan_ns, odom_ns, tf_ns))):
             return False
@@ -775,6 +812,10 @@ def run(args):
                         current, selected_goal, terminal_status, frontier_goal = None, None, None, None
                         sensor_hold.active = False
                         request_history.clear()
+                        if perception is not None:
+                            perception.close()
+                            target_history.clear()
+                            last_published_target = None
                     continue
                 if packet["source_ns"] <= latest_source_ns:
                     continue
@@ -784,6 +825,10 @@ def run(args):
                     continue
                 if not same:
                     request_history.clear()
+                    if perception is not None:
+                        perception.start(packet["odom_generation"], packet.get("target_id"))
+                        target_history.clear()
+                        last_published_target = None
                     begin_cancel(now)
                     cruise.stop()
                     recovery.reset()
@@ -803,9 +848,7 @@ def run(args):
                     # fresh sensors/map/TF and applied mission tolerances.
                     if cruise.phase == "FRONTIER":
                         edge_call("frontier_start", frontier.start, session)
-            if current is not None and (now-current[0]["source_ns"] > HEARTBEAT_MAX_AGE_NS
-                    or (current[0]["mode"] == "FOLLOW_PERSON"
-                        and now >= current[0]["target_valid_until_ns"])):
+            if current is not None and now-current[0]["source_ns"] > HEARTBEAT_MAX_AGE_NS:
                 reply("STALE")
                 begin_cancel(now)
                 cruise.stop()
@@ -814,6 +857,22 @@ def run(args):
                 current, selected_goal, terminal_status, frontier_goal = None, None, None, None
                 sensor_hold.active = False
                 request_history.clear()
+                if perception is not None:
+                    perception.close()
+                    target_history.clear()
+                    last_published_target = None
+            if current is not None and current[0]["mode"] == "FOLLOW_PERSON":
+                target = perception.poll(now)
+                if perception.error:
+                    terminal_status = "FAILED"
+                    reply("FAILED")
+                    begin_cancel(now)
+                elif target is None:
+                    if sending is not None or handle is not None:
+                        reply("STALE")
+                        begin_cancel(now)
+                else:
+                    update_follow_goal()
             sensors_fresh = all(0 < stamp <= now and now-stamp <= SENSOR_MAX_AGE_NS
                 for stamp in (scan_ns, odom_ns, tf_ns))
             if (current is not None and current[0]["mode"] in ("NAVIGATE", "FOLLOW_PERSON")
@@ -866,6 +925,7 @@ def run(args):
                     accepted_ns = now
                     last_active_until_ns = 0
                     result_future = edge_call("result_request", handle.get_result_async)
+                    last_published_target = None
                     update_follow_goal()
                     if cancelling:
                         cancel_future = edge_call("cancel_request", handle.cancel_goal_async)
@@ -969,7 +1029,7 @@ def run(args):
                         for name, value in zip(parameter_names, desired)]
                     parameter_values, parameter_started_ns = desired, now
                     parameter_future = edge_call("parameter_request", parameter_client.call_async, parameters)
-            fresh = (sensors_fresh and (is_following or map_valid
+            fresh = (sensors_fresh and (is_following and perception.target is not None or not is_following and map_valid
                 and 0 <= now-map_received_ns <= 6_000_000_000
                 and 0 <= now-map_stamp_ns <= 6_000_000_000))
             if current is not None and sensor_hold.active:
@@ -1062,6 +1122,9 @@ def run(args):
                                 if frontier_goal is not None and selected_goal is None:
                                     frontier.finish(frontier_goal, "ABORTED", 900)
                                     selected_goal, frontier_goal = None, None
+                    elif is_following:
+                        target = perception.target
+                        selected_goal = None if target is None else [target.x_m, target.y_m, None]
                     else:
                         selected_goal = packet["goal"]
                     if selected_goal is not None:
@@ -1119,8 +1182,12 @@ def run(args):
                     frontier_goals=frontier.accepted, frontier_rejected=frontier.rejected)
                 state["navigation_mode"] = None if current is None else current[0]["mode"]
                 state["follow_target"] = (None if current is None or current[0]["mode"] != "FOLLOW_PERSON"
-                    else {key: current[0][key] for key in (
-                        "target_id", "target_measurement_ns", "target_valid_until_ns")})
+                    else None if perception.target is None else dict(
+                        target_id=perception.target.track_id,
+                        target_measurement_ns=perception.target.measurement_ns,
+                        target_valid_until_ns=perception.target.valid_until_ns))
+                if perception is not None:
+                    state["person_tracking"] = perception.snapshot()
                 state["frontier_startup"] = frontier.startup_timing
                 state["bridge_execution"] = dict(navigation_executor=dict(spin_timing),
                     edge_calls=edge_timing, status_writer=status_writer.snapshot())
@@ -1149,6 +1216,8 @@ def run(args):
         if current is not None:
             reply("UNAVAILABLE")
         frontier.close()
+        if perception is not None:
+            perception.close()
         ingress.close()
         path.unlink(missing_ok=True)
         if state["state"] != "FAILED":
@@ -1177,6 +1246,8 @@ def main():
     parser.add_argument("--behavior-tree", required=True)
     parser.add_argument("--frontier-executable", required=True)
     parser.add_argument("--frontier-params", required=True)
+    parser.add_argument("--person-config", type=json.loads)
+    parser.add_argument("--vision-socket")
     parser.add_argument("--max-map-cells", type=int, default=250000)
     return run(parser.parse_args())
 

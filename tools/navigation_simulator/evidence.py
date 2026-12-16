@@ -33,6 +33,8 @@ def source_snapshot(root):
     root = Path(root)
     paths = set(_source_first_paths(root))
     paths.update(str(path.relative_to(root)) for path in (root / "tools/navigation_simulator").glob("*.py"))
+    paths.update(str(path.relative_to(root)) for path in (root / "r2b4_perception").glob("*.py"))
+    paths.update(("r2b4_orchestration/vision_client.py", "v3/adapters/vision_media_socket.py"))
     paths.update(str(path.relative_to(root)) for path in (root / "tools/navigation_simulator").glob("*.c"))
     for folder,pattern in (('src','*.c'),('include','*.h'),('vendor/cobs','*.[ch]')):
         paths.update(str(path.relative_to(root)) for path in (root/'firmware/pico_drive'/folder).glob(pattern))

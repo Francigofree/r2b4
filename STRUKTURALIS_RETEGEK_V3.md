@@ -387,7 +387,7 @@ heading/rate út ettől külön minőség, nem fizikai időminősítés. Törté
 ilyen metadata nélküli lezárt input replayje megőrzi a rögzített szemantikát;
 új producer explicit ismeretlen ideje nem léphet ebbe a kompatibilitási ágba.
 
-L4 a track observationt és a track estimate-et külön kezeli: az utolsó fizikai measurement ideje, a bounded prediction lejárata és az observed/predicted/degraded minőség a typed track része. Új observation nélküli tick nem új measurement és önmagában nem target-LOST. Érvényes predikciót L6 felhasználhat; lejárt/degraded becslés megőrizhet identityt és indokolhat HOLD/SEARCH állapotot, de nem adhat követési motion-authorityt. A target behavior (acquire/follow/hold/search/lost) L6 owned state, nem az observation-elérhetőség másolata.
+L4 a track observationt és a track estimate-et külön kezeli: az utolsó fizikai measurement ideje, a bounded prediction lejárata és az observed/predicted/degraded minőség a typed track része. Új observation nélküli tick nem új measurement és önmagában nem target-LOST. Érvényes predikciót L6 felhasználhat; lejárt/degraded becslés megőrizhet identityt és indokolhat HOLD/SEARCH állapotot, de nem adhat követési motion-authorityt. Natív perception/planning konfigurációban a target behavior (acquire/follow/hold/search/lost) L6 owned state, nem az observation-elérhetőség másolata. Full-Nav2 FP-ben a Following edge saját perception/target state-et tart; L4 nem a követés adatforrása.
 
 L4 minden control tickben friss `WorldSnapshot`-ot ad; a production 50 Hz-es control és L4 output-frekvencia nem a térképépítés frekvenciája. Track projection, freshness és pose-continuity minden tickben értékelendő. Temporal occupancy és structural evidence integráció csak új szenzormérésre történhet. A costmap immutable geometriája saját revisionhöz kötött cache; változatlan térképnél a tick csak ezt olvassa, az eredeti measurement időből számolt freshness frissül. Prune/maintenance ritkított vagy condition-driven: lejárat, kapacitás, lokális ablak változása vagy érvénytelenné válás indokolhatja. A frame/continuity- és minőségváltozás nem várhat ritkított ciklusra; a cache nem hosszabbíthatja meg az evidence érvényességét. A szükséges cache/invalidation állapot az L4-owned checkpoint része, azonos inputból replayelhető.
 
@@ -418,7 +418,10 @@ külön, explicit mérési művelet lehet, nem production capture-függőség.
 
 Full-Nav2 konfigurációban a külső Nav2 ownerek birtokolják a navigation
 planning/controller state-et; FOLLOW esetén a Following Server birtokolja a
-stand-off és kanyarodás szabályozását. L6 ilyenkor csak a mission/target
+stand-off és kanyarodás szabályozását. A Following edge birtokolja a közvetlen
+vision/scan fúziót és a személy kötését; az FP-kérés nem igényel L4 tracket.
+Az eredeti mérés, a fúzióhoz használt scan lejárata és a tracker/worker
+azonossága nem újítható meg heartbeat vagy újraközlés útján. L6 ilyenkor csak a mission/target
 azonosságot, eredeti mérési időt, lokális frame/generationt és a lezárt
 javaslat lejáratát fogadja el vagy vonja vissza. A lokális FOLLOW nem igényel
 globális map-pózt. Az alábbi natív L6 planning-szabályok a natív konfigurációra

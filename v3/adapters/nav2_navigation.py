@@ -81,7 +81,10 @@ def decode_guidance(packet):
         status=Nav2NavigationStatus(packet["status"]),
         selected_goal=None if packet.get("selected_goal") is None else Waypoint(*packet["selected_goal"]),
         map_revision=packet.get("map_revision", 0), child_goal_id=packet.get("child_goal_id", 0),
-        controlled_stop=packet.get("controlled_stop", False))
+        controlled_stop=packet.get("controlled_stop", False),
+        target_id=packet.get("target_id"),
+        target_measurement_ns=packet.get("target_measurement_ns"),
+        target_valid_until_ns=packet.get("target_valid_until_ns"))
 
 
 class Nav2NavigationClient:

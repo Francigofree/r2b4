@@ -82,7 +82,9 @@ def _guidance(request, *, sequence=1, generation=10, produced_ns=None, **changes
     return replace(Nav2VelocityGuidance(request.context, request.mission_id, request.goal_id,
         Nav2NavigationStatus.ACTIVE, generation, sequence, stamp, stamp + 200_000_000,
         stamp, stamp, .25, 0., request.odom_generation, request.transform_revision,
-        selected_goal=request.goal or Waypoint(1., 0.), map_revision=7, child_goal_id=3), **changes)
+        selected_goal=request.goal or Waypoint(1., 0.), map_revision=7, child_goal_id=3,
+        **(dict(target_id="person-1:tracker1", target_measurement_ns=stamp,
+            target_valid_until_ns=stamp+350_000_000) if request.mode is CommandMode.FOLLOW_PERSON else {})), **changes)
 
 
 def _layers(result):

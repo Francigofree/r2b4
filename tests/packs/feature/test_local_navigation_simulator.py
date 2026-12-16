@@ -66,6 +66,7 @@ def test_shutdown_timeout_still_terminates_other_owned_groups_and_closes_logs(mo
     stack = Stack.__new__(Stack)
     stack.children = {"other": SimpleNamespace(pid=10, wait=lambda **_: 0),
                       "hung": SimpleNamespace(pid=11, wait=wait_hung)}
+    stack.vision_server = SimpleNamespace(stop=lambda: None)
     stack.logs = [SimpleNamespace(close=lambda: closed.append("log"))]
     stack.lock = SimpleNamespace(close=lambda: closed.append("lock"))
     monkeypatch.setattr("tools.navigation_simulator.runtime.os.killpg",
@@ -150,7 +151,7 @@ def test_dynamic_world_clock_excludes_variable_ros_startup():
 
 
 def test_person_occlusion_preserves_physical_obstacle_and_camera_measurement_time():
-    from v3.contracts import DataField, DeviceSample
+    from tools.navigation_simulator.runtime import SyntheticVision
     scene = builtin("follow_person")
     scene["person"]["occlusion_s"] = [[.4, .8]]
     scene = validate(scene)
@@ -161,27 +162,28 @@ def test_person_occlusion_preserves_physical_obstacle_and_camera_measurement_tim
     plant.environment_started_ns = plant.now_ns = 1_000_000_000
     plant.tick = 0
     plant.x = plant.y = plant.yaw = 0.
-    plant.person_samples = ()
-    def sample(device, kind, **values):
-        return DeviceSample(device, kind, plant.tick+1, plant.now_ns,
-            tuple(DataField(key, value) for key, value in values.items()))
-    first, = plant._additional_samples(sample)
-    assert dict((f.key, f.value) for f in first.values)["person_detected"]
+    plant.vision_owner = SyntheticVision()
+    assert plant._additional_samples(None) == ()  # no V3 person samples
+    first = plant.vision_owner.latest
+    assert first["detections"]
     plant.tick, plant.now_ns = 1, 1_020_000_000
-    assert plant._additional_samples(sample) == (first,)  # no restamping
+    assert plant._additional_samples(None) == ()
+    assert plant.vision_owner.latest is first  # no restamping
     plant.tick, plant.now_ns = 25, 1_500_000_000
-    hidden, = plant._additional_samples(sample)
-    assert not dict((f.key, f.value) for f in hidden.values)["person_detected"]
+    plant._additional_samples(None)
+    hidden = plant.vision_owner.latest
+    assert not hidden["detections"]
     x, y = plant.world.person_position(.5)
-    assert plant.world.clearance(x, y, 0., .5) < 0  # camera loss never removes the body
+    assert plant.world.clearance(x, y, 0., .5) < 0
     plant.tick, plant.now_ns = 50, 2_000_000_000
-    visible, = plant._additional_samples(sample)
-    assert dict((f.key, f.value) for f in visible.values)["person_detected"]
-    assert visible.captured_monotonic_ns > hidden.captured_monotonic_ns > first.captured_monotonic_ns
+    plant._additional_samples(None)
+    visible = plant.vision_owner.latest
+    assert visible["detections"]
+    assert visible["measurement_monotonic_ns"] > hidden["measurement_monotonic_ns"] > first["measurement_monotonic_ns"]
     scene["walls"] = [[.7, -.5, .8, .5]]
     plant.world = World(scene, (-.1, .26, -.18, .18))
-    blocked, = plant._additional_samples(sample)
-    assert not dict((f.key, f.value) for f in blocked.values)["person_detected"]
+    plant._additional_samples(None)
+    assert not plant.vision_owner.latest["detections"]
 
 
 def test_follow_scenarios_require_explicit_person_and_valid_occlusion_intervals():

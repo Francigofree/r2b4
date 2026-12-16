@@ -30,6 +30,15 @@ class FollowingPerception:
     """
     def __init__(self, config, *, vision_client=None):
         self.config = dict(config)
+        for key in ("retention_min_confidence", "acquisition_min_confidence"):
+            value = config[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= 1:
+                raise ValueError("invalid person confidence threshold")
+        if config["retention_min_confidence"] > config["acquisition_min_confidence"]:
+            raise ValueError("person retention confidence exceeds acquisition")
+        value = config["minimum_safe_distance_m"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+            raise ValueError("invalid minimum person distance")
         self.client = vision_client or VisionClient()
         self.tracker = self.poses = None
         self.bound_track_id = self.requested_track_id = None

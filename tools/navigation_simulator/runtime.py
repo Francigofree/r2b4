@@ -39,6 +39,28 @@ class VirtualMotorSink:
         self.write_count += 1
 
 
+class SyntheticVision:
+    """Ideal camera measurements served through the production PERSON wire."""
+    def __init__(self):
+        self.generation = f"simvision{time.monotonic_ns()}"
+        self.latest = None
+        self.consumers = set()
+
+    def acquire(self, *, person=False):
+        token = object()
+        self.consumers.add(token)
+        return token
+
+    def release(self, token):
+        self.consumers.discard(token)
+
+    def control_state(self, generation):
+        if generation != self.generation:
+            raise ValueError("synthetic vision generation changed")
+        return dict(owner_generation=self.generation, detection=self.latest,
+            detection_status=dict(running=True, last_error=None))
+
+
 class Stack:
     def __init__(self, root, output, resolved, domain, overlay, *, restore_map=None,
                  initial_pose=None, slam_mode="mapping"):
@@ -49,7 +71,7 @@ class Stack:
         self.expected_exits = set()
         self.extra_pids = []
         self.lock = None
-        from tools.nav2_planner import _paths, _write_geometry, _commands, _navigation_environment
+        from tools.nav2_planner import _paths, _write_geometry, _commands, _navigation_environment, _person_config
         from tools.slam_toolbox import _paths as slam_paths, _ros_environment
         paths = _paths(root)
         paths.update(work=output, socket=output/"nav.sock", status=output/"nav_status.json",
@@ -80,7 +102,13 @@ class Stack:
         following_paths = {**paths, "socket": output/"follow.sock", "status": output/"follow_status.json"}
         following_commands = _commands(following_paths, full=True, radius=radius, robot_geometry=geometry,
             controller_limits=(limits.max_v_mps, -min(.20, limits.max_v_mps), limits.max_omega_rad_s),
-            service="following")
+            service="following", person_config=_person_config(resolved))
+        self.vision_owner = SyntheticVision()
+        from v3.adapters.vision_media_socket import VisionMediaServer
+        self.vision_server = VisionMediaServer(self.vision_owner, output/"vision.sock")
+        for name, command in following_commands:
+            if name == "bridge":
+                command += ["--vision-socket", str(output/"vision.sock")]
         commands += [("following_"+name if name in {"bridge", "lifecycle_manager"} else name, cmd)
                      for name, cmd in following_commands]
         self.commands = {name: (cmd, nav_env) for name, cmd in commands}
@@ -123,6 +151,7 @@ class Stack:
             self.lock.close()
             self.lock = None
             raise RuntimeError("simulation ROS domain is already in use") from exc
+        self.vision_server.start()
         for name, (command, env) in self.commands.items():
             if not Path(command[0]).is_file():
                 raise RuntimeError("missing simulation dependency: " + command[0])
@@ -210,6 +239,7 @@ class Stack:
             os.killpg(child.pid, signal.SIGTERM)
 
     def close(self):
+        self.vision_server.stop()
         # Resume stopped children before terminating; stop every owned process
         # group including explore_lite descendants, even if its leader exited.
         for name, child in reversed(list(self.children.items())):
@@ -286,10 +316,11 @@ def parameter_overlay(document, patch, path=""):
 
 
 class Plant(DifferentialDriveExperiment):
-    def __init__(self, *args, world, resolved, sender, receiver, local_source=None, **kwargs):
+    def __init__(self, *args, world, resolved, sender, receiver, local_source=None, vision_owner=None, **kwargs):
         from v3.lidar_relative_odometry import RelativeLidarOdometry
         self.world, self.resolved, self.sender, self.receiver = world, resolved, sender, receiver
         self.local_source = local_source
+        self.vision_owner = vision_owner
         self.pending_local_odometry = deque(maxlen=32)
         self.local_odometry_sequence = None
         self.relative_odometry = RelativeLidarOdometry(resolved.lidar.matcher)
@@ -351,15 +382,14 @@ class Plant(DifferentialDriveExperiment):
         return 0. if self.environment_started_ns is None else max(0., (self.now_ns-self.environment_started_ns)/1e9)
 
     def _additional_samples(self, sample):
-        """Ideal image bearings only; production L4 must obtain range from LiDAR.
+        """Ideal original image bearings; range comes from production ROS scans.
 
-        Repeated reads preserve the original camera time and sequence. Explicit
-        occlusion hides the image detection while the physical person remains
-        in raycasting and collision truth.
+        The Core receives no person samples. Following owns the same PERSON
+        transport and measurement-time fusion used by the physical robot.
         """
         elapsed = self.environment_elapsed_s()
         position = self.world.person_position(elapsed)
-        if position is None:
+        if position is None or self.vision_owner is None:
             return ()
         if self.tick % 5 == 0:
             person = self.scenario["person"]
@@ -374,16 +404,17 @@ class Plant(DifferentialDriveExperiment):
             line_clear = self.world.ray(self.x, self.y, angle, elapsed) >= distance-person["radius_m"]-1e-6
             visible = (not hidden and line_clear
                 and abs(camera_bearing) < camera.person_camera_horizontal_fov_rad/2)
-            fields = dict(person_count=int(visible), person_detected=visible,
-                source_frame_sequence=self.tick//5+1, measurement_timing_valid=True,
-                measurement_stale=False, inference_duration_ns=0)
+            detections, projections = [], []
             if visible:
                 half = math.asin(min(1., person["radius_m"]/max(person["radius_m"], distance)))
-                fields.update(primary_confidence=.95, primary_xmin=.3, primary_xmax=.7,
-                    geometry_projection_state="VALID", primary_bearing_left_rad=bearing+half,
-                    primary_bearing_right_rad=bearing-half)
-            self.person_samples = (sample("PERSON_DETECTOR_FRONT", "person_detection", **fields),)
-        return self.person_samples
+                detections = [dict(confidence=.95, box=dict(xmin=.3, xmax=.7, ymin=.15, ymax=.95))]
+                projections = [dict(left_bearing_rad=bearing+half, right_bearing_rad=bearing-half,
+                    geometry_quality="factory_nominal")]
+            self.vision_owner.latest = dict(owner_generation=self.vision_owner.generation,
+                sequence=self.tick//5+1, source_frame_sequence=self.tick//5+1,
+                measurement_monotonic_ns=self.now_ns, completed_monotonic_ns=self.now_ns,
+                detections=detections, projections=projections, geometry_state="VALID")
+        return ()
 
     def _ray_ranges(self):
         cfg = self.resolved.lidar.matcher
@@ -886,6 +917,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
         plant = Plant(scenario,config,composition,sink,directory,time.monotonic_ns(),observe,lambda *args:None,
             command_directory=Path(command_directory.name),
             world=world,resolved=resolved,sender=sender,receiver=receiver,local_source=local_source,
+            vision_owner=stack.vision_owner,
             tick_period_ns=resolved.runtime.tick_period_ns,lidar_ray_count=360,
             local_perception_config=resolved.runtime.sensor_inputs.inputs.lidar_source,
             maximum_linear_speed_mps=ingress.maximum_linear_speed_mps,maximum_angular_speed_rad_s=ingress.maximum_angular_speed_rad_s)

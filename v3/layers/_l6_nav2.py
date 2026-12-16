@@ -6,7 +6,7 @@ import math
 
 from v3.contracts import (CommandMode, GLOBAL_FRAME_ID, LOCAL_FRAME_ID,
     LocalizationRequirement, MissionIntent, MissionLifecycle, MotionValidity,
-    NavigationPlan, NavigationStatus, ObstacleTrack, QualityState, RobotEstimate, TickContext,
+    NavigationPlan, NavigationStatus, QualityState, RobotEstimate, TickContext,
     VelocitySource, VelocityTarget, Waypoint, WorldSnapshot)
 from v3.contracts.navigation import (Nav2NavigationInput, Nav2NavigationRequest,
     Nav2NavigationStatus, Nav2VelocityGuidance)
@@ -24,13 +24,14 @@ class Nav2GuidanceState:
     issued_requests: tuple[Nav2NavigationRequest, ...] = ()
     bound_odom_generation: int | None = None
     velocity_not_before_ns: int | None = None
+    bound_follow_target_id: str | None = None
+    bound_follow_worker: int | None = None
 
 
 def accept_nav2_guidance(mission: MissionIntent, estimate: RobotEstimate,
         world: WorldSnapshot, event: Nav2NavigationInput | None,
         state: Nav2GuidanceState, *, max_scan_age_ns: int,
         max_odom_age_ns: int, minimum_motion_horizon_ns: int = 0,
-        follow_goal: Waypoint | None = None, follow_target: ObstacleTrack | None = None,
         ) -> tuple[NavigationPlan, Nav2GuidanceState]:
     """No ROS, transport polling, local mapping, planning or wall clock."""
     now = mission.context.monotonic_ns
@@ -46,11 +47,6 @@ def accept_nav2_guidance(mission: MissionIntent, estimate: RobotEstimate,
             or mission.mode not in (CommandMode.NAVIGATE, CommandMode.EXPLORE, CommandMode.FOLLOW_PERSON)):
         return hold(mission.stop_reason or "NAV2_INACTIVE"), replace(state, request=None)
     following = mission.mode is CommandMode.FOLLOW_PERSON
-    if following and (follow_goal is None or follow_target is None
-            or follow_target.measurement_monotonic_ns is None
-            or not follow_target.usable_at(now)
-            or now >= follow_target.prediction_valid_until_ns):
-        return hold("NAV2_PERSON_STALE"), replace(state, request=None)
     if mission.context != estimate.context or mission.context != world.context:
         return hold("NAV2_CONTEXT_MISMATCH"), replace(state, request=None)
     quality = estimate.localization_quality
@@ -63,7 +59,7 @@ def accept_nav2_guidance(mission: MissionIntent, estimate: RobotEstimate,
     if not localization_ready and (state.request is None
             or state.request.odom_generation != quality.generation):
         return hold("NAV2_LOCALIZATION_HOLD"), replace(state, request=None)
-    goal = follow_goal if following else state.bound_goal or mission.target_pose
+    goal = None if following else state.bound_goal or mission.target_pose
     if mission.mode is CommandMode.NAVIGATE and mission.target_frame_id == LOCAL_FRAME_ID:
         assert goal is not None
         if state.bound_odom_generation is not None and state.bound_odom_generation != quality.generation:
@@ -77,9 +73,7 @@ def accept_nav2_guidance(mission: MissionIntent, estimate: RobotEstimate,
         mission.constraints.max_omega_rad_s, quality.generation, estimate.transform_revision,
         goal_tolerance_m=mission.constraints.goal_tolerance_m,
         yaw_tolerance_rad=mission.constraints.yaw_tolerance_rad,
-        target_id=follow_target.track_id if following else None,
-        target_measurement_ns=follow_target.measurement_monotonic_ns if following else None,
-        target_valid_until_ns=follow_target.prediction_valid_until_ns if following else None)
+        target_id=mission.target_track_id if following else None)
     issued = tuple(item for item in state.issued_requests
         if item.context.monotonic_ns >= now - 400_000_000)
     state = replace(state, request=request, bound_goal=goal,
@@ -135,11 +129,16 @@ def accept_nav2_guidance(mission: MissionIntent, estimate: RobotEstimate,
         if item.context == guidance.source_context), None)
     if source_request is None or guidance.transform_revision != source_request.transform_revision:
         return hold("NAV2_IDENTITY_MISMATCH"), state
-    if following and (source_request.target_id != request.target_id
-            or source_request.goal_id != request.goal_id
-            or source_request.target_valid_until_ns is None
-            or now >= source_request.target_valid_until_ns):
-        return hold("NAV2_PERSON_STALE"), state
+    if following and guidance.status is Nav2NavigationStatus.ACTIVE:
+        if (guidance.target_id is None or guidance.target_measurement_ns is None
+                or guidance.target_valid_until_ns is None
+                or not guidance.target_measurement_ns <= guidance.produced_ns <= now < guidance.target_valid_until_ns
+                or (mission.target_track_id is not None and guidance.target_id != mission.target_track_id)):
+            return hold("NAV2_PERSON_STALE"), state
+        if (state.bound_follow_target_id is not None and
+                (guidance.target_id != state.bound_follow_target_id
+                 or guidance.worker_generation != state.bound_follow_worker)):
+            return hold("NAV2_PERSON_IDENTITY_CHANGED"), state
     # A revocation remains a barrier even after later PENDING heartbeats.
     # Otherwise ACTIVE(T1) -> STALE(T3) -> PENDING(T4) could admit old T2.
     state = replace(state, last_guidance=guidance, velocity_not_before_ns=(
@@ -175,19 +174,18 @@ def accept_nav2_guidance(mission: MissionIntent, estimate: RobotEstimate,
         guidance.scan_measurement_ns + max_scan_age_ns,
         guidance.odom_measurement_ns + max_odom_age_ns)
     if following:
-        # This is liveness of the locked person, not a claim that the native
-        # path was planned from the latest heartbeat. A cached command keeps
-        # the target deadline of its own production-time request as well.
-        until = min(until, source_request.target_valid_until_ns - 1,
-                    request.target_valid_until_ns - 1)
+        until = min(until, guidance.target_valid_until_ns - 1)
     # A proposal too close to its original expiry cannot span the servo's
     # next decision. Report a recoverable navigation hold before L11 has to
     # revoke it, preserving the mission without extending any authority.
     if until <= now + minimum_motion_horizon_ns:
         return hold("NAV2_STALE"), state
+    if following:
+        state = replace(state, bound_follow_target_id=guidance.target_id,
+            bound_follow_worker=guidance.worker_generation)
     validity = MotionValidity(guidance.source_context, until, LOCAL_FRAME_ID,
         f"NAV2:{mission.mode.value}:odom{quality.generation}:edge{guidance.worker_generation}"
-        + (f":{request.goal_id}:{request.target_id}" if following else ""),
+        + (f":{request.goal_id}:{guidance.target_id}" if following else ""),
         LocalizationRequirement(True, True, not following))
     progress = 0.0
     if mission.mode is CommandMode.NAVIGATE and goal is not None:

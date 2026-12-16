@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from enum import Enum
 import math
 
+from r2b4_perception.contracts import MAX_FOLLOW_TARGET_AGE_NS
 from .base import TickContext
 from .messages import CommandMode, Waypoint
 
@@ -64,16 +65,22 @@ class Nav2NavigationRequest:
             _identity(getattr(self, name), name)
         if self.mode not in (CommandMode.NAVIGATE, CommandMode.EXPLORE, CommandMode.FOLLOW_PERSON):
             raise ValueError("unsupported Nav2 request mode")
-        if ((self.mode in (CommandMode.NAVIGATE, CommandMode.FOLLOW_PERSON) and not isinstance(self.goal, Waypoint))
-                or (self.mode is CommandMode.EXPLORE and self.goal is not None)):
-            raise ValueError("navigation/follow requests require a goal")
+        if ((self.mode is CommandMode.NAVIGATE and not isinstance(self.goal, Waypoint))
+                or (self.mode is CommandMode.EXPLORE and self.goal is not None)
+                or (self.mode is CommandMode.FOLLOW_PERSON and self.goal is not None and not isinstance(self.goal, Waypoint))):
+            raise ValueError("invalid navigation goal")
         target = (self.target_id, self.target_measurement_ns, self.target_valid_until_ns)
         if self.mode is CommandMode.FOLLOW_PERSON:
-            _identity(self.target_id, "target_id")
-            for name in ("target_measurement_ns", "target_valid_until_ns"):
-                _nonnegative(getattr(self, name), name)
-            if not self.target_measurement_ns <= self.context.monotonic_ns < self.target_valid_until_ns:
-                raise ValueError("follow request requires a live original target measurement")
+            if self.target_id is not None:
+                _identity(self.target_id, "target_id")
+            # The production FP request is an intent; the Following owner
+            # selects/ranges the person. Older captured requests may include
+            # the former L4 target, solely for checkpoint decoding.
+            if self.target_measurement_ns is not None or self.target_valid_until_ns is not None:
+                for name in ("target_measurement_ns", "target_valid_until_ns"):
+                    _nonnegative(getattr(self, name), name)
+                if not self.target_measurement_ns <= self.context.monotonic_ns < self.target_valid_until_ns:
+                    raise ValueError("follow request requires a live original target measurement")
         elif any(value is not None for value in target):
             raise ValueError("only follow requests carry person liveness")
         for name in ("max_v_mps", "max_omega_rad_s"):
@@ -108,8 +115,22 @@ class Nav2VelocityGuidance:
     map_revision: int = 0
     child_goal_id: int = 0
     controlled_stop: bool = False
+    target_id: str | None = None
+    target_measurement_ns: int | None = None
+    target_valid_until_ns: int | None = None
 
     def __post_init__(self) -> None:
+        target = (self.target_id, self.target_measurement_ns, self.target_valid_until_ns)
+        if any(value is not None for value in target):
+            _identity(self.target_id, "target_id")
+            _nonnegative(self.target_measurement_ns, "target_measurement_ns")
+            _nonnegative(self.target_valid_until_ns, "target_valid_until_ns")
+            if not self.target_measurement_ns <= self.produced_ns < self.target_valid_until_ns:
+                raise ValueError("guidance requires a live original person measurement")
+            if self.target_valid_until_ns > self.target_measurement_ns + MAX_FOLLOW_TARGET_AGE_NS:
+                raise ValueError("person evidence lifetime exceeds boundary limit")
+            if self.valid_until_ns > self.target_valid_until_ns:
+                raise ValueError("guidance cannot extend original target lifetime")
         if type(self.controlled_stop) is not bool or (self.controlled_stop
                 and (self.status is not Nav2NavigationStatus.ACTIVE or self.v_mps != 0. or self.omega_rad_s != 0.)):
             raise ValueError("controlled stop requires active zero guidance")

@@ -132,9 +132,13 @@ nettó célközeledést vagy teljes szobai lefedettséget.
 
 ## Follow Person
 
-A mentett [skill](../robot_skills/follow_person.py) friss person-detektálási
-igényt tart fenn. Az aktív full-Nav2 ágban L6 egyetlen személyazonosságot köt a
-missionhöz, majd az upstream `FollowObject` actiont használja. A
+A mentett [skill](../robot_skills/follow_person.py) követési szándékot küld.
+Az aktív full-Nav2 ágban a Following bridge saját PERSON sessiont tart fenn:
+a közvetlen kameraészleléseket és minden elkészült ROS scant a
+[V3-független tracker](../r2b4_perception/person_tracker.py) fuzionálja.
+Az eredeti kép- és scanidőhöz completed odometriapózt illeszt; nincs
+extrapoláció vagy aktuális pózzal helyettesítés. A bridge egyetlen személyt
+köt a missionhöz, és az upstream `FollowObject` actiont használja. A
 [Following Server](https://github.com/ros-navigation/navigation2/tree/1.3.13/nav2_following/opennav_following)
 és a saját SmoothControlLaw szabályozója birtokolja a stand-off és kanyarodás
 mozgásdöntéseit. Az előző GoalUpdater/Smac/RPP FP-tree megszűnt.
@@ -145,7 +149,10 @@ A target a `R2B4_ODOM_LOCAL` frame-ben, az eredeti mérési idővel érkezik a
 heading, scan, TF és az eredeti target-lejárat továbbra is szükséges.
 A `/r2b4/nav2/follow_proposal` egyetlen bounded üzenetben hordozza a natív
 parancsot, annak idejét és a ténylegesen használt detekció eredeti idejét.
-A bridge csak az ehhez a detekcióhoz tartozó requestet használhatja;
+A bridge az ehhez a detekcióhoz tartozó, változatlan publikált targetet és
+a parancs előállításakor már létező mission-heartbeatet használja.
+A guidance továbbviszi a személyazonosságot és az eredeti kép/scan lejáratának
+minimumát. Az L6 a mission első elfogadott személyét és workerét megtartja;
 egy későbbi target nem hosszabbíthat korábbi parancsot. A standard
 `follow_cmd_vel` ROS-kimenet nem mozgási input.
 Minden javaslat ugyanazon L6 acceptance → L7…L12 → Pico útra kerül.
@@ -156,8 +163,10 @@ használja. A jelölés nem hosszabbít target- vagy command-élettartamot.
 Más nulla parancs, STOP, célvesztés és hibás guidance azonnal visszavon.
 
 A túl közeli, elveszett vagy nem használható target és a detektor hibája
-visszavonja a korábbi actiont. Újrakezdés előtt annak lezárása és új identity
-kell; másik látható személy nem válthatja fel a kötött célt. Automatikus
+visszavonja a korábbi actiont. Újrakezdés előtt annak lezárása és új action
+kell; a PERSON session és a személyazonosság célvesztés alatt megmarad.
+Másik látható személy nem válthatja fel a kötött célt. Vision-generációváltás
+lezárja a követést; worker-újraindulás nem kötheti át a futó missiont. Automatikus
 forgó keresés és native retry nincs. A pinnelt Following Server nem ad
 akadálykerülő úttervezést vagy collision checket; a közvetlen LiDAR/L12 védelem
 megmarad. Az akadály mögötti cél követési minősége külön validációs kérdés.

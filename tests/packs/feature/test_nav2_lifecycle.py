@@ -414,7 +414,7 @@ def test_following_has_separate_owner_endpoint_manager_and_no_navigation_servers
         assert nav[key] != following[key]
     commands = _commands(following, full=True, radius=.3,
         robot_geometry={'body_bounds_m': [-.1, .2, -.2, .2], 'lidar_xy_m': [0., 0.]},
-        controller_limits=(.45, -.2, 1.4), service='following')
+        controller_limits=(.45, -.2, 1.4), service='following', person_config={"test": "resolved"})
     assert [name for name, _ in commands] == ['following_server', 'lifecycle_manager', 'bridge']
     manager = commands[1][1]
     assert 'node_names:=[following_server]' in manager

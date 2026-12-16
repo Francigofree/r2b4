@@ -347,6 +347,7 @@ class NativeHardwareSensorOwner:
 
     # P0_CONTROL_PROCESS_ISOLATION_20260920: retain port only for tiny pose-ring publication.
     __slots__ = (
+        "_external_following",
         "_closed",
         "_inputs",
         "_lidar_port",
@@ -381,6 +382,7 @@ class NativeHardwareSensorOwner:
             affinity_config, RuntimeAffinityConfig
         ):
             raise TypeError("affinity_config must be RuntimeAffinityConfig or None")
+        self._external_following = runtime_edges is not None and runtime_edges.nav2_navigation is not None
         affinity = affinity_config or RuntimeAffinityConfig(enabled=False)
         for callback, name in (
             (open_imu_bus, "open_imu_bus"),
@@ -580,7 +582,8 @@ class NativeHardwareSensorOwner:
         active_vision = bool(
             isinstance(mission, MissionIntent)
             and mission.lifecycle is MissionLifecycle.ACTIVE
-            and mission.mode in (CommandMode.FACE_PERSON, CommandMode.FOLLOW_PERSON)
+            and (mission.mode is CommandMode.FACE_PERSON or
+                mission.mode is CommandMode.FOLLOW_PERSON and not self._external_following)
             and result.trace.fault_layer is None
             and result.final_actuation.safety_decision is not SafetyDecision.FAULT
         )

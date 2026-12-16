@@ -7,6 +7,10 @@ from r2b4_orchestration.value_contracts import (ContractValidationError, require
     require_finite, require_nonnegative, require_unit_interval)
 
 
+# Original camera evidence may never grant an unbounded following lifetime.
+MAX_FOLLOW_TARGET_AGE_NS = 350_000_000
+
+
 class TrackEstimateStatus(str, Enum):
     OBSERVED = "OBSERVED"
     PREDICTED = "PREDICTED"
