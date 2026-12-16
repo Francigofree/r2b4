@@ -78,13 +78,13 @@ def test_command_admission_waits_for_current_readiness_without_publishing(tmp_pa
 
 def person_inputs(config, tick, guidance=None, *, x=1.8, y=0., observed=True,
                   mode=CommandMode.FOLLOW_PERSON, health=DeviceHealthState.OK,
-                  measurement_age_ns=0):
+                  measurement_age_ns=0, vx_mps=0.):
     inputs = _inputs(config, tick, guidance, mode=mode)
     samples = inputs.raw_devices.samples
     if observed:
         samples += (DeviceSample("PERSON_DETECTOR_FRONT", "obstacle_track", tick,
             inputs.context.monotonic_ns-measurement_age_ns, tuple(DataField(k, v) for k, v in dict(
-                track_id="person-1", x_m=x, y_m=y, radius_m=.18, vx_mps=0., vy_mps=0.,
+                track_id="person-1", x_m=x, y_m=y, radius_m=.18, vx_mps=vx_mps, vy_mps=0.,
                 confidence=1.).items())),)
     return replace(inputs, raw_devices=replace(inputs.raw_devices, samples=samples,
         device_health=inputs.raw_devices.device_health + (
@@ -156,6 +156,21 @@ def test_native_following_owns_standoff_and_steering_without_action_handoff(x, y
         assert request.goal_id == first.goal_id
         assert _layers(active)["L6"].velocity_source is VelocitySource.NAV2
         assert request_packet(request)["frame_id"] == "R2B4_ODOM_LOCAL"
+    finally:
+        control.close()
+
+
+def test_target_prediction_is_not_published_as_a_new_measurement():
+    config = _config()
+    control = NativeControlComposition(OfflineMotorSink(), config)
+    try:
+        control.run_tick(person_inputs(config, 0, vx_mps=.3))
+        original = control._navigation.pending_navigation_request
+        control.run_tick(person_inputs(config, 5, observed=False))
+        repeated = control._navigation.pending_navigation_request
+        assert repeated.goal.x_m == pytest.approx(original.goal.x_m)
+        assert repeated.target_measurement_ns == original.target_measurement_ns
+        assert repeated.target_valid_until_ns == original.target_valid_until_ns
     finally:
         control.close()
 

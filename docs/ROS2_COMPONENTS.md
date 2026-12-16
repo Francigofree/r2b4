@@ -23,7 +23,8 @@ implementáció, nem architekturális előírás.
 | Progress/goal checkerek | SimpleProgressChecker és SimpleGoalChecker; a forgás önmagában nem hosszabbítja a haladási időablakot | [alap YAML](../conf/nav2_planner.yaml), [generált override](../tools/nav2_planner.py) |
 | `nav2_behaviors/behavior_server` | Wait, Spin, BackUp pluginek; recovery actionök a bridge felügyeletével | [YAML](../conf/nav2_planner.yaml), [recovery-választó](../v3/adapters/room_cruise_recovery.py) |
 | `nav2_bt_navigator/bt_navigator` | NavigateToPoseNavigator, ComputePathToPose + FollowPath, egyszeri natív costmap-recovery | [BT XML](../conf/nav2_navigate.xml), [YAML](../conf/nav2_planner.yaml) |
-| `nav2_lifecycle_manager/lifecycle_manager` | Nav2 configure/activate és bond; a négy server egyetlen ROS lifecycle ownere | [launcher `_commands`](../tools/nav2_planner.py), [readiness monitor](../v3/adapters/nav2_lifecycle.py) |
+| `opennav_following/opennav_following` | FollowObject: lokális személypozícióból stand-off és SmoothControlLaw követési javaslat; canonical safety mögött | [build](../deploy/build_nav2_following.sh), [YAML](../conf/nav2_planner.yaml) |
+| `nav2_lifecycle_manager/lifecycle_manager` | Nav2 configure/activate és bond; a launch-lista servereinek ROS lifecycle ownere | [launcher `_commands`](../tools/nav2_planner.py), [readiness monitor](../v3/adapters/nav2_lifecycle.py) |
 | `explore_lite`, `explore_lite_msgs` | EXPLORE mission alatti frontier céljavaslat, mission-gated action relay | [build](../deploy/build_frontier_exploration.sh), [paraméterek](../conf/frontier_exploration.yaml), [relay](../v3/adapters/ros2_frontier.py) |
 | `v3.nav2_navigation_bridge` | ROS action/cmd_vel → kompakt V3 guidance; frontier/coverage/recovery és passzív diagnosztika | [bridge](../v3/nav2_navigation_bridge.py), [coverage](../v3/adapters/room_cruise.py) |
 | rclpy, tf2, lifecycle/action/message interfészek | ROS kliens, idő/frame korreláció, szolgáltatás/action/status | [SLAM env](../deploy/slam_toolbox-environment.yml), [Nav2 env](../deploy/nav2-planner-environment.yml) |
@@ -60,6 +61,7 @@ indított production node-ok.
 | `/map`, `R2B4_BOOT_ROBOT_MAP` | Futási frame; a tartós geometria külön `map_id`/mentett gráfverzióval kapcsolódik, friss lokalizáció után |
 | `base_link` és TF | Robotbázis, odom és map kapcsolata; a név önmagában nem frissességbizonyíték |
 | `/r2b4/nav2/cmd_vel` | Controller/behavior stamped velocity; a bridge fogyasztja, közvetlen motorbekötése nincs |
+| `/r2b4/nav2/follow_target`, `/r2b4/nav2/follow_cmd_vel` | Eredeti idejű lokális person-pose és a Following Server elkülönített stamped javaslata |
 | Global/local costmap topicok | ROS-ownerek és frontier/coverage/recovery fogyasztók; teljes grid nem control input |
 
 ## Reprodukció és üzemeltetés
@@ -79,9 +81,14 @@ micromamba create --prefix runtime/deps/nav2-planner --file deploy/nav2-planner-
 bash deploy/build_slam_toolbox_solver.sh
 bash deploy/build_nav2_wheel_adapter.sh
 bash deploy/build_frontier_exploration.sh
+bash deploy/build_nav2_following.sh
 ```
 
-Ezek reprodukciós telepítési/build parancsok. A solver- és frontier-build
+Ezek reprodukciós telepítési/build parancsok. A Following build az installed
+Jazzy 1.3.13-mal azonos `f4108e5b1c2bce804a1aa0c7be6673a8eb4a1501` upstream
+revisiont használja; overlayje `runtime/deps/nav2-following`. A szükséges graceful
+control law és docking könyvtárak fordulnak, külön docking node nem indul.
+A solver- és frontier-build
 pinnelt upstream source-ot használ; a wheel adapter a repo saját C++ forrása.
 A solver szálkorlátja nem jelenti az összes ROS-szál megszüntetését. OMP/BLAS
 korlátok és nice prioritás a [ROS környezet](../tools/slam_toolbox.py) részei;

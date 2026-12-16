@@ -416,6 +416,14 @@ külön, explicit mérési művelet lehet, nem production capture-függőség.
 
 ## 8. Motion és command szabadság
 
+Full-Nav2 konfigurációban a külső Nav2 ownerek birtokolják a navigation
+planning/controller state-et; FOLLOW esetén a Following Server birtokolja a
+stand-off és kanyarodás szabályozását. L6 ilyenkor csak a mission/target
+azonosságot, eredeti mérési időt, lokális frame/generationt és a lezárt
+javaslat lejáratát fogadja el vagy vonja vissza. A lokális FOLLOW nem igényel
+globális map-pózt. Az alábbi natív L6 planning-szabályok a natív konfigurációra
+vonatkoznak; külső controller nem kap motor- vagy végső safety-authorityt.
+
 Az L7→L12→MotorWriter lánc stabil canonical motion core. Új command/mission/behavior ne kerülje meg; ha a meglévő motion contract elég, CommandGateway/L5/L6 oldalon kapcsolódjon be.
 
 Production motion live teszt a teljes CommandGateway→L5→L6→L7→L8→L9→L10→L11→L12→MotorWriter láncon fut. Szűk actuator/hardware teszt nem bizonyítja a teljes production motion utat.

@@ -130,6 +130,29 @@ haladásnak tekintő watchdogja megszűnt. Ez elmozdulás-ellenőrzés, nem bizo
 nettó célközeledést vagy teljes szobai lefedettséget.
 [Mérés és korlátok](analysis/20261209_navigation_quality.md).
 
+## Follow Person
+
+A mentett [skill](../robot_skills/follow_person.py) friss person-detektálási
+igényt tart fenn. Az aktív full-Nav2 ágban L6 egyetlen személyazonosságot köt a
+missionhöz, majd az upstream `FollowObject` actiont használja. A
+[Following Server](https://github.com/ros-navigation/navigation2/tree/1.3.13/nav2_following/opennav_following)
+és a saját SmoothControlLaw szabályozója birtokolja a stand-off és kanyarodás
+mozgásdöntéseit. Az előző GoalUpdater/Smac/RPP FP-tree megszűnt.
+
+A target a `R2B4_ODOM_LOCAL` frame-ben, az eredeti mérési idővel érkezik a
+`/r2b4/nav2/follow_target` topicra. Heartbeat és track-predikció nem hoz létre
+új mérést. Globális map-póz nem követési előfeltétel; friss lokális póz,
+heading, scan, TF és az eredeti target-lejárat továbbra is szükséges.
+A külön `/r2b4/nav2/follow_cmd_vel` topicot kizárólag az aktív FP action fogadja.
+Minden javaslat ugyanazon L6 acceptance → L7…L12 → Pico útra kerül.
+
+A túl közeli, elveszett vagy nem használható target és a detektor hibája
+visszavonja a korábbi actiont. Újrakezdés előtt annak lezárása és új identity
+kell; másik látható személy nem válthatja fel a kötött célt. Automatikus
+forgó keresés és native retry nincs. A pinnelt Following Server nem ad
+akadálykerülő úttervezést vagy collision checket; a közvetlen LiDAR/L12 védelem
+megmarad. Az akadály mögötti cél követési minősége külön validációs kérdés.
+
 ## Lifecycle és folyamat-recovery
 
 A [supervisor](../tools/nav2_planner.py) a processzeket, PID/start identityt,
