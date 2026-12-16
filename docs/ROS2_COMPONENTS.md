@@ -61,7 +61,7 @@ indított production node-ok.
 | `/map`, `R2B4_BOOT_ROBOT_MAP` | Futási frame; a tartós geometria külön `map_id`/mentett gráfverzióval kapcsolódik, friss lokalizáció után |
 | `base_link` és TF | Robotbázis, odom és map kapcsolata; a név önmagában nem frissességbizonyíték |
 | `/r2b4/nav2/cmd_vel` | Controller/behavior stamped velocity; a bridge fogyasztja, közvetlen motorbekötése nincs |
-| `/r2b4/nav2/follow_target`, `/r2b4/nav2/follow_cmd_vel` | Eredeti idejű lokális person-pose és a Following Server elkülönített stamped javaslata |
+| `/r2b4/nav2/follow_target`, `/r2b4/nav2/follow_proposal` | Eredeti idejű lokális person-pose; egy bounded natív packetben velocity, command/target-idő és stand-off jelölés |
 | Global/local costmap topicok | ROS-ownerek és frontier/coverage/recovery fogyasztók; teljes grid nem control input |
 
 ## Reprodukció és üzemeltetés

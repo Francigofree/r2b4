@@ -143,11 +143,15 @@ A target a `R2B4_ODOM_LOCAL` frame-ben, az eredeti mérési idővel érkezik a
 `/r2b4/nav2/follow_target` topicra. Heartbeat és track-predikció nem hoz létre
 új mérést. Globális map-póz nem követési előfeltétel; friss lokális póz,
 heading, scan, TF és az eredeti target-lejárat továbbra is szükséges.
-A külön `/r2b4/nav2/follow_cmd_vel` topicot kizárólag az aktív FP action fogadja.
+A `/r2b4/nav2/follow_proposal` egyetlen bounded üzenetben hordozza a natív
+parancsot, annak idejét és a ténylegesen használt detekció eredeti idejét.
+A bridge csak az ehhez a detekcióhoz tartozó requestet használhatja;
+egy későbbi target nem hosszabbíthat korábbi parancsot. A standard
+`follow_cmd_vel` ROS-kimenet nem mozgási input.
 Minden javaslat ugyanazon L6 acceptance → L7…L12 → Pico útra kerül.
 
-Az aktuális action külön `follow_standoff_cmd_vel` portján érkező friss nulla
-parancs normál stand-off lassítás: typed `controlled_stop` jelöléssel az L9 meglévő rámpáját
+Az aktuális action azonos üzenetében érkező friss, explicit stand-off nulla
+parancs normál lassítás: typed `controlled_stop` jelöléssel az L9 meglévő rámpáját
 használja. A jelölés nem hosszabbít target- vagy command-élettartamot.
 Más nulla parancs, STOP, célvesztés és hibás guidance azonnal visszavon.
 

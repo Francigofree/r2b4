@@ -19,6 +19,7 @@ from v3.adapters.nav2_navigation import (
 from v3.contracts import GLOBAL_FRAME_ID, LOCAL_FRAME_ID
 from v3.adapters.room_cruise_recovery import spin_velocity
 from v3.nav2_diagnostics import NAV2_SAMPLE_PERIOD_NS, Nav2Diagnostics, Nav2StatusWriter
+from r2b4_orchestration.following_protocol import decode_following_command
 
 _REQUEST_IDENTITY = ("mission_id", "goal_id", "odom_generation", "mode", "goal",
                      "goal_tolerance_m", "yaw_tolerance_rad", "max_v_mps", "max_omega_rad_s")
@@ -91,7 +92,7 @@ class NavigationSensorHold:
             exhausted=self.exhausted, resumes=self.resumes)
 
 
-def velocity_request(history, current, produced_ns):
+def velocity_request(history, current, produced_ns, *, target_measurement_ns=None):
     """Bind a completed command to a request that existed at production.
 
     A newer heartbeat for the same mission can arrive before the ROS command
@@ -101,6 +102,7 @@ def velocity_request(history, current, produced_ns):
         return None
     return next((item for item in reversed(history)
         if item[0]["source_ns"] <= produced_ns
+        and (target_measurement_ns is None or item[0].get("target_measurement_ns") == target_measurement_ns)
         and same_navigation_session(item[0], current[0])), None)
 
 
@@ -446,7 +448,8 @@ def run(args):
             if not odom_history or measured > odom_history[-1]:
                 odom_history.append(measured)
 
-    def velocity_callback(message, info, *, following_command=False, standoff_command=False):
+    def velocity_callback(message, info, *, following_command=False, standoff_command=False,
+                          target_measurement_ns=None):
         callback = time.monotonic_ns()
         diagnostics.observe_callback("command", stamp_ns(message), callback, info, wall_ns=time.time_ns())
         diagnostics.observe_command(message, stamp_ns(message), time.monotonic_ns())
@@ -468,14 +471,23 @@ def run(args):
             # A queued command from before the current action acceptance is
             # not its result. Silence cannot renew the last command; an
             # explicit zero still revokes it immediately.
-            if message.twist.linear.x == message.twist.angular.z == 0.:
-                reply("PENDING")
+            return
+        if following_command and zero and not standoff_command:
+            # A native hard zero revokes this action even when its target or
+            # physical sensors have expired. Negative authority needs no fresh
+            # range measurement; a later positive cannot revive this action.
+            if 0 < produced <= now and velocity_order.accept(produced, zero=True,
+                    standoff=False, action=action_generation, following=True):
+                reply("STALE")
             return
         # ROS queues can deliver a newer sensor callback before an older cmd.
         # Use already-observed measurements that existed at command production.
         evidence = [next((stamp for stamp in reversed(history) if stamp <= produced), 0)
                     for history in (scan_history, odom_history, tf_history)]
-        binding = velocity_request(request_history, current, produced)
+        binding = velocity_request(request_history, current, produced,
+            target_measurement_ns=target_measurement_ns if following_command else None)
+        if following_command and target_measurement_ns is None:
+            binding = None
         # A fresh native command is qualified by the locked person's original
         # measurement lifetime at production, plus its current liveness. This
         # does not label the controller's existing path as newly planned.
@@ -515,6 +527,25 @@ def run(args):
               controlled_stop=standoff_command)
         state["commands"] += 1
 
+    def following_velocity_callback(wire_message, info):
+        nonlocal terminal_status
+        try:
+            command = decode_following_command(wire_message.data, ros_offset_ns=ros_offset_ns)
+        except (ValueError, TypeError, OverflowError) as exc:
+            if current is not None:
+                reply("INVALID")
+                terminal_status = "INVALID"
+                begin_cancel(time.monotonic_ns())
+            state["last_rejection"] = str(exc)[:128]
+            return
+        message = TwistStamped()
+        stamp = command.produced_ns + ros_offset_ns
+        message.header.stamp.sec, message.header.stamp.nanosec = divmod(stamp, 1_000_000_000)
+        message.header.frame_id = "base_link"
+        message.twist.linear.x, message.twist.angular.z = float(command.v_mps), float(command.omega_rad_s)
+        velocity_callback(message, info, following_command=True, standoff_command=command.controlled_stop,
+            target_measurement_ns=command.target_measurement_ns)
+
     qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                      reliability=ReliabilityPolicy.RELIABLE)
     if service == "navigation":
@@ -528,11 +559,7 @@ def run(args):
     node.create_subscription(LaserScan, "/r2b4/slam/scan", scan_callback, latest_sensor_qos)
     node.create_subscription(Odometry, "/r2b4/odom", odom_callback, latest_sensor_qos)
     if service == "following":
-        node.create_subscription(TwistStamped, "/r2b4/nav2/follow_cmd_vel",
-            lambda message, info: velocity_callback(message, info, following_command=True), 1)
-        node.create_subscription(TwistStamped, "/r2b4/nav2/follow_standoff_cmd_vel",
-            lambda message, info: velocity_callback(message, info,
-                following_command=True, standoff_command=True), 1)
+        node.create_subscription(String, "/r2b4/nav2/follow_proposal", following_velocity_callback, 1)
     else:
         node.create_subscription(TwistStamped, "/r2b4/nav2/cmd_vel", velocity_callback, 1)
         node.create_subscription(TwistStamped, "/r2b4/nav2/raw_cmd_vel",

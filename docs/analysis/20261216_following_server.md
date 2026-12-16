@@ -13,9 +13,14 @@ vezérlésnek. Az algoritmus a natív SmoothControlLaw marad.
 
 L6 full-Nav2 módban csak a kötött személyt minősíti és az eredeti idejű lokális
 targetet adja át. Nincs V3 rollout, lokális pivot/search vagy planner-handoff.
-A natív stand-off nulla külön stamped portja a meglévő L9 lassítást használja.
-Közös timestamp-sorrend és actionhöz kötött hard-zero revokáció védi a három
-command-portot. STOP, hibás/stale guidance és célvesztés nem lágyul.
+A natív parancs, annak ideje, az alkalmazott detekció ideje és a stand-off
+jelölés egyetlen bounded proposal-packetben érkezik; a külön feedback/topic
+sorrendjéből nem származhat motion authority. A detekció eredeti ideje konkrét
+request-snapshothoz kötődik. A stand-off nulla a meglévő L9 lassítást használja;
+actionhöz kötött hard-zero revokáció zárja ki a késői pozitív újraengedélyezést.
+STOP, hibás/stale guidance és célvesztés nem lágyul. Új action a natív
+detekciós és filtersnapshotot is visszaállítja; a régi subscription callbackje
+nem írhat az új action detekciójába.
 
 A Following és a navigáció ugyanannak a meglévő supervisornak két konkrét
 service-e. Külön PID-csoport, endpoint, demand és lifecycle manager tartozik
@@ -35,6 +40,12 @@ Az aktuális natív stand-off port bevezetése utáni, változatlan forrású fu
 Ezek a service-szétválasztás előtti funkcionális referenciák. A szimulátor
 ideális képi detekciója nem bizonyítja a valódi perceptiont. A mozgásminőség
 és a fizikai fékút külön mérési kapu; a szimulációs PASS nem emberi elfogadás.
+
+A service-szétválasztás után `fp_following_split_20261216_e2/run` PASS/MATCH,
+1,422 m úttal. `rc_following_exit_20261216_e2/run` a Following Server injektált
+elvesztése mellett is PASS/MATCH: a mentett RC-skill végigfutott, 4,080 m úttal.
+Ez a service-ek külön processz- és action-adatútját bizonyítja; a szimulátor
+nem futtatja a production supervisor teljes újraindítási ciklusát.
 
 ## Élő hiba reprodukciója
 

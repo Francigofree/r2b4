@@ -424,8 +424,10 @@ javaslat lejáratát fogadja el vagy vonja vissza. A lokális FOLLOW nem igénye
 globális map-pózt. Az alábbi natív L6 planning-szabályok a natív konfigurációra
 vonatkoznak; külső controller nem kap motor- vagy végső safety-authorityt.
 
-A Following Server elkülönített, friss stand-off nulla parancsa az aktuális
-actionhöz kötött explicit `controlled_stop` javaslatot adhat. Feedback-üzenet
+A Following Server natív javaslata egyetlen üzenetben hordozza a velocityt,
+a command idejét és a ténylegesen használt detekció eredeti idejét. A bridge
+nem címkézheti át későbbi detekcióra a korábbi parancsot. Az explicit stand-off
+nulla az aktuális actionhöz kötött `controlled_stop` javaslatot adhat. Feedback-üzenet
 nem motion input. Ez
 közönséges nullára lassítás a meglévő L9 rámpán, eredeti target/command
 lejárattal. STOP, hibás/stale guidance, célvesztés és safety-tiltás továbbra
