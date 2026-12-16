@@ -85,6 +85,15 @@ hibamentességi garancia. A teljes mérés és korlát:
 
 ## Room Cruise
 
+A [mentett skill](../robot_skills/room_cruise.py) az SDK-n keresztül kéri a
+session és Nav2 előkészítését, majd a host behavior acceptance-ét és véges
+befejezését figyeli. `./r rc` a skillworker útvonalát használja.
+A runtime boot önmagában nem indít Nav2-t: navigációs igény aktiválja,
+a resident input-owner tartja meg a guidance-port lezárásáig. A külön kézi
+start/stop saját megtartási igény; aktív fogyasztó mellett nem bont ownert.
+[Lifecycle és SDK részletek](ROBOT_SDK_AND_SKILLS.md).
+
+
 EXPLORE sessionben a [frontier relay](../v3/adapters/ros2_frontier.py) indítja
 az `explore_lite`-ot. Az upstream cél nem mehet közvetlenül Nav2/motor felé:
 a bridge mission- és frame/időellenőrzés után kezeli. A

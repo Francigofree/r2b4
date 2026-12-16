@@ -350,8 +350,6 @@ def _motion_request(args: argparse.Namespace) -> tuple[str, dict[str, object]]:
         }
     if command == "wheels":
         return "v3.command.wheels", {"left_mps": args.left, "right_mps": args.right}
-    if command == "roomcruise":
-        return "v3.command.explore", {}
     if command == "faceperson":
         return "v3.command.face_person", {"max_omega_rad_s": args.max_omega}
     if command == "followperson":

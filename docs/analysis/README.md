@@ -10,6 +10,7 @@ minősíti át az eredeti mérési állítást újonnan ellenőrzött bizonyít�
 
 | Idő / fájl | Téma |
 | --- | --- |
+| [20261216_sdk_lifecycle_room_cruise](20261216_sdk_lifecycle_room_cruise.md) | Fogyasztói ROS-lifecycle, V3-import nélküli SDK/worker, RC skillút; natív ROS/Pico-szimuláció és motormentes élő ellenőrzés |
 | [20261215_rc_quality](20261215_rc_quality.md) | RC/golden összevetés, végrehajtási deadline és relatív scan-éhezés javítása; iterált 60 s live és verified replay, fennmaradó ROS scan-frissességi hiány |
 | [20261209_navigation_quality](20261209_navigation_quality.md) | Natív RPP, megőrzött 60 s-os referencia, recovery/célváltás és lokalizációs HOLD vizsgálata; ROS/Pico szimuláció és élő visszamérés |
 | [20261209_follow_person_audit](20261209_follow_person_audit.md) | FP production costmap-blokkolás, ROS/Pico személy/takarás szimuláció, evidence-frissesség javítása és motormentes élő vision |

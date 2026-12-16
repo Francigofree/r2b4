@@ -1,6 +1,6 @@
 # Decentralizálás: aktív terv és állapot
 
-2026-12-09. Normatív alap: [robotalkotmány](../ROBOT_ALKOTMANY.md).
+2026-12-16. Normatív alap: [robotalkotmány](../ROBOT_ALKOTMANY.md).
 Ez source-bound terv. A Pico és a külső lokális becslő productionban működik;
 a felhasználó a natív RPP-s 120 s-os padlós próbát golden futásként elfogadta.
 Ez véges navigációs elfogadás, ismert recovery/HOLD korlátokkal. Részletes
@@ -146,6 +146,48 @@ megmarad a posterior-jelentésben. Az új slice ezt a lokális motorrevokációt
 nem kezeli USB/protokollhalálként. Ez nem igazolja önmagában az encoderjel
 helyességét vagy a fizikai elakadás megszűnését. Érvénytelen/stale mérés,
 identity/config sérülés és overspeed nem válik egészséges mérési evidence-szé.
+
+## Önálló lifecycle, SDK és Room Cruise — 2026-12-16
+
+A [SLAM](../tools/slam_toolbox.py) és [Nav2](../tools/nav2_planner.py) meglévő
+ownerei fogyasztói igényt tartanak nyilván a saját `command.lock` záruk alatt.
+A token, fogyasztó PID/start és service PID/start együtt akadályozza meg,
+hogy régi cleanup új ownert állítson le. A kézi `start` külön megtartási igény;
+a kézi `stop` élő fogyasztó mellett `in_use` eredményt ad. Nincs új broker vagy
+lifecycle-daemon. Az elhalt fogyasztót a következő lifecycle-művelet takarítja.
+
+A [resident supervisor](../v3/operator_controller.py) a szükséges SLAM-input
+fogyasztója. Nav2-t a runtime boot már nem indít: konkrét navigációs kérés,
+illetve `motion.prepare(navigation=True)` aktiválja. A resident a guidance-port
+lezárásáig megtartja ezt az igényt; shutdown után a supervisor ugyanannak a
+PID/start párnak az igényét engedi el. Kézzel megtartott vagy lecserélt owner
+megmarad. Vision/observer és skill továbbra is saját, már meglévő lifecycle-t
+használ; a safetyhez szükséges hardverportokat a mozgási runtime tartja meg.
+
+Az [async SDK](../r2b4_orchestration/robot_sdk.py) már nem importálja a host
+runtime-ot vagy V3-at. Közös [wire contract](../r2b4_orchestration/robot_protocol.py),
+önálló [képkliens](../r2b4_orchestration/vision_client.py) és
+[képtípusok](../r2b4_orchestration/vision_contracts.py) szolgálják ki.
+A [motion adapter](../v3/adapters/motion_interface.py) fordítja a szemantikus
+SDK-műveleteket a meglévő canonical providerre. A production backend továbbra
+is V3; a régi diagnosztikai skillek provider-specifikus API-ja kompatibilis marad.
+
+`./r rc SECONDS` → `skill.run(room_cruise)` → mentett
+[Room Cruise](../robot_skills/room_cruise.py) → host behavior acceptance →
+canonical CommandGateway → változatlan Nav2/RPP/L12/Pico.
+Az önálló természetes nyelvi RC-kérés is mentett skilljavaslatot ad.
+A szokásos publikus `behavior.room_cruise`/legacy explore út ugyanerre kerül;
+a kifejezett régi host-session kontrollok és összetett behavior-tervek
+kompatibilitási útja megmarad. A worker belső behavior-hívása nem indít új skillt.
+A CLI csak véglegesített `SUCCEEDED` + `COMPLETED` eredményt fogad el;
+a `0`/argumentum nélküli indítás 300 s-os, háttérben felügyelt skill.
+
+Bizonyítás: V3-importot tiltó valódi SDK/socket/worker próba; célzott lifecycle,
+megszakítás és canonical mapping tesztek; natív ROS/Pico-szimuláció a mentett
+skilllel, 50 Hz MCAP és verified replay. A fizikai robot nem mozgott.
+Motormentes élő SDK-státusz és valódi SLAM acquire/release is futott.
+A részletes eredmény, artifactok és korlátok a
+[2026-12-16-i jelentésben](analysis/20261216_sdk_lifecycle_room_cruise.md) vannak.
 
 ## Aktuális validáció és fennmaradó kapu
 

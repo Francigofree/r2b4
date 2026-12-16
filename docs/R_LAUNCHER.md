@@ -46,6 +46,10 @@ A top-level `diag` offline MCAP-elemző; a `d` és `rt diag` élő runtime-diagn
 A `tool` tetszőleges felsorolt segédet futtathat; a név nem állít motormentességet.
 A `git`/gitre elérhetősége nem felhasználói commit/push engedély.
 
+Az `rc SECONDS` a mentett `room_cruise` skillt indítja és a bizonyított
+végállapotig vár. `rc` / `rc 0` 300 s-os háttérskillt indít, visszaadja a run ID-t;
+STOP: `./r x`. A host végzi a saját runtime cleanupját, az idegen session megmarad.
+
 ## Tipikus állapot- és skillút
 
 ```bash

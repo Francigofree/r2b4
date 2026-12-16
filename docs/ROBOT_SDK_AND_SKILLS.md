@@ -8,11 +8,26 @@ a hostprotokoll és limitek a [robot_runtime.py](../r2b4_orchestration/robot_run
 fájlban vannak. Az SDK hostkliens, nem control worker vagy motor-driver.
 
 A [robotalkotmány](../ROBOT_ALKOTMANY.md) szerint a szemantikus SDK a
-technológiafüggetlen klienshatár. A jelenlegi `v3.command.*` nevek kompatibilitási
-API-k; eltávolításuk és a providerfüggetlen capability-routolás a
-[decentralizálási terv](DECENTRALIZACIO.md) további fázisa. Az első fázisban a
-skillek ugyanazt a canonical motion/STOP utat használják. A friss Pico-mérés
-nem ad új motorjogot; typed final és fizikai alkalmazás külön visszaigazolás.
+technológiafüggetlen klienshatár. Az SDK, a skill library/runtime/worker és az
+observation kliens V3-import nélkül használható; a [wire contract](../r2b4_orchestration/robot_protocol.py)
+nem tölti be a hostot. A production host a jelenlegi V3 providert komponálja.
+A [motion adapter](../v3/adapters/motion_interface.py) a szemantikus műveleteket
+ugyanarra a canonical command/motor útra fordítja; a régi `v3.command.*` és
+`operator.*` API-k kompatibilisek. A providerhez kötött hardverdiagnosztikai
+skillek továbbra is használhatják ezeket.
+
+`motion.session` csak az alrendszer futását és a recording-beállítást adja,
+szenzorfrissességet vagy mozgásengedélyt nem állít. `motion.prepare` előkészíti
+a mozgási sessiont; `navigation=True` kéri külön a Nav2-ownert.
+`motion.navigate`, `motion.move_relative`, `motion.turn_by`,
+`motion.face_person` és `motion.follow_person` a meglévő provider műveletei.
+A STOP elsődleges SDK-belépője `robot.stop()`.
+
+`subsystem.mapping.status` / `subsystem.navigation.status` önálló státusz;
+a hozzájuk tartozó `.start` / `.stop` műveletek a meglévő ROS-ownereket kezelik.
+Kézi megtartás, illetve fogyasztói igény külön él: aktív fogyasztó mellett a
+stop nem bontja le az ownert. Az elhalt fogyasztók takarítása a következő
+lifecycle-műveletben történik, nincs új felügyelő daemon.
 
 ## Felület
 
@@ -37,7 +52,7 @@ Az SDK közvetlenül nem indítja el a hiányzó publikus hostot:
 külső klienshez működő host/socket szükséges.
 
 A `vision.observe` kivételes nagyadat-útja közvetlen
-[VisionClient](../v3/adapters/vision_media_socket.py) → kérő skill. A kép és videó
+[VisionClient](../r2b4_orchestration/vision_client.py) → kérő skill. A kép és videó
 nem a compact host socketen vagy a control tickben utazik. Az observer/media
 állapot, asset-hivatkozás és semantic event a hoston is követhető.
 
@@ -73,6 +88,22 @@ a pontos paramétereket a forrás/descriptor mutatja. Mozgást kérő skillhez a
 felhasználói engedély kell. Indítás után `run_id` érkezik; lekérés:
 `./r execute skill.status --parameters '{"run_id":"ID"}' --json`.
 Leállítás: `skill.stop`, illetve teljes canonical STOP: `./r x`.
+
+## Room Cruise
+
+`./r rc 60` ugyanazt a mentett `room_cruise` skillt indítja, mint a
+`robot.skill.run("room_cruise", duration_s=60)`. A skill örökli az aktív
+session capture-beállítását, külön készíti elő a navigációt, és a host behavior
+eredeti idejű, azonosított execution/completion evidence-ét figyeli.
+A CLI csak a worker véglegesített, hibamentes `SUCCEEDED` állapotát és annak
+`COMPLETED` eredményét fogadja el. Ctrl+C a saját run-t vonja vissza;
+a skill által létrehozott runtime-ot a host takarítja, az idegen session megmarad.
+Az argumentum nélküli/0-s RC háttérben fut, 300 s-os végrehajtási korláttal.
+Az SDK `duration_s` értéke véges, pozitív és legfeljebb 3600 s.
+
+A natív, motormentes teljes skillút:
+`./r sim simulate --scenario explore --drive-model pico --skill room_cruise`.
+[Bizonyíték és korlátok](analysis/20261216_sdk_lifecycle_room_cruise.md).
 
 ## Worker és megszakítás
 

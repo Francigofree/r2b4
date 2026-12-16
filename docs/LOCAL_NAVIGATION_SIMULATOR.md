@@ -50,6 +50,7 @@ nem truth-alapú lokalizációs javítások.
 ./r sim doctor
 ./r sim simulate --scenario room
 ./r sim simulate --scenario room --drive-model pico
+./r sim simulate --scenario explore --drive-model pico --skill room_cruise
 ./r sim simulate --scenario follow_person --drive-model pico --output tmp/EGYEDI_FP
 ./r sim simulate --scenario follow_person_occluded --drive-model pico --output tmp/EGYEDI_FP_TAKARAS
 ./r sim simulate --scenario corridor
@@ -80,6 +81,16 @@ Az `--output` új könyvtár; default egyedi `tmp/nav_sim_*`.
 A `simulate` véges futás, `fault` annak aliasa. A pontos opciók:
 `./r help sim`. A watch/stress/autotune CPU- és tárhelyigényes; itt nem futtattuk őket.
 Egy hiba utáni automatikus mozgásos live próbát egyik parancs sem jelent.
+
+A `--skill room_cruise` az `explore`/más `roomcruise` scenario fölött a valódi
+mentett Python-source-ot, SDK/socketot és a production host dispatch/worker
+életciklusát használja. A virtuális sessionadapter kizárólag az intentet adja
+a meglévő canonical gatewaynek; időkorlátja egyszeri, STOP-ja ugyanazon záron
+vonja vissza a további publikálást. A natív Nav2/SLAM/EKF és Pico-modell marad.
+Sikerhez a worker véglegesített `SUCCEEDED` és saját `COMPLETED` eredménye is
+kell. A scenario időtartama az execution-intervallum; a mért active idő
+előkészítési/várakozási időt is tartalmazhat. A futás faliórához ütemezett.
+A replay a lezárt natív tickeket ellenőrzi; a skillt/ROS-t nem futtatja újra.
 
 ## Modell, hibák és elkülönítés
 
