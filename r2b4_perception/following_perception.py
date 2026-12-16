@@ -50,6 +50,8 @@ class FollowingPerception:
         self._lock = threading.Lock()
         self._cancel = self._thread = self._session = None
         self.dropped = 0
+        self._closed_snapshot = dict(error=None, bound_track_id=None, tracker_generation=None,
+            vision_generation=None, pending_images=0, pending_scans=0, dropped=0, counters={})
 
     def start(self, odom_generation, requested_track_id=None):
         self.close()
@@ -94,6 +96,8 @@ class FollowingPerception:
             if self._thread.is_alive():
                 raise RuntimeError("following vision receiver did not stop")
         self._cancel = self._thread = self._session = None
+        if self.tracker is not None:
+            self._closed_snapshot = self.snapshot()
         self.tracker = self.poses = None
         self.target = None
 
@@ -167,7 +171,9 @@ class FollowingPerception:
             return None
 
     def snapshot(self):
-        return dict(error=self.error, bound_track_id=self.bound_track_id,
+        if self.tracker is None:
+            return {**self._closed_snapshot, "running": False}
+        return dict(running=True, error=self.error, bound_track_id=self.bound_track_id,
             tracker_generation=None if self.tracker is None else self.tracker.generation,
             vision_generation=None if self.tracker is None else self.tracker.vision_generation,
             pending_images=len(self.pending_images), pending_scans=len(self.pending_scans),

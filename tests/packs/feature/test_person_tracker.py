@@ -139,6 +139,10 @@ def test_following_binds_identity_through_loss_and_rejects_camera_restart(config
     owner.add_pose(later+20_000_000, 0., 0., 0.)
     assert owner.poll(later+30_000_000) is None
     assert "generation changed" in owner.error
+    owner.close()
+    snapshot = owner.snapshot()
+    assert snapshot["running"] is False and snapshot["counters"]["images"] == 2
+    assert snapshot["bound_track_id"] == first.track_id
 
 
 def test_person_tracking_import_and_execution_need_no_v3(config):

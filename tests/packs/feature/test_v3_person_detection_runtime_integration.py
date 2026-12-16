@@ -280,6 +280,7 @@ def _check_camera_demand_belongs_to_follow_mission_and_releases_on_stop_or_failu
         FakeGpio(), lambda bus: None, lambda pose: lidar, sensors,
         open_imu_device=lambda config: imu,
         open_vision_port=lambda *args, **kwargs: vision,
+        runtime_edges=resolved_config().edges,
     )
 
     def publish(tick, mode, *, reason=None, mission_id='follow-demand'):
@@ -298,7 +299,7 @@ def _check_camera_demand_belongs_to_follow_mission_and_releases_on_stop_or_failu
         publish(1, CommandMode.EXPLORE)
         assert vision.demands[-1] is False
         publish(2, CommandMode.FOLLOW_PERSON)
-        assert vision.demands[-1] is True  # Acquisition may await its first result.
+        assert vision.demands[-1] is False  # Following owns its PERSON session.
         publish(3, CommandMode.FOLLOW_PERSON, reason='PERSON_TARGET_LOST')
         assert vision.demands[-1] is False
         publish(4, CommandMode.FOLLOW_PERSON)
@@ -313,7 +314,7 @@ def _check_camera_demand_belongs_to_follow_mission_and_releases_on_stop_or_failu
         ))
         assert vision.demands[-1] is False
         publish(7, CommandMode.FOLLOW_PERSON, mission_id='new-follow-demand')
-        assert vision.demands[-1] is True
+        assert vision.demands[-1] is False
         publish(8, CommandMode.FOLLOW_PERSON, mission_id='new-follow-demand', reason='PERSON_CAPABILITY_FAILED')
         assert vision.demands[-1] is False
     finally:
@@ -322,165 +323,18 @@ def _check_camera_demand_belongs_to_follow_mission_and_releases_on_stop_or_failu
     assert imu.close_calls == lidar.stop_calls == 1
 
 
-def _check_follow_person_closed_camera_health_revokes_motion_and_replays_failure():
-    from dataclasses import replace
-    from rig import healthy_localization, resolved_config
-    from v3.contracts import AcquisitionFrame, DeviceSample, LOCAL_FRAME_ID, NavigationStatus, RobotEstimate
-    from v3.layers.l2_admission import InputAdmission
-    from v3.layers.l4_world_model import ShadowWorldModel
-    from v3.layers.l6_navigation import TrajectoryNavigator
-
-    control = resolved_config().runtime.composition.live_control.control
-    admission = InputAdmission(control.admission)
-    world_model = ShadowWorldModel(control.world_model)
-    navigator = TrajectoryNavigator(control.navigation, async_config=control.async_l6)
-
-    def step(tick, state, *, mission_id='follow-health', mode=CommandMode.FOLLOW_PERSON, nav=navigator):
-        context = TickContext(tick, 2_000_000_000 + tick * 20_000_000)
-        fields = lambda **values: tuple(DataField(key, value) for key, value in values.items())
-        samples = (
-            DeviceSample('RPLIDAR_C1', 'lidar_health', tick, context.monotonic_ns,
-                         fields(age_ns=0, point_count=80)),
-            DeviceSample('PERSON_DETECTOR_FRONT', 'obstacle_track', tick, context.monotonic_ns,
-                         fields(track_id='person-1', x_m=1.8, y_m=1.3, radius_m=.2,
-                                vx_mps=0.0, vy_mps=0.0, confidence=1.0)),
-        )
-        health = (DeviceHealth('RPLIDAR_C1', DeviceHealthState.OK),
-                  DeviceHealth('PERSON_DETECTOR_FRONT', state,
-                               None if state is DeviceHealthState.OK else 'OFFLINE_CAPABILITY_UNAVAILABLE'))
-        admitted = admission(AcquisitionFrame(context, samples, health))
-        estimate = RobotEstimate(context, LOCAL_FRAME_ID, 0.0, 0.0, 0.0, 0.0, 0.0,
-                                 (0.0,) * 25, localization_quality=healthy_localization())
-        world = world_model(admitted, estimate)
-        assert world.person_detection_state is state
-        mission = replace(_mission(tick, context.monotonic_ns), mode=mode, mission_id=mission_id)
-        return nav.evaluate(mission, estimate, world), mission, estimate, world
-
-    pending, *_ = step(1, DeviceHealthState.UNKNOWN)
-    assert pending.status is NavigationStatus.IDLE and not pending.route
-    active, *_ = step(2, DeviceHealthState.OK)
-    assert active.status is NavigationStatus.ACTIVE
-    assert navigator.follow_person_evidence.target_visible
-    stale, *_ = step(3, DeviceHealthState.DEGRADED)
-    assert stale.status is NavigationStatus.IDLE and not stale.route
-    assert navigator.follow_person_evidence is None
-    failed, *_ = step(4, DeviceHealthState.FAILED)
-    assert failed.reason == 'PERSON_CAPABILITY_FAILED' and not failed.route
-    restored = TrajectoryNavigator(control.navigation, async_config=control.async_l6)
-    restored.restore(navigator.checkpoint())
-    still_failed, mission, estimate, world = step(5, DeviceHealthState.OK)
-    assert still_failed == restored.evaluate(mission, estimate, world)
-    assert still_failed.reason == 'PERSON_CAPABILITY_FAILED'
-    new_mission, *_ = step(6, DeviceHealthState.OK, mission_id='new-follow-health')
-    assert new_mission.status is NavigationStatus.ACTIVE
-    _, mission, estimate, world = step(7, DeviceHealthState.OK, mission_id='new-follow-health')
-    from v3.contracts import QualityState
-    held_estimate = replace(estimate, localization_quality=replace(
-        estimate.localization_quality, heading=QualityState.LOST))
-    navigator.evaluate(mission, held_estimate, world)
-    assert navigator.follow_person_evidence is None
-    step(8, DeviceHealthState.OK, mission_id='new-follow-health')
-    assert navigator.follow_person_evidence is not None
-    navigator.evaluate_with_nav2(replace(mission, mode=CommandMode.STOP,
-        lifecycle=MissionLifecycle.IDLE, stop_reason='TEST_STOP'), estimate, world, None)
-    assert navigator.follow_person_evidence is None
-
-    # Restart retains physical frame sequence but changes owner identity. An
-    # old generation cannot return after the new one has entered input closure.
-    from v3.contracts import RejectionReason
-    for kind, device_id in (('camera_frame_health', 'CAMERA_FRONT'),
-                            ('person_detection', 'PERSON_DETECTOR_FRONT')):
-        live = InputAdmission(control.admission)
-
-        def frame(tick, sequence, generation, measured_ns):
-            context = TickContext(tick, 3_000_000_000 + tick * 20_000_000)
-            return AcquisitionFrame(
-                context,
-                (DeviceSample(device_id, kind, sequence, measured_ns,
-                              (DataField('owner_generation', generation),)),),
-                (DeviceHealth(device_id, DeviceHealthState.OK),),
-            )
-
-        assert live(frame(1, 31, 'owner-one', 3_000_000_000)).accepted
-        restarted = live(frame(2, 1, 'owner-two', 3_030_000_000))
-        assert restarted.accepted[0].source_sequence == 1
-        assert restarted.accepted[0].captured_monotonic_ns == 3_030_000_000
-        replay = InputAdmission(control.admission)
-        replay.restore(live.checkpoint())
-        delayed = frame(3, 32, 'owner-one', 3_010_000_000)
-        rejected = live(delayed)
-        assert rejected == replay(delayed)
-        assert not rejected.accepted
-        assert rejected.rejected[0].reason is RejectionReason.OUT_OF_ORDER
-        assert rejected.degraded_sources == (device_id,)
-        missing_generation = frame(4, 2, '', 3_060_000_000)
-        rejected = live(missing_generation)
-        assert rejected == replay(missing_generation)
-        assert rejected.rejected[0].reason is RejectionReason.UNTRUSTED
-        current = frame(5, 2, 'owner-two', 3_080_000_000)
-        assert live(current) == replay(current)
-        assert live.checkpoint() == replay.checkpoint()
-
-
-def _check_follow_person_closed_health_native_replay(tmp_path):
-    from rig import ROOT, resolved_config
-    from v3.capture import CaptureSink
-    from v3.composition.full_fake import OfflineMotorSink
-    from v3.composition.native_control import NativeControlComposition
-    from v3.contracts import CommandRequest, DeviceSample, RawDeviceBatch
-    from v3.engine import TickInputs
-    from v3.execution import ExecutionRecord
-    from v3.replay import replay_capture
-
-    config = resolved_config().runtime.composition.live_control.control
-    writer = OfflineMotorSink()
-    composition = NativeControlComposition(writer, config)
-    sink = CaptureSink('follow-camera-failure', configuration={'production_control': config})
-    states = (DeviceHealthState.UNKNOWN, DeviceHealthState.OK,
-              DeviceHealthState.FAILED, DeviceHealthState.OK)
-    try:
-        for tick, state in enumerate(states):
-            context = TickContext(tick, 4_000_000_000 + tick * 20_000_000)
-
-            def sample(device, kind, **values):
-                return DeviceSample(device, kind, tick + 1, context.monotonic_ns,
-                                    tuple(DataField(key, value) for key, value in values.items()))
-
-            samples = (
-                sample('WHEEL_ENCODERS', 'wheel_velocity', left_mps=0.0, right_mps=0.0, trust=1.0),
-                sample('BNO055_IMU', 'ekf_heading', yaw_rad=0.0, omega_rad_s=0.0, confidence=1.0),
-                sample('RPLIDAR_C1', 'lidar_health', age_ns=0, point_count=80),
-                sample('PERSON_DETECTOR_FRONT', 'person_detection', person_count=0,
-                       person_detected=False, owner_generation='replay-owner'),
-            )
-            health = tuple(DeviceHealth(name, DeviceHealthState.OK)
-                           for name in sorted(config.critical_device_ids)) + (
-                DeviceHealth('PERSON_DETECTOR_FRONT', state,
-                             None if state is DeviceHealthState.OK else 'CAMERA_CAPABILITY_UNAVAILABLE'),
-            )
-            inputs = composition.close_inputs(TickInputs(
-                context, RawDeviceBatch(context, samples, health),
-                CommandRequest(context, 'follow-camera-failure', CommandMode.FOLLOW_PERSON, (), tick),
-                LifecycleState.ACTIVE,
-            ))
-            result = composition.run_tick(inputs)
-            layers = {row.layer: row.output for row in result.trace.layers}
-            assert result.trace.fault_layer is None
-            assert layers['L2'].device_health == health
-            assert layers['L4'].person_detection_state is state
-            if tick >= 2:
-                assert layers['L6'].reason == 'PERSON_CAPABILITY_FAILED'
-            assert result.final_actuation.left_output == result.final_actuation.right_output == 0.0
-            assert result.final_actuation.safety_decision is not SafetyDecision.FAULT
-            sink.write(ExecutionRecord(inputs, result))
-    finally:
-        composition.close()
-    capture = sink.finalize('PASS', tmp_path / 'follow-camera-failure.json')
-    replay = replay_capture(capture, project_root=ROOT)
-    assert replay['status'] == 'MATCH', replay['diagnostics']
-
-
-def test_follow_person_camera_consumer_demand_failure_and_generation_contract(tmp_path):
+def test_follow_person_camera_consumer_demand_failure_and_generation_contract(tmp_path, monkeypatch):
+    # Cover the production owner boundary: hardware V3 has no FP demand;
+    # PERSON lifetime/generation belongs to Following, and failed guidance
+    # revokes the canonical motion chain with deterministic replay.
     _check_camera_demand_belongs_to_follow_mission_and_releases_on_stop_or_failure()
-    _check_follow_person_closed_camera_health_revokes_motion_and_replays_failure()
-    _check_follow_person_closed_health_native_replay(tmp_path)
+    from rig import resolved_config
+    from tools.nav2_planner import _person_config
+    from test_person_tracker import (
+        test_following_binds_identity_through_loss_and_rejects_camera_restart,
+        test_person_session_holds_and_releases_existing_vision_demand,
+    )
+    from test_nav2_follow_person import test_follow_chain_needs_no_l4_person_and_standoff_revocation_replays
+    test_following_binds_identity_through_loss_and_rejects_camera_restart(_person_config(resolved_config()))
+    test_person_session_holds_and_releases_existing_vision_demand(tmp_path)
+    test_follow_chain_needs_no_l4_person_and_standoff_revocation_replays(tmp_path, monkeypatch, "owner_failure")

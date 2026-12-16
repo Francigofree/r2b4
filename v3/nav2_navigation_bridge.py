@@ -359,7 +359,8 @@ def run(args):
                 packet["source_ns"]+HEARTBEAT_MAX_AGE_NS))
                 if valid_until_ns is None else valid_until_ns),
             scan_measurement_ns=min(scan_evidence, produced_ns), odom_measurement_ns=min(odom_evidence, produced_ns),
-            v_mps=v, omega_rad_s=omega, selected_goal=selected_goal,
+            v_mps=v, omega_rad_s=omega,
+            selected_goal=packet["goal"] if packet["mode"] == "FOLLOW_PERSON" else selected_goal,
             map_revision=state["map_revision"], child_goal_id=state["child_goal_id"])
         if controlled_stop:
             output["controlled_stop"] = True
@@ -511,7 +512,7 @@ def run(args):
                 binding = None
             else:
                 packet, address = binding
-                binding = ({**packet, "target_id": target.track_id,
+                binding = ({**packet, "goal": [target.x_m, target.y_m, None], "target_id": target.track_id,
                     "target_measurement_ns": target.measurement_ns,
                     "target_valid_until_ns": target.valid_until_ns}, address)
         # A fresh native command is qualified by the locked person's original

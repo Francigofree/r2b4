@@ -57,6 +57,14 @@ Az atomikus target-provenance bevezetése után a korábbi L4-perceptionnel
 `fp_following_provenance_occluded_20261216_f/run` PASS/MATCH (37 célvesztési
 tick, két natív dispatch). Ezek az önálló perception bekötése előtti referenciák.
 
+Az önálló PERSON/ROS-scan adatúttal `fp_external_20261216_g/run` PASS/MATCH:
+12 s, 1,420 m, ütközés nélkül, a személy minimumtávolsága 1,301 m. 573 ACTIVE,
+23 kezdeti STALE és 4 PENDING tick; egy native action, 228 parancs, bridgehiba
+nélkül. A mérés 50 Hz-es motormentes capture-t használ. A teljes maximum jerk
+128,49 m/s³ a végi explicit STOP-hoz tartozik, nem normál követési átmenethez;
+a fizikai mozgásminőség ezzel nem bizonyított. Validáció: 113 célzott teszt,
+24 gate és 34 release sikeres az önálló perception első bekötése után.
+
 ## Élő hiba reprodukciója
 
 Eredeti forrás: `runtime/captures/v3_20261216_124932_29106_capture.mcap`.

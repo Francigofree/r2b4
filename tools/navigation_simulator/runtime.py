@@ -847,6 +847,14 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
             raise RuntimeError("SIMULATION_CAPTURE_INTEGRITY_FAILURE")
         nav, mission = layers.get("L6"),layers.get("L5")
         follow = next((item for item in record.evidence if type(item).__name__ == "FollowPersonEvidence"), None)
+        if scenario["behavior"] == "followperson":
+            guidance = None if record.inputs.navigation_input is None else record.inputs.navigation_input.guidance
+            # Observe the closed external proposal, not removed L6 tracker
+            # internals or another blocking ROS/file read on the virtual tick.
+            follow = dict(state=getattr(nav, "reason", "NAV2_PENDING"),
+                target_id=None if guidance is None else guidance.target_id,
+                target_measurement_ns=None if guidance is None else guidance.target_measurement_ns,
+                target_valid_until_ns=None if guidance is None else guidance.target_valid_until_ns)
         final = record.result.final_actuation
         clearance = plant.world.clearance(plant.x,plant.y,plant.yaw,plant.environment_elapsed_s())
         row = {"tick_id":plant.tick,"measurement_monotonic_ns":plant.now_ns,"active":active,
