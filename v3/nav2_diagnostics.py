@@ -20,6 +20,7 @@ from v3.contracts import GLOBAL_FRAME_ID
 
 
 NAV2_OBSERVATION_TOPIC = "v3.nav2_observation"
+FOLLOWING_OBSERVATION_TOPIC = "v3.following_observation"
 NAV2_OBSERVATION_SCHEMA = "R2B4_NAV2_OBSERVATION_V1"
 NAV2_SAMPLE_PERIOD_NS = 200_000_000
 _RATE_WINDOW_NS = 2_000_000_000
@@ -586,8 +587,11 @@ class Nav2Diagnostics(Nav2Telemetry):
 class Nav2ObservationSampler:
     """Observation-side latest snapshot reader, polling metadata only at 20 Hz."""
 
-    def __init__(self, project_root):
-        self.path = Path(project_root)/"runtime"/"nav2_planner"/"bridge_status.json"
+    def __init__(self, project_root, *, service="navigation"):
+        if service not in {"navigation", "following"}:
+            raise ValueError("unsupported navigation observation service")
+        self.path = Path(project_root)/"runtime"/("following_server" if service == "following"
+                                                else "nav2_planner")/"bridge_status.json"
         self.slam_path = Path(project_root)/"runtime"/"slam_toolbox"/"bridge_status.json"
         self._next_poll_ns = 0
         self._identity = None

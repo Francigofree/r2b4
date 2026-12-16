@@ -22,7 +22,7 @@ def test_runtime_supervisor_releases_consumers_after_resident_closes(tmp_path, m
     controller = OperatorController(tmp_path)
     monkeypatch.setattr(controller, "_runtime_dependencies", lambda: [("slam", slam)])
     monkeypatch.setattr(ros_service_demand, "_process_start", lambda pid: "resident-incarnation")
-    monkeypatch.setattr(nav2_planner, "release_consumer", lambda root, pid, start: calls.append("nav2.release"))
+    monkeypatch.setattr(nav2_planner, "release_consumer", lambda root, pid, start, **kwargs: calls.append("following.release" if kwargs else "nav2.release"))
 
     class Resident:
         pid, returncode = 123, None
@@ -35,7 +35,7 @@ def test_runtime_supervisor_releases_consumers_after_resident_closes(tmp_path, m
 
     monkeypatch.setattr(module.subprocess, "Popen", lambda *a, **kw: calls.append("resident.start") or Resident())
     assert controller.run_runtime_session(tmp_path / "capture.mcap", "nincs") == 0
-    assert calls == ["slam.acquire", "resident.start", "resident.close", "nav2.release", "slam.release"]
+    assert calls == ["slam.acquire", "resident.start", "resident.close", "nav2.release", "following.release", "slam.release"]
 
 
 def test_runtime_boot_does_not_activate_navigation_but_explicit_prepare_demands_it(monkeypatch):

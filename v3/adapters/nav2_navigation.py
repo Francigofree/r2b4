@@ -40,6 +40,7 @@ def decode_packet(payload):
 class Nav2NavigationConfig:
     socket_path: str
     heartbeat_period_s: float = .05
+    following_socket_path: str | None = None
 
     def __post_init__(self):
         if (not isinstance(self.socket_path, str) or not self.socket_path.startswith("/")
@@ -49,6 +50,11 @@ class Nav2NavigationConfig:
                 or not math.isfinite(self.heartbeat_period_s)
                 or not .02 <= self.heartbeat_period_s <= .1):
             raise ValueError("Nav2 heartbeat period must be between 20 and 100 ms")
+        if self.following_socket_path is not None and (not isinstance(self.following_socket_path, str)
+                or not self.following_socket_path.startswith("/")
+                or len(self.following_socket_path.encode()) > 100
+                or self.following_socket_path == self.socket_path):
+            raise ValueError("Following socket requires a separate bounded absolute path")
 
 
 def request_packet(request):
@@ -111,21 +117,28 @@ class Nav2NavigationClient:
         if changed:
             self._guidance = None
             self._deferred = None
+            if previous is not None and request is not None and self._endpoint(previous) != self._endpoint(request):
+                self._highwater = (-1, -1)
         if self._closed:
             return
+        if previous is not None and (request is None or self._endpoint(previous) != self._endpoint(request)):
+            self._send(dict(operation="CANCEL", mission_id=previous.mission_id,
+                            goal_id=previous.goal_id), endpoint=self._endpoint(previous))
         if request is None:
-            if previous is not None:
-                self._send(dict(operation="CANCEL", mission_id=previous.mission_id,
-                                goal_id=previous.goal_id))
             return
         now = request.context.monotonic_ns
         if changed or now-self._last_sent_ns >= int(self.config.heartbeat_period_s * 1e9):
-            if self._send(request_packet(request)):
+            if self._send(request_packet(request), endpoint=self._endpoint(request)):
                 self._last_sent_ns = now
 
-    def _send(self, packet):
+    def _endpoint(self, request):
+        return (self.config.following_socket_path if request is not None
+            and request.mode is CommandMode.FOLLOW_PERSON and self.config.following_socket_path
+            else self.config.socket_path)
+
+    def _send(self, packet, *, endpoint):
         try:
-            self._channel.sendto(encode_packet(packet), self.config.socket_path)
+            self._channel.sendto(encode_packet(packet), endpoint)
             self._error = None
             return True
         except (OSError, ValueError) as exc:
@@ -148,8 +161,9 @@ class Nav2NavigationClient:
                 self._error = f"NAV2_TRANSPORT:{type(exc).__name__}"
                 break
             try:
-                if address != self.config.socket_path:
-                    raise ValueError("Nav2 sender mismatch")
+                if self._request is None or address != self._endpoint(self._request):
+                    # A late reply from the other owner cannot revoke this one.
+                    continue
                 guidance = decode_guidance(decode_packet(data))
                 request = self._request
                 if request is None or (guidance.mission_id, guidance.goal_id, guidance.odom_generation) != (

@@ -54,7 +54,8 @@ async def _run_timed_behavior(robot, name, duration_s, max_v_mps,
         # execution interval or the behavior's bounded admission deadline.
         await robot.call("motion.prepare", **{
             key: value for key, value in parameters.items() if key in {"capture_mode", "capture_hz"}
-        }, **({"navigation": True} if needs_navigation else {}))
+        }, **({"following": True} if name == "follow_person"
+              else {"navigation": True} if needs_navigation else {}))
     parameters.update(max_duration_s=duration_s, completion_on_duration=True,
                       session_watchdog_s=duration_s + 30)
     state = await robot.call("behavior." + name, **parameters)

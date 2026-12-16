@@ -11,7 +11,8 @@ SCHEMA = "R2B4_LOCAL_NAVIGATION_SCENARIO_V1"
 FAULTS = {"lidar_drop", "lidar_delay", "imu_drop", "encoder_drop", "command_loss",
           "nav2_loss", "tf_drop", "process_pause", "process_exit", "cpu_load"}
 TARGETS = {"slam", "slam_bridge", "bridge", "controller_server", "planner_server",
-           "behavior_server", "bt_navigator", "lifecycle_manager"}
+           "behavior_server", "bt_navigator", "lifecycle_manager", "following_server",
+           "following_bridge", "following_lifecycle_manager"}
 
 
 def validate(value):

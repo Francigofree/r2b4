@@ -172,6 +172,16 @@ reconnectionje kikapcsolt. A supervisor teljes Nav2-csoportot cserélhet, miköz
 a SLAM map/session megmarad; a friss provider-generation elfogadása és zero-motion
 hold a V3 transport/acceptance feladata.
 
+A Following külön `following` service: saját processzcsoport, demand,
+`lifecycle_manager_following`, bridge és `following_server.sock` tartozik hozzá.
+Az RC-csoport nem indít Following Servert; az FP-csoport nem indít
+planner/controller/BT szervert. A mentett skillek csak a saját service-üket
+készítik elő. Módváltáskor a kliens a korábbi endpointnak küld cancelt,
+és a másik ownertől később érkező válasz nem módosíthatja az új guidance-t.
+A publikus lifecycle `subsystem.following.*`; a meglévő CLI-n
+`./r nav2 status --service following`. A capture külön passzív
+`v3.following_observation` topicot olvas.
+
 ## Használat és evidence
 
 ```bash

@@ -1174,14 +1174,16 @@ class OperatorController:
                         proc.wait(timeout=5)
             finally:
                 if proc is not None and resident_start is not None:
-                    try:
-                        from tools import nav2_planner
-                        nav2_planner.release_consumer(self.root, proc.pid, resident_start)
-                    except Exception as exc:
+                    from tools import nav2_planner
+                    for navigation_service in ("navigation", "following"):
                         try:
-                            self._emit("warning", f"navigation shutdown failed: {exc}")
-                        except Exception:
-                            pass
+                            nav2_planner.release_consumer(self.root, proc.pid, resident_start,
+                                **({"service": "following"} if navigation_service == "following" else {}))
+                        except Exception as exc:
+                            try:
+                                self._emit("warning", f"{navigation_service} shutdown failed: {exc}")
+                            except Exception:
+                                pass
                 for name, service, lease in reversed(started):
                     try:
                         service.release(self.root, lease)
@@ -1211,7 +1213,7 @@ class OperatorController:
         return dependencies
 
     @_serialized_operator_transition
-    def prepare_navigation(self):
+    def prepare_navigation(self, *, following=False):
         """Activate Nav2 for a real navigation consumer, independently of V3 boot."""
         from tools import nav2_planner
         from tools.ros_service_demand import _process_start
@@ -1227,7 +1229,8 @@ class OperatorController:
             raise OperatorError("motion input owner identity unavailable")
         # The resident consumes guidance after this admission and owns demand
         # until its input ports close. Its supervisor releases by PID/start.
-        nav2_planner.acquire(self.root, consumer_pid=pid, consumer_process_start=process_start)
+        nav2_planner.acquire(self.root, consumer_pid=pid, consumer_process_start=process_start,
+                            **({"service": "following"} if following else {}))
 
     def _start_runtime_dependency(self, name, service, started):
         lease = service.acquire(self.root)
@@ -1308,7 +1311,7 @@ class OperatorController:
                 self._unlink(self.movement_capture_file)
 
         if navigate_command_id is not None or mission_mode in ("EXPLORE", "FOLLOW_PERSON"):
-            self.prepare_navigation()
+            self.prepare_navigation(**({"following": True} if mission_mode == "FOLLOW_PERSON" else {}))
         status = self._read_status_optional()
         baseline = self._tick(status) if status else -1
         try:

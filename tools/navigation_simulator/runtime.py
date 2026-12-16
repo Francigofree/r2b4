@@ -77,6 +77,12 @@ class Stack:
         limits = control.operational_constraints
         commands = _commands(paths, full=True, radius=radius, robot_geometry=geometry,
             controller_limits=(limits.max_v_mps, -min(.20, limits.max_v_mps), limits.max_omega_rad_s))
+        following_paths = {**paths, "socket": output/"follow.sock", "status": output/"follow_status.json"}
+        following_commands = _commands(following_paths, full=True, radius=radius, robot_geometry=geometry,
+            controller_limits=(limits.max_v_mps, -min(.20, limits.max_v_mps), limits.max_omega_rad_s),
+            service="following")
+        commands += [("following_"+name if name in {"bridge", "lifecycle_manager"} else name, cmd)
+                     for name, cmd in following_commands]
         self.commands = {name: (cmd, nav_env) for name, cmd in commands}
         self.commands.update(slam=([str(slam["prefix"]/"lib/slam_toolbox/async_slam_toolbox_node"),
                                    "--ros-args", "--params-file", str(output/"slam.yaml")], slam_env),
@@ -159,6 +165,7 @@ class Stack:
     def ready(self):
         from tools.nav2_planner import _bridge_ready
         nav = read_status(self.output/"nav_status.json")
+        following = read_status(self.output/"follow_status.json")
         slam = read_status(self.output/"slam_status.json")
         now=time.monotonic_ns()
         window=nav.get("nav2_observation",{}).get("global_costmap_window")
@@ -171,7 +178,8 @@ class Stack:
                 free_start=0<=window["cells"][y*window["width"]+x]<99
         fresh=all(type(nav.get(key)) is int and 0<=now-nav[key]<=250_000_000
                   for key in ("scan_measurement_ns","odom_measurement_ns","tf_measurement_ns"))
-        return (_bridge_ready(nav,now,pid=self.children["bridge"].pid) and fresh and free_start
+        return (_bridge_ready(nav,now,pid=self.children["bridge"].pid)
+                and _bridge_ready(following,now,pid=self.children["following_bridge"].pid) and fresh and free_start
                 and slam.get("state") == "ACTIVE" and slam.get("poses_returned", 0) > 0)
 
     def fault(self, fault, active):
@@ -194,6 +202,11 @@ class Stack:
                 (self.paused.add if active else self.paused.discard)(target)
         elif kind == "process_exit" and active:
             self.expected_exits.add(target)
+            if target in {"following_server", "following_bridge", "following_lifecycle_manager"}:
+                # The native manager/bridge may close when their server dies.
+                # This injected failure belongs to the Following group; RC's
+                # navigation processes must still remain alive and progress.
+                self.expected_exits.update({"following_server", "following_bridge", "following_lifecycle_manager"})
             os.killpg(child.pid, signal.SIGTERM)
 
     def close(self):
@@ -707,7 +720,8 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     session_id = time.monotonic_ns()
     sender = SlamToolboxSender(directory/"slam.sock",reply_session_id=session_id)
     receiver = SlamLocalizationReceiver(session_id,resolved.lidar.global_pose_max_age_ns)
-    backend = FaultNavigation(Nav2NavigationClient(Nav2NavigationConfig(str(directory/"nav.sock"))))
+    backend = FaultNavigation(Nav2NavigationClient(Nav2NavigationConfig(str(directory/"nav.sock"),
+        following_socket_path=str(directory/"follow.sock"))))
     if drive_model=='pico':
         from .pico_servo import PicoServoSink
         sink = PicoServoSink(root,directory,resolved)
@@ -1078,6 +1092,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
               "localization":{"accepted":receiver.accepted_packets,"rejected":receiver.dropped_packets,"last_reason":receiver.last_reason},
               "navigation_reasons":dict(reasons),"transitions":transitions,
               "slam":read_status(directory/"slam_status.json"),"nav2":read_status(directory/"nav_status.json"),
+              "following":read_status(directory/"follow_status.json"),
               "replay":{"status":"NOT_REQUESTED"},
               "limitations":["Synthetic PWM/traction/sensors; physical calibration is not proven.",
                               "ROS scheduling is nondeterministic; compare behavior with repeated scenarios, replay only closed V3 inputs.",

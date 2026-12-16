@@ -76,11 +76,13 @@ def _remove_owned_socket(paths, state, root):
     return True
 
 
-def _paths(root):
-    work = root / "runtime" / "nav2_planner"
+def _paths(root, service="navigation"):
+    if service not in {"navigation", "following"}:
+        raise ValueError("unsupported navigation service")
+    work = root / "runtime" / ("following_server" if service == "following" else "nav2_planner")
     full = _read_json(root / "conf" / "vezerles.json").get("runtime", {}).get("nav2_navigation") is not None
     return {"work": work, "state": work / "supervisor.json", "status": work / "bridge_status.json",
-            "socket": root / "runtime" / ("nav2_navigation.sock" if full else "nav2_planner.sock"),
+            "socket": root / "runtime" / ("following_server.sock" if service == "following" else "nav2_navigation.sock" if full else "nav2_planner.sock"),
             "prefix": root / "runtime" / "deps" / "nav2-planner",
             "overlay": root / "runtime" / "deps" / "nav2-wheel-adapter",
             "following": root / "runtime" / "deps" / "nav2-following",
@@ -163,9 +165,12 @@ def _write_geometry(paths, control):
     return radius
 
 
-def _commands(paths, *, full, radius, robot_geometry=None, controller_limits=None):
-    servers = ("nav2_planner", "planner_server"),
-    if full:
+def _commands(paths, *, full, radius, robot_geometry=None, controller_limits=None, service="navigation"):
+    following_only = service == "following"
+    if service not in {"navigation", "following"} or following_only and not full:
+        raise ValueError("unsupported navigation service mode")
+    servers = () if following_only else (("nav2_planner", "planner_server"),)
+    if full and not following_only:
         servers += (("nav2_controller", "controller_server"),
                     ("nav2_behaviors", "behavior_server"), ("nav2_bt_navigator", "bt_navigator"))
     commands = []
@@ -181,7 +186,7 @@ def _commands(paths, *, full, radius, robot_geometry=None, controller_limits=Non
         if executable in ("controller_server", "behavior_server"):
             command += ["-r", "cmd_vel:=/r2b4/nav2/cmd_vel"]
         commands.append((executable, command))
-    if full:
+    if following_only:
         commands.append(("following_server", [str(paths["following"] / "lib/opennav_following/opennav_following"),
             "--ros-args", *log_args, "--params-file", str(paths["params"]),
             "--params-file", str(paths["geometry"]), "-r", "cmd_vel:=/r2b4/nav2/follow_cmd_vel",
@@ -190,12 +195,12 @@ def _commands(paths, *, full, radius, robot_geometry=None, controller_limits=Non
     # here; disable manager respawn so two independent recovery loops cannot
     # reconfigure the same servers.
     managed = [executable for _, executable in servers]
-    if full:
+    if following_only:
         managed.append("following_server")
     commands.append(("lifecycle_manager", [str(paths["prefix"] / "lib" /
         "nav2_lifecycle_manager" / "lifecycle_manager"), "--ros-args",
         *log_args,
-        "-r", "__node:=lifecycle_manager_navigation",
+        "-r", "__node:=lifecycle_manager_" + service,
         "-p", "autostart:=true", "-p", "node_names:=[" + ",".join(managed) + "]",
         "-p", "bond_timeout:=2.0", "-p", "attempt_respawn_reconnection:=false",
         "-p", "diagnostic_updater.period:=0.2"]))
@@ -207,7 +212,7 @@ def _commands(paths, *, full, radius, robot_geometry=None, controller_limits=Non
             raise ValueError("Nav2 diagnostics requires resolved robot geometry")
         if controller_limits is None:
             raise ValueError("Nav2 requires resolved controller velocity limits")
-        command += ["--behavior-tree", str(paths["bt"]),
+        command += ["--service", service, "--behavior-tree", str(paths["bt"]),
                     "--frontier-executable", str(paths["frontier"] / "lib/explore_lite/explore"),
                     "--frontier-params", str(paths["frontier_params"]),
                     "--robot-geometry", json.dumps(robot_geometry, allow_nan=False, separators=(",", ":")),
@@ -234,8 +239,8 @@ def _lock(paths):
         yield
 
 
-def status(root):
-    paths = _paths(root)
+def status(root, *, service="navigation"):
+    paths = _paths(root, service)
     state = _read_json(paths["state"])
     running = _owned(state, root)
     result = {**state, "running": running, "motor_authority": False,
@@ -268,10 +273,10 @@ def status(root):
     return result
 
 
-def _wait_ready(root, pid, child=None):
+def _wait_ready(root, pid, child=None, *, service="navigation"):
     deadline = time.monotonic()+30
     while time.monotonic() < deadline:
-        current = status(root)
+        current = status(root, service=service)
         if current.get("pid") == pid:
             if current["ready"]:
                 return current
@@ -283,46 +288,46 @@ def _wait_ready(root, pid, child=None):
         elif child is None:
             raise RuntimeError("Nav2 supervisor identity changed while waiting for readiness")
         if child is not None and child.poll() is not None:
-            raise RuntimeError(f"Nav2 startup failed; see {_paths(root)['work']}")
+            raise RuntimeError(f"Nav2 startup failed; see {_paths(root, service)['work']}")
         time.sleep(.1)
-    raise RuntimeError(f"Nav2 readiness timeout; see {_paths(root)['work']}")
+    raise RuntimeError(f"Nav2 readiness timeout; see {_paths(root, service)['work']}")
 
 
-def start(root, *, ros_domain_id=74):
-    paths = _paths(root)
+def start(root, *, ros_domain_id=74, service="navigation"):
+    paths = _paths(root, service)
     with _lock(paths):
-        return demand.manual_start(paths, lambda: _start_locked(root, ros_domain_id=ros_domain_id))
+        return demand.manual_start(paths, lambda: _start_locked(root, ros_domain_id=ros_domain_id, service=service))
 
 
-def acquire(root, *, consumer_pid=None, consumer_process_start=None):
-    paths = _paths(root)
+def acquire(root, *, consumer_pid=None, consumer_process_start=None, service="navigation"):
+    paths = _paths(root, service)
     with _lock(paths):
-        return demand.acquire(paths, lambda: status(root), lambda: _start_locked(root),
-                              lambda: _stop_locked(root), consumer_pid=consumer_pid,
+        return demand.acquire(paths, lambda: status(root, service=service), lambda: _start_locked(root, service=service),
+                              lambda: _stop_locked(root, service=service), consumer_pid=consumer_pid,
                               consumer_process_start=consumer_process_start)
 
 
-def release(root, lease):
-    paths = _paths(root)
+def release(root, lease, *, service="navigation"):
+    paths = _paths(root, service)
     with _lock(paths):
-        return demand.release(paths, lease, lambda: status(root), lambda: _stop_locked(root))
+        return demand.release(paths, lease, lambda: status(root, service=service), lambda: _stop_locked(root, service=service))
 
 
-def release_consumer(root, pid, process_start):
-    paths = _paths(root)
+def release_consumer(root, pid, process_start, *, service="navigation"):
+    paths = _paths(root, service)
     with _lock(paths):
-        return demand.release_consumer(paths, pid, process_start, lambda: status(root), lambda: _stop_locked(root))
+        return demand.release_consumer(paths, pid, process_start, lambda: status(root, service=service), lambda: _stop_locked(root, service=service))
 
 
-def _start_locked(root, *, ros_domain_id=74):
-    paths = _paths(root)
+def _start_locked(root, *, ros_domain_id=74, service="navigation"):
+    paths = _paths(root, service)
     control = _resolved_control(root)
     full = control.navigation.full_nav2_enabled
     previous = _read_json(paths["state"])
     if _owned(previous, root):
         if previous.get("ros_domain_id") != ros_domain_id:
             raise RuntimeError("Nav2 is already running in a different ROS domain")
-        return _wait_ready(root, previous["pid"])
+        return _wait_ready(root, previous["pid"], service=service)
     if previous.get("root") == str(root) and _children_alive(previous):
         raise RuntimeError("Nav2 previous session still has live children; refusing duplicate start")
     dependencies = [paths["prefix"] / "bin" / "python", paths["params"],
@@ -330,8 +335,12 @@ def _start_locked(root, *, ros_domain_id=74):
                     paths["prefix"] / "lib" / "nav2_planner" / "planner_server",
                     paths["prefix"] / "lib" / "libnav2_smac_planner.so",
                     paths["prefix"] / "lib" / "nav2_lifecycle_manager" / "lifecycle_manager"]
-    if full:
-        dependencies += [paths["bt"], paths["following"] / "lib/opennav_following/opennav_following",
+    if service == "following":
+        dependencies = [paths["prefix"] / "bin/python", paths["params"],
+            root / "conf/nav2_fastdds.xml", paths["following"] / "lib/opennav_following/opennav_following",
+            paths["prefix"] / "lib/nav2_lifecycle_manager/lifecycle_manager"]
+    elif full:
+        dependencies += [paths["bt"],
                          paths["prefix"] / "lib" / "nav2_controller" / "controller_server",
                          paths["prefix"] / "lib" / "nav2_behaviors" / "behavior_server",
                          paths["prefix"] / "lib" / "nav2_bt_navigator" / "bt_navigator",
@@ -347,10 +356,10 @@ def _start_locked(root, *, ros_domain_id=74):
     paths["status"].unlink(missing_ok=True)
     with (paths["work"] / "supervisor.log").open("a") as log:
         child = subprocess.Popen([sys.executable, "-m", "tools.nav2_planner", "__supervise",
-            "--root", str(root), "--ros-domain-id", str(ros_domain_id)], cwd=root,
+            "--root", str(root), "--ros-domain-id", str(ros_domain_id), "--service", service], cwd=root,
             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     try:
-        return _wait_ready(root, child.pid, child)
+        return _wait_ready(root, child.pid, child, service=service)
     except BaseException:
         if child.poll() is None:
             current = _read_json(paths["state"])
@@ -402,14 +411,14 @@ def _stop_owned(paths, state, root):
             _write_json(paths["state"], current)
 
 
-def stop(root):
-    paths = _paths(root)
+def stop(root, *, service="navigation"):
+    paths = _paths(root, service)
     with _lock(paths):
-        return demand.manual_stop(paths, lambda: status(root), lambda: _stop_locked(root))
+        return demand.manual_stop(paths, lambda: status(root, service=service), lambda: _stop_locked(root, service=service))
 
 
-def _stop_locked(root):
-    paths = _paths(root)
+def _stop_locked(root, *, service="navigation"):
+    paths = _paths(root, service)
     state = _read_json(paths["state"])
     if _owned(state, root):
         _stop_owned(paths, state, root)
@@ -417,7 +426,7 @@ def _stop_locked(root):
         raise RuntimeError("Nav2 process identity lost; refusing to signal unverified process")
     else:
         _remove_owned_socket(paths, state, root)
-    return status(root)
+    return status(root, service=service)
 
 def _stop_children(children):
     """One grace period for the whole group, then one bounded reap period."""
@@ -443,8 +452,8 @@ def _stop_children(children):
     return pending
 
 
-def _supervise(root, ros_domain_id):
-    paths = _paths(root)
+def _supervise(root, ros_domain_id, *, service="navigation"):
+    paths = _paths(root, service)
     stopped = False
 
     def request_stop(_signal, _frame):
@@ -454,7 +463,7 @@ def _supervise(root, ros_domain_id):
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
     state = {"state": "STARTING", "pid": os.getpid(), "process_start": _process_start(os.getpid()),
-             "root": str(root), "ros_domain_id": ros_domain_id, "motor_authority": False,
+             "root": str(root), "ros_domain_id": ros_domain_id, "service": service, "motor_authority": False,
              "lifecycle_owner": "nav2_lifecycle_manager", "children": [], "child_process_starts": {}}
     _write_json(paths["state"], state)
     children, logs = [], []
@@ -464,7 +473,7 @@ def _supervise(root, ros_domain_id):
         resolved = _resolved_config(root)
         control = resolved.runtime.composition.live_control.control
         full = control.navigation.full_nav2_enabled
-        state["mode"] = "NAVIGATION" if full else "PLANNER"
+        state["mode"] = "FOLLOWING" if service == "following" else "NAVIGATION" if full else "PLANNER"
         radius = _write_geometry(paths, control)
         env = _navigation_environment(paths, root)
         env.update(ROS_DOMAIN_ID=str(ros_domain_id), ROS_LOG_DIR=str(paths["work"] / "ros_logs"))
@@ -476,7 +485,7 @@ def _supervise(root, ros_domain_id):
         limits = control.operational_constraints
         controller_limits = (limits.max_v_mps, -min(.20, limits.max_v_mps), limits.max_omega_rad_s)
         commands = _commands(paths, full=full, radius=radius, robot_geometry=robot_geometry,
-                             controller_limits=controller_limits)
+                             controller_limits=controller_limits, service=service)
         restarts = attempts = 0
         while not stopped:
             state.update(state="STARTING" if restarts == 0 else "RESTARTING",
@@ -564,11 +573,12 @@ def main(argv=None, *, project_root=None):
     parser.add_argument("operation", choices=("start", "stop", "status", "__supervise"))
     parser.add_argument("--root", type=Path, default=project_root or Path(__file__).resolve().parents[1])
     parser.add_argument("--ros-domain-id", type=int, default=74)
+    parser.add_argument("--service", choices=("navigation", "following"), default="navigation")
     args = parser.parse_args(argv)
     root = args.root.resolve()
     if args.operation == "__supervise":
-        return _supervise(root, args.ros_domain_id)
-    result = start(root, ros_domain_id=args.ros_domain_id) if args.operation == "start" else globals()[args.operation](root)
+        return _supervise(root, args.ros_domain_id, service=args.service)
+    result = start(root, ros_domain_id=args.ros_domain_id, service=args.service) if args.operation == "start" else globals()[args.operation](root, service=args.service)
     print(json.dumps(result, sort_keys=True))
     return 0
 

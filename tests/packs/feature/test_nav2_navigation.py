@@ -331,3 +331,37 @@ def test_slam_odom_twist_uses_measurement_delta_and_same_generation():
     for changes in (dict(generation=5), dict(local_translation_valid=False),
                     dict(monotonic_ns=1_200_000_000)):
         assert odometry_twist(previous, replace(current, **changes)) is None
+
+
+def test_following_to_cruise_routes_cancel_and_ignores_late_other_owner(tmp_path):
+    nav, following = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM), socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    nav.settimeout(.2)
+    following.settimeout(.2)
+    nav_path, follow_path = str(tmp_path/'n'), str(tmp_path/'f')
+    nav.bind(nav_path)
+    following.bind(follow_path)
+    client = Nav2NavigationClient(Nav2NavigationConfig(nav_path, following_socket_path=follow_path))
+    try:
+        fp = request(mode=CommandMode.FOLLOW_PERSON, target_id='person-1',
+            target_measurement_ns=990_000_000, target_valid_until_ns=1_300_000_000)
+        addr = send_reply(client, following, fp, generation=200)
+        assert client.poll(TickContext(11, 1_020_000_000)).guidance.worker_generation == 200
+        rc = request(now=1_040_000_000, context=TickContext(12, 1_040_000_000),
+            mode=CommandMode.EXPLORE, mission_id='cruise', goal=None)
+        client.submit(rc)
+        cancel, _ = following.recvfrom(4096)
+        assert decode_packet(cancel) == dict(operation='CANCEL', mission_id=fp.mission_id, goal_id=fp.goal_id)
+        data, address = nav.recvfrom(4096)
+        assert decode_packet(data) == request_packet(rc)
+        nav.sendto(encode_packet(reply_for(rc, generation=100)), address)
+        accepted = client.poll(TickContext(13, 1_060_000_000))
+        assert accepted.guidance.mission_id == 'cruise'
+        assert accepted.guidance.worker_generation == 100
+        # Even malformed/stale FP packets cannot revoke the accepted RC command.
+        following.sendto(b'broken', addr)
+        following.sendto(encode_packet(reply_for(fp, sequence=99, generation=999)), addr)
+        assert client.poll(TickContext(14, 1_080_000_000)) == replace(accepted, context=TickContext(14, 1_080_000_000))
+    finally:
+        client.close()
+        nav.close()
+        following.close()

@@ -202,19 +202,21 @@ teljes 50 Hz-es capture és verified replay MATCH. Ez nem új golden-elfogadás.
 Konkrét maradék: 180 ms Nav2-stale a friss fizikai scan és a ROS scan-adatút
 között; a részletes evidence és a célzott következő vizsgálat a jelentésben.
 
-A Follow Person első [source-first auditja és ROS/Pico-szimulációja](analysis/20261209_follow_person_audit.md)
-feltárta, hogy az FP előremenete még a kikapcsolt natív L4 costmapet kéri.
-A 12 s-os alapfutás minden aktív tickjében `LOCAL_COSTMAP_MISSING` volt;
-az FP jelenleg nem működő mozgási referencia. Az RC golden, az aktív Nav2/RPP
-konfiguráció és az alsó mozgásrendszer ezen iterációban nem változott.
+A Follow Person az upstream Jazzy `FollowObject`/Following Server útjára
+került; a régi GoalUpdater-tree megszűnt. L6 a személyazonosságot és a natív
+guidance eredeti élettartamát fogadja el, nem futtat második követőcontrollert.
+A normál stand-off nulla külön natív porton érkezik, és az L9 rámpáját használja;
+STOP, célvesztés és lejárat továbbra is azonnali revokáció. A Following és RC
+külön service/lifecycle/bridge hibadomént kapott. Részletek és mért határok:
+[Following integráció](analysis/20261216_following_server.md).
 
-A következő szűk kiváltás az upstream Nav2 dinamikus goal-update adaptációja,
-meglévő planner/controller használatával. Nincs második V3 térkép vagy új
-követőalgoritmus. Az FP-szimulátor mozgó személyt, takarást és eredeti idejű
-detekciót ad; a production evidence korábbi tickből való újraközlését javítottuk.
-A későbbi Motion Core refaktor előtt RC és FP külön elfogadott mozgási
-referenciát igényel. Élő személydetektálás mozgás nélkül már volt; fizikai
-személykövetési elfogadás még nincs.
+A motormentes követési és takarásos ROS-szimuláció natív replayje MATCH.
+Az első élő próbában minden motoroutput nulla volt. A képi detekció és L4
+közötti geometriahiány, valamint a belépési bizalomküszöb akadályozta a követést;
+ez még nem fizikai FP-elfogadás. A személyfúzió önálló ownerbe vitele, az L4
+kivezetése és a minimális Motion Core továbbra is hátralévő munka.
+Élő futásnál 5 Hz capture használatos; az 50 Hz-es szimulációs replay nem
+bizonyítja az élő rögzítés terhelésfüggetlenségét.
 
 A részletes source-, teszt-, szimulátor/replay- és live evidence a
 [navigációs minőség jelentésében](analysis/20261209_navigation_quality.md) van.

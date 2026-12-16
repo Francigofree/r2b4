@@ -157,7 +157,7 @@ def test_supervisor_spawns_one_manager_with_exact_managed_servers(full):
     assert commands[-1][0] == "bridge"
     if full:
         assert "behavior_server" in nodes
-        assert "following_server" in nodes
+        assert "following_server" not in nodes
         for name, command in commands:
             if name in ("controller_server", "behavior_server"):
                 assert "cmd_vel:=/r2b4/nav2/cmd_vel" in command
@@ -173,7 +173,7 @@ def test_status_readiness_requires_own_bridge_and_fresh_manager_response(monkeyp
     bridge = {"state": "RUNNING", "pid": 11, "observed_monotonic_ns": 9_900_000_000,
               "lifecycle_status": {"active": True, "last_response_checked_ns": 9_000_000_000}}
     paths = {"state": tmp_path/"supervisor.json", "status": tmp_path/"bridge.json"}
-    monkeypatch.setattr(host, "_paths", lambda _: paths)
+    monkeypatch.setattr(host, "_paths", lambda *args: paths)
     monkeypatch.setattr(host, "_read_json", lambda path: state if path == paths["state"] else bridge)
     monkeypatch.setattr(host, "_owned", lambda *_: True)
     monkeypatch.setattr(host, "_process_start", lambda pid: "bridge-start" if pid == 11 else None)
@@ -206,7 +206,7 @@ def test_stopped_status_marks_raw_active_snapshot_historical_and_checks_children
               "nav2_observation": {"sensor_age_ns": {"scan": 1_400_000_000}}}
     original = json.dumps(bridge, sort_keys=True)
     paths = {"state": tmp_path/"supervisor.json", "status": tmp_path/"bridge.json"}
-    monkeypatch.setattr(host, "_paths", lambda _: paths)
+    monkeypatch.setattr(host, "_paths", lambda *args: paths)
     monkeypatch.setattr(host, "_read_json", lambda path: state if path == paths["state"] else bridge)
     monkeypatch.setattr(host, "_owned", lambda *_: False)
     monkeypatch.setattr(host, "_process_start", lambda _: None)
@@ -233,7 +233,7 @@ def test_fresh_reply_from_exited_or_reused_bridge_cannot_report_live_ready(
     bridge = {"state": "RUNNING", "pid": 11, "observed_monotonic_ns": 9_900_000_000,
               "lifecycle_status": {"active": True, "last_response_checked_ns": 9_900_000_000}}
     paths = {"state": tmp_path/"supervisor.json", "status": tmp_path/"bridge.json"}
-    monkeypatch.setattr(host, "_paths", lambda _: paths)
+    monkeypatch.setattr(host, "_paths", lambda *args: paths)
     monkeypatch.setattr(host, "_read_json", lambda path: state if path == paths["state"] else bridge)
     monkeypatch.setattr(host, "_owned", lambda *_: True)
     monkeypatch.setattr(host, "_process_start", lambda _: observed)
@@ -256,12 +256,12 @@ def test_existing_start_waits_for_readiness_and_does_not_launch_again(monkeypatc
         {**previous, "state": "RUNNING", "ready": True, "running": True, "bridge": {}},
     ])
     calls = []
-    monkeypatch.setattr(host, "_paths", lambda _: paths)
+    monkeypatch.setattr(host, "_paths", lambda *args: paths)
     monkeypatch.setattr(host, "_resolved_control", lambda _: SimpleNamespace(
         navigation=SimpleNamespace(full_nav2_enabled=True)))
     monkeypatch.setattr(host, "_read_json", lambda _: previous)
     monkeypatch.setattr(host, "_owned", lambda *_: True)
-    monkeypatch.setattr(host, "status", lambda _: next(states))
+    monkeypatch.setattr(host, "status", lambda *args, **kwargs: next(states))
     monkeypatch.setattr(host.time, "sleep", lambda value: calls.append(value))
     monkeypatch.setattr(host.subprocess, "Popen", lambda *_a, **_kw: pytest.fail("duplicate supervisor"))
     assert host.start(tmp_path)["ready"]
@@ -274,7 +274,7 @@ def test_existing_failed_or_permanently_stale_session_cannot_pass_start(monkeypa
     import tools.nav2_planner as host
     current = {"pid": 10, "state": "FAILED", "error": "NAV2_CHILD_EXITED",
                "running": True, "ready": False, "bridge": {}}
-    monkeypatch.setattr(host, "status", lambda _: current)
+    monkeypatch.setattr(host, "status", lambda *args, **kwargs: current)
     with pytest.raises(RuntimeError, match="NAV2_CHILD_EXITED"):
         host._wait_ready(tmp_path, 10)
     current["state"] = "RUNNING"
@@ -291,7 +291,7 @@ def test_lost_supervisor_cannot_start_over_its_live_children(monkeypatch, tmp_pa
     paths = {"work": tmp_path, "state": tmp_path/"supervisor.json"}
     previous = {"state": "RUNNING", "pid": 10, "root": str(tmp_path),
                 "child_process_starts": {"11": "still-alive", "12": None}}
-    monkeypatch.setattr(host, "_paths", lambda _: paths)
+    monkeypatch.setattr(host, "_paths", lambda *args: paths)
     monkeypatch.setattr(host, "_resolved_control", lambda _: SimpleNamespace(
         navigation=SimpleNamespace(full_nav2_enabled=True)))
     monkeypatch.setattr(host, "_read_json", lambda _: previous)
@@ -368,7 +368,7 @@ def test_forced_stop_waits_for_verified_group_and_cleans_its_endpoint(monkeypatc
                  "process_start": started, "child_process_starts": {str(child.pid): started},
                  "socket_identity": host._socket_identity(paths["socket"])}
         host._write_json(paths["state"], state)
-        monkeypatch.setattr(host, "_paths", lambda _: paths)
+        monkeypatch.setattr(host, "_paths", lambda *args: paths)
         assert host._owned(state, tmp_path)
         before = time.monotonic()
         stopped = host.stop(tmp_path)
@@ -405,3 +405,22 @@ def test_on_time_completion_survives_late_poll_without_renewing_response_time(ou
         assert not client.removed
         with pytest.raises(RuntimeError, match="STATUS_STALE"):
             watch.poll(3_900_000_000)
+
+
+def test_following_has_separate_owner_endpoint_manager_and_no_navigation_servers(tmp_path):
+    from tools.nav2_planner import _paths
+    nav, following = _paths(tmp_path), _paths(tmp_path, 'following')
+    for key in ('work', 'state', 'status', 'socket'):
+        assert nav[key] != following[key]
+    commands = _commands(following, full=True, radius=.3,
+        robot_geometry={'body_bounds_m': [-.1, .2, -.2, .2], 'lidar_xy_m': [0., 0.]},
+        controller_limits=(.45, -.2, 1.4), service='following')
+    assert [name for name, _ in commands] == ['following_server', 'lifecycle_manager', 'bridge']
+    manager = commands[1][1]
+    assert 'node_names:=[following_server]' in manager
+    assert '__node:=lifecycle_manager_following' in manager
+    assert '--service' in commands[-1][1] and 'following' in commands[-1][1]
+    endpoint = []
+    Nav2LifecycleMonitor(SimpleNamespace(create_client=lambda kind, name: endpoint.append(name)),
+        1, service_type=Trigger, manager='following')
+    assert endpoint == ['/lifecycle_manager_following/is_active']

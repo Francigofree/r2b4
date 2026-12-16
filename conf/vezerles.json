@@ -545,6 +545,7 @@
     "nav2_planner": null,
     "nav2_navigation": {
       "socket_path": "/home/alba/project_r2b4/runtime/nav2_navigation.sock",
+      "following_socket_path": "/home/alba/project_r2b4/runtime/following_server.sock",
       "heartbeat_period_s": 0.05
     },
     "encoder_process": {

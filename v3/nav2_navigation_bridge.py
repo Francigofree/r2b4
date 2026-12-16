@@ -270,7 +270,8 @@ def run(args):
     # Parameters are declared locally by diagnostics; no remote parameter
     # service is used on this bridge. The controller parameter client below
     # still talks to controller_server through its unchanged ROS service.
-    node = NavigationBridgeNode("r2b4_nav2_navigation_bridge", start_parameter_services=False)
+    service = args.service
+    node = NavigationBridgeNode(f"r2b4_{service}_bridge", start_parameter_services=False)
     frontier = Ros2FrontierExplorer(node, args.frontier_executable, args.frontier_params,
         status_path.parent / "frontier.log", ros_offset_ns)
     geometry = args.robot_geometry
@@ -288,7 +289,7 @@ def run(args):
     tf_listener = TransformListener(tf_buffer, node)
     diagnostics = Nav2Diagnostics(node, generation, ros_offset_ns,
         body_bounds_m=geometry["body_bounds_m"], lidar_xy_m=geometry["lidar_xy_m"])
-    lifecycle = Nav2LifecycleMonitor(node, generation)
+    lifecycle = Nav2LifecycleMonitor(node, generation, manager=service)
     active = False
     current = None
     request_history = deque(maxlen=24)
@@ -516,29 +517,32 @@ def run(args):
 
     qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                      reliability=ReliabilityPolicy.RELIABLE)
-    node.create_subscription(OccupancyGrid, "/map", map_callback, qos)
-    node.create_subscription(OccupancyGrid, "/global_costmap/costmap", coverage_costmap_callback, qos)
-    node.create_subscription(OccupancyGrid, "/local_costmap/costmap", local_costmap_callback, qos)
+    if service == "navigation":
+        node.create_subscription(OccupancyGrid, "/map", map_callback, qos)
+        node.create_subscription(OccupancyGrid, "/global_costmap/costmap", coverage_costmap_callback, qos)
+        node.create_subscription(OccupancyGrid, "/local_costmap/costmap", local_costmap_callback, qos)
     # Freshness evidence is latest-value state. SensorData's default depth of
     # five retains up to 100ms of old odometry after a delayed ROS turn, causing
     # avoidable command revocation even when newer measurements are available.
     latest_sensor_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
     node.create_subscription(LaserScan, "/r2b4/slam/scan", scan_callback, latest_sensor_qos)
     node.create_subscription(Odometry, "/r2b4/odom", odom_callback, latest_sensor_qos)
-    node.create_subscription(TwistStamped, "/r2b4/nav2/cmd_vel", velocity_callback, 1)
-    node.create_subscription(TwistStamped, "/r2b4/nav2/follow_cmd_vel",
-        lambda message, info: velocity_callback(message, info, following_command=True), 1)
-    node.create_subscription(TwistStamped, "/r2b4/nav2/follow_standoff_cmd_vel",
-        lambda message, info: velocity_callback(message, info,
-            following_command=True, standoff_command=True), 1)
-    node.create_subscription(TwistStamped, "/r2b4/nav2/raw_cmd_vel",
-        lambda message: diagnostics.observe_raw_command(message, stamp_ns(message), time.monotonic_ns()), 1)
-    node.create_subscription(String, "/r2b4/nav2/motion_evidence",
-        lambda message: diagnostics.observe_motion_evidence(message.data, time.monotonic_ns()), 4)
-    node.create_subscription(RosPath, "/plan",
-        lambda message: diagnostics.observe_path(message, stamp_ns(message)), 1)
-    node.create_subscription(BehaviorTreeLog, "/behavior_tree_log",
-        lambda message: diagnostics.observe_recovery(message, time.monotonic_ns()), 4)
+    if service == "following":
+        node.create_subscription(TwistStamped, "/r2b4/nav2/follow_cmd_vel",
+            lambda message, info: velocity_callback(message, info, following_command=True), 1)
+        node.create_subscription(TwistStamped, "/r2b4/nav2/follow_standoff_cmd_vel",
+            lambda message, info: velocity_callback(message, info,
+                following_command=True, standoff_command=True), 1)
+    else:
+        node.create_subscription(TwistStamped, "/r2b4/nav2/cmd_vel", velocity_callback, 1)
+        node.create_subscription(TwistStamped, "/r2b4/nav2/raw_cmd_vel",
+            lambda message: diagnostics.observe_raw_command(message, stamp_ns(message), time.monotonic_ns()), 1)
+        node.create_subscription(String, "/r2b4/nav2/motion_evidence",
+            lambda message: diagnostics.observe_motion_evidence(message.data, time.monotonic_ns()), 4)
+        node.create_subscription(RosPath, "/plan",
+            lambda message: diagnostics.observe_path(message, stamp_ns(message)), 1)
+        node.create_subscription(BehaviorTreeLog, "/behavior_tree_log",
+            lambda message: diagnostics.observe_recovery(message, time.monotonic_ns()), 4)
 
     def navigation_feedback(message, child_id, mission_id, action_id):
         # ActionClient dispatch already correlates feedback to its goal UUID.
@@ -727,6 +731,9 @@ def run(args):
                     # loop timestamp. Validate against actual receipt time.
                     now = time.monotonic_ns()
                     validate_request(packet, now)
+                    if packet["operation"] != "CANCEL" and ((packet["mode"] == "FOLLOW_PERSON")
+                            != (service == "following")):
+                        raise ValueError("request belongs to another navigation service")
                 except (ValueError, KeyError, TypeError, OverflowError) as exc:
                     state["rejected"] += 1
                     state["last_rejection"] = str(exc)[:128]
@@ -1136,6 +1143,7 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--socket", required=True)
+    parser.add_argument("--service", choices=("navigation", "following"), default="navigation")
     parser.add_argument("--status-path", required=True)
     parser.add_argument("--robot-geometry", required=True, type=json.loads)
     parser.add_argument("--controller-limits", required=True, type=json.loads)

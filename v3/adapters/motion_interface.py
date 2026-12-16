@@ -34,6 +34,7 @@ class MotionInterfaceAdapter:
             result[name] = {**descriptor, "name": name, "provider": "v3"}
             if name == "motion.prepare":
                 result[name]["parameters"] = {"navigation": {"type": "boolean"},
+                    "following": {"type": "boolean"},
                     "capture_mode": {"type": "string"}, "capture_hz": {"type": "number"}}
         return result
 
@@ -48,11 +49,14 @@ class MotionInterfaceAdapter:
 
     def execute(self, action, **parameters):
         navigation = parameters.pop("navigation", False) if action == "motion.prepare" else False
-        if type(navigation) is not bool:
-            raise ValueError("navigation must be bool")
+        following = parameters.pop("following", False) if action == "motion.prepare" else False
+        if type(navigation) is not bool or type(following) is not bool:
+            raise ValueError("navigation/following must be bool")
         target = self.actions[action]
         adapter = self.operator if target.startswith("operator.") else self.control
         result = adapter.execute(target, **parameters)
         if navigation:
             self.operator.controller.prepare_navigation()
+        if following:
+            self.operator.controller.prepare_navigation(following=True)
         return self.read("motion.session") if action == "motion.prepare" else result

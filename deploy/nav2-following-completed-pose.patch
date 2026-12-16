@@ -1,48 +1,148 @@
+diff --git a/nav2_docking/opennav_docking/src/controller.cpp b/nav2_docking/opennav_docking/src/controller.cpp
+index 6da6cc9..55f114a 100644
+--- a/nav2_docking/opennav_docking/src/controller.cpp
++++ b/nav2_docking/opennav_docking/src/controller.cpp
+@@ -155,6 +155,11 @@ geometry_msgs::msg::Twist Controller::computeRotateToHeadingCommand(
+ bool Controller::isTrajectoryCollisionFree(
+   const geometry_msgs::msg::Pose & target_pose, bool is_docking, bool backward)
+ {
++  // With collision checking disabled, this path is visualization only.
++  // Its TF lookup/trajectory publication must not block or reject control.
++  if (!use_collision_detection_) {
++    return true;
++  }
+   // Visualization of the trajectory
+   nav_msgs::msg::Path trajectory;
+   trajectory.header.frame_id = base_frame_;
+diff --git a/nav2_following/opennav_following/CMakeLists.txt b/nav2_following/opennav_following/CMakeLists.txt
+index 10b2efd..9a8d57f 100644
+--- a/nav2_following/opennav_following/CMakeLists.txt
++++ b/nav2_following/opennav_following/CMakeLists.txt
+@@ -4,6 +4,7 @@ project(opennav_following)
+ find_package(ament_cmake REQUIRED)
+ find_package(angles REQUIRED)
+ find_package(geometry_msgs REQUIRED)
++find_package(std_msgs REQUIRED)
+ find_package(nav2_common REQUIRED)
+ find_package(nav2_msgs REQUIRED)
+ find_package(nav2_util REQUIRED)
+@@ -24,6 +25,7 @@ set(library_name ${executable_name}_core)
+ set(dependencies
+   angles
+   geometry_msgs
++  std_msgs
+   nav2_msgs
+   nav2_util
+   opennav_docking
+@@ -92,6 +94,7 @@ ament_export_include_directories(include/${PROJECT_NAME})
+ ament_export_libraries(${library_name})
+ ament_export_dependencies(
+   geometry_msgs
++  std_msgs
+   nav2_msgs
+   nav2_util
+   opennav_docking
+diff --git a/nav2_following/opennav_following/include/opennav_following/following_server.hpp b/nav2_following/opennav_following/include/opennav_following/following_server.hpp
+index c70db64..f43db1c 100644
+--- a/nav2_following/opennav_following/include/opennav_following/following_server.hpp
++++ b/nav2_following/opennav_following/include/opennav_following/following_server.hpp
+@@ -23,6 +23,7 @@
+ #include <functional>
+ 
+ #include "geometry_msgs/msg/pose_stamped.hpp"
++#include "std_msgs/msg/string.hpp"
+ #include "rclcpp/rclcpp.hpp"
+ #include "rclcpp_lifecycle/lifecycle_publisher.hpp"
+ #include "nav2_msgs/action/follow_object.hpp"
+@@ -159,6 +160,10 @@ public:
+    * @brief Publish zero velocity at terminal condition
+    */
+   void publishZeroVelocity();
++  void publishStandoffVelocity(const builtin_interfaces::msg::Time & target_stamp);
++  void publishVelocityProposal(
++    const geometry_msgs::msg::TwistStamped & command,
++    const builtin_interfaces::msg::Time & target_stamp, bool controlled_stop);
+ 
+ protected:
+   /**
+@@ -239,6 +244,7 @@ protected:
+   // Filtering of detected poses
+   std::unique_ptr<opennav_docking::PoseFilter> filter_;
+ 
++  rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::String>::SharedPtr proposal_publisher_;
+   std::unique_ptr<nav2_util::TwistPublisher> vel_publisher_;
+   std::unique_ptr<nav2_util::OdomSmoother> odom_sub_;
+   std::unique_ptr<FollowingActionServer> following_action_server_;
+diff --git a/nav2_following/opennav_following/package.xml b/nav2_following/opennav_following/package.xml
+index bab2c49..058e367 100644
+--- a/nav2_following/opennav_following/package.xml
++++ b/nav2_following/opennav_following/package.xml
+@@ -13,6 +13,7 @@
+   <build_depend>angles</build_depend>
+ 
+   <depend>geometry_msgs</depend>
++  <depend>std_msgs</depend>
+   <depend>nav2_msgs</depend>
+   <depend>nav2_util</depend>
+   <depend>opennav_docking</depend>
+diff --git a/nav2_following/opennav_following/src/following_server.cpp b/nav2_following/opennav_following/src/following_server.cpp
+index 6ccd7ea..c5d9a23 100644
 --- a/nav2_following/opennav_following/src/following_server.cpp
 +++ b/nav2_following/opennav_following/src/following_server.cpp
-@@ -86,6 +86,8 @@
+@@ -13,6 +13,10 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
++#include <iomanip>
++#include <locale>
++#include <sstream>
++
+ #include "angles/angles.h"
+ #include "opennav_docking_core/docking_exceptions.hpp"
+ #include "opennav_following/following_server.hpp"
+@@ -86,6 +90,8 @@ FollowingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
    filtered_dynamic_pose_pub_ =
      create_publisher<geometry_msgs::msg::PoseStamped>("filtered_dynamic_pose", 1);
  
-+  standoff_publisher_ = create_publisher<geometry_msgs::msg::TwistStamped>("standoff_cmd_vel", 1);
++  proposal_publisher_ = create_publisher<std_msgs::msg::String>("velocity_proposal", 1);
 +
    // Initialize static object detection variables
    static_timer_initialized_ = false;
    static_object_start_time_ = rclcpp::Time(0);
-@@ -100,6 +102,7 @@
+@@ -100,6 +106,7 @@ FollowingServer::on_activate(const rclcpp_lifecycle::State & /*state*/)
  
    tf2_listener_ = std::make_unique<tf2_ros::TransformListener>(*tf2_buffer_, this, true);
    vel_publisher_->on_activate();
-+  standoff_publisher_->on_activate();
++  proposal_publisher_->on_activate();
    filtered_dynamic_pose_pub_->on_activate();
    following_action_server_->activate();
    param_handler_->activate();
-@@ -117,6 +120,7 @@
+@@ -117,6 +124,7 @@ FollowingServer::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
  
    following_action_server_->deactivate();
    vel_publisher_->on_deactivate();
-+  standoff_publisher_->on_deactivate();
++  proposal_publisher_->on_deactivate();
    filtered_dynamic_pose_pub_->on_deactivate();
    param_handler_->deactivate();
  
-@@ -136,6 +140,7 @@
+@@ -136,6 +144,7 @@ FollowingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
    following_action_server_.reset();
    controller_.reset();
    vel_publisher_.reset();
-+  standoff_publisher_.reset();
++  proposal_publisher_.reset();
    filtered_dynamic_pose_pub_.reset();
    odom_sub_.reset();
    return nav2_util::CallbackReturn::SUCCESS;
-@@ -263,7 +268,7 @@
+@@ -263,7 +272,7 @@ void FollowingServer::followObject()
              get_logger(), *get_clock(), 1000,
              "Reached object. Stopping until goal is moved again.");
            publishFollowingFeedback(FollowObject::Feedback::STOPPING);
 -          publishZeroVelocity();
-+          publishStandoffVelocity();
++          publishStandoffVelocity(object_pose.header.stamp);
  
            // Stop if the object has been static for some time
            if (params_->static_object_timeout > 0.0) {
-@@ -346,8 +351,17 @@
+@@ -346,8 +355,17 @@ bool FollowingServer::approachObject(
  {
    rclcpp::Rate loop_rate(params_->controller_frequency);
    while (rclcpp::ok()) {
@@ -62,7 +162,7 @@
  
      publishFollowingFeedback(FollowObject::Feedback::CONTROLLING);
  
-@@ -373,6 +387,8 @@
+@@ -373,6 +391,8 @@ bool FollowingServer::approachObject(
      const double effective_distance = params_->desired_distance - backward_projection;
      target_pose = getPoseAtDistance(object_pose, effective_distance);
  
@@ -71,24 +171,65 @@
      // ... and transform the target_pose into base_frame
      try {
        tf2_buffer_->transform(
-@@ -496,6 +512,16 @@
+@@ -389,6 +409,7 @@ bool FollowingServer::approachObject(
+     if (!controller_->computeVelocityCommand(target_pose.pose, command->twist, true, false)) {
+       throw opennav_docking_core::FailedToControl("Failed to get control");
+     }
++    publishVelocityProposal(*command, object_pose.header.stamp, false);
+     vel_publisher_->publish(std::move(command));
  
-   // If we exhausted all search angles and did not detect the object, fail
+     loop_rate.sleep();
+@@ -484,6 +505,7 @@ bool FollowingServer::rotateToObject(
+       command->twist = controller_->computeRotateToHeadingCommand(
+         angular_distance_to_heading, current_vel, dt);
+ 
++      publishVelocityProposal(*command, object_pose.header.stamp, false);
+       vel_publisher_->publish(std::move(command));
+ 
+       if (this->now() - start > timeout) {
+@@ -498,11 +520,41 @@ bool FollowingServer::rotateToObject(
    throw opennav_docking_core::FailedToControl("Failed to rotate to object");
+ }
+ 
++void FollowingServer::publishVelocityProposal(
++  const geometry_msgs::msg::TwistStamped & command,
++  const builtin_interfaces::msg::Time & target_stamp, bool controlled_stop)
++{
++  // One bounded wire message binds the command to the detection snapshot used
++  // by this control iteration. A second DDS topic cannot provide this order.
++  std::ostringstream wire;
++  wire.imbue(std::locale::classic());
++  wire << std::setprecision(17)
++       << "{\"stamp_ns\":" << rclcpp::Time(command.header.stamp).nanoseconds()
++       << ",\"target_ns\":" << rclcpp::Time(target_stamp).nanoseconds()
++       << ",\"frame_id\":" << std::quoted(params_->base_frame)
++       << ",\"v_mps\":" << command.twist.linear.x
++       << ",\"omega_rad_s\":" << command.twist.angular.z
++       << ",\"controlled_stop\":" << (controlled_stop ? "true" : "false") << "}";
++  std_msgs::msg::String proposal;
++  proposal.data = wire.str();
++  proposal_publisher_->publish(proposal);
 +}
 +
-+void FollowingServer::publishStandoffVelocity()
++void FollowingServer::publishStandoffVelocity(const builtin_interfaces::msg::Time & target_stamp)
 +{
-+  // Normal stand-off arrival is a zero target; cancellation/error remains on
-+  // cmd_vel. Distinct stamped ports avoid cross-topic feedback ordering races.
 +  auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
 +  command->header.frame_id = params_->base_frame;
 +  command->header.stamp = now();
-+  standoff_publisher_->publish(std::move(command));
++  publishVelocityProposal(*command, target_stamp, true);
++  vel_publisher_->publish(std::move(command));
++}
++
+ void FollowingServer::publishZeroVelocity()
+ {
+   auto cmd_vel = std::make_unique<geometry_msgs::msg::TwistStamped>();
+   cmd_vel->header.frame_id = params_->base_frame;
+   cmd_vel->header.stamp = now();
++  publishVelocityProposal(*cmd_vel, builtin_interfaces::msg::Time{}, false);
+   vel_publisher_->publish(std::move(cmd_vel));
  }
  
- void FollowingServer::publishZeroVelocity()
-@@ -648,6 +674,9 @@
+@@ -648,6 +700,9 @@ geometry_msgs::msg::PoseStamped FollowingServer::getPoseAtDistance(
    double dx = pose.pose.position.x - robot_pose.pose.position.x;
    double dy = pose.pose.position.y - robot_pose.pose.position.y;
    const double dist = std::hypot(dx, dy);
@@ -98,35 +239,3 @@
    geometry_msgs::msg::PoseStamped forward_pose = pose;
    forward_pose.pose.position.x -= distance * (dx / dist);
    forward_pose.pose.position.y -= distance * (dy / dist);
---- a/nav2_following/opennav_following/include/opennav_following/following_server.hpp
-+++ b/nav2_following/opennav_following/include/opennav_following/following_server.hpp
-@@ -159,6 +159,7 @@
-    * @brief Publish zero velocity at terminal condition
-    */
-   void publishZeroVelocity();
-+  void publishStandoffVelocity();
- 
- protected:
-   /**
-@@ -239,6 +240,7 @@
-   // Filtering of detected poses
-   std::unique_ptr<opennav_docking::PoseFilter> filter_;
- 
-+  rclcpp_lifecycle::LifecyclePublisher<geometry_msgs::msg::TwistStamped>::SharedPtr standoff_publisher_;
-   std::unique_ptr<nav2_util::TwistPublisher> vel_publisher_;
-   std::unique_ptr<nav2_util::OdomSmoother> odom_sub_;
-   std::unique_ptr<FollowingActionServer> following_action_server_;
---- a/nav2_docking/opennav_docking/src/controller.cpp
-+++ b/nav2_docking/opennav_docking/src/controller.cpp
-@@ -155,6 +155,11 @@
- bool Controller::isTrajectoryCollisionFree(
-   const geometry_msgs::msg::Pose & target_pose, bool is_docking, bool backward)
- {
-+  // With collision checking disabled, this path is visualization only.
-+  // Its TF lookup/trajectory publication must not block or reject control.
-+  if (!use_collision_detection_) {
-+    return true;
-+  }
-   // Visualization of the trajectory
-   nav_msgs::msg::Path trajectory;
-   trajectory.header.frame_id = base_frame_;

@@ -17,12 +17,15 @@ class Nav2LifecycleMonitor:
     FRESHNESS_NS = 1_500_000_000
     STARTUP_TIMEOUT_NS = 25_000_000_000
 
-    def __init__(self, node, started_ns, *, service_type=None, monotonic_ns=time.monotonic_ns):
+    def __init__(self, node, started_ns, *, service_type=None, monotonic_ns=time.monotonic_ns,
+                 manager="navigation"):
         if service_type is None:
             from std_srvs.srv import Trigger
             service_type = Trigger
         self._service_type = service_type
-        self._client = node.create_client(service_type, "/lifecycle_manager_navigation/is_active")
+        if manager not in {"navigation", "following"}:
+            raise ValueError("unsupported navigation lifecycle manager")
+        self._client = node.create_client(service_type, f"/lifecycle_manager_{manager}/is_active")
         self._started_ns = started_ns
         self._future = None
         self._requested_ns = 0

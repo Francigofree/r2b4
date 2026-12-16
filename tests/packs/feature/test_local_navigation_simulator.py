@@ -479,3 +479,18 @@ def test_autotune_freezes_train_winner_before_holdout_and_never_reselects(tmp_pa
     assert result["frozen_train_winner"]==1 and result["best_index"] is None
     assert calls==[("train",None),("train",1.1),("train",1.2),("holdout",None),("holdout",1.2)]
     assert not (tmp_path/"best_override.json").exists()
+
+
+def test_following_crash_scope_preserves_navigation_process_checks(monkeypatch):
+    import signal
+    from types import SimpleNamespace
+    from tools.navigation_simulator.runtime import Stack
+    stack = Stack.__new__(Stack)
+    stack.children = {'following_server': SimpleNamespace(pid=123)}
+    stack.expected_exits = set()
+    signals = []
+    monkeypatch.setattr('tools.navigation_simulator.runtime.os.killpg', lambda pid, sig: signals.append((pid, sig)))
+    stack.fault({'kind': 'process_exit', 'target': 'following_server'}, True)
+    assert signals == [(123, signal.SIGTERM)]
+    assert stack.expected_exits == {'following_server', 'following_bridge', 'following_lifecycle_manager'}
+    assert not {'bridge', 'controller_server', 'planner_server', 'lifecycle_manager'} & stack.expected_exits
