@@ -70,16 +70,30 @@ def test_unknown_stale_and_unavailable_costmaps_never_propose_a_destination():
     assert selector.select(None, 6_000_000_000) is None
 
 
-def test_available_forward_sector_beats_novel_sector_requiring_a_half_turn():
+@pytest.mark.parametrize("recent", [False, True])
+def test_available_forward_sector_beats_novel_sector_requiring_a_half_turn(recent):
     selector = coverage()
     selector.enter_coverage()
     now = 1_000_000_000
     selector._candidates = ((3.8, 3.), (1.2, 3.))
     selector._sample_revision = selector.grid_revision
     selector.observe_pose((3.8, 3., 0.), now)
+    if recent:
+        selector._recent.append((3.8, 3.))
     # A recent visit is a soft coverage preference, not a reason to spin when
     # the complete forward footprint remains usable.
     assert selector.select((3., 3., 0.), now)[:2] == [3.8, 3.]
+
+
+def test_coverage_can_turn_back_when_forward_footprint_is_blocked():
+    selector = coverage()
+    selector.enter_coverage()
+    selector._candidates = ((3.8, 3.), (1.2, 3.))
+    selector._sample_revision = selector.grid_revision
+    selector.grid.data[30*selector.grid.info.width+38] = 100
+    goal = selector.select((3., 3., 0.), 1_000_000_000)
+    assert goal[:2] == [1.2, 3.]
+    assert selector.valid_goal(goal, 1_000_000_000)
 
 
 def test_candidate_work_and_history_are_bounded_even_for_a_long_thin_map():

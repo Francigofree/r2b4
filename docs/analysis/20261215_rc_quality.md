@@ -235,3 +235,27 @@ megfigyelési queue helyett. Production capture-függőség nem került vissza.
 Validáció: **68 célzott LiDAR-teszt passed**, `./r test` **24 passed**,
 `./r test release` **34 passed**. A második élő ellenőrzés ugyanazt a
 `./r rc 60 c full c 50 --json` canonical utat használja a végső source-szal.
+
+A második élő capture:
+`runtime/captures/v3_20261215_235146_15097_capture.mcap`, SHA-256
+`da6fb351f6c51c49234b7fdc8dc57d17db3a337eb997daeadeee96f249c20fd8`.
+COMPLETED, runtime STOPPED, integrity PASS, teljes canonical replay és
+`verify-result` **MATCH/PASS**. Hatvan másodpercben 12,623 m, 0,21039 m/s,
+öt elért coverage-cél, nulla sikertelen/cserélt cél és egy aktív cél;
+6,800 s állás, 20,200 s pivot, minden lokalizációs minta GOOD.
+Nincs MCU-fault vagy lokalizációs HOLD. Két NAV2_STALE tick és egy
+20 ms-os LIDAR_STALE maradt. Ez az új útvonal nem bizonyít általános
+sebességnövekedést vagy a szenzorhibák megszűnését.
+
+A behavior befejezési állapotideje itt a deadline után **1,443 s** volt.
+A kijavított ALLOW-váró ág mellett tehát további host-léptetési késés
+is lehetséges. A production `PublicRobotRuntime.poll()` szinkron
+állapotmentést/fsync-et és evidence-flush-t is végez a következő behavior
+léptetés előtt; a konkrét live késés és az egyes I/O-k oksági szétválasztása
+nincs megmérve. Ezt nem minősítjük szigorú határidős leállításnak.
+Új storage framework vagy spekulatív I/O-refaktor nem készült.
+
+A felhasználó 2026-12-16-i pontosítása alapján a folytatás elsődleges célja
+a harmonikus mozgás: több ív, egyenletesebb sebesség, kevesebb megtorpanás
+és csak geometriailag indokolt pivot, megtartott navigációs eredményességgel.
+Ennek RPP/RC-paraméteres kísérletei külön dátumozott elemzésbe kerülnek.

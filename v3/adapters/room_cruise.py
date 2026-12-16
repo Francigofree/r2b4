@@ -160,9 +160,9 @@ class RoomCruiseGoals:
             novelty = 1. if not last_visit else min(1., (now_ns-last_visit)/120_000_000_000)
             repeat = max((math.exp(-math.hypot(gx-rx, gy-ry)/.65)
                 for rx, ry in self._recent), default=0.)
-            # Prefer a usable forward sector over a novel sector behind us.
-            # Turning remains available when forward geometry is exhausted.
-            score = (4.*novelty-3.*repeat+2.5*math.cos(angle-heading)
+            # A recent forward visit must not force a half-turn toward novelty.
+            # Footprint rejection still leaves every other sector available.
+            score = (4.*novelty-3.*repeat+4.*math.cos(angle-heading)
                 +.5*min(distance, 2.)-.2*max(0., distance-3.))
             scored.append((score, -distance, gx, gy, angle))
         self._selection_candidates.extend((gx, gy) for _, _, gx, gy, _ in sorted(scored, reverse=True))
