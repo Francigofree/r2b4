@@ -494,6 +494,11 @@ class Nav2Telemetry:
             "goal_lifecycle": {key: state.get(key) for key in (
                 "cancellations", "action_active", "cancelling", "frontier_goals", "frontier_rejected")},
             "frontier_startup": state.get("frontier_startup"),
+            "following": {"target": state.get("follow_target"),
+                "perception": state.get("person_tracking"),
+                "last_hold": state.get("last_follow_hold"),
+                "dispatches": state.get("following_dispatches", 0),
+                "native_feedback_state": state.get("following_state")},
             "bridge_execution": state.get("bridge_execution"),
             "cruise": {key: state.get(key) for key in ("cruise_phase", "coverage_goals", "coverage_reached", "coverage_failed")},
             "maps": {kind: dict(summary, age_ns=_age(now, summary["measurement_monotonic_ns"]))

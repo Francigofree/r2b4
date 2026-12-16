@@ -871,6 +871,10 @@ def run(args):
                     begin_cancel(now)
                 elif target is None:
                     if sending is not None or handle is not None:
+                        if not cancelling:
+                            state["last_follow_hold"] = dict(measurement_ns=now,
+                                reason=perception.hold_reason,
+                                target_observation=perception.target_observation)
                         reply("STALE")
                         begin_cancel(now)
                 else:

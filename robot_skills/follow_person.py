@@ -1,4 +1,4 @@
-"""Follow the person selected by live V3 perception for a finite interval.
+"""Follow the person selected by the independent Following perception for a finite interval.
 
 No historical person/location fact can substitute for a current detector track.
 Target loss uses the canonical zero-motion hold and never starts room searching.

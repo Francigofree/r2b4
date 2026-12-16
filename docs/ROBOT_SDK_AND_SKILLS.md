@@ -18,12 +18,13 @@ skillek továbbra is használhatják ezeket.
 
 `motion.session` csak az alrendszer futását és a recording-beállítást adja,
 szenzorfrissességet vagy mozgásengedélyt nem állít. `motion.prepare` előkészíti
-a mozgási sessiont; `navigation=True` kéri külön a Nav2-ownert.
+a mozgási sessiont; `navigation=True` kéri külön a Nav2-ownert, `following=True` a külön Following-ownert.
 `motion.navigate`, `motion.move_relative`, `motion.turn_by`,
 `motion.face_person` és `motion.follow_person` a meglévő provider műveletei.
 A STOP elsődleges SDK-belépője `robot.stop()`.
 
-`subsystem.mapping.status` / `subsystem.navigation.status` önálló státusz;
+`subsystem.mapping.status` / `subsystem.navigation.status` /
+`subsystem.following.status` önálló státusz;
 a hozzájuk tartozó `.start` / `.stop` műveletek a meglévő ROS-ownereket kezelik.
 Kézi megtartás, illetve fogyasztói igény külön él: aktív fogyasztó mellett a
 stop nem bontja le az ownert. Az elhalt fogyasztók takarítása a következő

@@ -142,7 +142,10 @@ python -m v3.replay verify-result tmp/EGYEDI_REPLAY.json
 A [Replayer](../v3/replay.py) a rögzített lezárt input/state/config alapján
 futtatja újra a V3-at; ROS EKF/SLAM/Nav2/vision nem indul. Az 50 Hz-es teljes
 sensor-debug scope, szükséges checkpoint és integritás előfeltétel. Az 5 Hz-es
-behavior capture hiányzó inputját az offline olvasó nem pótolja. MATCH nem
+behavior capture hiányzó inputját az offline olvasó nem pótolja. A kompakt,
+lezárt Nav2 velocity-input és annak eredeti személy/mérés/lejárat lineage-e
+az 5 Hz-es behavior rekordban is megmarad; ez nem teszi teljes tick-replayvé
+a ritkított szenzor nélküli megfigyelést. MATCH nem
 független fizikai cél- vagy lokalizációs pontosságbizonyíték.
 
 Hosszú simulator-capture esetén a meglévő bounded replay ablakokra bont.

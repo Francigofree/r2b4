@@ -174,3 +174,25 @@ def test_core_does_not_require_global_map_or_renew_original_person_measurement()
         assert _layers(fresh)["L6"].status is NavigationStatus.ACTIVE
     finally:
         control.close()
+
+
+def test_five_hz_behavior_capture_preserves_compact_original_target_lineage():
+    from v3.capture_behavior import project_behavior_record, encode_behavior_record
+    config=_config()
+    control=NativeControlComposition(OfflineMotorSink(),config)
+    try:
+        control.run_tick(_inputs(config,0,mode=CommandMode.FOLLOW_PERSON))
+        request=control._navigation.pending_navigation_request
+        proposal=_guidance(request)
+        inputs=control.close_inputs(_inputs(config,1,proposal,mode=CommandMode.FOLLOW_PERSON))
+        record=ExecutionRecord(inputs,control.run_tick(inputs))
+        projected=project_behavior_record(record)
+        assert dict(projected.inputs.values)["navigation_input"] is inputs.navigation_input
+        encoded=encode_behavior_record(projected)
+        lineage=encoded["inputs"]["navigation_input"]["guidance"]
+        assert lineage["target_id"] == proposal.target_id
+        assert lineage["target_measurement_ns"] == proposal.target_measurement_ns
+        assert lineage["target_valid_until_ns"] == proposal.target_valid_until_ns
+        assert "samples" not in encoded["inputs"]["raw_devices"]
+    finally:
+        control.close()

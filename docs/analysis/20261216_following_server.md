@@ -65,6 +65,14 @@ nélkül. A mérés 50 Hz-es motormentes capture-t használ. A teljes maximum je
 a fizikai mozgásminőség ezzel nem bizonyított. Validáció: 113 célzott teszt,
 24 gate és 34 release sikeres az önálló perception első bekötése után.
 
+A takarásos `fp_external_occluded_20261216_h/run` PASS/MATCH: 1,406 m,
+1,305 m minimumtávolság, 10,90 s ACTIVE és 0,86 s STALE; két dispatch,
+azonos kötött személy, 179 helyett itt 110 térbeli mérés, bridgehiba és
+eldobott wire-adat nélkül. Az `rc_external_following_exit_20261216_h/run`
+PASS/MATCH, mentett RC-skill SUCCEEDED, 3,952 m út a Following service
+4 s-nál injektált kiesése mellett. A production supervisor teljes recoveryje
+ezzel továbbra sem bizonyított.
+
 ## Élő hiba reprodukciója
 
 Eredeti forrás: `runtime/captures/v3_20261216_124932_29106_capture.mcap`.
@@ -90,9 +98,42 @@ a megfigyelt státuszokban track és mozgás nélkül. Capture-je shutdownkor ne
 véglegesült: a `.partial` forrás megmaradt, teljes replay nem állítható róla.
 A felhasználó kérésére a további élő futások 5 Hz capture-t használnak.
 
+## Az önálló perception első élő futása
+
+A cold launch hibáját a ROS Python 3.12 környezetében indított natív kameraowner
+okozta: ott hiányoztak a kamera meglévő Python 3.11-es függőségei. A Following
+indítója a natív host interpreterét adja át a vision kliensnek; a kameraowner
+indításakor a ROS library/Python környezeti felülírásait elhagyja. Nincs új
+driver vagy telepített párhuzamos függőség. A kezdeti, kép nélküli cold
+próbák miatt minden cold readiness-eset sikerét még nem állítjuk.
+
+Álló robot mellett a `v3_20261216_182135_6579_capture.mcap` integritása és
+runtime-zárása PASS. A közvetlen ROS/PERSON próba 18 s alatt 277 képet,
+143 scant és 179 térbeli mérést dolgozott fel, kötött személyt talált;
+hiba és wire-eldobás nélkül. Ez a production perception adatút bizonyítéka,
+motorparancs nélkül.
+
+A mentett `follow_person` skill első új, 12 s-os élő futása SUCCEEDED:
+`v3_20261216_182356_6914_capture.mcap`, 5 Hz, integritás és runtime-zárás
+PASS, canonical STOP. A mintavett lokális odometriából becsült út 0,519 m;
+67 FP-mintából 39 ACTIVE/ALLOW, 24 STALE és 4 PENDING. Kilenc natív dispatch,
+nyolc köztes cancel és nulla sensor-hold látszott. A személyazonosság megmaradt,
+169 térbeli mérés és 154 natív parancs érkezett. A felhasználó túl lassúnak
+találta, és nem tudta eldönteni, valóban követett-e. Ez nem elfogadott FP-futás.
+A 0,15 m/s-os próbakorlát mellett a gyakori újraindítások is vizsgálandók.
+
+A forrásban talált FIFO-blokkolást javítottuk: a pose/scan nélkül várakozó régi
+kép nem tarthat fel újabb, önállóan kvalifikált mérést. Az eredeti kép- és
+scanidő, valamint lejárat változatlanul korlátozza az engedélyt. A célzott
+teszt reprodukálja a blokkolást; a kilenc élő dispatch gyökérokaként még
+nem bizonyított. A passzív Following snapshot már tartalmazza a hold okát
+és eredeti targetidőt; az 5 Hz-es compact tick a kicsi Nav2-inputot is
+megtartja. Nincs új raw payload vagy aktív diagnosztikai adatút.
+Az 5 Hz-es élő profil mintavett behavior-evidence, nem teljes tick replay.
+
 ## Fennmaradó kapuk
 
-Az önálló személyfúzió új adatútjának élő bizonyítása; önálló perifériák,
+Az élő FP megállásainak és mozgásminőségének javítása; önálló perifériák,
 L4/legacy L6 kivezetés, V3-tól független
 Motion Core és alrendszerek; követési és navigációs minőség; új, felhasználó
 által elfogadott 60 s RC és 60 s FP. Egyik élő elfogadási kapu sem teljesült

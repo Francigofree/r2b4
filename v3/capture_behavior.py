@@ -81,6 +81,9 @@ def project_behavior_record(record: CaptureRecord) -> BehaviorCaptureRecord:
         ("context", context),
         ("lifecycle", closed.lifecycle if closed is not None else record.lifecycle),
         ("command", closed.command if closed is not None else None),
+        # Completed external velocity is already a bounded scalar contract.
+        # Preserve its original target/time lineage in low-rate observations.
+        ("navigation_input", closed.navigation_input if closed is not None else None),
         ("raw_devices", BehaviorFields((
             ("device_health", raw.device_health if raw is not None else ()),
         ))),

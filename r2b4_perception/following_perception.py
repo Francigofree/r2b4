@@ -51,6 +51,8 @@ class FollowingPerception:
         self._cancel = self._thread = self._session = None
         self.dropped = 0
         self.received_states = 0
+        self.hold_reason = "INACTIVE"
+        self.target_observation = None
         self._closed_snapshot = dict(error=None, bound_track_id=None, tracker_generation=None,
             vision_generation=None, pending_images=0, pending_scans=0, dropped=0, counters={})
 
@@ -61,6 +63,7 @@ class FollowingPerception:
         self.poses = TrackingPoseHistory(odom_generation)
         self.bound_track_id, self.requested_track_id = None, requested_track_id
         self.target, self.error = None, None
+        self.hold_reason, self.target_observation = "ACQUIRING_PERSON", None
         self.received_states = 0
         self.pending_scans.clear()
         self.pending_images.clear()
@@ -141,19 +144,27 @@ class FollowingPerception:
                 if len(self.pending_images) == self.pending_images.maxlen:
                     self.dropped += 1
                 self.pending_images.append(image)
-            while self.pending_images:
-                image = self.pending_images[0]
+            waiting = []
+            for image in self.pending_images:
                 pose = self.poses.lookup(image.measurement_ns)
                 if pose is None:
                     if now_ns-image.measurement_ns > self.config["maximum_result_age_ns"]:
-                        self.pending_images.popleft()
                         self.tracker.stats["image_pose_unavailable"] += 1
-                        continue
-                    break
-                if not self.tracker.process(image, pose, now_ns=now_ns):
-                    break
-                self.pending_images.popleft()
-            tracks = tuple(t for t in self.tracker.tracks(now_ns)
+                    else:
+                        waiting.append(image)
+                    continue
+                if self.tracker.process(image, pose, now_ns=now_ns):
+                    # A missing bracket/scan for an older frame cannot block
+                    # newer independently qualified measurements. Once newer
+                    # evidence is integrated, never integrate the skipped old
+                    # frame later or relabel its time as the new observation.
+                    self.tracker.stats["skipped_unready_images"] += len(waiting)
+                    waiting.clear()
+                else:
+                    waiting.append(image)
+            self.pending_images = deque(waiting, maxlen=32)
+            all_tracks = self.tracker.tracks(now_ns)
+            tracks = tuple(t for t in all_tracks
                 if t.measurement_monotonic_ns is not None and t.usable_at(now_ns)
                 and now_ns < t.prediction_valid_until_ns
                 and t.confidence >= self.config["retention_min_confidence" if
@@ -164,8 +175,18 @@ class FollowingPerception:
                 self.bound_track_id = min(tracks, key=lambda t: (-t.confidence,
                     math.hypot(t.x_m-pose.x_m, t.y_m-pose.y_m), t.track_id)).track_id
             target = next((t for t in tracks if t.track_id == self.bound_track_id), None)
+            bound = next((t for t in all_tracks if t.track_id == self.bound_track_id), None)
+            self.hold_reason = ("ACQUIRING_PERSON" if self.bound_track_id is None else
+                "TARGET_NOT_OBSERVED" if bound is None else
+                "TARGET_MEASUREMENT_EXPIRED" if not bound.usable_at(now_ns) else
+                "TARGET_CONFIDENCE" if target is None else "TARGET_TOO_CLOSE")
+            self.target_observation = None if bound is None else dict(
+                target_id=bound.track_id, measurement_ns=bound.measurement_monotonic_ns,
+                valid_until_ns=bound.prediction_valid_until_ns, confidence=bound.confidence,
+                x_m=bound.x_m, y_m=bound.y_m)
             if (target is not None and pose is not None and
                     math.hypot(target.x_m-pose.x_m, target.y_m-pose.y_m) > self.config["minimum_safe_distance_m"]):
+                self.hold_reason = None
                 self.target = FollowingTarget(target.track_id, target.measurement_monotonic_ns,
                     target.prediction_valid_until_ns, target.x_m, target.y_m)
             return self.target
@@ -177,7 +198,8 @@ class FollowingPerception:
         if self.tracker is None:
             return {**self._closed_snapshot, "running": False}
         return dict(running=True, receiver_connected=self._session is not None,
-            received_states=self.received_states, error=self.error, bound_track_id=self.bound_track_id,
+            received_states=self.received_states, error=self.error,
+            hold_reason=self.hold_reason, target_observation=self.target_observation, bound_track_id=self.bound_track_id,
             tracker_generation=None if self.tracker is None else self.tracker.generation,
             vision_generation=None if self.tracker is None else self.tracker.vision_generation,
             pending_images=len(self.pending_images), pending_scans=len(self.pending_scans),

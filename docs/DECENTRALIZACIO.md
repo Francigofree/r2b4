@@ -215,8 +215,12 @@ Az első élő próbában minden motoroutput nulla volt. A képi detekció és L
 közötti geometriahiány, valamint a belépési bizalomküszöb akadályozta a követést;
 ez még nem fizikai FP-elfogadás. A személyfúzió a Following bridge saját
 PERSON/ROS scan adatútjára került; a tiszta tracker V3 nélkül importálható és
-futtatható. Az új production bekötés élő bizonyítása, az L4 teljes kivezetése
-és a minimális Motion Core továbbra is hátralévő munka.
+futtatható. Az álló roboton mért önálló perception és az első új 12 s-os
+mentett FP-skill működött; a felhasználó túl lassúnak találta. A 0,519 m-es
+becsült út mellett kilenc action-dispatch látszott, sensor-hold nélkül.
+A várakozó képek FIFO-blokkolását javítottuk, de az élő megállások oka még
+nem bizonyított. A mozgásminőség, az L4 teljes kivezetése és a minimális
+Motion Core továbbra is hátralévő munka; új 60 s-os RC/FP elfogadás nincs.
 Élő futásnál 5 Hz capture használatos; az 50 Hz-es szimulációs replay nem
 bizonyítja az élő rögzítés terhelésfüggetlenségét.
 

@@ -252,3 +252,27 @@ def test_following_receiver_fuses_original_existing_person_stream(config, tmp_pa
     finally:
         owner.close()
         server.stop()
+
+
+def test_older_unmatched_image_cannot_block_newer_qualified_person(config):
+    owner = FollowingPerception(config)
+    owner.tracker = PersonTracker(generation="worker1", odom_generation=2, config=config)
+    owner.poses = TrackingPoseHistory(2)
+    first_stamp=900_000_000
+    owner.add_pose(first_stamp,0.,0.,0.)
+    owner.add_scan(first_stamp,((2.,0.),))
+    owner._wire.append(wire(first_stamp))
+    first=owner.poll(first_stamp+10_000_000)
+    assert first is not None
+    for stamp in (1_000_000_000,1_080_000_000,1_180_000_000,1_280_000_000):
+        owner.add_pose(stamp,0.,0.,0.)
+    # The old image has neither the previous nor the new scan within skew.
+    # A subsequent original image has its own qualified geometry already.
+    owner.add_scan(1_280_000_000,((2.,0.),))
+    owner._wire.append(wire(1_080_000_000,sequence=2))
+    owner._wire.append(wire(1_280_000_000,sequence=3))
+    target=owner.poll(1_300_000_000)
+    assert target is not None and target.track_id == first.track_id
+    assert target.measurement_ns == 1_280_000_000
+    assert owner.tracker.stats["skipped_unready_images"] == 1
+    assert not owner.pending_images
