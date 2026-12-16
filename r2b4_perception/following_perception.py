@@ -1,0 +1,165 @@
+"""Following service's bounded vision/scan consumer; no motion capability."""
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass
+import math
+import secrets
+import threading
+
+from r2b4_orchestration.vision_client import VisionClient
+from .person_tracker import (PersonTracker, TrackingPose, TrackingPoseHistory,
+    TrackingScan, image_observation_from_vision)
+
+
+@dataclass(frozen=True, slots=True)
+class FollowingTarget:
+    track_id: str
+    measurement_ns: int
+    valid_until_ns: int
+    x_m: float
+    y_m: float
+
+
+class FollowingPerception:
+    """One mission binds one person, camera generation and odometry epoch.
+
+    Vision I/O lives on a receive thread. ROS callbacks add original completed
+    geometry/odometry; poll only processes bounded semantic observations.
+    Losing a person retains its identity. An owner restart never rebinds it.
+    """
+    def __init__(self, config, *, vision_client=None):
+        self.config = dict(config)
+        self.client = vision_client or VisionClient()
+        self.tracker = self.poses = None
+        self.bound_track_id = self.requested_track_id = None
+        self.target = None
+        self.error = None
+        self.pending_scans = deque(maxlen=16)
+        self.pending_images = deque(maxlen=32)
+        self._wire = deque(maxlen=32)
+        self._lock = threading.Lock()
+        self._cancel = self._thread = self._session = None
+        self.dropped = 0
+
+    def start(self, odom_generation, requested_track_id=None):
+        self.close()
+        self.tracker = PersonTracker(generation=secrets.token_hex(12),
+            odom_generation=odom_generation, config=self.config)
+        self.poses = TrackingPoseHistory(odom_generation)
+        self.bound_track_id, self.requested_track_id = None, requested_track_id
+        self.target, self.error = None, None
+        self.pending_scans.clear()
+        self.pending_images.clear()
+        with self._lock:
+            self._wire.clear()
+        self._cancel = threading.Event()
+        self._thread = threading.Thread(target=self._receive, name="following-vision", daemon=True)
+        self._thread.start()
+
+    def _receive(self):
+        try:
+            with self.client.person_session(cancel_event=self._cancel) as session:
+                self._session = session
+                if self._cancel.is_set():
+                    return
+                while not self._cancel.is_set():
+                    state = session.read()
+                    with self._lock:
+                        if len(self._wire) == self._wire.maxlen:
+                            self.dropped += 1
+                        self._wire.append(state)
+        except Exception as exc:
+            if not self._cancel.is_set():
+                self.error = f"PERSON_CAPABILITY_FAILED:{type(exc).__name__}:{exc}"[:256]
+        finally:
+            self._session = None
+
+    def close(self):
+        if self._cancel is not None:
+            self._cancel.set()
+        if self._session is not None:
+            self._session.close()
+        if self._thread is not None:
+            self._thread.join(timeout=1.)
+            if self._thread.is_alive():
+                raise RuntimeError("following vision receiver did not stop")
+        self._cancel = self._thread = self._session = None
+        self.tracker = self.poses = None
+        self.target = None
+
+    def add_pose(self, stamp_ns, x_m, y_m, yaw_rad):
+        if self.poses is not None:
+            self.poses.add(TrackingPose(stamp_ns, x_m, y_m, yaw_rad, self.tracker.odom_generation))
+
+    def add_scan(self, stamp_ns, points):
+        if self.tracker is not None:
+            if len(self.pending_scans) == self.pending_scans.maxlen:
+                self.dropped += 1
+            self.pending_scans.append((stamp_ns, points))
+
+    def poll(self, now_ns):
+        self.target = None
+        if self.tracker is None or self.error:
+            return None
+        try:
+            pending = deque(maxlen=16)
+            for stamp, points in self.pending_scans:
+                pose = self.poses.lookup(stamp)
+                if pose is not None:
+                    self.tracker.add_scan(TrackingScan(pose, points))
+                elif now_ns-stamp <= self.config["scan_history_max_age_ns"]:
+                    pending.append((stamp, points))
+            self.pending_scans = pending
+            with self._lock:
+                states = tuple(self._wire)
+                self._wire.clear()
+            for state in states:
+                image = image_observation_from_vision(state)
+                if image is None:
+                    continue
+                if self.pending_images and image.sequence == self.pending_images[-1].sequence:
+                    if image != self.pending_images[-1]:
+                        raise ValueError("person image measurement rewritten")
+                    continue
+                if len(self.pending_images) == self.pending_images.maxlen:
+                    self.dropped += 1
+                self.pending_images.append(image)
+            while self.pending_images:
+                image = self.pending_images[0]
+                pose = self.poses.lookup(image.measurement_ns)
+                if pose is None:
+                    if now_ns-image.measurement_ns > self.config["maximum_result_age_ns"]:
+                        self.pending_images.popleft()
+                        self.tracker.stats["image_pose_unavailable"] += 1
+                        continue
+                    break
+                if not self.tracker.process(image, pose, now_ns=now_ns):
+                    break
+                self.pending_images.popleft()
+            tracks = tuple(t for t in self.tracker.tracks(now_ns)
+                if t.measurement_monotonic_ns is not None and t.usable_at(now_ns)
+                and now_ns < t.prediction_valid_until_ns
+                and t.confidence >= self.config["retention_min_confidence" if
+                    t.track_id == self.bound_track_id else "acquisition_min_confidence"]
+                and (self.requested_track_id is None or t.track_id == self.requested_track_id))
+            pose = self.poses.samples[-1] if self.poses.samples else None
+            if self.bound_track_id is None and tracks and pose is not None:
+                self.bound_track_id = min(tracks, key=lambda t: (-t.confidence,
+                    math.hypot(t.x_m-pose.x_m, t.y_m-pose.y_m), t.track_id)).track_id
+            target = next((t for t in tracks if t.track_id == self.bound_track_id), None)
+            if (target is not None and pose is not None and
+                    math.hypot(target.x_m-pose.x_m, target.y_m-pose.y_m) > self.config["minimum_safe_distance_m"]):
+                self.target = FollowingTarget(target.track_id, target.measurement_monotonic_ns,
+                    target.prediction_valid_until_ns, target.x_m, target.y_m)
+            return self.target
+        except (ValueError, KeyError, TypeError, RuntimeError) as exc:
+            self.error = f"PERSON_CAPABILITY_FAILED:{type(exc).__name__}:{exc}"[:256]
+            return None
+
+    def snapshot(self):
+        return dict(error=self.error, bound_track_id=self.bound_track_id,
+            tracker_generation=None if self.tracker is None else self.tracker.generation,
+            vision_generation=None if self.tracker is None else self.tracker.vision_generation,
+            pending_images=len(self.pending_images), pending_scans=len(self.pending_scans),
+            dropped=self.dropped, counters={} if self.tracker is None else dict(self.tracker.stats))

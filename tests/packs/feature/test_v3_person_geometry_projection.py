@@ -255,6 +255,7 @@ def test_person_geometry_calibrated_bearings_and_fail_closed_projection_contract
 
 
 def test_follow_degraded_projection_requires_fresh_lidar_qualified_target_and_replays(tmp_path):
+    from dataclasses import replace
     from rig import ROOT, resolved_config
     from v3.capture import CaptureSink
     from v3.composition.full_fake import OfflineMotorSink
@@ -268,6 +269,11 @@ def test_follow_degraded_projection_requires_fresh_lidar_qualified_target_and_re
     from v3.replay import replay_capture
 
     config = resolved_config().runtime.composition.live_control.control
+    # This legacy algorithm fixture supplies wheel/heading only and asserts a
+    # native L6 route. External ROS odometry/Following have separate coverage.
+    config = replace(config, servo_control=None,
+        estimation=replace(config.estimation, local_provider="native", global_provider="native"),
+        navigation=replace(config.navigation, full_nav2_enabled=False, global_planner_enabled=False))
     source_config = NativePersonDetectionConfig()
     writer = OfflineMotorSink()
     composition = NativeControlComposition(writer, config)

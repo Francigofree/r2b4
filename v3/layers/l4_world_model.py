@@ -31,6 +31,9 @@ from v3.contracts import (
     RollingLocalCostmap,
     WorldSnapshot,
 )
+from r2b4_perception.person_fusion import (localize_people,
+    PersonImageDetection as _PersonImageDetection,
+    PersonSpatialMeasurement as _PersonSpatialMeasurement)
 from v3.layers.l4_structural_memory import (
     StructuralMemoryCheckpoint,
     StructuralMemoryGrid,
@@ -48,7 +51,7 @@ from v3.layers.l4_temporal_occupancy import (
     TemporalOccupancyCheckpoint,
     TemporalOccupancyGrid,
 )
-from v3.layers.l4_temporal_tracking import (
+from r2b4_perception.temporal_tracking import (
     PersonImageRegion,
     PersonMeasurement,
     TemporalTrackCheckpoint,
@@ -310,24 +313,6 @@ class WorldModelStateCheckpoint:
     last_robot_relative_values: tuple[DataField, ...] | None = None
     pending_local_scan: Observation | None = None
 
-
-@dataclass(frozen=True, slots=True)
-class _PersonImageDetection:
-    confidence: float
-    xmin: float
-    xmax: float
-    ymin: float | None = None
-    ymax: float | None = None
-    left_bearing_rad: float | None = None
-    right_bearing_rad: float | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class _PersonSpatialMeasurement:
-    confidence: float
-    x_m: float
-    y_m: float
-    image_region: PersonImageRegion | None = None
 
 
 class ShadowWorldModel:
@@ -1180,74 +1165,16 @@ class ShadowWorldModel:
             raise ValueError("person detection bounding box must have positive height")
         return ymin, ymax
 
-    def _localize_people(
-        self,
-        detections: tuple[_PersonImageDetection, ...],
-        scan: LidarScanSnapshot,
-        detection_pose: PoseSample,
-    ) -> tuple[_PersonSpatialMeasurement, ...]:
+    def _localize_people(self, detections, scan, detection_pose):
         values = {field.key: field.value for field in scan.values}
         point_count = _integer(values, "point_count")
-        scan_cos = math.cos(scan.pose.yaw_rad)
-        scan_sin = math.sin(scan.pose.yaw_rad)
-        lidar_points: list[tuple[int, float, float, float, float]] = []
+        points = []
         for index in range(point_count):
-            local_x = _number(values, f"point_{index:03d}_x_m")
-            local_y = _number(values, f"point_{index:03d}_y_m")
             _integer(values, f"point_{index:03d}_quality")
-            world_x = scan.pose.x_m + scan_cos * local_x - scan_sin * local_y
-            world_y = scan.pose.y_m + scan_sin * local_x + scan_cos * local_y
-            dx = world_x - detection_pose.x_m
-            dy = world_y - detection_pose.y_m
-            range_m = math.hypot(dx, dy)
-            if range_m <= 0.0:
-                continue
-            bearing = _wrapped_angle(math.atan2(dy, dx) - detection_pose.yaw_rad)
-            lidar_points.append((index, world_x, world_y, range_m, bearing))
-
-        used_points: set[int] = set()
-        result: list[_PersonSpatialMeasurement] = []
-        for detection in detections:
-            if detection.left_bearing_rad is None:
-                left = self._legacy_pixel_bearing(detection.xmin)
-                right = self._legacy_pixel_bearing(detection.xmax)
-            else:
-                if detection.right_bearing_rad is None:
-                    raise ValueError("projected person detection has incomplete bearing bounds")
-                left = detection.left_bearing_rad
-                right = detection.right_bearing_rad
-            lower = min(left, right) - self._config.person_lidar_angular_margin_rad
-            upper = max(left, right) + self._config.person_lidar_angular_margin_rad
-            candidates = [
-                point
-                for point in lidar_points
-                if point[0] not in used_points and lower <= point[4] <= upper
-            ]
-            if not candidates:
-                continue
-            candidates.sort(key=lambda item: (item[3], item[1], item[2], item[0]))
-            nearest = candidates[0][3]
-            cluster = tuple(
-                point
-                for point in candidates
-                if point[3] <= nearest + self._config.person_lidar_cluster_depth_m
-            )
-            if len(cluster) < self._config.person_lidar_min_points:
-                continue
-            for point in cluster:
-                used_points.add(point[0])
-            world_x = sum(point[1] for point in cluster) / len(cluster)
-            world_y = sum(point[2] for point in cluster) / len(cluster)
-            region = None
-            if detection.ymin is not None and detection.ymax is not None:
-                region = PersonImageRegion(
-                    _wrapped_angle(detection_pose.yaw_rad + (left + right) / 2),
-                    abs(left - right), detection.ymin, detection.ymax,
-                )
-            result.append(_PersonSpatialMeasurement(
-                detection.confidence, world_x, world_y, region,
-            ))
-        return tuple(result)
+            points.append((_number(values, f"point_{index:03d}_x_m"),
+                           _number(values, f"point_{index:03d}_y_m")))
+        return localize_people(detections, tuple(points), scan.pose, detection_pose,
+            self._config, legacy_bearing=self._legacy_pixel_bearing)
 
     def _legacy_pixel_bearing(self, normalized_x: float) -> float:
         # Historical replay fallback only. Live detections carry geometry-owner bearings.

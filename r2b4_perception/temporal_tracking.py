@@ -1,12 +1,12 @@
 # R2B4_FOLLOW_PERSON_P0_V2_20260923
-"""Bounded deterministic temporal object tracking for L4."""
+"""Existing deterministic object tracking, owned by perception consumers."""
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
 
-from v3.contracts import ObstacleTrack, TrackEstimateStatus
+from .contracts import ObstacleTrack, TrackEstimateStatus
 
 
 @dataclass(frozen=True, slots=True)

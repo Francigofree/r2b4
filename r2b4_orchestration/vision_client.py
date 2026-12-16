@@ -167,6 +167,10 @@ class VisionClient:
     def session(self) -> VisionSession:
         return VisionSession(self)
 
+    def person_session(self, *, cancel_event=None):
+        """Receive the owner's existing compact PERSON stream; no image demand."""
+        return VisionPersonSession(self, cancel_event=cancel_event)
+
     def save_photo(self, output: str | Path, *, stream_name: str = "lores") -> CameraJpegMetadata:
         """Producer-side evidence save; only lineage returns to the caller."""
         if stream_name not in {"lores", "main"}:
@@ -185,6 +189,43 @@ class VisionClient:
         deadline = own_deadline if deadline is None else min(deadline, own_deadline)
         with VisionSession(self, deadline=deadline, cancel_event=cancel_event) as session:
             return session.observe(stream_name=stream_name)
+
+
+class VisionPersonSession:
+    def __init__(self, client, *, cancel_event=None):
+        self.client, self.cancel_event = client, cancel_event
+        self.conn = self.reader = None
+
+    def __enter__(self):
+        self.conn = self.client.connect(cancel_event=self.cancel_event)
+        try:
+            self.conn.sendall(b"R2B4VISION1 PERSON\n")
+            self.conn.settimeout(None)
+            self.reader = self.conn.makefile("rb")
+            return self
+        except BaseException:
+            self.close()
+            raise
+
+    def read(self):
+        if self.conn is None:
+            raise RuntimeError("person session is closed")
+        return recv_json_line(self.conn, reader=self.reader)
+
+    def close(self):
+        conn, self.conn = self.conn, None
+        if conn is not None:
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            conn.close()
+
+    def __exit__(self, *_):
+        self.close()
+        if self.reader is not None:
+            self.reader.close()
+            self.reader = None
 
 
 class VisionSession:
