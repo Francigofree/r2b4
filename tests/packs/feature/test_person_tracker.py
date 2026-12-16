@@ -222,3 +222,33 @@ def test_ros_consumer_launches_camera_with_explicit_native_python_and_clean_impo
     assert command[0] == "/usr/bin/python3"
     assert options["env"]["PYTHONPATH"] == str(tmp_path)
     assert "LD_LIBRARY_PATH" not in options["env"] and "PYTHONHOME" not in options["env"]
+
+
+def test_following_receiver_fuses_original_existing_person_stream(config, tmp_path):
+    import time
+    from r2b4_orchestration.vision_client import VisionClient
+    from v3.adapters.vision_media_socket import VisionMediaServer
+    from tools.navigation_simulator.runtime import SyntheticVision
+    camera = SyntheticVision()
+    camera.generation = "camera1"
+    stamp = time.monotonic_ns()
+    camera.latest = wire(stamp)["detection"]
+    server = VisionMediaServer(camera, tmp_path/"vision.sock")
+    owner = FollowingPerception(config, vision_client=VisionClient(tmp_path/"vision.sock"))
+    server.start()
+    try:
+        owner.start(2)
+        owner.add_pose(stamp,0.,0.,0.)
+        owner.add_scan(stamp,((2.,0.),))
+        deadline = time.monotonic()+1.
+        target = None
+        while time.monotonic() < deadline and target is None:
+            target = owner.poll(time.monotonic_ns())
+            time.sleep(.005)
+        assert owner.error is None, owner.error
+        assert target is not None, owner.snapshot()
+        assert target.measurement_ns == stamp
+        assert owner.snapshot()["received_states"] > 0
+    finally:
+        owner.close()
+        server.stop()

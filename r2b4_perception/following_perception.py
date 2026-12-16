@@ -50,6 +50,7 @@ class FollowingPerception:
         self._lock = threading.Lock()
         self._cancel = self._thread = self._session = None
         self.dropped = 0
+        self.received_states = 0
         self._closed_snapshot = dict(error=None, bound_track_id=None, tracker_generation=None,
             vision_generation=None, pending_images=0, pending_scans=0, dropped=0, counters={})
 
@@ -60,6 +61,7 @@ class FollowingPerception:
         self.poses = TrackingPoseHistory(odom_generation)
         self.bound_track_id, self.requested_track_id = None, requested_track_id
         self.target, self.error = None, None
+        self.received_states = 0
         self.pending_scans.clear()
         self.pending_images.clear()
         with self._lock:
@@ -77,6 +79,7 @@ class FollowingPerception:
                 while not self._cancel.is_set():
                     state = session.read()
                     with self._lock:
+                        self.received_states += 1
                         if len(self._wire) == self._wire.maxlen:
                             self.dropped += 1
                         self._wire.append(state)
@@ -173,7 +176,8 @@ class FollowingPerception:
     def snapshot(self):
         if self.tracker is None:
             return {**self._closed_snapshot, "running": False}
-        return dict(running=True, error=self.error, bound_track_id=self.bound_track_id,
+        return dict(running=True, receiver_connected=self._session is not None,
+            received_states=self.received_states, error=self.error, bound_track_id=self.bound_track_id,
             tracker_generation=None if self.tracker is None else self.tracker.generation,
             vision_generation=None if self.tracker is None else self.tracker.vision_generation,
             pending_images=len(self.pending_images), pending_scans=len(self.pending_scans),
