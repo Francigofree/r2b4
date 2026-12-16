@@ -13,7 +13,7 @@ import types
 import sys
 from pathlib import Path
 
-from .robot_runtime import MAX_REPLY_BYTES, MAX_REQUEST_BYTES, SCHEMA, socket_path_for
+from .robot_protocol import MAX_REPLY_BYTES, MAX_REQUEST_BYTES, SCHEMA, socket_path_for
 
 
 class RobotEvent(dict):
@@ -79,7 +79,7 @@ class AsyncRobotSDK:
         if action == "vision.observe":
             # Calibrated image bytes go directly producer -> requesting skill,
             # independently of the compact host socket/control interpreter.
-            from v3.adapters.vision_media_socket import VisionClient
+            from .vision_client import VisionClient
             if self.invocation_id is not None:
                 await self.skill.status(self.invocation_id)
             stream = parameters.pop("stream", "lores")

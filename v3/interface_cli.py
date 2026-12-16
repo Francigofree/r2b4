@@ -223,7 +223,8 @@ def _parser() -> argparse.ArgumentParser:
     wheels.add_argument("right", type=float, help="jobb kerék célsebessége [m/s]")
 
     room = add_command("roomcruise", help="Room Cruise: r rc [SECONDS]. Példa: r rc 30 c 10")
-    room.add_argument("seconds", type=float, nargs="?", default=0.0, help="idő [s]; 0 = folyamatos")
+    room.add_argument("seconds", type=float, nargs="?", default=0.0,
+                      help="idő [s], legfeljebb 3600; 0 = háttérben futó 300 s-os skill")
 
     face = add_command("faceperson", help="Személy felé fordulás: r fa [SECONDS]")
     face.add_argument("seconds", type=float, nargs="?", default=0.0, help="idő [s]; 0 = folyamatos")
@@ -361,6 +362,54 @@ def _motion_request(args: argparse.Namespace) -> tuple[str, dict[str, object]]:
     raise ValueError(f"not a motion command: {command}")
 
 
+def _run_room_cruise_skill(interface, seconds, capture_mode, capture_hz, no_trigger):
+    if seconds > 3600:
+        raise ValueError("Room Cruise duration must be at most 3600 seconds")
+    # The worker owns preparation, command lifetime and runtime cleanup. The
+    # CLI owns only this invocation and never shuts down a later operator run.
+    handle = interface.execute("skill.run", name="room_cruise", parameters={
+        "duration_s": seconds or 300, "capture_mode": capture_mode,
+        "capture_hz": capture_hz, "capture": not no_trigger,
+    })
+    if isinstance(handle, Mapping) and (handle.get("state") in {"FAILED", "CANCELLED"}
+            or handle.get("lifecycle") in {"FAILED", "CANCELLED"}):
+        raise RobotInterfaceError(f"Room Cruise skill start failed: {handle.get('error') or handle.get('reason')}")
+    run_id = handle.get("run_id") if isinstance(handle, Mapping) else None
+    if not isinstance(run_id, str) or not run_id:
+        raise RobotInterfaceError("Room Cruise skill returned no run identity")
+    if seconds == 0:
+        print(f"Room Cruise skill {run_id}; 300 s execution limit. STOP: ./r x", flush=True)
+        return handle
+    deadline = time.monotonic() + seconds + 150
+    terminal = None
+    interrupted = False
+    try:
+        while True:
+            state = interface.execute("skill.status", run_id=run_id)
+            if not isinstance(state, Mapping) or state.get("run_id") != run_id:
+                raise RobotInterfaceError("Room Cruise skill identity unavailable")
+            if state.get("state") in {"SUCCEEDED", "FAILED", "CANCELLED"} and not state.get("finalizing"):
+                terminal = state
+                break
+            if time.monotonic() >= deadline:
+                raise RobotInterfaceError("Room Cruise skill completion timeout")
+            time.sleep(.25)
+    except KeyboardInterrupt:
+        interrupted = True
+        print("\nCtrl+C -> skill STOP", file=sys.stderr, flush=True)
+    finally:
+        if terminal is None:
+            # Revocation reaches canonical STOP before bounded worker cleanup.
+            interface.execute("skill.stop", run_id=run_id, reason="CLI_EXIT")
+    if interrupted:
+        return {"status": "INTERRUPTED", "run_id": run_id}
+    result = terminal.get("result")
+    if (terminal.get("state") != "SUCCEEDED" or terminal.get("callback_error")
+            or not isinstance(result, Mapping) or result.get("status") != "COMPLETED"):
+        raise RobotInterfaceError(f"Room Cruise skill failed: {terminal.get('error') or terminal}")
+    return {**result, "run_id": run_id, "source_hash": terminal.get("source_hash")}
+
+
 def _run_timed_motion(
     interface: RobotInterface,
     args: argparse.Namespace,
@@ -371,6 +420,8 @@ def _run_timed_motion(
 ) -> dict[str, object]:
     command = _canonical(args.command)
     seconds = _validate_seconds(args.seconds)
+    if command == "roomcruise":
+        return _run_room_cruise_skill(interface, seconds, capture_mode, capture_hz, no_trigger)
     action, parameters = _motion_request(args)
 
     # R2B4_ER2_P0_20260925: a short CLI motion owns its motion producer, not an
@@ -403,9 +454,7 @@ def _run_timed_motion(
     })
     if seconds > 0.0:
         parameters["session_owner_pid"] = os.getpid()
-        parameters["session_watchdog_s"] = seconds + (30.0 if command == "roomcruise" else 0.0)
-        if command == "roomcruise":
-            parameters.update(max_duration_s=seconds, completion_on_duration=True)
+        parameters["session_watchdog_s"] = seconds
 
     print(
         f"R2B4: {command} | {'continuous' if seconds == 0 else f'{seconds:g} s'}"
@@ -420,7 +469,7 @@ def _run_timed_motion(
                               capture_hz=effective_hz)
         # ACK/RPC time consumes the finite motion budget. Never start a second
         # full interval after a slow acknowledgement.
-        deadline = time.monotonic() + seconds + (30.0 if command == "roomcruise" else 0.0)
+        deadline = time.monotonic() + seconds
         handle = interface.execute(action, **parameters)
         # Behavior start returns its terminal state when the underlying action
         # fails. A successful RPC alone is not a successful motion admission.
@@ -447,29 +496,10 @@ def _run_timed_motion(
     final: Mapping[str, object] = {"state": "RUNTIME_REUSED", "runtime_kept_running": True}
     try:
         while True:
-            if command == "roomcruise":
-                state = interface.read("behavior.state")
-                if not isinstance(state, Mapping) or state.get("behavior_id") != handle.get("behavior_id"):
-                    raise RobotInterfaceError("roomcruise behavior was replaced or unavailable")
-                if state.get("lifecycle") == "COMPLETED":
-                    break
-                if state.get("lifecycle") not in {"STARTING", "ACTIVE"}:
-                    raise RobotInterfaceError(f"roomcruise {state.get('lifecycle')}: {state.get('reason')}")
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                if command == "roomcruise":
-                    raise RobotInterfaceError("roomcruise completion timeout")
                 break
             progress_remaining = remaining
-            if command == "roomcruise":
-                execution_deadline = state.get("deadline_ns")
-                if state.get("execution_started_ns") is None or type(execution_deadline) is not int:
-                    if last_bucket != -1:
-                        print("waiting for navigation admission", flush=True)
-                        last_bucket = -1
-                    time.sleep(min(.25, remaining))
-                    continue
-                progress_remaining = max(0.0, (execution_deadline - time.monotonic_ns()) / 1e9)
             bucket = int(math.ceil(progress_remaining / 5.0) * 5)
             if bucket != last_bucket and seconds >= 10.0:
                 print(f"running: {max(0, int(math.ceil(progress_remaining)))} s remaining", flush=True)
@@ -632,7 +662,7 @@ def main(
             )
         if args.json:
             _print_json(output)
-        return 0
+        return 130 if isinstance(output, Mapping) and output.get("status") == "INTERRUPTED" else 0
     except KeyboardInterrupt:
         return 130
     except (OperatorError, RobotInterfaceError, OSError, RuntimeError, TypeError, ValueError) as exc:

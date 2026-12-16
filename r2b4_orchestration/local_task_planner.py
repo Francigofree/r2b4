@@ -187,6 +187,14 @@ class LocalTaskPlanner:
             return resolution
         from dataclasses import replace
         plan = dict(resolution.plan)
+        rows = plan.get("steps", ())
+        if (len(rows) == 1 and rows[0].get("action") == "behavior.room_cruise"
+                and set(plan) <= {"steps", "constraints"}):
+            params = dict(rows[0].get("parameters", {}))
+            duration = params.pop("max_duration_s", 300)
+            return replace(resolution, plan={"skill": "room_cruise",
+                "parameters": {"duration_s": duration, **params},
+                "constraints": dict(plan.get("constraints", {}))})
         actions = tuple(row.get("action") for row in plan.get("steps", plan.get("nodes", ()))
                         if row.get("action"))
         skills = tuple(skill_descriptor(action) for action in actions)

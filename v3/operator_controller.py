@@ -1128,6 +1128,7 @@ class OperatorController:
             ]
 
         proc = None
+        resident_start = None
         stopped = False
         started = []
         old_handlers: dict[int, object] = {}
@@ -1146,8 +1147,8 @@ class OperatorController:
             signal.signal(sig, forward_signal)
         try:
             dependencies = self._runtime_dependencies()
-            # SLAM accepts the first scan from the resident. Nav2 activation
-            # requires that resident's scans, odometry and transforms.
+            # SLAM consumes the resident's exported scans. Navigation is
+            # acquired separately when a navigation capability is requested.
             for name, service in dependencies:
                 if name == "slam":
                     self._start_runtime_dependency(name, service, started)
@@ -1155,13 +1156,9 @@ class OperatorController:
                 return 130
             baseline = self._read_status_optional()
             proc = subprocess.Popen(command, cwd=self.root)
+            from tools.ros_service_demand import _process_start
+            resident_start = _process_start(proc.pid)
             self._write_private_text(self.runtime_pid_file, str(proc.pid))
-            if any(name == "nav2" for name, _ in dependencies):
-                if not self._wait_fresh_ready(proc.pid, baseline, timeout=20.0):
-                    raise OperatorError("resident not ready for Nav2 startup")
-                for name, service in dependencies:
-                    if name == "nav2" and not stopped:
-                        self._start_runtime_dependency(name, service, started)
             rc = proc.wait()
         finally:
             # Resident shutdown closes the only motor owner before compute
@@ -1176,11 +1173,18 @@ class OperatorController:
                         proc.kill()
                         proc.wait(timeout=5)
             finally:
-                for name, service, identity in reversed(started):
+                if proc is not None and resident_start is not None:
                     try:
-                        current = service.status(self.root)
-                        if (current.get("pid"), current.get("process_start")) == identity:
-                            service.stop(self.root)
+                        from tools import nav2_planner
+                        nav2_planner.release_consumer(self.root, proc.pid, resident_start)
+                    except Exception as exc:
+                        try:
+                            self._emit("warning", f"navigation shutdown failed: {exc}")
+                        except Exception:
+                            pass
+                for name, service, lease in reversed(started):
+                    try:
+                        service.release(self.root, lease)
                     except Exception as exc:
                         try:
                             self._emit("warning", f"{name} shutdown failed: {exc}")
@@ -1198,22 +1202,37 @@ class OperatorController:
     def _runtime_dependencies(self):
         """Configured host compute edges; production layers do not call this."""
         from v3.config import ConfigResolver
-        from tools import nav2_planner, slam_toolbox
+        from tools import slam_toolbox
 
         resolved = ConfigResolver.for_project(self.root).resolve()
-        navigation = resolved.runtime.composition.live_control.control.navigation
         dependencies = []
         if resolved.lidar.global_backend == "slam_toolbox":
             dependencies.append(("slam", slam_toolbox))
-        if navigation.full_nav2_enabled or navigation.global_planner_enabled:
-            dependencies.append(("nav2", nav2_planner))
         return dependencies
 
+    @_serialized_operator_transition
+    def prepare_navigation(self):
+        """Activate Nav2 for a real navigation consumer, independently of V3 boot."""
+        from tools import nav2_planner
+        from tools.ros_service_demand import _process_start
+        from v3.config import ConfigResolver
+        navigation = ConfigResolver.for_project(self.root).resolve().runtime.composition.live_control.control.navigation
+        if not (navigation.full_nav2_enabled or navigation.global_planner_enabled):
+            return
+        pid = self._runtime_pid()
+        if pid is None:
+            raise OperatorError("navigation requires a live motion input owner")
+        process_start = _process_start(pid)
+        if process_start is None:
+            raise OperatorError("motion input owner identity unavailable")
+        # The resident consumes guidance after this admission and owns demand
+        # until its input ports close. Its supervisor releases by PID/start.
+        nav2_planner.acquire(self.root, consumer_pid=pid, consumer_process_start=process_start)
+
     def _start_runtime_dependency(self, name, service, started):
-        before = service.status(self.root)
-        result = service.start(self.root)
-        if before.get("running") is not True:
-            started.append((name, service, (result.get("pid"), result.get("process_start"))))
+        lease = service.acquire(self.root)
+        started.append((name, service, lease))
+        result = lease["state"]
         if (result.get("running") is not True or result.get("state") != "RUNNING"
                 or name == "nav2" and result.get("ready") is not True):
             raise OperatorError(f"{name} did not become ready", reason_code="DEPENDENCY_NOT_READY")
@@ -1288,6 +1307,8 @@ class OperatorController:
             else:
                 self._unlink(self.movement_capture_file)
 
+        if navigate_command_id is not None or mission_mode == "EXPLORE":
+            self.prepare_navigation()
         status = self._read_status_optional()
         baseline = self._tick(status) if status else -1
         try:

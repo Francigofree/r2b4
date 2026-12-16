@@ -32,8 +32,8 @@ class Robot:
             self.observer_open = False
 
     async def read(self, resource):
-        if resource == "operator.status":
-            return {"runtime_running": self.resident, "capture_mode": "full", "capture_hz": 50}
+        if resource == "motion.session":
+            return {"running": self.resident, "recording": {"mode": "full", "hz": 50}}
         self.state = {"behavior_id": "own", "lifecycle": self.terminal, "reason": "test"}
         return self.state
 
@@ -61,7 +61,7 @@ def test_finite_skill_uses_canonical_duration_and_preserves_resident_capture(mon
     assert params.get("capture_mode") == ("full" if resident else None)
     assert params.get("capture_hz") == (50 if resident else None)
     assert [action for action, _ in robot.calls] == (
-        ([] if resident else ["operator.runtime.start"]) + ["behavior." + skill.__name__.split(".")[-1]])
+        (["motion.prepare"] if not resident or skill is room_cruise else []) + ["behavior." + skill.__name__.split(".")[-1]])
 
 
 @pytest.mark.parametrize("terminal", ["FAILED", "CANCELLED", "INTERRUPTED"])
@@ -73,7 +73,7 @@ def test_terminal_failure_is_not_retried(monkeypatch, terminal, skill):
     with pytest.raises(RuntimeError, match=skill.__name__.split(".")[-1].upper() + "_" + terminal):
         asyncio.run(skill.run(robot))
     assert not robot.observer_open
-    assert [action for action, _ in robot.calls] == ["operator.runtime.start", "behavior." + skill.__name__.split(".")[-1]]
+    assert [action for action, _ in robot.calls] == ["motion.prepare", "behavior." + skill.__name__.split(".")[-1]]
 
 
 def test_observation_failure_cancels_own_behavior(monkeypatch, skill):
@@ -84,7 +84,7 @@ def test_observation_failure_cancels_own_behavior(monkeypatch, skill):
     with pytest.raises(RuntimeError, match="observation unavailable"):
         asyncio.run(skill.run(robot))
     assert not robot.observer_open
-    assert [action for action, _ in robot.calls] == ["operator.runtime.start", "behavior." + skill.__name__.split(".")[-1], "behavior.cancel"]
+    assert [action for action, _ in robot.calls] == ["motion.prepare", "behavior." + skill.__name__.split(".")[-1], "behavior.cancel"]
 
 
 @pytest.mark.parametrize("duration", [0, -1, True, float("nan"), 3601])

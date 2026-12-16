@@ -45,6 +45,11 @@ def source_snapshot(root):
                   "r2b4_orchestration/motion_simulation.py", "tools/tuners/r2b4_navigation_autotuner.py",
                   "tools/tuners/r2b4_motion_tuner.py", "conf/nav2_planner.yaml", "conf/slam_toolbox.yaml",
                   "conf/nav2_navigate.xml", "conf/frontier_exploration.yaml", "conf/nav2_fastdds.xml"))
+    paths.update(("robot_skills/room_cruise.py", "r2b4_orchestration/robot_sdk.py",
+                  "r2b4_orchestration/robot_runtime.py", "r2b4_orchestration/robot_protocol.py",
+                  "r2b4_orchestration/skill_runtime.py", "r2b4_orchestration/skill_worker.py",
+                  "r2b4_orchestration/skill_library.py", "r2b4_orchestration/behavior_system.py",
+                  "tools/ros_service_demand.py"))
     # ROS algorithms and the wheel-aware adapter include compiled production
     # code; a rebuilt binary must invalidate comparison evidence as well.
     for relative in ("runtime/deps/nav2-wheel-adapter/lib/libr2b4_nav2_wheel_adapter.so",

@@ -60,6 +60,8 @@ def composed(monkeypatch, tmp_path):
 
     def request(client, operation, **arguments):
         calls.append((client.socket_path, operation, arguments))
+        if operation == "execute" and arguments.get("action") == "skill.run":
+            return {"run_id": "upper-skill", "state": "STARTING"}
         if operation == "read":
             return {"world.snapshot": world, "behavior.state": behavior,
                     "robot.state": {"world": world, "active_behavior": behavior}}[arguments["resource"]]
@@ -373,7 +375,8 @@ def test_continuous_cli_preserves_starting_behavior_acknowledgement(monkeypatch,
     monkeypatch.setattr(interface_cli, "RobotInterface", lambda **_kwargs: composed.interface)
     assert interface_cli.main(["roomcruise"], project_root=composed.controller.root) == 0
     output = capsys.readouterr()
-    assert "command STARTING" in output.out
+    assert "Room Cruise skill upper-skill" in output.out
+    assert "300 s execution limit" in output.out
     assert "command ACTIVE" not in output.out
 
 

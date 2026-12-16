@@ -196,6 +196,7 @@ def test_roomcruise_start_uses_mission_acknowledgement(roomcruise_ack_status, mo
     )
     monkeypatch.setattr(ConfigResolver, "for_project", lambda root: SimpleNamespace(resolve=lambda: resolved))
     controller, status = roomcruise_ack_status
+    monkeypatch.setattr(controller, "prepare_navigation", lambda: None)
     requests, stops = [], []
     monkeypatch.setattr(controller, "ensure_runtime", lambda *args: 123)
     monkeypatch.setattr(controller, "stop", lambda **kwargs: stops.append(kwargs))

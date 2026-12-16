@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from tools import ros_service_demand as demand
 from contextlib import contextmanager
 import ctypes
 import datetime as dt
@@ -265,42 +266,58 @@ def status(root: Path) -> dict:
 def start(root: Path) -> dict:
     paths = _paths(root)
     with _command_lock(paths):
-        if _owned_supervisor(_read_json(paths["state"]), root):
-            return status(root)
-        selected = _selection(paths)
-        executable = "localization_slam_toolbox_node" if selected and selected["mode"] == "localization" else "async_slam_toolbox_node"
-        for dependency in (paths["prefix"] / "bin" / "python",
-                           paths["prefix"] / "lib" / "slam_toolbox" / executable,
-                           paths["solver"] / "lib" / "libr2b4_ceres_solver_plugin.so",
-                           paths["params"]):
-            if not dependency.is_file():
-                raise RuntimeError(f"SLAM dependency/configuration missing: {dependency}")
-        if paths["socket"].exists():
-            raise RuntimeError(f"SLAM input socket already exists; inspect it before starting: {paths['socket']}")
-        paths["bridge"].unlink(missing_ok=True)
-        paths["maps"].mkdir(exist_ok=True)
-        with (paths["work"] / "supervisor.log").open("a") as log:
-            child = subprocess.Popen([sys.executable, "-m", "tools.slam_toolbox", "__supervise", "--root", str(root)],
-                                     cwd=root, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                     start_new_session=True)
-        deadline = time.monotonic() + 15
-        while time.monotonic() < deadline:
-            state = _read_json(paths["state"])
-            if state.get("pid") == child.pid and state.get("state") == "RUNNING":
-                return status(root)
-            if child.poll() is not None:
-                detail = state.get("error", f"supervisor exit={child.returncode}")
-                raise RuntimeError(f"SLAM startup failed: {detail}; logs: {paths['work']}")
-            time.sleep(0.1)
-        # A partially initialized own session must not survive a failed start.
-        state = _read_json(paths["state"])
-        if state.get("pid") == child.pid and _owned_supervisor(state, root):
-            _stop_owned(state, root)
-        else:
-            child.terminate()
-            child.wait(timeout=5)
-        raise RuntimeError("SLAM startup deadline exceeded")
+        return demand.manual_start(paths, lambda: _start_locked(root))
 
+
+def acquire(root):
+    paths = _paths(root)
+    with _command_lock(paths):
+        return demand.acquire(paths, lambda: status(root), lambda: _start_locked(root), lambda: _stop_locked(root))
+
+
+def release(root, lease):
+    paths = _paths(root)
+    with _command_lock(paths):
+        return demand.release(paths, lease, lambda: status(root), lambda: _stop_locked(root))
+
+
+def _start_locked(root: Path) -> dict:
+    paths = _paths(root)
+    if _owned_supervisor(_read_json(paths["state"]), root):
+        return status(root)
+    selected = _selection(paths)
+    executable = "localization_slam_toolbox_node" if selected and selected["mode"] == "localization" else "async_slam_toolbox_node"
+    for dependency in (paths["prefix"] / "bin" / "python",
+                       paths["prefix"] / "lib" / "slam_toolbox" / executable,
+                       paths["solver"] / "lib" / "libr2b4_ceres_solver_plugin.so",
+                       paths["params"]):
+        if not dependency.is_file():
+            raise RuntimeError(f"SLAM dependency/configuration missing: {dependency}")
+    if paths["socket"].exists():
+        raise RuntimeError(f"SLAM input socket already exists; inspect it before starting: {paths['socket']}")
+    paths["bridge"].unlink(missing_ok=True)
+    paths["maps"].mkdir(exist_ok=True)
+    with (paths["work"] / "supervisor.log").open("a") as log:
+        child = subprocess.Popen([sys.executable, "-m", "tools.slam_toolbox", "__supervise", "--root", str(root)],
+                                 cwd=root, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                 start_new_session=True)
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        state = _read_json(paths["state"])
+        if state.get("pid") == child.pid and state.get("state") == "RUNNING":
+            return status(root)
+        if child.poll() is not None:
+            detail = state.get("error", f"supervisor exit={child.returncode}")
+            raise RuntimeError(f"SLAM startup failed: {detail}; logs: {paths['work']}")
+        time.sleep(0.1)
+    # A partially initialized own session must not survive a failed start.
+    state = _read_json(paths["state"])
+    if state.get("pid") == child.pid and _owned_supervisor(state, root):
+        _stop_owned(state, root)
+    else:
+        child.terminate()
+        child.wait(timeout=5)
+    raise RuntimeError("SLAM startup deadline exceeded")
 
 def _stop_owned(state: dict, root: Path) -> None:
     if not _owned_supervisor(state, root):
@@ -317,16 +334,20 @@ def _stop_owned(state: dict, root: Path) -> None:
         os.killpg(pid, signal.SIGKILL)
 
 
-def stop(root: Path) -> dict:
+def stop(root):
     paths = _paths(root)
     with _command_lock(paths):
-        state = _read_json(paths["state"])
-        if _owned_supervisor(state, root):
-            _stop_owned(state, root)
-        elif state.get("state") in {"STARTING", "RUNNING"}:
-            raise RuntimeError("SLAM supervisor identity lost; refusing to signal an unverified process")
-        return status(root)
+        return demand.manual_stop(paths, lambda: status(root), lambda: _stop_locked(root))
 
+
+def _stop_locked(root: Path) -> dict:
+    paths = _paths(root)
+    state = _read_json(paths["state"])
+    if _owned_supervisor(state, root):
+        _stop_owned(state, root)
+    elif state.get("state") in {"STARTING", "RUNNING"}:
+        raise RuntimeError("SLAM supervisor identity lost; refusing to signal an unverified process")
+    return status(root)
 
 def _terminate_with_parent(expected_parent: int) -> None:
     """The two direct ROS children cannot outlive a killed supervisor."""

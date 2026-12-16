@@ -6,7 +6,7 @@ import math
 import socket
 import threading
 
-from v3.adapters.vision_media_socket import VisionClient, recv_json_line, send_json_line
+from .vision_client import VisionClient, recv_json_line, send_json_line
 
 
 _OPERATIONS = {

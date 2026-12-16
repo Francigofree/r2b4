@@ -305,12 +305,18 @@ async def run(robot):
 
 
 def test_manual_behavior_replaces_standalone_skill_and_rejects_its_next_motion(tmp_path):
+    class ManualBehavior:
+        def start(self, robot, parameters):
+            return robot.execute("v3.command.explore")
+        def step(self, robot, state, status):
+            return None
     async def scenario():
         async with robot_service(tmp_path) as (owner, backend, sdk):
+            owner.behaviors.register("manual_behavior", ManualBehavior)
             await sdk.skill.create("wait_locally", WAITING_SOURCE)
             old = await sdk.skill.run("wait_locally")
             await eventually(lambda: owner.skills.status(old["run_id"])["state"] == "RUNNING")
-            manual = await sdk.call("behavior.start", name="room_cruise", max_duration_s=60)
+            manual = await sdk.call("behavior.start", name="manual_behavior", max_duration_s=60)
             await eventually(lambda: not owner.skills.active)
             assert (await sdk.skill.status(old["run_id"]))["state"] == "CANCELLED"
             old_client = AsyncRobotSDK(sdk.socket_path, root=tmp_path, invocation_id=old["run_id"])

@@ -34,9 +34,7 @@ from r2b4_orchestration.person_identity import PersonIdentity, PersonTeaching
 from r2b4_orchestration.person_skills import PERSON_SKILLS, person_behavior_factories, skill_descriptor
 from r2b4_orchestration.outcome_learning import OutcomeLearner
 
-SCHEMA = "R2B4_PUBLIC_ROBOT_RUNTIME_V1"
-MAX_REQUEST_BYTES = 65_536
-MAX_REPLY_BYTES = 1_048_576
+from .robot_protocol import SCHEMA, MAX_REQUEST_BYTES, MAX_REPLY_BYTES, socket_path_for
 MAX_SKILL_SEMANTIC_EVIDENCE_BYTES = 32_768
 READS = frozenset({"robot.state", "world.snapshot", "world.history", "behavior.state", "behavior.history",
                    "brain.state", "brain.history", "spatial.snapshot"})
@@ -88,11 +86,6 @@ def skill_capabilities(library=None):
                 "skill_name": descriptor["name"], "kind": "action", "owner": "host", "supported": True,
                 "available": availability.get("available", True), "ready": availability.get("ready", True)}
     return result
-
-
-def socket_path_for(root: Path) -> Path:
-    identity = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
-    return Path(tempfile.gettempdir()) / f"r2b4_robot_{os.getuid()}_{identity}.sock"
 
 
 def _jsonable(value: object) -> object:
@@ -531,7 +524,7 @@ class PublicRobotRuntime:
         return status if isinstance(status, Mapping) else {}
 
     def _remember_skill_runtime(self, run_id, before, start_identity):
-        created = getattr(self.interface.controller, "runtime_start_identity", None)
+        created = getattr(getattr(self.interface, "controller", None), "runtime_start_identity", None)
         if created is None or created == start_identity:
             return
         pid = created[1]
@@ -577,6 +570,12 @@ class PublicRobotRuntime:
             self.skills.close()
         if self.skill_observation is not None:
             self.skill_observation.close()
+        # All owned intent is already revoked. Preserve queued terminal
+        # evidence on host shutdown without making it a cleanup prerequisite.
+        try:
+            self._flush_evidence()
+        except Exception:
+            pass
 
     def dispatch(self, request):
         """The socket and in-process clients use the same public owner routes."""
@@ -633,7 +632,7 @@ class PublicRobotRuntime:
         if invocation is not None:
             return self._skill_action(invocation, action, params)
         # Ordinary manual requests retain the RobotInterface preemption rules.
-        if action.startswith("v3.command.") or action.startswith("operator."):
+        if action.startswith(("v3.command.", "operator.", "motion.")):
             generation = self._replace_intent("PREEMPTED_BY:" + action)
             with self._action_lock:
                 with self._state_lock:
@@ -653,12 +652,12 @@ class PublicRobotRuntime:
         return self.interface.execute(action, **params)
 
     def _skill_action(self, run_id, action, parameters):
-        physical = action.startswith(("v3.command.", "operator.", "behavior."))
+        physical = action.startswith(("v3.command.", "operator.", "behavior.", "motion."))
         with self._action_lock:
             if not self.skills.accepts(run_id):
                 raise RuntimeError("SKILL_INVOCATION_REVOKED")
             before = self._skill_runtime_status() if physical else {}
-            start_identity = getattr(self.interface.controller, "runtime_start_identity", None) if physical else None
+            start_identity = getattr(getattr(self.interface, "controller", None), "runtime_start_identity", None) if physical else None
             try:
                 params = dict(parameters)
                 if action.startswith("behavior."):
@@ -690,7 +689,7 @@ class PublicRobotRuntime:
                         self.behaviors.revoke("SKILL_MOTION_REPLACED")
                         self.interface.stop()
                     self._skill_motion_run = run_id
-                    if action.startswith("v3.command."):
+                    if action.startswith("v3.command.") or action.startswith("motion.") and action != "motion.prepare":
                         params["session_owner_pid"] = os.getpid()
                 result = self.interface.execute(action, **params)
                 if physical and not self.skills.accepts(run_id):
@@ -1062,6 +1061,14 @@ class PublicRobotRuntime:
 
     def execute(self, action: str, parameters: Mapping[str, object]) -> object:
         params = dict(parameters)
+        if (self.skills is not None and not set(params) & {
+                "session_owner_pid", "session_watchdog_s", "completion_on_duration"}
+                and (action == "behavior.room_cruise"
+                or action == "behavior.start" and params.get("name") == "room_cruise")):
+            params.pop("name", None)
+            duration = params.pop("max_duration_s", 300)
+            return self._execute_skill("skill.run", {"name": "room_cruise",
+                "parameters": {"duration_s": duration, **params}})
         if action == "hri.report":
             if set(params) - {"text", "destination"} or not isinstance(params.get("text"), str) or not 0 < len(params["text"]) <= 4096:
                 raise ValueError("hri.report requires bounded text")
@@ -1307,11 +1314,9 @@ class PublicRobotStateAdapter:
         raise KeyError(action)
 
 
-def serve(root: Path, socket_path: Path) -> int:
-    from v3.robot_interface import RobotInterface
-    from v3.runtime_performance import apply_host_affinity
-
-    apply_host_affinity(root, "operator")
+def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None) -> int:
+    # Simulator and embedded providers reuse the production socket/dispatch,
+    # admission and cleanup path without composing physical adapters.
     socket_path.parent.mkdir(parents=True, exist_ok=True)
     with Path(str(socket_path) + ".lock").open("a") as lock:
         try:
@@ -1319,9 +1324,13 @@ def serve(root: Path, socket_path: Path) -> int:
         except BlockingIOError:
             return 0
         socket_path.unlink(missing_ok=True)
-        backend = RobotInterface(project_root=root, upper_runtime=False)
-        runtime = PublicRobotRuntime(backend, root=root, socket_path=socket_path)
-        stop_event = threading.Event()
+        if runtime is None:
+            from v3.robot_interface import RobotInterface
+            from v3.runtime_performance import apply_host_affinity
+            apply_host_affinity(root, "operator")
+            backend = RobotInterface(project_root=root, upper_runtime=False)
+            runtime = PublicRobotRuntime(backend, root=root, socket_path=socket_path)
+        stop_event = stop_event if stop_event is not None else threading.Event()
         slots = threading.BoundedSemaphore(8)
         stop_slots = threading.BoundedSemaphore(2)
 
@@ -1348,10 +1357,14 @@ def serve(root: Path, socket_path: Path) -> int:
             server.bind(str(socket_path))
             os.chmod(socket_path, 0o600)
             server.listen(8)
+            server.settimeout(.2)
             poller.start()
             try:
-                while True:
-                    conn, _ = server.accept()
+                while not stop_event.is_set():
+                    try:
+                        conn, _ = server.accept()
+                    except socket.timeout:
+                        continue
                     try:
                         conn.settimeout(0.25)
                         request = _recv(conn, MAX_REQUEST_BYTES)
@@ -1369,6 +1382,7 @@ def serve(root: Path, socket_path: Path) -> int:
                     threading.Thread(target=handle, args=(conn, request, admission_slots), daemon=True).start()
             finally:
                 stop_event.set()
+                poller.join(timeout=1)
                 runtime.close()
                 runtime._persist(force=True)
                 socket_path.unlink(missing_ok=True)

@@ -651,7 +651,7 @@ def slam_odometry(estimate, session_id, source_pid):
 
 
 def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, startup_s=25., memory_limit_mb=1536,
-        restore_map=None, initial_pose=None, slam_mode=None, save_map=False, drive_model='duty'):
+        restore_map=None, initial_pose=None, slam_mode=None, save_map=False, drive_model='duty', skill=None):
     from tools.tuners.r2b4_motion_tuner import resolve_config
     from v3.adapters.nav2_navigation import Nav2NavigationClient, Nav2NavigationConfig
     from v3.adapters.slam_toolbox_transport import SlamToolboxSender, SlamLocalizationReceiver
@@ -661,6 +661,8 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     from v3.process_sidecars import ProcessMcapCaptureSession
     root, directory = Path(root).resolve(), Path(directory).resolve()
     scenario, overlay = validate(scenario), overlay or {}
+    if skill is not None and (skill != "room_cruise" or scenario["behavior"] != "roomcruise"):
+        raise ValueError("room_cruise skill requires a roomcruise scenario")
     if not isinstance(overlay,dict) or set(overlay)-{"vezerles","nav2","slam"}:
         raise ValueError("unsupported simulation overlay fields")
     resolved = resolve_config(root, overlay.get("vezerles"))
@@ -724,9 +726,11 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     # startup and STOP settling. Keep its small truth timeline in memory;
     # filesystem writeback must not stall the virtual sensor/control clock.
     timeline_rows = []
-    timeline_capacity = math.ceil((scenario["duration_s"] + startup_s
+    timeline_capacity = math.ceil((scenario["duration_s"] + (40 if skill else 0) + startup_s
         + 6*scenario["plant"]["response_tau_s"] + 2.) * 50)
     plant = None
+    skill_session = None
+    skill_terminal = None
     local_source = None
     active = False
     active_start = None
@@ -905,11 +909,25 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
                 if enabled != (index in applied_faults):
                     stack.fault(fault,enabled)
                     (applied_faults.add if enabled else applied_faults.discard)(index)
-            if active and elapsed>=scenario["duration_s"]:
+            if active and skill is not None:
+                if skill_session is None:
+                    from .skill_session import SkillSession
+                    skill_session = SkillSession(root, directory, plant, resolved.roomcruise)
+                    skill_session.start(scenario["duration_s"])
+                current_skill = skill_session.status()
+                if current_skill.get("state") in {"SUCCEEDED", "FAILED", "CANCELLED"} and not current_skill.get("finalizing"):
+                    skill_terminal = current_skill
+                    termination = "SKILL_TERMINAL"
+                    break
+                if elapsed >= scenario["duration_s"] + 40:
+                    raise RuntimeError("SIMULATION_SKILL_TIMEOUT")
+            elif active and elapsed>=scenario["duration_s"]:
                 break
             if active and "command_loss" not in plant.faults:
                 phase_start=time.perf_counter_ns()
-                if scenario["behavior"]=="roomcruise":
+                if skill_session is not None:
+                    skill_session.publish()
+                elif scenario["behavior"]=="roomcruise":
                     profile = resolved.roomcruise
                     plant.client.publish_explore("simulation.cruise",max_v_mps=profile.max_v_mps,
                         max_omega_rad_s=profile.max_omega_rad_s,preferences=profile.preferences,ttl_ns=200_000_000)
@@ -951,6 +969,11 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
             first_failure={"tick_id":plant.tick if plant else None,"monotonic_ns":plant.now_ns if plant else None,
                            "layer":"simulation_edge","reason":termination}
     finally:
+        if skill_session is not None:
+            try:
+                skill_session.close()
+            except BaseException as exc:
+                error = error or exc
         if plant is not None:
             # STOP uses the same gateway and V3 chain; no direct sink write.
             active = False
@@ -1008,6 +1031,9 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     body_stopped=plant is not None and max(abs(plant.left),abs(plant.right))<.005
     failures = []
     if error: failures.append(f"{type(error).__name__}:{error}")
+    if skill is not None and (not skill_terminal or skill_terminal.get("state") != "SUCCEEDED"
+            or skill_terminal.get("callback_error") or skill_terminal.get("result", {}).get("status") != "COMPLETED"):
+        failures.append("SAVED_SKILL_COMPLETION_NOT_PROVEN")
     if not samples: failures.append("NO_ACTIVE_SAMPLES")
     if not final_stop: failures.append("FINAL_STOP_NOT_PROVEN")
     if not body_stopped: failures.append("VIRTUAL_BODY_NOT_SETTLED")
@@ -1023,7 +1049,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     if snapshot["sha256"]!=after["sha256"]: failures.append("SOURCE_CHANGED_DURING_RUN")
     result = {"schema":"R2B4_LOCAL_NAVIGATION_RESULT_V1","status":"FAIL" if failures else "PASS",
               "physical_output":False,"backend":"production_v3_slam_nav2","scenario":scenario,
-              "drive_model":drive_model,
+              "drive_model":drive_model,"skill":skill,"skill_terminal":skill_terminal,
               "persistent_map":{"restore_path":str(restore_map) if restore_map else None,
                                 "initial_pose_hint":initial_pose,"mode":slam_mode,
                                 "saved":saved_map,"saved_path":str(directory/"slam_map") if saved_map else None},

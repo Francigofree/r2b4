@@ -7,133 +7,99 @@ import pytest
 from v3.operator_controller import OperatorController
 
 
-@pytest.mark.parametrize("preexisting", [False, True])
-@pytest.mark.parametrize("cleanup_status_error", [False, True])
-def test_runtime_supervisor_prepares_navigation_and_releases_only_owned_edges(
-    tmp_path, monkeypatch, preexisting, cleanup_status_error,
-):
+@pytest.mark.parametrize("release_error", [False, True])
+def test_runtime_supervisor_releases_consumers_after_resident_closes(tmp_path, monkeypatch, release_error):
     import v3.operator_controller as module
+    from tools import nav2_planner, ros_service_demand
 
     calls = []
-
-    class Service:
-        def __init__(self, name, pid):
-            self.name, self.pid = name, pid
-            self.running = preexisting
-
-        def status(self, root):
-            if cleanup_status_error and self.name == "nav2" and calls[-1:] == ["resident.close"]:
-                raise OSError("status unreadable")
-            return {"running": self.running, "state": "RUNNING" if self.running else "STOPPED",
-                    "pid": self.pid, "process_start": str(self.pid), "ready": self.running}
-
-        def start(self, root):
-            calls.append(self.name + ".start")
-            self.running = True
-            return self.status(root)
-
-        def stop(self, root):
-            calls.append(self.name + ".stop")
-            self.running = False
-
-    slam, nav2 = Service("slam", 201), Service("nav2", 202)
+    state = {"running": True, "state": "RUNNING"}
+    def release(root, lease):
+        calls.append("slam.release")
+        if release_error:
+            raise OSError("service cleanup failed")
+    slam = SimpleNamespace(acquire=lambda root: calls.append("slam.acquire") or {"state": state}, release=release)
     controller = OperatorController(tmp_path)
-    monkeypatch.setattr(controller, "_runtime_dependencies", lambda: [("slam", slam), ("nav2", nav2)])
+    monkeypatch.setattr(controller, "_runtime_dependencies", lambda: [("slam", slam)])
+    monkeypatch.setattr(ros_service_demand, "_process_start", lambda pid: "resident-incarnation")
+    monkeypatch.setattr(nav2_planner, "release_consumer", lambda root, pid, start: calls.append("nav2.release"))
 
     class Resident:
         pid, returncode = 123, None
-
         def poll(self):
             return self.returncode
-
         def wait(self, **kwargs):
             calls.append("resident.close")
             self.returncode = 0
             return 0
 
     monkeypatch.setattr(module.subprocess, "Popen", lambda *a, **kw: calls.append("resident.start") or Resident())
-    monkeypatch.setattr(controller, "_wait_fresh_ready", lambda *a, **kw: calls.append("resident.ready") or True)
-
     assert controller.run_runtime_session(tmp_path / "capture.mcap", "nincs") == 0
-    assert calls == ["slam.start", "resident.start", "resident.ready", "nav2.start", "resident.close"] + (
-        [] if preexisting else ([] if cleanup_status_error else ["nav2.stop"]) + ["slam.stop"])
+    assert calls == ["slam.acquire", "resident.start", "resident.close", "nav2.release", "slam.release"]
 
 
-def test_failed_nav2_start_closes_resident_before_releasing_slam(tmp_path, monkeypatch):
-    import v3.operator_controller as module
-
+def test_runtime_boot_does_not_activate_navigation_but_explicit_prepare_demands_it(monkeypatch):
+    from pathlib import Path
+    from tools import nav2_planner
+    controller = OperatorController(Path(__file__).resolve().parents[3])
+    assert [name for name, service in controller._runtime_dependencies()] == ["slam"]
     calls = []
-    slam = SimpleNamespace(
-        status=lambda root: {"running": False, "pid": 201, "process_start": "1"},
-        start=lambda root: {"running": True, "state": "RUNNING", "pid": 201, "process_start": "1"},
-        stop=lambda root: calls.append("slam.stop"))
+    monkeypatch.setattr(controller, "_runtime_pid", lambda: os.getpid())
+    monkeypatch.setattr(nav2_planner, "acquire", lambda root, **kwargs: calls.append(kwargs))
+    controller.prepare_navigation()
+    from tools.ros_service_demand import _process_start
+    assert calls == [{"consumer_pid": os.getpid(), "consumer_process_start": _process_start(os.getpid())}]
 
+
+def test_failed_localization_start_never_opens_the_resident(tmp_path, monkeypatch):
+    import v3.operator_controller as module
     def failed(root):
-        raise RuntimeError("NAV2_LIFECYCLE_INACTIVE")
-
-    nav2 = SimpleNamespace(status=lambda root: {"running": False}, start=failed)
-    resident = SimpleNamespace(pid=123, returncode=None)
-    resident.poll = lambda: resident.returncode
-    resident.terminate = lambda: (calls.append("resident.stop"), setattr(resident, "returncode", -15))
-    resident.wait = lambda **kwargs: resident.returncode
+        raise RuntimeError("LOCALIZATION_UNAVAILABLE")
     controller = OperatorController(tmp_path)
-    monkeypatch.setattr(controller, "_runtime_dependencies", lambda: [("slam", slam), ("nav2", nav2)])
-    monkeypatch.setattr(controller, "_wait_fresh_ready", lambda *a, **kw: True)
-    monkeypatch.setattr(module.subprocess, "Popen", lambda *a, **kw: resident)
-    with pytest.raises(RuntimeError, match="NAV2_LIFECYCLE_INACTIVE"):
+    monkeypatch.setattr(controller, "_runtime_dependencies", lambda: [("slam", SimpleNamespace(acquire=failed))])
+    monkeypatch.setattr(module.subprocess, "Popen", lambda *a, **kw: pytest.fail("resident started without localization"))
+    with pytest.raises(RuntimeError, match="LOCALIZATION_UNAVAILABLE"):
         controller.run_runtime_session(tmp_path / "capture.mcap", "nincs")
-    assert calls == ["resident.stop", "slam.stop"]
 
 
 @pytest.mark.parametrize("terminal", ["COMPLETED", "FAILED"])
-def test_finite_roomcruise_prepares_dependencies_before_behavior_and_checks_terminal_state(tmp_path, monkeypatch, terminal):
+def test_cli_roomcruise_runs_saved_skill_and_checks_its_proven_result(tmp_path, monkeypatch, terminal):
     from v3 import interface_cli, launcher_cli, runtime_performance
 
     calls = []
 
     class Interface:
-        def read(self, resource):
-            if resource == "operator.status":
-                return {"runtime_running": False}
-            calls.append("behavior.state")
-            return {"behavior_id": "own", "lifecycle": terminal, "reason": "TEST_END"}
-
         def execute(self, action, **parameters):
             calls.append((action, parameters))
-            return {"behavior_id": "own", "lifecycle": "STARTING"}
-
-        def stop(self):
-            calls.append("stop")
+            if action == "skill.run":
+                return {"run_id": "own", "state": "STARTING"}
+            assert action == "skill.status"
+            return {"run_id": "own", "state": "SUCCEEDED", "result": {"status": terminal}}
 
     monkeypatch.setattr(interface_cli, "RobotInterface", lambda **kwargs: Interface())
     monkeypatch.setattr(launcher_cli, "project_root", lambda: tmp_path)
     monkeypatch.setattr(runtime_performance, "apply_host_affinity", lambda *args: None)
     assert launcher_cli.main(["rc", "60", "c", "full"]) == (0 if terminal == "COMPLETED" else 1)
     assert calls == [
-        ("operator.runtime.start", {"capture_mode": "full", "capture_hz": 5}),
-        ("v3.command.explore", {"capture": True, "capture_mode": "full", "capture_hz": 5,
-                                "session_owner_pid": os.getpid(), "session_watchdog_s": 90.0,
-                                "max_duration_s": 60.0, "completion_on_duration": True}),
-        "behavior.state", "stop", ("operator.runtime.stop", {}),
+        ("skill.run", {"name": "room_cruise", "parameters": {
+            "duration_s": 60.0, "capture_mode": "full", "capture_hz": 5, "capture": True}}),
+        ("skill.status", {"run_id": "own"}),
     ]
 
 
 @pytest.mark.parametrize("seconds", [0, 60])
-def test_failed_cold_roomcruise_admission_releases_prepared_stack(tmp_path, monkeypatch, seconds):
+def test_failed_roomcruise_invocation_does_not_claim_a_runtime(tmp_path, monkeypatch, seconds):
     from v3 import interface_cli, launcher_cli, runtime_performance
 
     calls = []
 
     class Interface:
-        def read(self, resource):
-            return {"runtime_running": False}
-
         def execute(self, action, **parameters):
             calls.append(action)
-            return {"lifecycle": "FAILED", "reason": "ADMISSION_FAILED"}
+            return {"state": "FAILED", "error": "ADMISSION_FAILED"}
 
     monkeypatch.setattr(interface_cli, "RobotInterface", lambda **kwargs: Interface())
     monkeypatch.setattr(launcher_cli, "project_root", lambda: tmp_path)
     monkeypatch.setattr(runtime_performance, "apply_host_affinity", lambda *args: None)
     assert launcher_cli.main(["rc", str(seconds), "c", "full"]) == 1
-    assert calls == ["operator.runtime.start", "v3.command.explore", "operator.runtime.stop"]
+    assert calls == ["skill.run"]

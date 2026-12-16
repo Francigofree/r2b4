@@ -231,7 +231,9 @@ class RobotInterface:
                 item.setdefault("result", {"description": "Owner's public state or operation result."})
                 item["adapter"] = adapter.name
                 if self._public_robot is not None and name in {"v3.command.explore", "v3.command.follow_person"}:
-                    item["execution_owner"] = "behavior_system"
+                    item["execution_owner"] = "skill_runtime" if name.endswith("explore") else "behavior_system"
+                    if name.endswith("explore"):
+                        item["skill"] = "room_cruise"
                     item["behavior"] = "room_cruise" if name.endswith("explore") else "follow_person"
                 items[name] = item
         for legacy, behavior in (("v3.command.explore", "behavior.room_cruise"),
@@ -310,7 +312,7 @@ class RobotInterface:
                 # Lifecycle cleanup can wait on the public host. The local
                 # canonical STOP must already be admitted before that wait.
                 self.controller.stop(wait_idle=False)
-            if (action.startswith("v3.command.") or action in {
+            if (action.startswith(("v3.command.", "motion.")) or action in {
                 "operator.runtime.start", "operator.runtime.stop", "operator.shutdown", "operator.panic", "operator.proba",
             }):
                 self._preempt_upper("PREEMPTED_BY:" + action,

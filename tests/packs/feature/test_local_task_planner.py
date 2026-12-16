@@ -72,11 +72,17 @@ def test_observed_metric_aliases_preserve_signed_distance_locally(text, value):
 
 @pytest.mark.parametrize("text,action", [
     ("kövesd az embert", "behavior.follow_person"),
-    ("szoba felfedezés", "behavior.room_cruise"),
     ("csinálj egy képet", "vision.observe"),
 ])
 def test_observed_behavior_aliases_stay_local(text, action):
     assert LocalTaskPlanner().resolve(text, Interface()).plan["steps"][0]["action"] == action
+
+
+@pytest.mark.parametrize("text,duration", [("szoba felfedezés", 300), ("room cruise 5 seconds", 5)])
+def test_standalone_room_cruise_is_a_saved_skill_proposal(text, duration):
+    plan = LocalTaskPlanner().resolve(text, Interface()).plan
+    assert plan["skill"] == "room_cruise"
+    assert plan["parameters"] == {"duration_s": duration}
 
 
 @pytest.mark.parametrize("text,angles", [

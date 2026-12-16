@@ -15,32 +15,45 @@ def _validate_duration(duration_s):
 
 
 async def run(robot, duration_s=300, max_v_mps=None, max_omega_rad_s=None,
-              capture_mode=None, capture_hz=None):
+              capture_mode=None, capture_hz=None, capture=True, **preferences):
     return await _run_timed_behavior(robot, "room_cruise", duration_s, max_v_mps,
-                                     max_omega_rad_s, capture_mode, capture_hz)
+                                     max_omega_rad_s, capture_mode, capture_hz, capture=capture,
+                                     preferences=preferences)
 
 
 async def _run_timed_behavior(robot, name, duration_s, max_v_mps,
-                              max_omega_rad_s, capture_mode, capture_hz):
+                              max_omega_rad_s, capture_mode, capture_hz, *, capture=True,
+                              preferences=None):
     # Shared by the two saved timed motion skills; navigation and person
     # selection stay entirely in their existing canonical behavior owners.
     prefix = name.upper()
     _validate_duration(duration_s)
+    if type(capture) is not bool:
+        raise ValueError("capture must be bool")
     parameters = {key: value for key, value in {
         "max_v_mps": max_v_mps, "max_omega_rad_s": max_omega_rad_s,
         "capture_mode": capture_mode, "capture_hz": capture_hz,
     }.items() if value is not None}
-    operator = await asyncio.wait_for(robot.read("operator.status"), 2)
-    if operator.get("runtime_running") is True:
-        parameters.update(capture_mode=operator["capture_mode"], capture_hz=operator["capture_hz"])
-    elif operator.get("runtime_running") is False:
+    parameters["capture"] = capture
+    # Provider-owned cruise preferences remain semantic parameters. Validate
+    # names at the canonical boundary; lifecycle/identity fields cannot be
+    # overridden by a saved skill caller.
+    if preferences:
+        if set(preferences) & {"session_owner_pid", "session_watchdog_s", "max_duration_s",
+                               "completion_on_duration", "name", "duration_s"}:
+            raise ValueError("skill lifecycle parameters cannot be overridden")
+        parameters.update(preferences)
+    session = await asyncio.wait_for(robot.read("motion.session"), 2)
+    if session.get("running") is True:
+        parameters.update(capture_mode=session["recording"]["mode"], capture_hz=session["recording"]["hz"])
+    elif session.get("running") is not False:
+        raise RuntimeError("MOTION_SESSION_UNAVAILABLE")
+    if session.get("running") is False or name == "room_cruise":
         # Cold device readiness is preparation, not part of the requested
         # execution interval or the behavior's bounded admission deadline.
-        await robot.call("operator.runtime.start", **{
+        await robot.call("motion.prepare", **{
             key: value for key, value in parameters.items() if key in {"capture_mode", "capture_hz"}
-        })
-    else:
-        raise RuntimeError("OPERATOR_STATUS_UNAVAILABLE")
+        }, **({"navigation": True} if name == "room_cruise" else {}))
     parameters.update(max_duration_s=duration_s, completion_on_duration=True,
                       session_watchdog_s=duration_s + 30)
     state = await robot.call("behavior." + name, **parameters)

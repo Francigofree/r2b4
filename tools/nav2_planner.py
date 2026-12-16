@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from tools import ros_service_demand as demand
 from contextlib import contextmanager
 import fcntl
 from functools import partial
@@ -272,56 +273,80 @@ def _wait_ready(root, pid, child=None):
 
 def start(root, *, ros_domain_id=74):
     paths = _paths(root)
+    with _lock(paths):
+        return demand.manual_start(paths, lambda: _start_locked(root, ros_domain_id=ros_domain_id))
+
+
+def acquire(root, *, consumer_pid=None, consumer_process_start=None):
+    paths = _paths(root)
+    with _lock(paths):
+        return demand.acquire(paths, lambda: status(root), lambda: _start_locked(root),
+                              lambda: _stop_locked(root), consumer_pid=consumer_pid,
+                              consumer_process_start=consumer_process_start)
+
+
+def release(root, lease):
+    paths = _paths(root)
+    with _lock(paths):
+        return demand.release(paths, lease, lambda: status(root), lambda: _stop_locked(root))
+
+
+def release_consumer(root, pid, process_start):
+    paths = _paths(root)
+    with _lock(paths):
+        return demand.release_consumer(paths, pid, process_start, lambda: status(root), lambda: _stop_locked(root))
+
+
+def _start_locked(root, *, ros_domain_id=74):
+    paths = _paths(root)
     control = _resolved_control(root)
     full = control.navigation.full_nav2_enabled
-    with _lock(paths):
-        previous = _read_json(paths["state"])
-        if _owned(previous, root):
-            if previous.get("ros_domain_id") != ros_domain_id:
-                raise RuntimeError("Nav2 is already running in a different ROS domain")
-            return _wait_ready(root, previous["pid"])
-        if previous.get("root") == str(root) and _children_alive(previous):
-            raise RuntimeError("Nav2 previous session still has live children; refusing duplicate start")
-        dependencies = [paths["prefix"] / "bin" / "python", paths["params"],
-                        root / "conf" / "nav2_fastdds.xml",
-                        paths["prefix"] / "lib" / "nav2_planner" / "planner_server",
-                        paths["prefix"] / "lib" / "libnav2_smac_planner.so",
-                        paths["prefix"] / "lib" / "nav2_lifecycle_manager" / "lifecycle_manager"]
-        if full:
-            dependencies += [paths["bt"], paths["prefix"] / "lib" / "nav2_controller" / "controller_server",
-                             paths["prefix"] / "lib" / "nav2_behaviors" / "behavior_server",
-                             paths["prefix"] / "lib" / "nav2_bt_navigator" / "bt_navigator",
-                             paths["prefix"] / "lib" / "libmppi_controller.so",
-                             paths["prefix"] / "lib" / "libnav2_rotation_shim_controller.so",
-                             paths["overlay"] / "lib" / "libr2b4_nav2_wheel_adapter.so",
-                             paths["frontier"] / "lib/explore_lite/explore", paths["frontier_params"]]
-        for dependency in dependencies:
-            if not dependency.is_file():
-                raise RuntimeError(f"Nav2 dependency missing: {dependency}")
-        if paths["socket"].exists() and not _remove_owned_socket(paths, previous, root):
-            raise RuntimeError(f"Nav2 socket already exists: {paths['socket']}")
-        paths["status"].unlink(missing_ok=True)
-        with (paths["work"] / "supervisor.log").open("a") as log:
-            child = subprocess.Popen([sys.executable, "-m", "tools.nav2_planner", "__supervise",
-                "--root", str(root), "--ros-domain-id", str(ros_domain_id)], cwd=root,
-                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-        try:
-            return _wait_ready(root, child.pid, child)
-        except BaseException:
-            if child.poll() is None:
-                current = _read_json(paths["state"])
-                if current.get("pid") == child.pid and _owned(current, root):
-                    _stop_owned(paths, current, root)
-                else:
-                    child.terminate()
-                    try:
-                        child.wait(timeout=4)
-                    except subprocess.TimeoutExpired:
-                        # Popen created this dedicated group in this call.
-                        os.killpg(child.pid, signal.SIGKILL)
-            child.wait(timeout=1)
-            raise
-
+    previous = _read_json(paths["state"])
+    if _owned(previous, root):
+        if previous.get("ros_domain_id") != ros_domain_id:
+            raise RuntimeError("Nav2 is already running in a different ROS domain")
+        return _wait_ready(root, previous["pid"])
+    if previous.get("root") == str(root) and _children_alive(previous):
+        raise RuntimeError("Nav2 previous session still has live children; refusing duplicate start")
+    dependencies = [paths["prefix"] / "bin" / "python", paths["params"],
+                    root / "conf" / "nav2_fastdds.xml",
+                    paths["prefix"] / "lib" / "nav2_planner" / "planner_server",
+                    paths["prefix"] / "lib" / "libnav2_smac_planner.so",
+                    paths["prefix"] / "lib" / "nav2_lifecycle_manager" / "lifecycle_manager"]
+    if full:
+        dependencies += [paths["bt"], paths["prefix"] / "lib" / "nav2_controller" / "controller_server",
+                         paths["prefix"] / "lib" / "nav2_behaviors" / "behavior_server",
+                         paths["prefix"] / "lib" / "nav2_bt_navigator" / "bt_navigator",
+                         paths["prefix"] / "lib" / "libmppi_controller.so",
+                         paths["prefix"] / "lib" / "libnav2_rotation_shim_controller.so",
+                         paths["overlay"] / "lib" / "libr2b4_nav2_wheel_adapter.so",
+                         paths["frontier"] / "lib/explore_lite/explore", paths["frontier_params"]]
+    for dependency in dependencies:
+        if not dependency.is_file():
+            raise RuntimeError(f"Nav2 dependency missing: {dependency}")
+    if paths["socket"].exists() and not _remove_owned_socket(paths, previous, root):
+        raise RuntimeError(f"Nav2 socket already exists: {paths['socket']}")
+    paths["status"].unlink(missing_ok=True)
+    with (paths["work"] / "supervisor.log").open("a") as log:
+        child = subprocess.Popen([sys.executable, "-m", "tools.nav2_planner", "__supervise",
+            "--root", str(root), "--ros-domain-id", str(ros_domain_id)], cwd=root,
+            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        return _wait_ready(root, child.pid, child)
+    except BaseException:
+        if child.poll() is None:
+            current = _read_json(paths["state"])
+            if current.get("pid") == child.pid and _owned(current, root):
+                _stop_owned(paths, current, root)
+            else:
+                child.terminate()
+                try:
+                    child.wait(timeout=4)
+                except subprocess.TimeoutExpired:
+                    # Popen created this dedicated group in this call.
+                    os.killpg(child.pid, signal.SIGKILL)
+        child.wait(timeout=1)
+        raise
 
 def _stop_owned(paths, state, root):
     if not _owned(state, root):
@@ -362,15 +387,19 @@ def _stop_owned(paths, state, root):
 def stop(root):
     paths = _paths(root)
     with _lock(paths):
-        state = _read_json(paths["state"])
-        if _owned(state, root):
-            _stop_owned(paths, state, root)
-        elif state.get("state") in ("RUNNING", "STARTING", "RESTARTING"):
-            raise RuntimeError("Nav2 process identity lost; refusing to signal unverified process")
-        else:
-            _remove_owned_socket(paths, state, root)
-        return status(root)
+        return demand.manual_stop(paths, lambda: status(root), lambda: _stop_locked(root))
 
+
+def _stop_locked(root):
+    paths = _paths(root)
+    state = _read_json(paths["state"])
+    if _owned(state, root):
+        _stop_owned(paths, state, root)
+    elif state.get("state") in ("RUNNING", "STARTING", "RESTARTING"):
+        raise RuntimeError("Nav2 process identity lost; refusing to signal unverified process")
+    else:
+        _remove_owned_socket(paths, state, root)
+    return status(root)
 
 def _stop_children(children):
     """One grace period for the whole group, then one bounded reap period."""

@@ -40,6 +40,7 @@ def parser():
                 help="virtual duty sink or native Pico firmware servo; neither opens devices")
         if name=="simulate":
             child.add_argument("--no-replay",action="store_true")
+            child.add_argument("--skill", choices=("room_cruise",), help="run the saved skill through the production SDK/socket/worker")
             child.add_argument("--save-map",action="store_true",help="serialize the owned SLAM map after virtual STOP")
             child.add_argument("--restore-map",type=Path,help="verified saved SLAM map prefix from a previous run")
             child.add_argument("--initial-pose",nargs=3,type=float,metavar=("X","Y","YAW"))
@@ -170,7 +171,7 @@ def main(argv=None,*,project_root=None):
                 write(output/"stress.json",result)
             else:
                 result=run(root,output/"run",scenario,domain=args.ros_domain_id,overlay=overlay,
-                           replay=not getattr(args,"no_replay",False),
+                           replay=not getattr(args,"no_replay",False), skill=getattr(args,"skill",None),
                            drive_model=getattr(args,"drive_model",baseline.get('drive_model','duty') if baseline else 'duty'),
                            save_map=getattr(args,"save_map",False),
                            restore_map=args.restore_map.resolve() if getattr(args,"restore_map",None) else None,
