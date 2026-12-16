@@ -242,7 +242,8 @@ def _commands(paths, *, full, radius, robot_geometry=None, controller_limits=Non
     if following_only:
         if person_config is None:
             raise ValueError("Following requires resolved person configuration")
-        command += ["--person-config", json.dumps(person_config, allow_nan=False, separators=(",", ":"))]
+        command += ["--person-config", json.dumps(person_config, allow_nan=False, separators=(",", ":")),
+                    "--vision-owner-python", sys.executable]
     return commands + [("bridge", command)]
 
 

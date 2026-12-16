@@ -198,3 +198,27 @@ def test_person_session_holds_and_releases_existing_vision_demand(tmp_path):
         assert not camera.consumers
     finally:
         server.stop()
+
+
+def test_ros_consumer_launches_camera_with_explicit_native_python_and_clean_import_paths(tmp_path, monkeypatch):
+    from r2b4_orchestration.vision_client import VisionClient
+    import r2b4_orchestration.vision_client as module
+    launches = []
+    connected = object()
+    attempts = []
+    def connect(client, **options):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise FileNotFoundError()
+        return connected
+    monkeypatch.setattr(VisionClient, "_connect", connect)
+    monkeypatch.setattr(module.subprocess, "Popen", lambda command, **options: launches.append((command, options)))
+    monkeypatch.setenv("PYTHONPATH", "/ros/python3.12/site-packages")
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/ros/lib")
+    monkeypatch.setenv("PYTHONHOME", "/ros")
+    client = VisionClient(tmp_path/"vision.sock", root=tmp_path, owner_python="/usr/bin/python3")
+    assert client.connect() is connected
+    command, options = launches[0]
+    assert command[0] == "/usr/bin/python3"
+    assert options["env"]["PYTHONPATH"] == str(tmp_path)
+    assert "LD_LIBRARY_PATH" not in options["env"] and "PYTHONHOME" not in options["env"]

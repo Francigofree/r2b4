@@ -86,9 +86,12 @@ class VisionClient:
     """A consumer; owner launch is lazy and independent of robot lifecycle."""
 
     def __init__(self, socket_path: str | Path | None = None, *, root: str | Path | None = None,
-                 timeout_s: float = 15.0) -> None:
+                 timeout_s: float = 15.0, owner_python: str | Path | None = None) -> None:
         self.socket_path = Path(socket_path) if socket_path is not None else default_vision_media_socket_path()
         self.root = Path(root) if root is not None else Path(__file__).resolve().parents[1]
+        self.owner_python = None if owner_python is None else str(Path(owner_python))
+        if self.owner_python is not None and not Path(self.owner_python).is_absolute():
+            raise ValueError("vision owner requires an absolute native Python path")
         self.timeout_s = float(timeout_s)
         if not 0.1 <= self.timeout_s <= 30:
             raise ValueError("vision timeout must be within [0.1, 30]")
@@ -118,11 +121,21 @@ class VisionClient:
                 raise
         # The service performs single-owner election before binding; simultaneous
         # first consumers therefore never open two physical devices.
+        launch_options = {}
+        if self.owner_python is not None:
+            # A ROS consumer uses another Python ABI and library environment.
+            # The physical camera owner must run in its native environment.
+            env = dict(os.environ)
+            for key in ("PYTHONHOME", "LD_LIBRARY_PATH", "LD_PRELOAD"):
+                env.pop(key, None)
+            env["PYTHONPATH"] = str(self.root)
+            launch_options["env"] = env
         subprocess.Popen(
-            [sys.executable, "-m", "v3.adapters.vision_owner", "--root", str(self.root),
+            [self.owner_python or sys.executable, "-m", "v3.adapters.vision_owner", "--root", str(self.root),
              "--socket", str(self.socket_path)],
             cwd=self.root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True,
+            **launch_options,
         )
         while time.monotonic() < deadline:
             try:

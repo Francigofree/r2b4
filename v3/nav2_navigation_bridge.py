@@ -317,7 +317,8 @@ def run(args):
     latest_source_ns = -1
     goal_updates = node.create_publisher(PoseStamped, "/r2b4/nav2/follow_target", 1)
     perception = (FollowingPerception(args.person_config,
-        vision_client=VisionClient(args.vision_socket)) if service == "following" else None)
+        vision_client=VisionClient(args.vision_socket, owner_python=args.vision_owner_python))
+        if service == "following" else None)
     target_history = deque(maxlen=64)
     last_published_target = None
 
@@ -1249,6 +1250,7 @@ def main():
     parser.add_argument("--frontier-params", required=True)
     parser.add_argument("--person-config", type=json.loads)
     parser.add_argument("--vision-socket")
+    parser.add_argument("--vision-owner-python")
     parser.add_argument("--max-map-cells", type=int, default=250000)
     return run(parser.parse_args())
 
