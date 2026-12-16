@@ -39,6 +39,8 @@ replayer_data/
 /runtime/slam_toolbox.sock
 #/runtime/nav2_planner/
 /runtime/nav2_planner.sock
+/runtime/slam_toolbox/demand.json
+/runtime/nav2_planner/demand.json
 /runtime/deps/
 
 tmp/

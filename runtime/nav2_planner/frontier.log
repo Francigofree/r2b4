@@ -5328,3 +5328,21 @@ Failed to publish log message to rosout: publisher's context is invalid, at /hom
 [INFO] [1797408073.696837038] [explore_node]: Exploration stopped.
 [INFO] [1797408073.705193360] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1797408073.705766825] [explore_node]: Exploration stopped.
+[WARN] [1797411453.098416540] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797411453.099548305] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1797411453.146009651] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1797411456.207251201] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1797411456.209080062] [explore_node]: Connected to move_base nav2 server
+[WARN] [1797411456.301056748] [explore_node]: No frontiers found, stopping.
+[INFO] [1797411456.301287157] [explore_node]: Exploration stopped.
+[INFO] [1797411456.310102479] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1797411456.310639945] [explore_node]: Exploration stopped.
+[WARN] [1797411572.829083839] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797411572.829139080] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1797411572.923562427] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1797411574.974156509] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1797411574.974419140] [explore_node]: Connected to move_base nav2 server
+[WARN] [1797411577.038572161] [explore_node]: All frontiers traversed/tried out, stopping.
+[INFO] [1797411577.038697217] [explore_node]: Exploration stopped.
+[INFO] [1797411577.044314894] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1797411577.045572974] [explore_node]: Exploration stopped.

@@ -185,7 +185,9 @@ a `0`/argumentum nélküli indítás 300 s-os, háttérben felügyelt skill.
 Bizonyítás: V3-importot tiltó valódi SDK/socket/worker próba; célzott lifecycle,
 megszakítás és canonical mapping tesztek; natív ROS/Pico-szimuláció a mentett
 skilllel, 50 Hz MCAP és verified replay. A fizikai robot nem mozgott.
-Motormentes élő SDK-státusz és valódi SLAM acquire/release is futott.
+Motormentes élő SDK-státusz, valódi SLAM acquire/release, valamint canonical
+zero-output resident boot → külön Nav2-aktiválás → cleanup is futott. Az eredeti
+373 live tick mind STOP/0 output; a natív replay MATCH, verify PASS.
 A részletes eredmény, artifactok és korlátok a
 [2026-12-16-i jelentésben](analysis/20261216_sdk_lifecycle_room_cruise.md) vannak.
 
