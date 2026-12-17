@@ -4,12 +4,12 @@ import threading
 
 import pytest
 
-from v3.adapters.picamera2_camera import Picamera2CameraConfig
+from r2b4_perception.picamera2_camera import Picamera2CameraConfig
 from v3.adapters.process_vision_port import ProcessVisionPort
 
 
 def test_idle_and_failed_demand_wait_for_state_change_without_reconnecting(tmp_path, monkeypatch):
-    from v3.adapters.vision_media_socket import VisionClient
+    from r2b4_perception.vision_media_socket import VisionClient
     attempts = []
     def fail(_client):
         attempts.append(1)
@@ -37,7 +37,7 @@ def test_idle_and_failed_demand_wait_for_state_change_without_reconnecting(tmp_p
 
 @pytest.mark.parametrize("release", [False, True])
 def test_silent_stream_is_interrupted_by_release_or_stop(tmp_path, monkeypatch, release):
-    from v3.adapters.vision_media_socket import VisionClient
+    from r2b4_perception.vision_media_socket import VisionClient
     connected = threading.Event()
     client, server = socket.socketpair()
     def connect(_client):

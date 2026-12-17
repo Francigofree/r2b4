@@ -11,7 +11,7 @@ from v3.adapters.bno055_imu import (
     NativeBno055ImuBackend,
 )
 from v3.adapters.bno055_device import NativeBno055DeviceConfig
-from v3.adapters.camera_geometry import CameraGeometryConfig
+from r2b4_perception.camera_geometry import CameraGeometryConfig
 from v3.adapters.counter_encoder import CounterEncoderBackendConfig
 from v3.adapters.gpio_counter import GpioCounterBackend, GpioCounterPairConfig
 from v3.adapters.gpio_encoder import NativeGpioEncoderSource
@@ -29,10 +29,10 @@ from v3.adapters.live_person_detection import (
     NativePersonDetectionConfig,
     NativePersonDetectionSource,
 )
-from v3.adapters.litert_person_detector import LiteRtPersonDetectorConfig
-from v3.adapters.person_detection import PersonDetectionPort
+from r2b4_perception.litert_person_detector import LiteRtPersonDetectorConfig
+from r2b4_perception.person_detection import PersonDetectionPort
 from v3.adapters.person_photo_evidence import PersonPhotoEvidenceConfig
-from v3.adapters.picamera2_camera import Picamera2CameraConfig
+from r2b4_perception.picamera2_camera import Picamera2CameraConfig
 from v3.async_capability import CapabilitySnapshot, SensorIntegritySnapshot
 
 

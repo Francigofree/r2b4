@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from v3.adapters.camera import CameraInterfaceAdapter
+from r2b4_perception.camera import CameraInterfaceAdapter
 from v3.adapters.operator import OperatorInterfaceAdapter
 from v3.adapters.system import SystemInterfaceAdapter
 from v3.adapters.v3_control import V3ControlInterfaceAdapter

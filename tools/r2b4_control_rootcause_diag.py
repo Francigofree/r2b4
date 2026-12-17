@@ -503,12 +503,12 @@ FIX_TARGETS = {
     ],
     "CAMERA": [
         "v3/adapters/live_camera.py",
-        "v3/adapters/picamera2_camera.py",
+        "r2b4_perception/picamera2_camera.py",
     ],
     "PERSON": [
         "v3/adapters/live_person_detection.py",
-        "v3/adapters/person_detection.py",
-        "v3/adapters/litert_person_detector.py",
+        "r2b4_perception/person_detection.py",
+        "r2b4_perception/litert_person_detector.py",
     ],
     "READER_NON_SOURCE": ["v3/adapters/live_inputs.py"],
     "COMMAND_SNAPSHOT": ["v3/adapters/resident_command.py"],

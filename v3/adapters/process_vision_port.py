@@ -14,14 +14,14 @@ from pathlib import Path
 from v3.async_capability import TransportSemantics, latest_state_snapshot
 from v3.runtime_performance import CpuSet, temporary_current_affinity
 
-from .camera_geometry import CameraGeometryConfig
-from .litert_person_detector import LiteRtPersonDetectorConfig
-from .vision_media_socket import VisionClient, recv_json_line
-from .person_detection import (
+from r2b4_perception.camera_geometry import CameraGeometryConfig
+from r2b4_perception.litert_person_detector import LiteRtPersonDetectorConfig
+from r2b4_perception.vision_media_socket import VisionClient, recv_json_line
+from r2b4_perception.person_detection import (
     PersonDetectionRuntimeStatus,
     PersonDetectionSnapshot,
 )
-from .picamera2_camera import (
+from r2b4_perception.picamera2_camera import (
     CameraEdgeSnapshot,
     CameraRuntimeStatus,
     CameraPhotoStatus,
@@ -53,7 +53,7 @@ class CameraFrameControlSnapshot:
     owner_generation: str
 
     def __post_init__(self) -> None:
-        from .vision_media_contracts import CameraJpegMetadata
+        from r2b4_orchestration.vision_contracts import CameraJpegMetadata
         CameraJpegMetadata(self.sequence, self.sensor_timestamp_ns,
             self.measurement_monotonic_ns, self.completed_monotonic_ns,
             self.calibration_id, "lores", self.width, self.height,
@@ -69,42 +69,6 @@ class CameraFrameControlSnapshot:
     @property
     def completion_lag_ns(self) -> int:
         return self.completed_monotonic_ns - self.measurement_monotonic_ns
-
-
-def _wire_camera(edge: CameraEdgeSnapshot) -> tuple[object, ...]:
-    status = edge.status
-    frame = edge.frame
-    status_wire = (
-        status.running,
-        status.frame_sequence,
-        status.frame_age_ns,
-        status.last_error,
-        status.camera_model,
-        status.completion_lag_ns,
-    )
-    frame_wire = None
-    if frame is not None:
-        frame_wire = (
-            frame.sequence,
-            frame.sensor_timestamp_ns,
-            frame.measurement_monotonic_ns,
-            frame.completed_monotonic_ns,
-            frame.exposure_time_ns,
-            frame.frame_duration_ns,
-            frame.width,
-            frame.height,
-            frame.pixel_format,
-            frame.stride_bytes,
-            frame.frame_size_bytes,
-            frame.focus_state,
-            frame.lens_position,
-            frame.calibration_state,
-            frame.calibration_id,
-            frame.rectified_K,
-            frame.rectification_duration_ns,
-            frame.owner_generation,
-        )
-    return status_wire, frame_wire
 
 
 def _unwire_camera(value: tuple[object, ...]) -> CameraEdgeSnapshot:
@@ -201,7 +165,7 @@ class ProcessVisionPort:
                 pass
 
     def _accept(self, value: dict, revision: int) -> None:
-        from .person_detection import PersonBox, PersonDetection, PersonDetectionProjection
+        from r2b4_perception.person_detection import PersonBox, PersonDetection, PersonDetectionProjection
         generation = value["owner_generation"]
         if not isinstance(generation, str) or not generation:
             raise ValueError("VISION_GENERATION_INVALID")

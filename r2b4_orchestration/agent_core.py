@@ -16,7 +16,7 @@ from typing import Protocol
 
 from r2b4_voice.conversation_contracts import LLMDecision
 from r2b4_voice.prompting import DEFAULT_PROVIDER_REQUEST_CHAR_LIMIT, prompt_size_telemetry
-from v3.adapters.vision_media_contracts import VisionJpeg
+from r2b4_orchestration.vision_contracts import VisionJpeg
 
 from .agent_contracts import (
     AgentModelReply, AgentToolRequest, AgentToolResult, AgentToolSpec, build_agent_step_schema,

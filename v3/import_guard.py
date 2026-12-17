@@ -18,9 +18,6 @@ LAYER_PREFIX = "v3.layers."
 EDGE_THIRD_PARTY_ROOTS: dict[str, frozenset[str]] = {
     "v3.adapters.process_encoder_backend": frozenset({"lgpio"}),
     "v3.adapters.process_lidar_port": frozenset({"serial"}),
-    "v3.adapters.picamera2_camera": frozenset({"libcamera", "picamera2"}),
-    "v3.adapters.camera_media": frozenset({"picamera2"}),
-    "v3.adapters.litert_person_detector": frozenset({"ai_edge_litert"}),
 }
 
 # Deterministic shared policy modules remain forbidden to layers by default.

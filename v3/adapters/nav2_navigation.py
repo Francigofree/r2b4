@@ -90,8 +90,14 @@ def decode_guidance(packet):
 class Nav2NavigationClient:
     """One latest state, bounded drain, no waits, threads, ROS or map decoding."""
 
-    def __init__(self, config: Nav2NavigationConfig):
+    def __init__(self, config: Nav2NavigationConfig, *, odometry_source_identity=None):
         self.config = config
+        if odometry_source_identity is not None and (
+                not isinstance(odometry_source_identity, tuple) or len(odometry_source_identity) != 2
+                or any(type(v) is not int or v <= 0 for v in odometry_source_identity)
+                or odometry_source_identity[0] >= 2**64 or odometry_source_identity[1] >= 2**32):
+            raise ValueError("invalid navigation odometry producer identity")
+        self._odometry_source_identity = odometry_source_identity
         self._channel = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         self._channel.setblocking(False)
         self._channel.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 * MAX_PACKET_BYTES)
@@ -131,7 +137,13 @@ class Nav2NavigationClient:
             return
         now = request.context.monotonic_ns
         if changed or now-self._last_sent_ns >= int(self.config.heartbeat_period_s * 1e9):
-            if self._send(request_packet(request), endpoint=self._endpoint(request)):
+            packet = request_packet(request)
+            if request.mode is CommandMode.FOLLOW_PERSON:
+                if self._odometry_source_identity is None:
+                    self._error = "FOLLOW_ODOMETRY_SOURCE_UNAVAILABLE"
+                    return
+                packet.update(zip(("odom_source_session_id", "odom_source_pid"), self._odometry_source_identity))
+            if self._send(packet, endpoint=self._endpoint(request)):
                 self._last_sent_ns = now
 
     def _endpoint(self, request):

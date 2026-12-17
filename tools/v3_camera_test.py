@@ -9,9 +9,9 @@ import time
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from v3.adapters.camera_media import capture_h264_video, capture_photo
-from v3.adapters.camera_geometry import camera_geometry_config_from_mapping
-from v3.adapters.picamera2_camera import (
+from r2b4_perception.camera_media import capture_h264_video, capture_photo
+from r2b4_perception.camera_geometry import camera_geometry_config_from_mapping
+from r2b4_perception.picamera2_camera import (
     NativePicamera2Camera,
     Picamera2CameraConfig,
     default_picamera2_factory,

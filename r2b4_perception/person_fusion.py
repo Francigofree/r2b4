@@ -1,4 +1,9 @@
-"""Existing camera-bearing/LiDAR fusion, outside the motion runtime."""
+"""ROI/range-cluster camera/LiDAR fusion, outside the motion runtime.
+
+Like Autoware's ROI pointcloud refinement, keep separate radial surfaces inside
+an image ROI. The temporal consumer chooses a surface before any points become
+owned by that detection; a nearer unrelated return cannot hide all alternatives.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -71,10 +76,31 @@ class PersonSpatialMeasurement:
     image_region: PersonImageRegion | None = None
 
 
-def localize_people(detections: tuple[PersonImageDetection, ...],
+@dataclass(frozen=True, slots=True)
+class PersonRangeCandidate:
+    measurement: PersonSpatialMeasurement
+    point_indices: tuple[int, ...]
+    # Observed support extent, not a statistical confidence or extra gate.
+    support_radius_m: float
+
+
+@dataclass(frozen=True, slots=True)
+class PersonDetectionCandidates:
+    image_region: PersonImageRegion | None
+    # Ordered by original range, nearest first. Alternatives are not people.
+    candidates: tuple[PersonRangeCandidate, ...]
+
+
+def localize_person_candidates(detections: tuple[PersonImageDetection, ...],
         points: tuple[tuple[float, float], ...], scan_pose: FusionPose,
         detection_pose: FusionPose, config: PersonFusionConfig, *, legacy_bearing=None,
-        ) -> tuple[PersonSpatialMeasurement, ...]:
+        ) -> tuple[PersonDetectionCandidates, ...]:
+    """Extract disjoint, bounded-depth radial surfaces for each image ROI.
+
+    The depth bound is anchored at the first return in each surface: adjacent
+    small range steps cannot chain a foreground person into a distant wall.
+    Timestamps/poses remain those of the qualified original scan and image.
+    """
     scan_cos = math.cos(scan_pose.yaw_rad)
     scan_sin = math.sin(scan_pose.yaw_rad)
     lidar_points: list[tuple[int, float, float, float, float]] = []
@@ -89,8 +115,7 @@ def localize_people(detections: tuple[PersonImageDetection, ...],
         bearing = _wrapped_angle(math.atan2(dy, dx) - detection_pose.yaw_rad)
         lidar_points.append((index, world_x, world_y, range_m, bearing))
 
-    used_points: set[int] = set()
-    result: list[PersonSpatialMeasurement] = []
+    result: list[PersonDetectionCandidates] = []
     for detection in detections:
         if detection.left_bearing_rad is None:
             left = legacy_bearing(detection.xmin)
@@ -105,31 +130,49 @@ def localize_people(detections: tuple[PersonImageDetection, ...],
         candidates = [
             point
             for point in lidar_points
-            if point[0] not in used_points and lower <= point[4] <= upper
+            if lower <= point[4] <= upper
         ]
-        if not candidates:
-            continue
         candidates.sort(key=lambda item: (item[3], item[1], item[2], item[0]))
-        nearest = candidates[0][3]
-        cluster = tuple(
-            point
-            for point in candidates
-            if point[3] <= nearest + config.person_lidar_cluster_depth_m
-        )
-        if len(cluster) < config.person_lidar_min_points:
-            continue
-        for point in cluster:
-            used_points.add(point[0])
-        world_x = sum(point[1] for point in cluster) / len(cluster)
-        world_y = sum(point[2] for point in cluster) / len(cluster)
         region = None
         if detection.ymin is not None and detection.ymax is not None:
             region = PersonImageRegion(
                 _wrapped_angle(detection_pose.yaw_rad + (left + right) / 2),
                 abs(left - right), detection.ymin, detection.ymax,
             )
-        result.append(PersonSpatialMeasurement(
-            detection.confidence, world_x, world_y, region,
-        ))
+        surfaces = []
+        start = 0
+        while start < len(candidates):
+            end = start+1
+            maximum_range = candidates[start][3]+config.person_lidar_cluster_depth_m
+            while end < len(candidates) and candidates[end][3] <= maximum_range:
+                end += 1
+            cluster = candidates[start:end]
+            if len(cluster) >= config.person_lidar_min_points:
+                measurement = PersonSpatialMeasurement(detection.confidence,
+                    sum(point[1] for point in cluster)/len(cluster),
+                    sum(point[2] for point in cluster)/len(cluster), region)
+                surfaces.append(PersonRangeCandidate(measurement,
+                    tuple(point[0] for point in cluster),
+                    max(math.hypot(point[1]-measurement.x_m, point[2]-measurement.y_m)
+                        for point in cluster)))
+            start = end
+        result.append(PersonDetectionCandidates(region, tuple(surfaces)))
+    return tuple(result)
+
+
+def localize_people(detections: tuple[PersonImageDetection, ...],
+        points: tuple[tuple[float, float], ...], scan_pose: FusionPose,
+        detection_pose: FusionPose, config: PersonFusionConfig, *, legacy_bearing=None,
+        ) -> tuple[PersonSpatialMeasurement, ...]:
+    """Legacy caller's nearest-surface policy over the shared ROI extractor."""
+    used_points: set[int] = set()
+    result = []
+    for group in localize_person_candidates(detections, points, scan_pose,
+            detection_pose, config, legacy_bearing=legacy_bearing):
+        candidate = next((candidate for candidate in group.candidates
+            if used_points.isdisjoint(candidate.point_indices)), None)
+        if candidate is not None:
+            used_points.update(candidate.point_indices)
+            result.append(candidate.measurement)
     return tuple(result)
 

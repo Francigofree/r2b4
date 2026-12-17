@@ -13,13 +13,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from v3.adapters.camera_geometry import camera_geometry_config_from_mapping  # noqa: E402
-from v3.adapters.litert_person_detector import (  # noqa: E402
+from r2b4_perception.camera_geometry import camera_geometry_config_from_mapping  # noqa: E402
+from r2b4_perception.litert_person_detector import (  # noqa: E402
     LiteRtPersonDetectorConfig,
     LiteRtSsdPersonDetector,
 )
-from v3.adapters.person_detection import NativePersonDetector  # noqa: E402
-from v3.adapters.picamera2_camera import (  # noqa: E402
+from r2b4_perception.person_detection import NativePersonDetector  # noqa: E402
+from r2b4_perception.picamera2_camera import (  # noqa: E402
     NativePicamera2Camera,
     default_picamera2_factory,
     picamera2_camera_config_from_mapping,

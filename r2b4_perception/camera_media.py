@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 
-from v3.adapters.vision_media_socket import VisionClient
+from r2b4_perception.vision_media_socket import VisionClient
 
 
 def _output_path(output: str | Path, suffixes: set[str]) -> Path:

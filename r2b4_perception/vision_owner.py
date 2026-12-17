@@ -157,7 +157,7 @@ class CameraVisionOwner:
                     "owner_pid": os.getpid()}
 
     def control_state(self, generation: str) -> dict:
-        from .process_vision_port import _wire_camera
+        from .vision_wire import _wire_camera
         with self._lock:
             camera = self.camera_for_generation(generation)
             edge = camera.get_edge_snapshot()
@@ -207,7 +207,7 @@ class CameraVisionOwner:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--socket", type=Path, default=default_vision_media_socket_path())
     args = parser.parse_args(argv)
     args.socket.parent.mkdir(parents=True, exist_ok=True)
@@ -218,12 +218,11 @@ def main(argv=None) -> int:
             fcntl.flock(election, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return 0
-        from v3.config import ConfigResolver
-        from v3.runtime_performance import apply_process_cpuset
-        resolved = ConfigResolver.for_project(args.root).resolve()
-        config = resolved.runtime.sensor_inputs
-        if resolved.affinity.enabled:
-            apply_process_cpuset(resolved.affinity.vision_cpus, role="vision-owner-process", strict=resolved.affinity.strict)
+        from .vision_config import load_vision_config
+        from r2b4_orchestration.process_affinity import apply_process_cpuset
+        config = load_vision_config(args.root)
+        if config.worker_cpus is not None:
+            apply_process_cpuset(config.worker_cpus, role="vision-owner-process", strict=config.strict_affinity)
         def camera_factory():
             if config.camera_device is None:
                 raise RuntimeError("CAMERA_NOT_CONFIGURED")
@@ -237,7 +236,7 @@ def main(argv=None) -> int:
                                         camera_geometry_config=config.camera_geometry)
         owner = CameraVisionOwner(camera_factory, detector_factory,
             idle_grace_s=float(os.environ.get("R2B4_VISION_IDLE_GRACE_S", "1.0")),
-            maximum_age_ns=config.inputs.camera_source.maximum_frame_age_ns if config.inputs.camera_source else 250_000_000)
+            maximum_age_ns=config.maximum_frame_age_ns)
         owner.project_root = args.root.resolve()
         server = VisionMediaServer(owner, args.socket)
         stopped = threading.Event()

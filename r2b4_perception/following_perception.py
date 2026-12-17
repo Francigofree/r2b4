@@ -10,6 +10,7 @@ import threading
 from r2b4_orchestration.vision_client import VisionClient
 from .person_tracker import (PersonTracker, TrackingPose, TrackingPoseHistory,
     TrackingScan, image_observation_from_vision)
+from .odometry_protocol import PersonOdometry, decode_person_odometry
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,14 +55,24 @@ class FollowingPerception:
         self.hold_reason = "INACTIVE"
         self.target_observation = None
         self.latest_image = None
+        self._latest_odometry = None
+        self._expected_odometry_source = self._bound_odometry_epoch = None
+        self.odometry_rejected = 0
         self._closed_snapshot = dict(error=None, bound_track_id=None, tracker_generation=None,
             vision_generation=None, pending_images=0, pending_scans=0, dropped=0, counters={})
 
-    def start(self, odom_generation, requested_track_id=None):
+    def start(self, odom_generation, requested_track_id=None, *, source_session_id, source_pid):
+        # Validate before replacing a live consumer. These values originate in
+        # the same producer that exports the original completed robot pose.
+        if (type(source_session_id) is not int or not 0 < source_session_id < 2**64
+                or type(source_pid) is not int or not 0 < source_pid < 2**32):
+            raise ValueError("invalid person odometry source identity")
         self.close()
         self.tracker = PersonTracker(generation=secrets.token_hex(12),
             odom_generation=odom_generation, config=self.config)
         self.poses = TrackingPoseHistory(odom_generation)
+        self._expected_odometry_source = (source_session_id, source_pid, odom_generation)
+        self._bound_odometry_epoch = None
         self.bound_track_id, self.requested_track_id = None, requested_track_id
         self.target, self.error = None, None
         self.hold_reason, self.target_observation = "ACQUIRING_PERSON", None
@@ -109,9 +120,54 @@ class FollowingPerception:
         self.tracker = self.poses = None
         self.target = None
 
-    def add_pose(self, stamp_ns, x_m, y_m, yaw_rad):
+    def add_pose(self, pose: TrackingPose):
         if self.poses is not None:
-            self.poses.add(TrackingPose(stamp_ns, x_m, y_m, yaw_rad, self.tracker.odom_generation))
+            self.poses.add(pose)
+
+    def add_odometry(self, packet: PersonOdometry, *, now_ns):
+        """Admit original source epochs, never label a ROS pose with a request epoch."""
+        if not isinstance(packet, PersonOdometry):
+            raise TypeError("person odometry requires a typed atomic packet")
+        if not 0 <= now_ns-packet.measurement_ns <= self.config["maximum_scan_age_ns"]:
+            self.odometry_rejected += 1
+            return False
+        if (self.tracker is not None and self._bound_odometry_epoch is None
+                and packet.source_identity != self._expected_odometry_source):
+            # A queued previous owner's pose cannot poison a new acquisition.
+            # It supplies no pose/identity; acquisition waits for its own source.
+            self.odometry_rejected += 1
+            return False
+        previous = self._latest_odometry
+        if previous is not None and packet.measurement_ns < previous.measurement_ns:
+            self.odometry_rejected += 1
+            return False
+        if previous is not None and packet.measurement_ns == previous.measurement_ns:
+            if packet == previous:
+                return False
+            if self.tracker is not None:
+                self.error, self.target = "PERSON_ODOMETRY_MEASUREMENT_REWRITTEN", None
+            self.odometry_rejected += 1
+            return False
+        self._latest_odometry = packet
+        if self.tracker is None or self.error:
+            return False
+        if (packet.source_identity != self._expected_odometry_source
+                or self._bound_odometry_epoch is not None and packet.epoch != self._bound_odometry_epoch):
+            self.error, self.target = "PERSON_ODOMETRY_SOURCE_CHANGED", None
+            return False
+        self._bound_odometry_epoch = packet.epoch
+        self.add_pose(TrackingPose(packet.measurement_ns, packet.x_m, packet.y_m,
+            packet.yaw_rad, packet.odom_generation))
+        return True
+
+    def receive_odometry(self, data, *, now_ns):
+        try:
+            return self.add_odometry(decode_person_odometry(data), now_ns=now_ns)
+        except (ValueError, KeyError, TypeError) as exc:
+            if self.tracker is not None:
+                self.error, self.target = f"PERSON_ODOMETRY_INVALID:{exc}"[:256], None
+            self.odometry_rejected += 1
+            return False
 
     def add_scan(self, stamp_ns, points):
         if self.tracker is not None:
@@ -213,6 +269,11 @@ class FollowingPerception:
             latest_scan_ns=self.tracker.scans[-1].pose.monotonic_ns if self.tracker.scans else None,
             latest_pose_ns=self.poses.samples[-1].monotonic_ns if self.poses.samples else None,
             tracker_generation=None if self.tracker is None else self.tracker.generation,
+            odometry_source=None if self._expected_odometry_source is None else dict(zip(
+                ("source_session_id", "source_pid", "odom_generation"), self._expected_odometry_source)),
+            odometry_epoch=None if self._bound_odometry_epoch is None else dict(zip(
+                ("bridge_generation", "source_session_id", "source_pid", "odom_generation"), self._bound_odometry_epoch)),
+            odometry_rejected=self.odometry_rejected,
             vision_generation=None if self.tracker is None else self.tracker.vision_generation,
             pending_images=len(self.pending_images), pending_scans=len(self.pending_scans),
             dropped=self.dropped, counters={} if self.tracker is None else dict(self.tracker.stats))

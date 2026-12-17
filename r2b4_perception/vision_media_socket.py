@@ -112,7 +112,7 @@ class VisionMediaServer:
             if command == "PHOTO":
                 photo_request = recv_json_line(conn)
                 target = Path(photo_request["output"]).resolve()
-                root = getattr(self.owner, "project_root", Path(__file__).resolve().parents[2])
+                root = getattr(self.owner, "project_root", Path(__file__).resolve().parents[1])
                 target.relative_to(root)
                 if target.suffix.lower() not in {".jpg", ".jpeg"} or target.exists():
                     raise ValueError("photo evidence requires a new JPEG below project root")

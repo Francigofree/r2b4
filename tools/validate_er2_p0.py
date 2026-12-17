@@ -24,9 +24,9 @@ from r2b4_er2.media import VisionMediaClient
 from r2b4_er2.preview import Er2PreviewClient
 from r2b4_er2.streaming import Er2StreamingClient
 from r2b4_er2.tool_bridge import Er2RobotTools
-from v3.adapters.vision_media_contracts import CameraJpegMetadata, VisionJpeg
-from v3.adapters.vision_media_socket import VisionMediaServer
-from v3.adapters.vision_owner import CameraVisionOwner
+from r2b4_orchestration.vision_contracts import CameraJpegMetadata, VisionJpeg
+from r2b4_perception.vision_media_socket import VisionMediaServer
+from r2b4_perception.vision_owner import CameraVisionOwner
 from v3.external_gateway import ExternalRobotGateway, GatewayPolicy
 
 

@@ -19,8 +19,8 @@ def test_camera_cli_calibrated_media_without_v3(monkeypatch, tmp_path, capsys):
 
 def assert_camera_cli_photo_and_manual_demand(monkeypatch, tmp_path, capsys):
     from v3 import interface_cli, launcher_cli, launcher_extras, runtime_performance
-    from v3.adapters import camera as camera_adapter, camera_media, vision_media_socket
-    from v3.adapters.camera import CameraInterfaceAdapter
+    from r2b4_perception import camera as camera_adapter, camera_media, vision_media_socket
+    from r2b4_perception.camera import CameraInterfaceAdapter
 
     calls = []
     metadata = {
@@ -95,7 +95,7 @@ def assert_camera_cli_photo_and_manual_demand(monkeypatch, tmp_path, capsys):
 
 
 def assert_camera_video_session_and_generation(monkeypatch, tmp_path):
-    from v3.adapters import camera_media
+    from r2b4_perception import camera_media
 
     encoder = shutil.which("ffmpeg")
     if encoder is None:

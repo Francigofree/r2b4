@@ -7,7 +7,7 @@ import pytest
 
 from r2b4_orchestration.robot_runtime import PublicRobotClient
 from r2b4_voice.robot_context import RobotContextBuilder
-from v3.adapters.vision_media_socket import VisionClient
+from r2b4_perception.vision_media_socket import VisionClient
 from v3.robot_interface import RobotInterface, RobotInterfaceError
 
 

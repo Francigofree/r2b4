@@ -22,7 +22,7 @@ from v3.adapters.gpio_counter import GpioCounterBackend
 from v3.adapters.gpio_motor import PwmGpioBackend
 from v3.adapters.latest_lidar import LatestMatcherResultPort
 from v3.adapters.native_lidar_port import TimedPoseReference
-from v3.adapters.person_detection import PersonDetectionPort
+from r2b4_perception.person_detection import PersonDetectionPort
 from v3.adapters.person_photo_evidence import PersonPhotoEvidenceRecorder
 from v3.adapters.async_person_photo_evidence import AsyncPersonPhotoEvidenceRecorder
 from v3.composition.live_inputs import (
@@ -520,6 +520,10 @@ class NativeHardwareSensorOwner:
         return self._inputs
 
     @property
+    def slam_odometry_source_identity(self):
+        return getattr(self._lidar_port, "slam_odometry_source_identity", None)
+
+    @property
     def closed(self) -> bool:
         return self._closed
 
@@ -876,7 +880,8 @@ def run_native_hardware_resident_control(
         if config.composition.live_control.control.navigation.full_nav2_enabled:
             if runtime_edges is None or runtime_edges.nav2_navigation is None:
                 raise ValueError("full Nav2 requires the navigation runtime edge")
-            navigation_backend = Nav2NavigationClient(runtime_edges.nav2_navigation)
+            navigation_backend = Nav2NavigationClient(runtime_edges.nav2_navigation,
+                odometry_source_identity=owner.slam_odometry_source_identity)
         elif async_l6.enabled:
             rollout_backend = RecoveringTrajectoryRolloutBackend(
                 config.composition.live_control.control.navigation,

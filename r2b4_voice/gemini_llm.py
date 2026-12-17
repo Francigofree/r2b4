@@ -22,7 +22,7 @@ from r2b4_orchestration.agent_contracts import (
     build_agent_step_schema,
     parse_agent_model_reply,
 )
-from v3.adapters.vision_media_contracts import VisionJpeg
+from r2b4_orchestration.vision_contracts import VisionJpeg
 
 from .conversation_contracts import LLMDecision
 from .llm_decision import DECISION_SCHEMA, DecisionParseError, build_decision_schema, parse_llm_decision

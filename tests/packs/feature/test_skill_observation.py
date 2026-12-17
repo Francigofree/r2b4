@@ -11,9 +11,9 @@ import time
 import pytest
 
 from r2b4_orchestration.skill_observation import SkillObservationAdapter
-from v3.adapters.skill_observation import EventRecorder, PersonObserver
-from v3.adapters.vision_media_contracts import CameraJpegMetadata, VisionJpeg
-from v3.adapters.vision_media_socket import VisionClient, VisionMediaServer
+from r2b4_perception.skill_observation import EventRecorder, PersonObserver
+from r2b4_orchestration.vision_contracts import CameraJpegMetadata, VisionJpeg
+from r2b4_perception.vision_media_socket import VisionClient, VisionMediaServer
 
 
 class DetectorOwner:
@@ -224,7 +224,7 @@ def test_recorder_accepts_without_waiting_and_reports_partial_finish(monkeypatch
         with self._lock:
             clip.update(status="COMPLETED", output=str(tmp_path / "event.mp4"), frames=len(clip["images"]))
 
-    monkeypatch.setattr("v3.adapters.skill_observation.shutil.which", lambda _: "/test/ffmpeg")
+    monkeypatch.setattr("r2b4_perception.skill_observation.shutil.which", lambda _: "/test/ffmpeg")
     monkeypatch.setattr(EventRecorder, "_encode", encode)
     recorder = EventRecorder(observer, capture, output_dir=tmp_path, post_s=0, pre_s=0, fps=10)
     try:

@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import Protocol
 
 from v3.action_catalog import action_descriptor
-from v3.adapters.vision_media_contracts import VisionJpeg
+from r2b4_orchestration.vision_contracts import VisionJpeg
 
 from .agent_contracts import AgentToolResult, AgentToolSpec
 from .agent_config_tools import build_config_tools

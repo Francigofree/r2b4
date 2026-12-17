@@ -9,10 +9,7 @@ from pathlib import Path
 
 from v3.adapters.bno055_device import NativeBno055DeviceConfig
 from v3.adapters.bno055_imu import Bno055ImuBackendConfig
-from v3.adapters.camera_geometry import (
-    CameraGeometryConfig,
-    camera_geometry_config_from_mapping,
-)
+from r2b4_perception.vision_config import VisionConfig, vision_config_from_mapping
 from v3.adapters.bounded_command import BoundedExploreProfile, BoundedTeleopProfile
 from v3.adapters.counter_encoder import CounterEncoderBackendConfig
 from v3.adapters.gpio_counter import (
@@ -26,16 +23,6 @@ from v3.adapters.live_imu import NativeImuConfig
 from v3.adapters.live_lidar import NativeLidarConfig
 from v3.adapters.live_camera import NativeCameraConfig
 from v3.adapters.live_person_detection import NativePersonDetectionConfig
-from v3.adapters.litert_person_detector import (
-    litert_person_detector_config_from_mapping,
-)
-from v3.adapters.person_photo_evidence import (
-    person_photo_evidence_config_from_mapping,
-)
-from v3.adapters.picamera2_camera import (
-    Picamera2CameraConfig,
-    picamera2_camera_config_from_mapping,
-)
 from v3.adapters.motor_pwm import MotorChannelPhysicalConfig, PwmDecayMode
 from v3.composition.bounded_live_control import BoundedLiveControlConfig
 from v3.composition.bounded_physical_control import BoundedPhysicalControlConfig
@@ -201,6 +188,7 @@ def _sensor_hardware_config(
     physics: Mapping[str, object],
     imu_policy: Mapping[str, object],
     danger_zone_m: float,
+    *, vision: VisionConfig | None = None,
 ) -> NativeSensorHardwareConfig:
     imu = _mapping(hardware.get("imu"), "hardware config imu")
     if imu.get("provider") != "bno055":
@@ -235,103 +223,16 @@ def _sensor_hardware_config(
             "hardware config imu.bno055.use_external_crystal",
         ),
     )
-    camera_device: Picamera2CameraConfig | None = None
-    camera_geometry: CameraGeometryConfig | None = None
-    camera_source: NativeCameraConfig | None = None
-    camera_value = hardware.get("camera")
-    if camera_value is not None:
-        camera = _mapping(camera_value, "hardware config camera")
-        enabled = camera.get("enabled", False)
-        if type(enabled) is not bool:
-            raise ValueError("hardware config camera.enabled must be bool")
-        if enabled:
-            if camera.get("provider", "picamera2") != "picamera2":
-                raise ValueError("hardware config camera.provider must be picamera2")
-            geometry_value = camera.get("geometry")
-            if geometry_value is None:
-                raise ValueError("enabled camera requires hardware config camera.geometry")
-            camera_geometry = camera_geometry_config_from_mapping(
-                _mapping(geometry_value, "hardware config camera.geometry")
-            )
-            camera_device = picamera2_camera_config_from_mapping(
-                {key: item for key, item in camera.items() if key != "geometry"}
-            )
-            intrinsic = camera_geometry.intrinsic
-            if intrinsic.source != "empirical" or not intrinsic.can_rectify:
-                raise ValueError(
-                    "enabled production camera requires empirical rectifiable K/D calibration"
-                )
-            if camera_device.stream_name != "lores" or camera_device.pixel_format not in {"RGB888", "BGR888"}:
-                raise ValueError(
-                    "canonical calibrated production stream must be packed RGB/BGR lores"
-                )
-            if camera_device.continuous_autofocus:
-                raise ValueError(
-                    "empirically calibrated production camera requires fixed focus"
-                )
-            if intrinsic.reference_lens_position is not None:
-                if camera_device.fixed_lens_position is None:
-                    raise ValueError("camera.fixed_lens_position is required by empirical calibration")
-                tolerance = intrinsic.lens_position_tolerance or 1e-6
-                if abs(camera_device.fixed_lens_position - intrinsic.reference_lens_position) > tolerance:
-                    raise ValueError("camera fixed lens position differs from empirical calibration")
-            camera_source = NativeCameraConfig(
-                "CAMERA_FRONT",
-                policy.camera_maximum_frame_age_ns,
-            )
-
-    person_detection_backend = None
-    person_detection_source = None
-    person_photo_evidence = None
-    person_value = hardware.get("person_detection")
-    if person_value is not None:
-        person = _mapping(person_value, "hardware config person_detection")
-        allowed = {
-            "enabled",
-            "provider",
-            "model_path",
-            "person_class_id",
-            "score_threshold",
-            "max_detections",
-            "num_threads",
-            "maximum_result_age_ns",
-            "photo_evidence",
-        }
-        unknown = sorted(set(person) - allowed)
-        if unknown:
-            raise ValueError(
-                "unknown hardware person_detection keys: " + ", ".join(unknown)
-            )
-        person_enabled = person.get("enabled", False)
-        if type(person_enabled) is not bool:
-            raise ValueError("hardware config person_detection.enabled must be bool")
-        if person_enabled:
-            if camera_device is None:
-                raise ValueError("enabled person_detection requires enabled camera")
-            backend_keys = {
-                "enabled",
-                "provider",
-                "model_path",
-                "person_class_id",
-                "score_threshold",
-                "max_detections",
-                "num_threads",
-            }
-            person_detection_backend = litert_person_detector_config_from_mapping(
-                {key: person[key] for key in backend_keys if key in person}
-            )
-            person_detection_source = NativePersonDetectionConfig(
-                device_id="PERSON_DETECTOR_FRONT",
-                maximum_result_age_ns=_positive_int(
-                    person.get("maximum_result_age_ns", 500_000_000),
-                    "hardware config person_detection.maximum_result_age_ns",
-                ),
-            )
-            photo_value = person.get("photo_evidence")
-            if photo_value is not None:
-                parsed_photo = person_photo_evidence_config_from_mapping(photo_value)
-                if parsed_photo.enabled:
-                    person_photo_evidence = parsed_photo
+    if vision is None:
+        vision = vision_config_from_mapping(hardware,
+            maximum_frame_age_ns=policy.camera_maximum_frame_age_ns)
+    camera_device, camera_geometry = vision.camera_device, vision.camera_geometry
+    camera_source = (NativeCameraConfig("CAMERA_FRONT", vision.maximum_frame_age_ns)
+        if camera_device is not None else None)
+    person_detection_backend = vision.person_detection_backend
+    person_detection_source = (NativePersonDetectionConfig("PERSON_DETECTOR_FRONT", vision.maximum_result_age_ns)
+        if person_detection_backend is not None else None)
+    person_photo_evidence = vision.person_photo_evidence
 
     inputs = NativeSensorInputConfig(
         encoder_counter=encoder.counter_gpio,

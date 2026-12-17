@@ -925,6 +925,11 @@ class ProcessLidarPort:
         if not self._stopped:
             self._pending_poses.append(pose)
 
+    @property
+    def slam_odometry_source_identity(self) -> tuple[int, int]:
+        """Existing producer session/PID; scalar access performs no device I/O."""
+        return self._slam_session_id, self._slam_source_pid
+
     def publish_slam_odometry(self, estimate: RobotEstimate) -> None:
         """Queue only completed local-pose scalars; no I/O in the control tick."""
         if self._stopped or not (self._slam_active or self._slam_enabled):

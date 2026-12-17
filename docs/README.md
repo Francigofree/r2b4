@@ -26,7 +26,7 @@ le, nem friss live elfogadást. A konkrét plugin, algoritmus, tuning, processzs
 | Ki kezeli a célokat és a memóriát? | [Publikus rendszer / LCE / agent](PUBLIC_ROBOT_SYSTEM.md) | [public runtime](../r2b4_orchestration/robot_runtime.py), [Brain](../r2b4_orchestration/brain_core.py) |
 | Hogyan írok/futtatok skillt? | [SDK és worker](ROBOT_SDK_AND_SKILLS.md), [skillkönyvtár](../robot_skills/README.md) | [SDK](../r2b4_orchestration/robot_sdk.py), [library](../r2b4_orchestration/skill_library.py) |
 | Hogyan mérhető/javítható egy skill? | [Skillfejlesztés](SKILL_DEVELOPMENT.md) | [learning tools](../r2b4_orchestration/learning_tools.py) |
-| Kamera, média, követés, hang? | [Perception és voice](PERCEPTION_AND_VOICE.md) | [vision owner](../v3/adapters/vision_owner.py), [conversation](../r2b4_voice/conversation_interface.py) |
+| Kamera, média, követés, hang? | [Perception és voice](PERCEPTION_AND_VOICE.md) | [vision owner](../r2b4_perception/vision_owner.py), [conversation](../r2b4_voice/conversation_interface.py) |
 | ER2 és metrikus mozgások? | [ER2 / finite action](ER2_NAVIGATION.md) | [finite executor](../v3/finite_navigation.py), [ER2 bridge](../r2b4_er2/tool_bridge.py) |
 | Milyen parancs/tool létezik? | [r launcher](R_LAUNCHER.md), [tooltérkép](TOOLS.md) | `./r commands --json`, `./r tools`, `./r caps --json` |
 | Mit tartalmaz a capture? | [Flight recorder](FLIGHT_RECORDER_P0.md) | [capture sidecar](../v3/process_sidecars.py) |

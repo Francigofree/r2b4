@@ -215,8 +215,8 @@ def camera_parser() -> argparse.ArgumentParser:
 
 
 def camera_command(argv: Sequence[str], root: Path) -> int:
-    from v3.adapters.camera_media import capture_h264_video, capture_photo
-    from v3.adapters.vision_media_socket import VisionClient
+    from r2b4_perception.camera_media import capture_h264_video, capture_photo
+    from r2b4_perception.vision_media_socket import VisionClient
 
     args = camera_parser().parse_args(list(argv) if argv else ["status"])
     client = VisionClient(root=root)

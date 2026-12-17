@@ -3,12 +3,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from v3.adapters.vision_owner import CameraVisionOwner
+from r2b4_perception.vision_owner import CameraVisionOwner
 
 
 @pytest.mark.parametrize("start_ok", [True, False])
 def test_generation_start_is_captured_before_frames_can_publish_and_cleared_on_close(monkeypatch, start_ok):
-    monkeypatch.setattr("v3.adapters.vision_owner.time.monotonic_ns", lambda: 100)
+    monkeypatch.setattr("r2b4_perception.vision_owner.time.monotonic_ns", lambda: 100)
     proof_at_camera_start = []
 
     class Camera:

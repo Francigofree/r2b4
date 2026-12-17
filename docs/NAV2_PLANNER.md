@@ -147,6 +147,13 @@ A target a `R2B4_ODOM_LOCAL` frame-ben, az eredeti mérési idővel érkezik a
 `/r2b4/nav2/follow_target` topicra. Heartbeat és track-predikció nem hoz létre
 új mérést. Globális map-póz nem követési előfeltétel; friss lokális póz,
 heading, scan, TF és az eredeti target-lejárat továbbra is szükséges.
+A személyfúzió a `/r2b4/person/odometry` atomikus, bounded pose/provenance
+üzenetét fogyasztja. A SLAM bridge ugyanabból az eredeti odometria-packetből
+adja a pose-t, a source session/PID-t, az odom-generációt és saját bridge-epochját.
+Az FP request az eredeti inputowner source session/PID-jához köt; a tracker
+nem címkézi át a standard ROS Odometryt a request generációjával.
+Forrás- vagy bridge-epoch váltás a már kötött missziót lezárja. A standard
+`/r2b4/odom` megmarad a natív szabályozók számára; mérési élettartam nem hosszabbodik.
 A `/r2b4/nav2/follow_proposal` egyetlen bounded üzenetben hordozza a natív
 parancsot, annak idejét és a ténylegesen használt detekció eredeti idejét.
 A bridge az ehhez a detekcióhoz tartozó, változatlan publikált targetet és

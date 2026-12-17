@@ -37,7 +37,7 @@ from .camera_geometry import (
 )
 from .camera_rectification import CameraRectifier
 from .camera_ownership import camera_device_lock
-from .vision_media_contracts import CameraJpegMetadata
+from r2b4_orchestration.vision_contracts import CameraJpegMetadata
 
 
 class Picamera2Request(Protocol):

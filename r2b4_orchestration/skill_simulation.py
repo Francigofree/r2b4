@@ -48,7 +48,7 @@ def _resolve_recorded_observer(value):
             or type(value["complete"]) is not bool or not isinstance(events, list) or len(events) > 64):
         raise ValueError("invalid recorded observer binding, measurement interval or bounded events")
     # Reuse the production image-region contract without opening its owner.
-    from v3.adapters.skill_observation import _region
+    from r2b4_perception.skill_observation import _region
     _region(parameters["region"])
     previous = 0
     identities = set()
@@ -273,7 +273,7 @@ class _RecordedObservationAdapter:
                 readiness = params.pop("ready_timeout_s", 5.)
                 if type(readiness) not in {int, float} or not math.isfinite(readiness) or not 0 <= readiness <= 30:
                     raise ValueError("invalid recorded observer readiness timeout")
-                from v3.adapters.skill_observation import _region
+                from r2b4_perception.skill_observation import _region
                 if (set(params) != {"region", "object_kind"}
                         or params["object_kind"] != recorded["parameters"]["object_kind"]
                         or _region(params["region"]) != _region(recorded["parameters"]["region"])):

@@ -52,7 +52,10 @@ def channel(tmp_path):
 def send_reply(client, server, value, **changes):
     client.submit(value)
     packet, address = server.recvfrom(4096)
-    assert decode_packet(packet) == request_packet(value)
+    expected = request_packet(value)
+    if value.mode is CommandMode.FOLLOW_PERSON:
+        expected.update(odom_source_session_id=42, odom_source_pid=123)
+    assert decode_packet(packet) == expected
     server.sendto(encode_packet(reply_for(value, **changes)), address)
     return address
 
@@ -340,7 +343,8 @@ def test_following_to_cruise_routes_cancel_and_ignores_late_other_owner(tmp_path
     nav_path, follow_path = str(tmp_path/'n'), str(tmp_path/'f')
     nav.bind(nav_path)
     following.bind(follow_path)
-    client = Nav2NavigationClient(Nav2NavigationConfig(nav_path, following_socket_path=follow_path))
+    client = Nav2NavigationClient(Nav2NavigationConfig(nav_path, following_socket_path=follow_path),
+        odometry_source_identity=(42, 123))
     try:
         fp = request(mode=CommandMode.FOLLOW_PERSON, target_id='person-1',
             target_measurement_ns=990_000_000, target_valid_until_ns=1_300_000_000)

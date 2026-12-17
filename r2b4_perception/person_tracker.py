@@ -8,8 +8,8 @@ import math
 
 from r2b4_orchestration.value_contracts import require_finite, require_nonnegative, require_token
 from .contracts import TrackEstimateStatus, MAX_FOLLOW_TARGET_AGE_NS
-from .person_fusion import PersonFusionConfig, PersonImageDetection, localize_people
-from .temporal_tracking import TemporalTrackStore, PersonMeasurement
+from .person_fusion import PersonFusionConfig, PersonImageDetection, localize_person_candidates
+from .temporal_tracking import TemporalTrackStore
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,7 +221,12 @@ class PersonTracker:
         self.stats["images"] += 1
         if not image.detections:
             self.stats["empty_images"] += 1
-        spatial = localize_people(image.detections, scan.points, scan.pose, pose, self.fusion) if scan else ()
+        candidates = localize_person_candidates(image.detections, scan.points,
+            scan.pose, pose, self.fusion) if scan else ()
+        spatial = self.store.associate_person_candidates(candidates,
+            captured_ns=image.measurement_ns, observed_ns=now_ns,
+            radius_m=self.config["person_track_radius_m"],
+            max_association_distance_m=self.config["person_track_max_association_distance_m"])
         self.stats["spatial_measurements"] += len(spatial)
         if spatial:
             self.measurement_expiries = {stamp: until for stamp, until in self.measurement_expiries.items()
@@ -231,10 +236,6 @@ class PersonTracker:
                 scan.pose.monotonic_ns+self.config["maximum_scan_age_ns"])
             self.stats["last_fused_scan_ns"] = scan.pose.monotonic_ns
             self.stats["last_spatial_image_ns"] = image.measurement_ns
-            self.store.associate_people(tuple(PersonMeasurement(s.confidence, s.x_m, s.y_m, s.image_region)
-                for s in spatial), captured_ns=image.measurement_ns, observed_ns=now_ns,
-                radius_m=self.config["person_track_radius_m"],
-                max_association_distance_m=self.config["person_track_max_association_distance_m"])
         return True
 
     def tracks(self, now_ns):

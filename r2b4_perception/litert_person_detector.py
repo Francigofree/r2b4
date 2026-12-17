@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 
-from v3.adapters.person_detection import PersonBox, PersonDetection
+from r2b4_perception.person_detection import PersonBox, PersonDetection
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +81,7 @@ def _default_interpreter_factory(**kwargs: object) -> object:
 def _repo_relative_path(path_value: str) -> Path:
     path = Path(path_value).expanduser()
     if not path.is_absolute():
-        path = Path(__file__).resolve().parents[2] / path
+        path = Path(__file__).resolve().parents[1] / path
     return path.resolve()
 
 

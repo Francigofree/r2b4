@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from v3.async_capability import CapabilitySnapshot, CapabilityState, TransportSemantics, latest_state_snapshot
 
 from v3.adapters.live_inputs import LiveDeviceSnapshot
-from v3.adapters.person_detection import PersonDetectionPort, PersonDetectionSnapshot
+from r2b4_perception.person_detection import PersonDetectionPort, PersonDetectionSnapshot
 from v3.contracts import DataField, DeviceHealth, DeviceHealthState, DeviceSample, TickContext
 
 

@@ -11,7 +11,7 @@ from v3 import host_cli, interface_cli, launcher_cli, launcher_extras, test_runn
 @pytest.fixture
 def offline_root(monkeypatch, tmp_path):
     from v3 import runtime_performance
-    from v3.adapters.vision_media_socket import VisionClient
+    from r2b4_perception.vision_media_socket import VisionClient
 
     (tmp_path / 'v3').mkdir()
     (tmp_path / 'tools' / 'mcap').mkdir(parents=True)

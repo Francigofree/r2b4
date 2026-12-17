@@ -22,6 +22,9 @@ from v3.adapters.slam_toolbox_transport import (
     MAX_PACKET_BYTES, SlamOdometryPacket, SlamScanPacket, SlamPosePacket,
     decode_packet, encode_pose,
 )
+from r2b4_perception.odometry_protocol import (
+    PERSON_ODOMETRY_TOPIC, PersonOdometry, encode_person_odometry,
+)
 
 MAP_FRAME = "R2B4_BOOT_ROBOT_MAP"
 ODOM_FRAME = "R2B4_ODOM_LOCAL"
@@ -29,6 +32,16 @@ BASE_FRAME = "base_link"
 LASER_FRAME = "r2b4_laser"
 MAX_SOURCE_AGE_NS = 250_000_000
 MAX_ODOM_BRACKET_NS = 100_000_000
+
+
+def person_odometry(packet: SlamOdometryPacket, bridge_generation: int) -> PersonOdometry:
+    """The actual accepted producer pose and its epoch, in one immutable value."""
+    if not isinstance(packet, SlamOdometryPacket) or not (
+            packet.local_translation_valid and packet.heading_valid):
+        raise ValueError("person odometry requires a qualified original pose")
+    return PersonOdometry(bridge_generation, packet.session_id, packet.source_pid,
+        packet.generation, packet.tick_id, packet.monotonic_ns,
+        packet.x_m, packet.y_m, packet.yaw_rad)
 
 
 def pose_measurement_is_fresh(measurement_ns, observed_ns, maximum_age_ns):
@@ -216,6 +229,7 @@ def run(args) -> int:
     from geometry_msgs.msg import TransformStamped, PoseWithCovarianceStamped
     from sensor_msgs.msg import LaserScan
     from nav_msgs.msg import OccupancyGrid, Odometry
+    from std_msgs.msg import String
     from lifecycle_msgs.srv import ChangeState
     from slam_toolbox.srv import DeserializePoseGraph
     from tf2_ros import TransformBroadcaster, StaticTransformBroadcaster
@@ -281,6 +295,8 @@ def run(args) -> int:
     static_broadcaster = StaticTransformBroadcaster(node)
     publisher = node.create_publisher(LaserScan, "/r2b4/slam/scan", 1)
     odometry_publisher = node.create_publisher(Odometry, "/r2b4/odom", 1)
+    person_odometry_publisher = node.create_publisher(String, PERSON_ODOMETRY_TOPIC,
+        QoSProfile(depth=8, reliability=ReliabilityPolicy.BEST_EFFORT))
     change_state = node.create_client(ChangeState, "/slam_toolbox/change_state")
     deserialize = node.create_client(DeserializePoseGraph, "/slam_toolbox/deserialize_map") if restored else None
     restore_future = None
@@ -468,6 +484,10 @@ def run(args) -> int:
                             previous = history[-1] if history else None
                             history.append(packet)
                             if packet.local_translation_valid and packet.heading_valid:
+                                # Original pose and provenance travel atomically;
+                                # consumers never join a standard pose to mutable status.
+                                person_odometry_publisher.publish(String(data=encode_person_odometry(
+                                    person_odometry(packet, bridge_generation))))
                                 transform = TransformStamped()
                                 stamp(transform, packet.monotonic_ns)
                                 transform.header.frame_id, transform.child_frame_id = ODOM_FRAME, BASE_FRAME

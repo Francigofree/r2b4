@@ -15,7 +15,7 @@ from pathlib import Path
 import types
 from typing import Union, get_args, get_origin, get_type_hints
 
-from v3.adapters.camera_geometry import camera_geometry_config_from_mapping
+from r2b4_perception.vision_config import vision_config_from_mapping
 from v3.adapters.gpio_motor import GpioMotorFrameSinkConfig
 from v3.adapters.multirate_inputs import MultiRateInputConfig
 from v3.adapters.native_lidar_port import NativeLidarPortConfig
@@ -436,13 +436,9 @@ class ConfigResolver:
                 layer_type = next(t for t in get_args(layer_type) if is_dataclass(t))
             _keys(layers[section], {f.name for f in fields(layer_type)} - derived_names, f"layers.{section}")
 
-        camera_geometry = None
-        camera_value = h.get("camera")
-        if isinstance(camera_value, dict) and camera_value.get("enabled") is True:
-            geometry_value = camera_value.get("geometry")
-            if not isinstance(geometry_value, dict):
-                raise ValueError("enabled camera requires hardver.camera.geometry")
-            camera_geometry = camera_geometry_config_from_mapping(geometry_value)
+        vision = vision_config_from_mapping(h,
+            maximum_frame_age_ns=policy.camera_maximum_frame_age_ns)
+        camera_geometry = vision.camera_geometry
         world_tracking_enabled = layers["world_model"].get("person_tracking_enabled")
         if type(world_tracking_enabled) is not bool:
             raise ValueError("layers.world_model.person_tracking_enabled must be bool")
@@ -559,7 +555,7 @@ class ConfigResolver:
                 _motor_channel(h["motorok"],"jobb_oldal",motor["pwm_decay_mode"]),h["gpio_chip"],motor["pwm_frequency_hz"],motor.get("pwm_backend", "lgpio"))
         if set(motor_output.pins) & set(encoder.counter_gpio.pins):
             raise ValueError("motor and encoder GPIO pins must be unique")
-        sensors = _sensor_hardware_config(h, encoder, policy, navigation, p, imu_policy, resolved_control.lidar_safety.minimum_clearance_m)
+        sensors = _sensor_hardware_config(h, encoder, policy, navigation, p, imu_policy, resolved_control.lidar_safety.minimum_clearance_m, vision=vision)
         lidar_extrinsics = {name: p[name] for name in ("lidar_x_offset_m", "lidar_y_offset_m")}
         _keys(c["lidar_pose"], {f.name for f in fields(LidarMatcherConfig)} - lidar_extrinsics.keys(), "lidar_pose")
         pose = _typed(LidarMatcherConfig, {**c["lidar_pose"], **lidar_extrinsics}, "lidar_pose")

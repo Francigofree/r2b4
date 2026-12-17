@@ -104,7 +104,7 @@ class Stack:
             controller_limits=(limits.max_v_mps, -min(.20, limits.max_v_mps), limits.max_omega_rad_s),
             service="following", person_config=_person_config(resolved))
         self.vision_owner = SyntheticVision()
-        from v3.adapters.vision_media_socket import VisionMediaServer
+        from r2b4_perception.vision_media_socket import VisionMediaServer
         self.vision_server = VisionMediaServer(self.vision_owner, output/"vision.sock")
         for name, command in following_commands:
             if name == "bridge":
@@ -752,7 +752,8 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     sender = SlamToolboxSender(directory/"slam.sock",reply_session_id=session_id)
     receiver = SlamLocalizationReceiver(session_id,resolved.lidar.global_pose_max_age_ns)
     backend = FaultNavigation(Nav2NavigationClient(Nav2NavigationConfig(str(directory/"nav.sock"),
-        following_socket_path=str(directory/"follow.sock"))))
+        following_socket_path=str(directory/"follow.sock")),
+        odometry_source_identity=(session_id, os.getpid())))
     if drive_model=='pico':
         from .pico_servo import PicoServoSink
         sink = PicoServoSink(root,directory,resolved)

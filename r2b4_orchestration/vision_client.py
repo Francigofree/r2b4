@@ -131,7 +131,7 @@ class VisionClient:
             env["PYTHONPATH"] = str(self.root)
             launch_options["env"] = env
         subprocess.Popen(
-            [self.owner_python or sys.executable, "-m", "v3.adapters.vision_owner", "--root", str(self.root),
+            [self.owner_python or sys.executable, "-m", "r2b4_perception.vision_owner", "--root", str(self.root),
              "--socket", str(self.socket_path)],
             cwd=self.root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True,

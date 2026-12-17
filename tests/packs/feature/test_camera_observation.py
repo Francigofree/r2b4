@@ -13,7 +13,7 @@ from r2b4_orchestration.agent_core import AgentCore, AgentToolBroker
 from r2b4_orchestration.agent_tools import build_default_agent_tools
 from r2b4_voice.gemini_llm import GeminiStructuredChatClient
 from r2b4_voice.openai_llm import OpenAIResponsesChatClient
-from v3.adapters.vision_media_contracts import CameraJpegMetadata, VisionJpeg
+from r2b4_orchestration.vision_contracts import CameraJpegMetadata, VisionJpeg
 
 
 def _observation() -> VisionJpeg:
@@ -173,8 +173,8 @@ def test_camera_observation_native_provider_attachments_and_v3_independence(monk
 
 
 def test_agent_camera_observation_uses_canonical_robot_interface(monkeypatch, tmp_path: Path) -> None:
-    from v3.adapters.camera import CameraInterfaceAdapter
-    from v3.adapters.vision_media_socket import VisionClient
+    from r2b4_perception.camera import CameraInterfaceAdapter
+    from r2b4_perception.vision_media_socket import VisionClient
     from v3.robot_interface import RobotInterface
 
     observation = _observation()

@@ -120,7 +120,7 @@ def test_following_binds_identity_through_loss_and_rejects_camera_restart(config
     owner.tracker = PersonTracker(generation="worker1", odom_generation=2, config=config)
     owner.poses = TrackingPoseHistory(2)
     stamp = 1_000_000_000
-    owner.add_pose(stamp, 0., 0., 0.)
+    owner.add_pose(pose(stamp))
     owner.add_scan(stamp, scan().points)
     owner._wire.append(wire())
     first = owner.poll(stamp+10_000_000)
@@ -130,13 +130,13 @@ def test_following_binds_identity_through_loss_and_rejects_camera_restart(config
     assert owner.bound_track_id == first.track_id
     # A distant second person gets a new track; loss cannot switch subjects.
     later = stamp+600_000_000
-    owner.add_pose(later, 0., 0., 0.)
+    owner.add_pose(pose(later))
     owner.add_scan(later, ((4., 0.),))
     owner._wire.append(wire(later, sequence=2))
     assert owner.poll(later+10_000_000) is None
     assert owner.bound_track_id == first.track_id
     owner._wire.append(wire(later+20_000_000, generation="camera2", sequence=3))
-    owner.add_pose(later+20_000_000, 0., 0., 0.)
+    owner.add_pose(pose(later+20_000_000))
     assert owner.poll(later+30_000_000) is None
     assert "generation changed" in owner.error
     owner.close()
@@ -179,7 +179,7 @@ def test_original_fused_scan_expiry_survives_newer_physical_scans(config):
 def test_person_session_holds_and_releases_existing_vision_demand(tmp_path):
     import time
     from r2b4_orchestration.vision_client import VisionClient
-    from v3.adapters.vision_media_socket import VisionMediaServer
+    from r2b4_perception.vision_media_socket import VisionMediaServer
     from tools.navigation_simulator.runtime import SyntheticVision
     camera = SyntheticVision()
     server = VisionMediaServer(camera, tmp_path/"vision.sock")
@@ -227,7 +227,7 @@ def test_ros_consumer_launches_camera_with_explicit_native_python_and_clean_impo
 def test_following_receiver_fuses_original_existing_person_stream(config, tmp_path):
     import time
     from r2b4_orchestration.vision_client import VisionClient
-    from v3.adapters.vision_media_socket import VisionMediaServer
+    from r2b4_perception.vision_media_socket import VisionMediaServer
     from tools.navigation_simulator.runtime import SyntheticVision
     camera = SyntheticVision()
     camera.generation = "camera1"
@@ -237,8 +237,8 @@ def test_following_receiver_fuses_original_existing_person_stream(config, tmp_pa
     owner = FollowingPerception(config, vision_client=VisionClient(tmp_path/"vision.sock"))
     server.start()
     try:
-        owner.start(2)
-        owner.add_pose(stamp,0.,0.,0.)
+        owner.start(2, source_session_id=42, source_pid=123)
+        owner.add_pose(pose(stamp))
         owner.add_scan(stamp,((2.,0.),))
         deadline = time.monotonic()+1.
         target = None
@@ -259,13 +259,13 @@ def test_older_unmatched_image_cannot_block_newer_qualified_person(config):
     owner.tracker = PersonTracker(generation="worker1", odom_generation=2, config=config)
     owner.poses = TrackingPoseHistory(2)
     first_stamp=900_000_000
-    owner.add_pose(first_stamp,0.,0.,0.)
+    owner.add_pose(pose(first_stamp))
     owner.add_scan(first_stamp,((2.,0.),))
     owner._wire.append(wire(first_stamp))
     first=owner.poll(first_stamp+10_000_000)
     assert first is not None
     for stamp in (1_000_000_000,1_080_000_000,1_180_000_000,1_280_000_000):
-        owner.add_pose(stamp,0.,0.,0.)
+        owner.add_pose(pose(stamp))
     # The old image has neither the previous nor the new scan within skew.
     # A subsequent original image has its own qualified geometry already.
     owner.add_scan(1_280_000_000,((2.,0.),))
@@ -283,7 +283,7 @@ def test_perception_diagnostics_distinguish_received_processed_and_bound_evidenc
     owner.tracker = PersonTracker(generation="worker1", odom_generation=2, config=config)
     owner.poses = TrackingPoseHistory(2)
     stamp = 1_000_000_000
-    owner.add_pose(stamp,0.,0.,0.)
+    owner.add_pose(pose(stamp))
     owner.add_scan(stamp,((2.,0.),))
     owner._wire.append(wire(stamp))
     target=owner.poll(stamp+10_000_000)

@@ -21,6 +21,7 @@ from v3.adapters.room_cruise_recovery import spin_velocity
 from v3.nav2_diagnostics import NAV2_SAMPLE_PERIOD_NS, Nav2Diagnostics, Nav2StatusWriter
 from r2b4_orchestration.following_protocol import decode_following_command
 from r2b4_perception.following_perception import FollowingPerception
+from r2b4_perception.odometry_protocol import PERSON_ODOMETRY_TOPIC
 from r2b4_orchestration.vision_client import VisionClient
 
 _REQUEST_IDENTITY = ("mission_id", "goal_id", "odom_generation", "mode", "goal",
@@ -51,16 +52,19 @@ def same_navigation_session(left, right):
     following = left["mode"] == right["mode"] == "FOLLOW_PERSON"
     return (all(left[key] == right[key] for key in _REQUEST_IDENTITY
                 if not following or key != "goal")
-            and (not following or left.get("target_id") == right.get("target_id")))
+            and (not following or all(left.get(key) == right.get(key) for key in (
+                "target_id", "odom_source_session_id", "odom_source_pid"))))
 
 
 @dataclass
 class NavigationSensorHold:
     """Bounded cancellation of an action whose physical sensors went stale.
 
-    This retains only the same mission's goal. It never retries a failed action,
-    renews a velocity, or survives a changed request identity. A new action needs
-    completed cancellation and post-hold physical evidence plus a live heartbeat.
+    This retains only the same mission's goal. A completed Following TF_ERROR
+    uses the same bounded hold as an observed sensor interruption. Other action
+    failures remain terminal. No velocity is renewed and a changed request
+    identity discards the hold. A new action needs completed cancellation/result
+    and post-hold physical evidence plus a live heartbeat.
     """
     episodes: int = 0
     barrier_ns: int = 0
@@ -92,6 +96,22 @@ class NavigationSensorHold:
         return dict(episodes=self.episodes, barrier_ns=self.barrier_ns,
             deadline_ns=self.deadline_ns, active=self.active,
             exhausted=self.exhausted, resumes=self.resumes)
+
+
+def following_failure_status(hold, now_ns, *, result_status, error_code, tf_error_code):
+    """Only a completed native TF abort may enter sensor revalidation.
+
+    The native completed-pose guard can observe a TF gap before the bridge's
+    sensor age limit. Its hard zero still revokes that action; this does not
+    resume it or change the locked person. The next action must cross the
+    existing post-hold evidence barrier, within the original mission's budget.
+    """
+    # ROS action_msgs/GoalStatus.STATUS_ABORTED is 6. A cancelled action is not
+    # a retry request, even if its result happens to contain a TF error code.
+    if result_status != 6 or error_code != tf_error_code:
+        return "FAILED"
+    hold.begin(now_ns)
+    return "FAILED" if hold.exhausted else "STALE"
 
 
 def velocity_request(history, current, produced_ns, *, target_measurement_ns=None):
@@ -145,6 +165,9 @@ def validate_request(packet, now_ns):
     else:
         raise ValueError("invalid navigation mode")
     if packet["mode"] == "FOLLOW_PERSON":
+        for key, bits in (("odom_source_session_id", 64), ("odom_source_pid", 32)):
+            if type(packet.get(key)) is not int or not 0 < packet[key] < 2**bits:
+                raise ValueError("invalid follow odometry source identity")
         if packet.get("target_id") is not None and (not isinstance(packet["target_id"], str)
                 or not 0 < len(packet["target_id"]) <= 256):
             raise ValueError("invalid requested follow identity")
@@ -459,11 +482,6 @@ def run(args):
             if measured >= odom_ns:
                 diagnostics.local_pose = (measured, (p.x, p.y,
                     math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))))
-            if perception is not None and measured >= odom_ns:
-                try:
-                    perception.add_pose(measured, *diagnostics.local_pose[1])
-                except ValueError as exc:
-                    perception.error = f"PERSON_ODOMETRY_INVALID:{exc}"[:256]
             odom_ns = max(odom_ns, measured)
             diagnostics.observe_odometry(message, measured)
             if not odom_history or measured > odom_history[-1]:
@@ -589,6 +607,8 @@ def run(args):
     node.create_subscription(LaserScan, "/r2b4/slam/scan", scan_callback, scan_qos)
     node.create_subscription(Odometry, "/r2b4/odom", odom_callback, latest_sensor_qos)
     if service == "following":
+        node.create_subscription(String, PERSON_ODOMETRY_TOPIC,
+            lambda message: perception.receive_odometry(message.data, now_ns=time.monotonic_ns()), scan_qos)
         node.create_subscription(String, "/r2b4/nav2/follow_proposal", following_velocity_callback, 1)
     else:
         node.create_subscription(TwistStamped, "/r2b4/nav2/cmd_vel", velocity_callback, 1)
@@ -828,7 +848,8 @@ def run(args):
                 if not same:
                     request_history.clear()
                     if perception is not None:
-                        perception.start(packet["odom_generation"], packet.get("target_id"))
+                        perception.start(packet["odom_generation"], packet.get("target_id"),
+                            source_session_id=packet["odom_source_session_id"], source_pid=packet["odom_source_pid"])
                         target_history.clear()
                         last_published_target = None
                     begin_cancel(now)
@@ -1005,7 +1026,19 @@ def run(args):
                         if current[0]["mode"] == "FOLLOW_PERSON":
                             diagnostics.record_error(now, "FOLLOWING_FAILED", envelope.result.error_code,
                                 getattr(envelope.result, "error_msg", ""), state["child_goal_id"])
-                        finish_navigation(False, envelope.result.error_code, now)
+                            failure_status = following_failure_status(sensor_hold, now,
+                                result_status=envelope.status, error_code=envelope.result.error_code,
+                                tf_error_code=FollowObject.Result.TF_ERROR)
+                            if failure_status == "STALE":
+                                # result_future is complete and its handle is
+                                # cleared above. Keep the perception session and
+                                # subject binding; only new physical evidence
+                                # and heartbeat may dispatch the next action.
+                                reply("STALE")
+                            else:
+                                finish_navigation(False, envelope.result.error_code, now)
+                        else:
+                            finish_navigation(False, envelope.result.error_code, now)
             if cancelling and now-cancel_started_ns > 2_000_000_000:
                 raise RuntimeError("NAV2_CANCELLATION_TIMEOUT")
             if parameter_future is not None:

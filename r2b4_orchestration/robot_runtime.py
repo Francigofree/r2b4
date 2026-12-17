@@ -1244,7 +1244,7 @@ class PublicRobotInterfaceAdapter:
             if isinstance(status, Mapping) and (status.get("fault_layer") or status.get("safety_decision") == "FAULT"):
                 for name in ("behavior.room_cruise", "behavior.follow_person", "behavior.search_person", "behavior.search_any_person", "behavior.start"):
                     result[name].update(available=False, ready=False, reason="RUNTIME_FAULT")
-            from v3.adapters.vision_media_socket import VisionClient
+            from r2b4_perception.vision_media_socket import VisionClient
             camera = VisionClient(root=self.controller.root).status()
             if camera.get("camera_state") == "FAILED":
                 for name in ("behavior.follow_person", "behavior.search_person", "behavior.search_any_person"):

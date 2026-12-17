@@ -20,7 +20,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 
 from v3.action_catalog import action_descriptor
-from v3.adapters.vision_media_contracts import VisionJpeg
+from r2b4_orchestration.vision_contracts import VisionJpeg
 from .behavior_system import BehaviorLifecycle, BehaviorSystem, _parameters
 from .world_model import ValidityScope, WorldFact, WorldQuery
 from .task_graph import (TaskGraph, TaskNode, TaskNodeKind, FailureCode, classify_failure,

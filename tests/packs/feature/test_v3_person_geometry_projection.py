@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from v3.adapters.camera_geometry import (
+from r2b4_perception.camera_geometry import (
     CameraGeometryStatus,
     SensorCrop,
     camera_geometry_config_from_mapping,
@@ -19,7 +19,7 @@ from v3.adapters.live_person_detection import (
     NativePersonDetectionConfig,
     NativePersonDetectionSource,
 )
-from v3.adapters.person_detection import (
+from r2b4_perception.person_detection import (
     NativePersonDetector,
     PersonBox,
     PersonDetection,

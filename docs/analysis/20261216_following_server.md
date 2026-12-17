@@ -159,6 +159,51 @@ egyik sem adott küszöb feletti találatot. Ez két képes offline összevetés
 nem recall- vagy élő mozgásminőségi bizonyítás. Részletek és elsődleges
 referencia: [perception](../PERCEPTION_AND_VOICE.md).
 
+## 2026-12-17-i forrásellenőrzés és új evidencia
+
+A korábban elindított `fp_external_preprocessing_20261216_q/run` eredménye
+FAIL (`EXCESSIVE_STATIONARY_INTERVAL`), miközben a core replay MATCH.
+2,4 s ACTIVE után 9,2 s FAILED állapot következett. Az eredeti natív hiba
+`TF_ERROR=901`: a completed robot-TF körülbelül 228 ms-os volt, túllépte
+a Following Server 200 ms-os korlátját. Ez a 4 s-nál kezdődő takarás előtt
+történt; nem a detektor előfeldolgozása okozta. A bridge eddig minden natív
+abortot terminális missionhibává alakított. A completed TF-abort most a
+meglévő, véges sensor-hold/revalidation útra kerül. A régi action hardzero
+revokációja és eredményfence megmarad; új action csak friss, hold utáni
+szenzorokkal és heartbeattel indulhat. Más natív hiba továbbra is FAILED.
+Célzott validáció: 30 teszt sikeres, canonical zero/resume és replay MATCH;
+az új ROS-szimulációs bizonyítás még hátravan.
+
+Egy további megőrzött élő forrás is rendelkezésre áll:
+`v3_20261216_190358_8495_capture.mcap`, 5 Hz, integritás PASS. A behavior
+60 s-ot kért és `REQUESTED_DURATION_REACHED` okkal COMPLETED lett; ez nem
+felhasználói elfogadás. A 362 mintavett FP-tickből 91 ACTIVE, 268 STALE,
+3 PENDING; az odometriai útbecslés 1,315 m. A 355 élő Following-mintában
+a legutóbbi képeredmény kora medián 152 ms, maximum 231 ms, 206 mintában
+nem volt detektált személy. Hat rögzített lejárati hold közül öt első
+megfigyelésekor üres detektoreredmény volt; egynél új kép várt geometriai
+párosításra. Ezek 5 Hz-es megfigyelések, nem a hold pillanatának teljes
+perception replayje. A friss képeredmény ezért önmagában nem jelent friss
+személymérést. A bilineáris előfeldolgozás élő hatása ebből sem igazolt.
+Helyi részletek: `tmp/decentralization_20261217/person_190358_analysis.json`.
+
+A forrásaudit további eredménye: a standard ROS Odometry nem hordozta az
+eredeti odometria session/PID/generation adatait; a Following a request
+epochját írta rá a beérkező pózokra. A producer és consumer között ennek
+atomikus, eredeti időhöz kötött átvezetése szükséges. A kamera/vision
+V3-független csomaghatára és konfigurációja külön fejlesztési szelet;
+önmagában nem oldja meg a sensor-ownerek V3-függő életciklusát.
+
+A vision leválasztása után a valódi IMX708 kamerán is futott motormentes
+cold próba, minden `v3` importot tiltó friss Python-folyamatból, a production
+owner és SDK socket használatával. PASS: 23 db 5 Hz-es compact minta,
+20 eredeti idejű detektorsnapshot, 43 680 bájtos SDK JPEG; képeredmény-kor
+medián 90,5 ms, maximum 117,8 ms. A PERSON/IMAGE fogyasztók elengedése után
+camera OFF, nulla consumer; a saját owner szabályosan lezárult. Eredeti
+helyi mérési artifact: `tmp/decentralization_20261217/vision_native_independence_result.json`.
+Ez a valódi kamera/detektor V3-független indulásának és életciklusának
+bizonyítéka, nem személydetekciós recall vagy FP-mozgásminőségi elfogadás.
+
 ## Fennmaradó kapuk
 
 Az élő FP megállásainak és mozgásminőségének javítása; önálló perifériák,

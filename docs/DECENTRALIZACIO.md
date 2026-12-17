@@ -168,6 +168,17 @@ Az [async SDK](../r2b4_orchestration/robot_sdk.py) már nem importálja a host
 runtime-ot vagy V3-at. Közös [wire contract](../r2b4_orchestration/robot_protocol.py),
 önálló [képkliens](../r2b4_orchestration/vision_client.py) és
 [képtípusok](../r2b4_orchestration/vision_contracts.py) szolgálják ki.
+A [vision owner](../r2b4_perception/vision_owner.py), kamera/rectification/LiteRT
+és observer/recorder implementációja is V3-import nélkül működik. A közös
+[vision parser](../r2b4_perception/vision_config.py) a meglévő JSON-ok saját
+szakaszait zárja; a V3 resolver ugyanazt hívja. A cold, V3-importot tiltó
+service-próba a tényleges vision-configot motor/LiDAR/speed-map konfiguráció
+nélkül betölti, majd fake hardveren, valódi socketen és ffmpeg encoderrel
+ellenőrzi a kép/person/skill adatút és a disconnect utáni demand-release működését.
+Az SDK/ER2 képkliens és a kamera-owner indítása nem igényel V3-futást.
+Az IMU, LiDAR, Pico és lokális becslő lifecycle-ja továbbra is a residenthez
+kötött; ez a vision-leválasztás nem váltja ki azokat vagy a Motion Core-t.
+
 A [motion adapter](../v3/adapters/motion_interface.py) fordítja a szemantikus
 SDK-műveleteket a meglévő canonical providerre. A production backend továbbra
 is V3; a régi diagnosztikai skillek provider-specifikus API-ja kompatibilis marad.

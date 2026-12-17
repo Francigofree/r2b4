@@ -13,7 +13,10 @@ from v3.contracts import CommandMode, NavigationStatus, VelocitySource
 from v3.contracts.navigation import Nav2NavigationStatus
 from v3.execution import ExecutionRecord
 from v3.layers.l6_navigation import TrajectoryRolloutComputer
-from v3.nav2_navigation_bridge import NativeVelocityOrder, same_navigation_session, validate_request, velocity_lifetime
+from v3.nav2_navigation_bridge import (
+    NativeVelocityOrder, NavigationSensorHold, following_failure_status,
+    same_navigation_session, validate_request, velocity_lifetime,
+)
 from v3.replay import replay_capture
 from v3 import control_cli
 
@@ -23,7 +26,7 @@ def follow_request(now=1_000_000_000, **changes):
 
 
 def test_follow_request_is_an_intent_and_rejects_core_supplied_person_measurements():
-    first = request_packet(follow_request())
+    first = {**request_packet(follow_request()), "odom_source_session_id": 42, "odom_source_pid": 123}
     validate_request(first, first["source_ns"])
     assert first["goal"] is None and first["target_measurement_ns"] is None
     renewed = {**first, "source_ns": first["source_ns"]+50_000_000}
@@ -81,6 +84,91 @@ def test_native_target_original_expiry_caps_command_lifetime():
     assert deadline == packet["target_valid_until_ns"]
     assert velocity_lifetime(packet, now_ns=deadline, produced_ns=deadline,
         accepted_ns=1_000_000_000, scan_ns=deadline, odom_ns=deadline, tf_ns=deadline) is None
+
+
+@pytest.mark.parametrize("result_status,error_code", [(5, 901), (4, 901), (6, 902), (6, 0)])
+def test_following_non_tf_abort_or_cancel_remains_terminal(result_status, error_code):
+    hold = NavigationSensorHold()
+    assert following_failure_status(hold, 1_000_000_000, result_status=result_status,
+        error_code=error_code, tf_error_code=901) == "FAILED"
+    assert hold.episodes == 0 and not hold.active
+
+
+def test_completed_following_tf_abort_requires_new_evidence_and_has_a_finite_budget():
+    hold = NavigationSensorHold()
+    for episode in range(1, 5):
+        now = episode * 1_000_000_000
+        status = following_failure_status(hold, now, result_status=6,
+            error_code=901, tf_error_code=901)
+        assert status == ("FAILED" if episode == 4 else "STALE")
+        assert hold.episodes == episode and hold.active
+        hold.revalidate(now+10, now+10, [now+10, now+10, now],
+            fresh=True, action_pending=False)
+        assert hold.active  # A pre-abort TF cannot restart the action.
+        hold.revalidate(now+20, now+20, [now+20]*3,
+            fresh=True, action_pending=True)
+        assert hold.active  # A result/cancel fence cannot be bypassed.
+        hold.revalidate(now+30, now+30, [now+30]*3,
+            fresh=True, action_pending=False)
+        assert hold.exhausted == (episode == 4)
+        assert hold.resumes == min(episode, 3)
+    # A permanent gap also exhausts one hold, without repeated result packets
+    # or fresh mission heartbeats extending its deadline.
+    hold = NavigationSensorHold()
+    assert following_failure_status(hold, 1_000_000_000, result_status=6,
+        error_code=901, tf_error_code=901) == "STALE"
+    for now in range(1_100_000_000, 4_000_000_001, 100_000_000):
+        hold.revalidate(now, now, [now, now, 1_000_000_000],
+            fresh=False, action_pending=False)
+    assert hold.active and hold.exhausted and hold.deadline_ns == 4_000_000_000
+
+
+def test_following_tf_hold_revokes_old_action_and_same_subject_resumes_with_replay(tmp_path):
+    config = _config()
+    control = NativeControlComposition(OfflineMotorSink(), config)
+    sink = CaptureSink("following-tf-hold", configuration={"production_control":config})
+    hold, order = NavigationSensorHold(), NativeVelocityOrder()
+    try:
+        def step(tick, guidance=None):
+            inputs = _inputs(config, tick, guidance, mode=CommandMode.FOLLOW_PERSON)
+            result = control.run_tick(inputs)
+            sink.write(ExecutionRecord(inputs, result))
+            return result
+
+        step(0)
+        first = control._navigation.pending_navigation_request
+        active = step(1, _guidance(first, sequence=1))
+        assert _layers(active)["L6"].status is NavigationStatus.ACTIVE
+        request = control._navigation.pending_navigation_request
+        now = request.context.monotonic_ns
+        assert order.accept(now, zero=True, standoff=False, action=1, following=True)
+        status = following_failure_status(hold, now, result_status=6,
+            error_code=901, tf_error_code=901)
+        assert status == "STALE"
+        held = step(2, _guidance(request, sequence=2,
+            status=Nav2NavigationStatus(status), v_mps=0., omega_rad_s=0.,
+            target_id=None, target_measurement_ns=None, target_valid_until_ns=None))
+        _zero(held)
+        assert _layers(held)["L6"].reason == "NAV2_STALE"
+        assert not order.accept(now+1, zero=False, standoff=False, action=1, following=True)
+        hold.revalidate(now+40_000_000, now+20_000_000, [now+20_000_000]*3,
+            fresh=True, action_pending=False)
+        assert not hold.active
+        request = control._navigation.pending_navigation_request
+        assert same_navigation_session(request_packet(first), request_packet(request))
+        assert order.accept(now+40_000_000, zero=False, standoff=False, action=2, following=True)
+        resumed = step(3, _guidance(request, sequence=3, child_goal_id=4))
+        assert _layers(resumed)["L6"].status is NavigationStatus.ACTIVE
+        request = control._navigation.pending_navigation_request
+        wrong_subject = step(4, _guidance(request, sequence=4, child_goal_id=4,
+            target_id="person-2:tracker2"))
+        _zero(wrong_subject)
+        assert _layers(wrong_subject)["L6"].reason == "NAV2_PERSON_IDENTITY_CHANGED"
+    finally:
+        control.close()
+    capture = sink.finalize("PASS", tmp_path/"follow-tf-hold.json")
+    replay = replay_capture(capture, project_root=ROOT)
+    assert replay["status"] == "MATCH", replay["diagnostics"]
 
 
 @pytest.mark.parametrize("revocation", ["stop", "owner_failure", "expired"])

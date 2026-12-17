@@ -7,8 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 import numpy as np
 from v3.adapters.person_photo_evidence import PersonPhotoEvidenceConfig, PersonPhotoEvidenceRecorder
-from v3.adapters.camera_geometry import camera_geometry_config_from_mapping
-from v3.adapters.picamera2_camera import NativePicamera2Camera, Picamera2CameraConfig
+from r2b4_perception.camera_geometry import camera_geometry_config_from_mapping
+from r2b4_perception.picamera2_camera import NativePicamera2Camera, Picamera2CameraConfig
 from v3.contracts import AdmittedFrame, ActuatorRequest, CommandMode, DataField, DeviceHealth, DeviceHealthState, LifecycleState, MissionConstraints, MissionIntent, MissionLifecycle, Observation, SafetyDecision, TickContext
 from v3.device_health_policy import PRODUCTION_CRITICAL_DEVICE_IDS
 from v3.import_guard import validate_v3_imports
@@ -179,7 +179,7 @@ def _check_photo_request_uses_existing_camera_owner_and_is_bounded(tmp_path, mon
 
     monkeypatch.setitem(sys.modules, 'picamera2', SimpleNamespace(MappedArray=MappedArray))
     # This owner has a fake camera; never acquire the live robot's device lock.
-    monkeypatch.setattr('v3.adapters.picamera2_camera.camera_device_lock', nullcontext)
+    monkeypatch.setattr('r2b4_perception.picamera2_camera.camera_device_lock', nullcontext)
     camera = _LiveSavingCamera()
     clock = [2000000000]
 

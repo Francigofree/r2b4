@@ -4,9 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from v3.adapters.camera_media import capture_h264_video, capture_photo
-from v3.adapters.vision_media_socket import VisionClient
-from v3.operator_controller import OperatorController
+from r2b4_perception.camera_media import capture_h264_video, capture_photo
+from r2b4_perception.vision_media_socket import VisionClient
+from pathlib import Path
+from typing import Protocol
+
+
+class ProjectRoot(Protocol):
+    root: Path
 
 
 class CameraInterfaceAdapter:
@@ -16,7 +21,7 @@ class CameraInterfaceAdapter:
         "camera.on", "camera.off", "camera.photo", "camera.video", "vision.observe",
     })
 
-    def __init__(self, controller: OperatorController, *, vision_client: VisionClient | None = None) -> None:
+    def __init__(self, controller: ProjectRoot, *, vision_client: VisionClient | None = None) -> None:
         self.controller = controller
         self.vision_client = vision_client
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from v3.async_capability import CapabilitySnapshot, CapabilityState, TransportSemantics, latest_state_snapshot
 from v3.adapters.live_inputs import LiveDeviceSnapshot
-from v3.adapters.picamera2_camera import CameraEdgeSnapshot, CameraFramePort
+from r2b4_perception.picamera2_camera import CameraEdgeSnapshot, CameraFramePort
 from v3.contracts import (
     DataField,
     DeviceHealth,

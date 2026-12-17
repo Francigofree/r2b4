@@ -13,7 +13,7 @@ from types import MappingProxyType
 
 from r2b4_voice.conversation_contracts import LLMDecision, RobotAction, goal_plan_copy
 from r2b4_voice.llm_decision import build_decision_schema, parse_llm_decision
-from v3.adapters.vision_media_contracts import VisionJpeg
+from r2b4_orchestration.vision_contracts import VisionJpeg
 
 AGENT_STEP_SCHEMA = "R2B4_AGENT_STEP_V1"
 TOOL_RESULT_SCHEMA = "R2B4_AGENT_TOOL_RESULT_V1"

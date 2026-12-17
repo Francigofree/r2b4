@@ -4,12 +4,12 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 import numpy as np
-from v3.adapters.litert_person_detector import (
+from r2b4_perception.litert_person_detector import (
     LiteRtPersonDetectorConfig,
     LiteRtSsdPersonDetector,
     _bilinear_resize_rgb,
 )
-from v3.adapters.person_detection import NativePersonDetector, PersonBox, PersonDetection
+from r2b4_perception.person_detection import NativePersonDetector, PersonBox, PersonDetection
 
 @dataclass(frozen=True)
 class _Frame:

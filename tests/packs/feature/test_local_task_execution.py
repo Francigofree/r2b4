@@ -9,7 +9,7 @@ from r2b4_orchestration.local_task_planner import LocalTaskPlanner
 from r2b4_orchestration.robot_runtime import PublicRobotRuntime
 from r2b4_orchestration.world_model import PublicWorldModel, ValidityScope
 from v3.action_catalog import ACTION_CATALOG
-from v3.adapters.vision_media_contracts import CameraJpegMetadata, VisionJpeg
+from r2b4_orchestration.vision_contracts import CameraJpegMetadata, VisionJpeg
 from v3.contracts.localization import GLOBAL_FRAME_ID, LOCAL_FRAME_ID
 from v3.robot_interface import RobotInterface
 
