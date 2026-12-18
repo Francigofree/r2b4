@@ -127,6 +127,9 @@ class NativePeripheralClient:
         self._previous = {}
         self._observed_ns = None
         self._pending_final = None
+        # Serialize the tiny nonblocking IPC commit with a STOP revision.
+        # Encoding, receive/decoding and all device I/O stay outside this lock.
+        self._emission_lock = threading.Lock()
         self._revocation = 0
         self._sent_revocation = 0
         self._last_context = None
@@ -220,18 +223,24 @@ class NativePeripheralClient:
                     if pending is not None:
                         self._accept(decode_packet(pending))
                 revision = self._revocation
-                if revision != self._sent_revocation:
-                    self._channel.send(encode_packet(dict(operation="REVOKE", revision=revision)))
-                    self._sent_revocation = revision
                 pending = self._pending_final
+                revoke_payload = (encode_packet(dict(operation="REVOKE", revision=revision))
+                    if revision != self._sent_revocation else None)
+                payload = None
                 if pending is not None:
                     identity, command = pending
                     payload = encode_packet(dict(operation="FINAL", revision=identity,
                                                  final=final_to_wire(command)))
-                    if identity == self._revocation and pending is self._pending_final:
+                with self._emission_lock:
+                    if self._closed or revision != self._revocation:
+                        continue
+                    if revoke_payload is not None:
+                        self._channel.send(revoke_payload)
+                        self._sent_revocation = revision
+                    if (payload is not None and identity == self._revocation
+                            and pending is self._pending_final):
                         self._channel.send(payload)
-                        if pending is self._pending_final:
-                            self._pending_final = None
+                        self._pending_final = None
         except (OSError, ValueError, TypeError, KeyError) as exc:
             if not self._stop.is_set():
                 self._error = f"NATIVE_PERIPHERAL_CONNECTION_ERROR:{type(exc).__name__}"
@@ -246,20 +255,21 @@ class NativePeripheralClient:
             raise TypeError("native drive requires FinalActuation")
         if not self.motion:
             raise PermissionError("measurement consumer has no final drive port")
-        if not command.enabled:
-            self._revocation += 1
-            self._pending_final = None
-        if self.closed or self.failed:
-            raise OSError(self.failure_reason or "native peripheral client closed")
-        if self._last_context is not None and (
-                command.context.tick_id <= self._last_context.tick_id
-                or command.context.monotonic_ns <= self._last_context.monotonic_ns):
-            raise ValueError("native final context must advance")
-        self._last_context = command.context
-        if command.enabled:
-            if command.wheel_servo is None or command.wheel_servo.mcu_permit is None:
-                raise ValueError("native final requires the original MCU permit")
-            self._pending_final = self._revocation, command
+        if command.enabled and (command.wheel_servo is None or command.wheel_servo.mcu_permit is None):
+            raise ValueError("native final requires the original MCU permit")
+        with self._emission_lock:
+            if not command.enabled:
+                self._revocation += 1
+                self._pending_final = None
+            if self.closed or self.failed:
+                raise OSError(self.failure_reason or "native peripheral client closed")
+            if self._last_context is not None and (
+                    command.context.tick_id <= self._last_context.tick_id
+                    or command.context.monotonic_ns <= self._last_context.monotonic_ns):
+                raise ValueError("native final context must advance")
+            self._last_context = command.context
+            if command.enabled:
+                self._pending_final = self._revocation, command
 
     def capability_snapshots(self, observed_monotonic_ns):
         return tuple(source.capability_snapshot(observed_monotonic_ns)
@@ -274,12 +284,13 @@ class NativePeripheralClient:
         return None
 
     def close(self):
-        if self._closed:
-            return
-        self._closed = True
-        self._revocation += 1
-        self._pending_final = None
-        self._stop.set()
+        with self._emission_lock:
+            if self._closed:
+                return
+            self._closed = True
+            self._revocation += 1
+            self._pending_final = None
+            self._stop.set()
         try:
             self._channel.shutdown(socket.SHUT_RDWR)
         except OSError:

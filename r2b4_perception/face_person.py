@@ -12,7 +12,9 @@ class FacePersonPolicy:
     def __init__(self, *, align_tolerance_rad, release_tolerance_rad, heading_gain,
                  minimum_spin_rad_s):
         if (not all(type(v) in (int, float) and math.isfinite(v) and v > 0 for v in
-                (align_tolerance_rad, release_tolerance_rad, heading_gain, minimum_spin_rad_s))
+                (align_tolerance_rad, release_tolerance_rad))
+                or not all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in
+                    (heading_gain, minimum_spin_rad_s))
                 or not align_tolerance_rad < release_tolerance_rad <= math.pi):
             raise ValueError("invalid person alignment policy")
         self.align, self.release, self.gain = align_tolerance_rad, release_tolerance_rad, heading_gain

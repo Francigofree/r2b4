@@ -316,8 +316,11 @@ def parameter_overlay(document, patch, path=""):
 
 
 class Plant(DifferentialDriveExperiment):
-    def __init__(self, *args, world, resolved, sender, receiver, local_source=None, vision_owner=None, **kwargs):
+    def __init__(self, *args, world, resolved, sender, receiver, local_source=None, vision_owner=None, capture_hz=5, **kwargs):
         from v3.lidar_relative_odometry import RelativeLidarOdometry
+        from v3.capture_rate import validate_capture_hz
+        self._capture_divisor = 50 // validate_capture_hz(capture_hz)
+        self._capture_force = False
         self.world, self.resolved, self.sender, self.receiver = world, resolved, sender, receiver
         self.local_source = local_source
         self.vision_owner = vision_owner
@@ -373,7 +376,8 @@ class Plant(DifferentialDriveExperiment):
         # The plant may advance physical truth and collect inputs below, but no
         # core decision occurs before this exact pre-decision state is closed.
         with self._lock:
-            self._replay_checkpoint_before = self.composition.checkpoint()
+            self._replay_checkpoint_before = (self.composition.checkpoint()
+                if self.tick % self._capture_divisor == 0 or self._capture_force else None)
             result = super().step(active)
         if hasattr(self.writer, 'applied_output'):
             self.output = self.writer.applied_output
@@ -699,13 +703,15 @@ def slam_odometry(estimate, session_id, source_pid):
 
 
 def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, startup_s=25., memory_limit_mb=1536,
-        restore_map=None, initial_pose=None, slam_mode=None, save_map=False, drive_model='duty', skill=None):
+        restore_map=None, initial_pose=None, slam_mode=None, save_map=False, drive_model='duty', skill=None, capture_hz=5):
     from tools.tuners.r2b4_motion_tuner import resolve_config
     from v3.adapters.nav2_navigation import Nav2NavigationClient, Nav2NavigationConfig
     from v3.adapters.slam_toolbox_transport import SlamToolboxSender, SlamLocalizationReceiver
     from v3.capture_encoding import encode_value
     from v3.composition.native_control import NativeControlComposition
     from v3.mcap_capture import McapCaptureConfig
+    from v3.capture_rate import validate_capture_hz
+    capture_hz = validate_capture_hz(capture_hz)
     from v3.process_sidecars import ProcessMcapCaptureSession
     root, directory = Path(root).resolve(), Path(directory).resolve()
     scenario, overlay = validate(scenario), overlay or {}
@@ -768,11 +774,10 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     session = ProcessMcapCaptureSession("local-navigation",directory/"capture.mcap",configuration={
         "production_control":config, "motion_core":core_config_from_native(config)},
         metadata={"source":"simulation","scenario":scenario,"drive_model":drive_model,
-                  "physical_hardware":False,"source_sha256":snapshot["sha256"]},
-        # Offline evidence finalization happens after virtual STOP and all ROS
-        # owners close. Allow a bounded drain of the full 50 Hz experiment;
-        # the production runtime retains its short capture shutdown budget.
-        config=McapCaptureConfig(mode="append_only",tick_sample_hz=50),capacity=256,project_root=directory,
+                  "physical_hardware":False,"source_sha256":snapshot["sha256"], "capture_hz":capture_hz},
+        # Default matches live capture. Explicit 50 Hz remains an offline
+        # sensor-debug option; neither mode may supply control evidence.
+        config=McapCaptureConfig(mode="append_only",tick_sample_hz=capture_hz),capacity=256,project_root=directory,
         finish_timeout_s=30.)
     # The finite experiment has at most 120 s of active 50 Hz samples plus
     # startup and STOP settling. Keep its small truth timeline in memory;
@@ -829,8 +834,9 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
         nonlocal previous_observed_acceleration
         from v3.capture_behavior import DecisionReplaySample
         context = record.inputs.context
-        record = replace(record, replay_sample=DecisionReplaySample(record.inputs,
-            plant._replay_checkpoint_before, record.result))
+        if plant._replay_checkpoint_before is not None:
+            record = replace(record, replay_sample=DecisionReplaySample(record.inputs,
+                plant._replay_checkpoint_before, record.result))
         layers = {layer.layer:layer.output for layer in record.result.trace.layers}
         estimate = layers.get("L3")
         if estimate is not None and "tf_drop" not in plant.faults:
@@ -846,7 +852,8 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
             plant._publish_scan = None
         if raw is not None:
             observation_call("capture_raw", session.observe_raw_lidar, raw)
-        observation_call("capture_record", session.observe, record)
+        if record.replay_sample is not None:
+            observation_call("capture_record", session.observe, record)
         observation_call("capture_decision", session.observe_decision, record)
         if session.failed:
             raise RuntimeError("SIMULATION_CAPTURE_INTEGRITY_FAILURE")
@@ -930,7 +937,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
         plant = Plant(scenario,config,composition,sink,directory,time.monotonic_ns(),observe,lambda *args:None,
             command_directory=Path(command_directory.name),
             world=world,resolved=resolved,sender=sender,receiver=receiver,local_source=local_source,
-            vision_owner=stack.vision_owner,
+            vision_owner=stack.vision_owner, capture_hz=capture_hz,
             tick_period_ns=resolved.runtime.tick_period_ns,lidar_ray_count=360,
             local_perception_config=resolved.runtime.sensor_inputs.inputs.lidar_source,
             maximum_linear_speed_mps=ingress.maximum_linear_speed_mps,maximum_angular_speed_rad_s=ingress.maximum_angular_speed_rad_s)
@@ -1039,7 +1046,9 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
             try:
                 plant.faults=set()
                 backend.drop=False
-                for _ in range(max(1,math.ceil(6*scenario["plant"]["response_tau_s"]/(plant.dt_ns/1e9)))):
+                settling_ticks = max(1,math.ceil(6*scenario["plant"]["response_tau_s"]/(plant.dt_ns/1e9)))
+                for settling_index in range(settling_ticks):
+                    plant._capture_force = settling_index == settling_ticks-1
                     remaining=(plant.now_ns+plant.dt_ns-time.monotonic_ns())/1e9
                     if remaining>0:
                         time.sleep(remaining)

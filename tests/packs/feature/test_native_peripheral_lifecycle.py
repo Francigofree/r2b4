@@ -117,6 +117,63 @@ def final(tick=0):
                           "CLEAR", wheel_servo=target)
 
 
+def test_stop_serializes_with_final_transport_commit_and_retires_pending(service):
+    root, pipe, server = service
+    client = NativePeripheralClient(root, motion=True, launch=False)
+    entered, release, stopped = threading.Event(), threading.Event(), threading.Event()
+    initial_revocations = pipe.drive.revocations
+    sent = []
+
+    class PausedSocket:
+        def __init__(self, channel):
+            self.channel = channel
+
+        def __getattr__(self, key):
+            return getattr(self.channel, key)
+
+        def send(self, payload):
+            packet = decode_packet(payload)
+            if packet["operation"] == "FINAL":
+                entered.set()
+                assert release.wait(2)
+            result = self.channel.send(payload)
+            sent.append((packet["operation"], time.monotonic_ns()))
+            return result
+
+    client._channel = PausedSocket(client._channel)
+    command = final()
+    stop = FinalActuation(TickContext(1, command.context.monotonic_ns+1),
+        0., 0., False, SafetyDecision.STOP, "CLEAR", "COMMAND_STOP")
+    stop_returned = []
+
+    def request_stop():
+        client.write(stop)
+        stop_returned.append(time.monotonic_ns())
+        stopped.set()
+
+    thread = threading.Thread(target=request_stop)
+    try:
+        client.write(command)
+        assert entered.wait(2)
+        thread.start()
+        # This deliberately paused syscall is already committing the older
+        # command. STOP must linearize after it, then retire everything else.
+        assert not stopped.wait(.02)
+        release.set()
+        assert stopped.wait(2)
+        eventually(lambda: any(operation == "REVOKE" for operation, _ in sent))
+        eventually(lambda: pipe.drive.revocations > initial_revocations)
+        assert not pipe.drive.enabled
+        assert all(stamp < stop_returned[0] for operation, stamp in sent if operation == "FINAL")
+        assert client._pending_final is None
+        assert len(pipe.drive.writes) <= 1
+    finally:
+        release.set()
+        if thread.ident is not None:
+            thread.join(2)
+        client.close()
+
+
 @pytest.fixture
 def service(tmp_path):
     (tmp_path/"runtime").mkdir()

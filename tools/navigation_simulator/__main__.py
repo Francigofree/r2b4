@@ -36,6 +36,8 @@ def parser():
         child.add_argument("--ros-domain-id",type=int,default=75)
         child.add_argument("--output",type=Path)
         if name in {"simulate", "stress"}:
+            child.add_argument("--capture-hz", type=int, choices=(1,5,10,50), default=5,
+                help="passive decision capture rate; default matches live 5 Hz")
             child.add_argument("--drive-model",choices=("duty","pico"),default="duty",
                 help="virtual duty sink or native Pico firmware servo; neither opens devices")
         if name=="simulate":
@@ -160,7 +162,7 @@ def main(argv=None,*,project_root=None):
                         reason="TIME_OR_OUTPUT_BUDGET_EXHAUSTED"
                         break
                     trial=run(root,output/f"run_{index:04d}",scenario,domain=args.ros_domain_id,overlay=overlay,
-                        drive_model=args.drive_model)
+                        drive_model=args.drive_model,capture_hz=args.capture_hz)
                     if results and trial["source_sha256"]!=results[0]["source_sha256"]:
                         reason="SOURCE_CHANGED_BETWEEN_RUNS"
                     results.append({"index":index,"status":trial["status"],"source_sha256":trial["source_sha256"],"metrics":trial["metrics"],"failures":trial["failures"]})
@@ -173,6 +175,7 @@ def main(argv=None,*,project_root=None):
             else:
                 result=run(root,output/"run",scenario,domain=args.ros_domain_id,overlay=overlay,
                            replay=not getattr(args,"no_replay",False), skill=getattr(args,"skill",None),
+                           capture_hz=getattr(args,"capture_hz",5),
                            drive_model=getattr(args,"drive_model",baseline.get('drive_model','duty') if baseline else 'duty'),
                            save_map=getattr(args,"save_map",False),
                            restore_map=args.restore_map.resolve() if getattr(args,"restore_map",None) else None,

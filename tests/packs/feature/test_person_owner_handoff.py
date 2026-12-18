@@ -13,6 +13,18 @@ import pytest
 from rig import ROOT
 
 from r2b4_perception.face_person import FacePersonPolicy
+
+
+def test_active_following_configuration_accepts_calibrated_zero_spin_floor():
+    from rig import ROOT
+    from v3.config import ConfigResolver
+    from tools.nav2_planner import _person_config
+    config = _person_config(ConfigResolver.for_project(ROOT).resolve())
+    policy = FacePersonPolicy(align_tolerance_rad=config["face_align_tolerance_rad"],
+        release_tolerance_rad=config["face_release_tolerance_rad"],
+        heading_gain=config["face_heading_gain"],
+        minimum_spin_rad_s=config["face_minimum_spin_rad_s"])
+    assert policy.minimum_spin == config["face_minimum_spin_rad_s"]
 from r2b4_perception.following_perception import FollowingPerception, FollowingTarget
 from r2b4_perception.odometry_protocol import PersonOdometry
 from r2b4_perception.person_protocol import PersonConsumers, compact_person_snapshot, PERSON_CONSUMER_TTL_NS
