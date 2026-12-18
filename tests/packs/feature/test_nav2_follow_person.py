@@ -185,7 +185,7 @@ def test_follow_chain_needs_no_l4_person_and_standoff_revocation_replays(tmp_pat
             sink.write(ExecutionRecord(inputs,result))
             return _layers(result), result
         initial, _ = step(0)
-        assert not initial["L4"].obstacle_tracks
+        assert "L4" not in initial
         first = control._navigation.pending_navigation_request
         assert first.mode is CommandMode.FOLLOW_PERSON and first.goal is None
         assert first.target_id is None and first.target_measurement_ns is None

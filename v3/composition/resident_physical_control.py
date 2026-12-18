@@ -67,7 +67,9 @@ class ResidentPhysicalControlComposition:
             raise TypeError("config must be ResidentPhysicalControlConfig")
         if isinstance(config.motor_output,PicoDriveConfig):
             from v3.adapters.pico_drive_process import PicoDriveProcess
-            if not isinstance(gpio_backend,PicoDriveProcess) or not gpio_backend.owns_source(encoder_source):
+            from r2b4_hardware.peripheral_client import NativePeripheralClient
+            if (not isinstance(gpio_backend, (PicoDriveProcess, NativePeripheralClient))
+                    or not gpio_backend.owns_source(encoder_source)):
                 raise ValueError('Pico input and output must share one process owner')
             motor_output = gpio_backend
         else:

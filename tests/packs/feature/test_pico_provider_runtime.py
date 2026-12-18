@@ -280,6 +280,41 @@ def test_spawn_keeps_usb_owner_alive_during_unhealthy_acquisition(motor_library)
         process.close()
 
 
+def test_detaching_motion_consumer_revokes_pwm_without_stopping_count_measurement(motor_library):
+    import time
+    from test_pico_owner_recovery import final as approved_final, wait_for
+    from v3.adapters.pico_drive_process import PicoDriveProcess
+    resolved = ConfigResolver.from_documents(*pico_documents())
+    provider, inputs = resolved.runtime.composition.motor_output, resolved.runtime.sensor_inputs.inputs
+    blob = drive_config(resolved, revision=provider.config_revision, timing=provider.timing)
+    process = PicoDriveProcess(provider, inputs, blob, transport_factory=MemoryMotorFactory(
+        str(motor_library), blob, encoder_identity(inputs)))
+    try:
+        first = process.latest_observation(time.monotonic_ns())
+        process.write(approved_final(time.monotonic_ns(), first.feedback))
+        armed = wait_for(lambda: (value if (value := process.latest_observation(time.monotonic_ns()))
+                                 and value.feedback.state == 1 else None))
+        process.write(approved_final(time.monotonic_ns(), armed.feedback, arm=False))
+        active = wait_for(lambda: (value if (value := process.latest_observation(time.monotonic_ns()))
+                                  and value.feedback.state == 2 else None))
+        generation = process._stop_generation.value
+        process.revoke_motion()
+        stopped = wait_for(lambda: (value if (value := process.latest_observation(time.monotonic_ns()))
+                                   and value.feedback.state == 3 else None))
+        assert process._stop_generation.value == generation+1
+        assert stopped.feedback.left_output_ppm == stopped.feedback.right_output_ppm == 0
+        later = wait_for(lambda: (value if (value := process.latest_observation(time.monotonic_ns()))
+                                 and value.feedback.capture_us > stopped.feedback.capture_us+20_000 else None))
+        assert later.feedback.boot_id == active.feedback.boot_id
+        assert later.feedback.session_id == active.feedback.session_id
+        assert process._process.is_alive() and not process.closed and not process.failed
+        sample = process.encoder_source.read(TickContext(0, time.monotonic_ns()))
+        assert sample.health.state.value == "OK" and sample.samples[0].mcu_wheel is not None
+        assert sample.samples[0].captured_monotonic_ns <= time.monotonic_ns()
+    finally:
+        process.close()
+
+
 def test_spawn_publishes_measurements_rather_than_each_usb_poll(motor_library):
     import time
     from v3.adapters.pico_drive_process import PicoDriveProcess

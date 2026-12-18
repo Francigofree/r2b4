@@ -305,7 +305,7 @@ def _check_camera_demand_belongs_to_follow_mission_and_releases_on_stop_or_failu
         publish(4, CommandMode.FOLLOW_PERSON)
         assert vision.demands[-1] is False  # Continued heartbeat cannot reopen a terminal mission.
         publish(5, CommandMode.FACE_PERSON, mission_id='face-demand')
-        assert vision.demands[-1] is True
+        assert vision.demands[-1] is False  # Independent person owner also owns FACE demand.
         stop = replace(_mission(6, 1_120_000_000), mode=CommandMode.STOP,
                        lifecycle=MissionLifecycle.CANCELLED, stop_reason='COMMAND_STOP')
         owner.publish_tick_result(TickResult(
@@ -330,11 +330,21 @@ def test_follow_person_camera_consumer_demand_failure_and_generation_contract(tm
     _check_camera_demand_belongs_to_follow_mission_and_releases_on_stop_or_failure()
     from rig import resolved_config
     from tools.nav2_planner import _person_config
-    from test_person_tracker import (
-        test_following_binds_identity_through_loss_and_rejects_camera_restart,
-        test_person_session_holds_and_releases_existing_vision_demand,
+    from test_person_tracker import test_person_session_holds_and_releases_existing_vision_demand
+    from test_person_owner_handoff import (
+        production_config, test_shared_tracker_survives_face_stop_teaching_bound_follow_with_two_people,
+        test_tracker_loss_does_not_switch_bound_person_and_host_demand_can_recover,
     )
+    from r2b4_perception.following_perception import FollowingPerception
     from test_nav2_follow_person import test_follow_chain_needs_no_l4_person_and_standoff_revocation_replays
-    test_following_binds_identity_through_loss_and_rejects_camera_restart(_person_config(resolved_config()))
+    monkeypatch.setattr(FollowingPerception, "_receive", lambda self: None)
+    for check in (test_shared_tracker_survives_face_stop_teaching_bound_follow_with_two_people,
+                  test_tracker_loss_does_not_switch_bound_person_and_host_demand_can_recover):
+        owner = FollowingPerception(production_config())
+        owner.acquire("host", source_identity=(42, 123, 2))
+        try:
+            check(owner)
+        finally:
+            owner.close()
     test_person_session_holds_and_releases_existing_vision_demand(tmp_path)
     test_follow_chain_needs_no_l4_person_and_standoff_revocation_replays(tmp_path, monkeypatch, "owner_failure")

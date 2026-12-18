@@ -18,6 +18,7 @@ class PersonClient:
         self.manage_service = manage_service
         self.consumer = "person-host:"+str(os.getpid())+":"+secrets.token_hex(8)
         self._channel = self._lease = None
+        self._peripherals = None
         self._request_id = 0
 
     def _request(self, operation):
@@ -43,6 +44,9 @@ class PersonClient:
 
     def snapshot(self):
         if self._lease is None and self.manage_service:
+            if self._peripherals is None:
+                from r2b4_hardware.peripheral_client import NativePeripheralClient
+                self._peripherals = NativePeripheralClient(self.root, motion=False)
             from tools import following_server
             result = following_server.acquire(self.root)
             self._lease = result
@@ -62,3 +66,6 @@ class PersonClient:
                 from tools import following_server
                 following_server.release(self.root, self._lease)
                 self._lease = None
+            if self._peripherals is not None:
+                self._peripherals.close()
+                self._peripherals = None

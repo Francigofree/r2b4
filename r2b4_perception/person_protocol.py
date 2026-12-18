@@ -31,6 +31,7 @@ class PersonConsumers:
                 if consumer not in self.leases and len(self.leases) >= 15:
                     raise ValueError("person consumers exceeded bound")
                 self.owner.acquire(consumer)
+                self.owner.recover(now_ns)
                 self.leases[consumer] = now_ns+PERSON_CONSUMER_TTL_NS
             elif consumer not in self.leases:
                 raise ValueError("person consumer is not acquired")

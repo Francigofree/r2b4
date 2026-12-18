@@ -525,8 +525,9 @@ def run_owned_resident_physical_control(
 ) -> ResidentRuntimeReport:
     """Run the resident path and always close the sole concrete input owner."""
 
-    if not isinstance(sensor_inputs, NativeSensorInputOwner):
-        raise TypeError("sensor_inputs must be NativeSensorInputOwner")
+    from r2b4_hardware.peripheral_client import NativePeripheralClient
+    if not isinstance(sensor_inputs, (NativeSensorInputOwner, NativePeripheralClient)):
+        raise TypeError("sensor_inputs must be a native input owner or independent peripheral client")
     if type(enable_multirate_inputs) is not bool:
         raise TypeError("enable_multirate_inputs must be bool")
     if input_affinity is not None and not isinstance(input_affinity, RuntimeAffinityConfig):

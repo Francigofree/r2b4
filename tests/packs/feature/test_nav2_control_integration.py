@@ -208,10 +208,8 @@ def test_nav2_native_chain_expiry_safety_no_local_compute_and_persisted_replay(t
         if tick == 7:
             assert result.final_actuation.safety_decision is SafetyDecision.STOP
             _zero(result)
-        world = layers["L4"]
-        assert world.local_costmap is None and world.robot_relative_geometry is None
-        assert not world.global_visited_cells
-        assert control._navigation.pending_rollout_request is None
+        assert "L4" not in layers
+        assert not hasattr(control._navigation, "pending_rollout_request")
         sink.write(ExecutionRecord(inputs, result))
         if tick == 5:
             restored = NativeControlComposition(OfflineMotorSink(), config)
@@ -379,11 +377,11 @@ def test_quality_hold_never_starts_or_rebinds_invalid_planning_request(invalid):
     control = NativeControlComposition(OfflineMotorSink(), config)
     result = control.run_tick(_inputs(config, 0, mode=CommandMode.EXPLORE))
     layers = _layers(result)
-    state = control.checkpoint().navigation.nav2_state
+    state = control.checkpoint().navigation
     mission = replace(layers["L5"], context=TickContext(1, 1_020_000_000))
     estimate = replace(layers["L3"].in_local_frame(), context=mission.context,
         localization_quality=healthy_localization(local_translation=QualityState.LOST))
-    world = replace(layers["L4"], context=mission.context)
+    world = None
     if invalid == "startup":
         state = Nav2GuidanceState()
     elif invalid == "generation":
@@ -409,14 +407,14 @@ def test_quality_recovery_requires_new_velocity_without_renewing_source_evidence
     config = _config()
     control = NativeControlComposition(OfflineMotorSink(), config)
     layers = _layers(control.run_tick(_inputs(config, 0, mode=CommandMode.EXPLORE)))
-    state = control.checkpoint().navigation.nav2_state
+    state = control.checkpoint().navigation
     original = state.request
 
     def evaluate(tick, quality, guidance, previous):
         context = TickContext(tick, 1_000_000_000+tick*20_000_000)
         return accept_nav2_guidance(replace(layers["L5"], context=context),
             replace(layers["L3"].in_local_frame(), context=context, localization_quality=quality),
-            replace(layers["L4"], context=context), Nav2NavigationInput(context, guidance), previous,
+            None, Nav2NavigationInput(context, guidance), previous,
             max_scan_age_ns=250_000_000, max_odom_age_ns=250_000_000)
 
     old = _guidance(original, produced_ns=1_010_000_000)
@@ -430,7 +428,7 @@ def test_quality_recovery_requires_new_velocity_without_renewing_source_evidence
         _, cancelled = accept_nav2_guidance(stopped,
             replace(layers["L3"].in_local_frame(), context=stopped.context,
                 localization_quality=healthy_localization(**quality_loss)),
-            replace(layers["L4"], context=stopped.context), None, held,
+            None, None, held,
             max_scan_age_ns=250_000_000, max_odom_age_ns=250_000_000)
         assert cancelled.request is None
     plan, resumed = evaluate(2, healthy_localization(), old, held)
@@ -471,7 +469,7 @@ def test_nav2_explore_preserves_l5_identity_and_selected_map_goal_lineage():
     assert layers["L5"].mission_id == layers["L6"].mission_id == request.mission_id
     assert layers["L6"].nav2_goal == guidance.selected_goal
     assert layers["L6"].nav2_child_goal_id == 3
-    assert control.checkpoint().navigation.nav2_state.last_guidance == guidance
+    assert control.checkpoint().navigation.last_guidance == guidance
     control.close()
 
 
@@ -553,7 +551,7 @@ def test_custom_mission_goal_tolerances_reach_the_issued_nav2_request():
     request = control._navigation.pending_navigation_request
     assert request.goal_tolerance_m == mission.constraints.goal_tolerance_m == .015
     assert request.yaw_tolerance_rad == mission.constraints.yaw_tolerance_rad == .025
-    assert control.checkpoint().navigation.nav2_state.issued_requests[-1] == request
+    assert control.checkpoint().navigation.issued_requests[-1] == request
     control.close()
 
 

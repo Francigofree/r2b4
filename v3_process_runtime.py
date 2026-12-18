@@ -437,6 +437,7 @@ def run_v3_resident_process(
     run_hardware: Callable[..., ResidentRuntimeReport] = run_native_hardware_resident_control,
     capture_hz: int = CONTROL_CAPTURE_HZ,
     runtime_edges=None,
+    peripheral_config_id=None,
 ) -> ResidentRuntimeReport:
     """Run one process ownership session and stop if status publication fails."""
 
@@ -540,6 +541,8 @@ def run_v3_resident_process(
         }
         if runtime_edges is not None:
             hardware_kwargs["runtime_edges"] = runtime_edges
+        if peripheral_config_id is not None:
+            hardware_kwargs["peripheral_config_id"] = peripheral_config_id
         if affinity_config is not None:
             hardware_kwargs["affinity_config"] = affinity_config
         if open_imu_device is not None:
@@ -871,6 +874,7 @@ def main(argv: list[str] | None = None) -> int:
             open_imu_device=open_imu_device,
             capture_hz=args.capture_hz,
             runtime_edges=resolved.edges,
+            peripheral_config_id=resolved.snapshot_id,
         )
         output = report.as_dict()
         print(json.dumps(output, sort_keys=True))

@@ -314,6 +314,12 @@ class NativeControlComposition:
             from r2b4_motion.core import MotionCore
             self._core = MotionCore(motor_writer, core_config_from_native(config),
                 navigation_backend=navigation_backend)
+            # Transitional runtime/status readers still address these stable
+            # component handles. There is no second state owner or engine.
+            for name in ("_admission", "_estimator", "_mission", "_navigation",
+                    "_motion_selection", "_motion_realization", "_operational_constraints",
+                    "_actuator_control", "_final_safety", "_engine"):
+                setattr(self, name, getattr(self._core, name))
             return
 
         admission = InputAdmission(config.admission)
@@ -611,9 +617,9 @@ class NativeControlComposition:
         return replace(inputs, planner_input=event)
 
     def verify_planner_input(self, inputs: TickInputs) -> None:
+        """Offline kernel check independent of recorded arrival scheduling."""
         if self._core is not None:
             return
-        """Offline kernel check independent of recorded arrival scheduling."""
         event = inputs.planner_input
         request = self._navigation.pending_rollout_request
         if event is not None and event.result is not None and request is not None and event.request_context == request.context:

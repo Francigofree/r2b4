@@ -62,6 +62,7 @@ class FollowingPerception:
         self.motion_active = False
         self.motion_mode = "FOLLOW_PERSON"
         self._last_poll_ns = 0
+        self._last_recovery_ns = -1_000_000_000
         self._closed_snapshot = dict(error=None, bound_track_id=None, tracker_generation=None,
             vision_generation=None, pending_images=0, pending_scans=0, dropped=0, counters={})
 
@@ -108,6 +109,20 @@ class FollowingPerception:
         """Acquire the motion consumer without resetting shared track IDs."""
         self.acquire("motion", source_identity=(source_session_id, source_pid, odom_generation))
         self.bind_motion(requested_track_id, mode=mode)
+
+    def recover(self, now_ns):
+        """Recover a consumed owner after motion revocation, with new track IDs."""
+        if (not self.error or self.motion_active or not self.consumers
+                or now_ns-self._last_recovery_ns < 1_000_000_000):
+            return
+        self._last_recovery_ns = now_ns
+        source = self._latest_odometry
+        consumers = set(self.consumers)
+        self.close()
+        self.consumers = consumers
+        if source is not None and 0 <= now_ns-source.measurement_ns <= self.config["maximum_scan_age_ns"]:
+            self._start_tracking(source.odom_generation, source_session_id=source.source_session_id,
+                source_pid=source.source_pid)
 
     def _start_tracking(self, odom_generation, *, source_session_id, source_pid):
         # Validate before replacing a live consumer. These values originate in

@@ -372,8 +372,9 @@ class Plant(DifferentialDriveExperiment):
             self.environment_started_ns = self.now_ns+(self.dt_ns if self.tick else 0)
         # The plant may advance physical truth and collect inputs below, but no
         # core decision occurs before this exact pre-decision state is closed.
-        self._replay_checkpoint_before = self.composition.checkpoint()
-        result = super().step(active)
+        with self._lock:
+            self._replay_checkpoint_before = self.composition.checkpoint()
+            result = super().step(active)
         if hasattr(self.writer, 'applied_output'):
             self.output = self.writer.applied_output
         return result

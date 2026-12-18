@@ -51,9 +51,11 @@ from v3.runtime_performance import RuntimeTimingAccumulator
 from v3_process_runtime import McapCaptureSession
 
 
-def stop_records(count=11):
-    """Completed real L1–L12 outputs with an offline motor sink only."""
+def stop_records(count=11, *, legacy=False, checkpoints=None):
+    """Completed production core, or explicit historical L4 fixture outputs."""
     config = resolved_config().runtime.composition.live_control.control
+    if legacy:
+        config = replace(config, navigation=replace(config.navigation, full_nav2_enabled=False))
     composition = NativeControlComposition(OfflineMotorSink(), config)
     health = tuple(DeviceHealth(name, DeviceHealthState.OK) for name in
         sorted(set(config.critical_device_ids) | {"ENCODER", "IMU", "RPLIDAR_C1"}))
@@ -81,6 +83,8 @@ def stop_records(count=11):
                 context, RawDeviceBatch(context, samples, health),
                 CommandRequest(context, "navigation-recorder-offline-stop", CommandMode.STOP, (), tick_id),
                 LifecycleState.IDLE))
+            if checkpoints is not None:
+                checkpoints.append(composition.checkpoint())
             result = composition.run_tick(inputs)
             assert result.trace.fault_layer is None, composition._engine.fault_evidence
             assert result.final_actuation.left_output == result.final_actuation.right_output == 0.0
@@ -188,7 +192,7 @@ def test_local_proof_refresh_deduplicates_time_but_preserves_motion_and_hold():
 
 
 def test_cell_visit_and_transform_correction_survive_between_samples():
-    records = stop_records(3)
+    records = stop_records(3, legacy=True)
     layers = layer_outputs(records[1])
     visit = change_layers(records[1], L4=replace(layers["L4"],
         global_visited_cells=((3, -2, 1),)))
@@ -327,7 +331,7 @@ def test_direct_and_process_preserve_transient_decision_and_evi_lineage(tmp_path
 
 
 def test_decision_projection_bounds_alternatives_and_omits_geometry():
-    record = stop_records(1)[0]
+    record = stop_records(1, legacy=True)[0]
     layers = layer_outputs(record)
     points = tuple(TrajectoryPose(i * .001, 0., 0., (i + 1) * 1_000_000) for i in range(128))
     candidates = tuple(TrajectoryEvaluation(
@@ -440,20 +444,23 @@ def test_unsampled_safety_triggers_and_retains_prehistory_without_next_sample(tm
 def test_runtime_decision_callback_keeps_control_rate_while_state_is_sampled(monkeypatch):
     import v3_runtime
 
-    records = stop_records(13)
-    decisions, samples = [], []
+    before = []
+    records = stop_records(13, checkpoints=before)
+    decisions, samples, checkpoint_ticks = [], [], []
 
     class OfflineRuntime:
         """Replace physical ownership; scheduler and capture callbacks stay real."""
         lifecycle = LifecycleState.IDLE
         closed = False
         timing_observer = None
+        next_tick_id = 0
 
         def set_timing_observer(self, observer):
             self.timing_observer = observer
 
         def tick_execution(self, context):
             record = records[context.tick_id]
+            self.next_tick_id = context.tick_id + 1
             if self.timing_observer is not None:
                 self.timing_observer("PIPELINE_TOTAL", 1_000_000)
             return record.result, record
@@ -466,7 +473,8 @@ def test_runtime_decision_callback_keeps_control_rate_while_state_is_sampled(mon
             return self.tick_execution(context)
 
         def checkpoint(self):
-            raise AssertionError("5 Hz observation requested a full replay checkpoint")
+            checkpoint_ticks.append(self.next_tick_id)
+            return before[self.next_tick_id]
 
         def close(self):
             self.closed = True
@@ -496,6 +504,9 @@ def test_runtime_decision_callback_keeps_control_rate_while_state_is_sampled(mon
     assert report.status == 0 and report.normal_tick_count == 12
     assert decisions == list(range(13))  # Includes the final shutdown boundary.
     assert [record.inputs.context.tick_id for record in samples] == [0, 10, 12]
+    assert checkpoint_ticks == [0, 10, 12]
+    assert all(record.replay_sample.state_before is before[record.inputs.context.tick_id]
+        for record in samples)
     # All normal 50 Hz cycles survive in 5 Hz observations plus final partial.
     windows = [record.evidence[-1] for record in samples]
     assert [window.tick_count for window in windows] == [1, 10, 1]

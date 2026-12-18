@@ -115,7 +115,8 @@ class Nav2NavigationClient:
         # A moving goal updates the same native action. Its original target
         # lifetime remains in every request; it is not an action identity.
         dynamic = (previous is not None and request is not None
-            and previous.mode is request.mode in (CommandMode.FOLLOW_PERSON, CommandMode.FACE_PERSON))
+            and previous.mode is request.mode
+            and request.mode in (CommandMode.FOLLOW_PERSON, CommandMode.FACE_PERSON))
         changed = (previous is None or request is None or
             (previous.mission_id, previous.goal_id, previous.odom_generation, None if dynamic else previous.goal,
              previous.mode, previous.max_v_mps, previous.max_omega_rad_s,

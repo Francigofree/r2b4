@@ -586,8 +586,8 @@ class NativeHardwareSensorOwner:
         active_vision = bool(
             isinstance(mission, MissionIntent)
             and mission.lifecycle is MissionLifecycle.ACTIVE
-            and (mission.mode is CommandMode.FACE_PERSON or
-                mission.mode is CommandMode.FOLLOW_PERSON and not self._external_following)
+            and mission.mode in {CommandMode.FACE_PERSON, CommandMode.FOLLOW_PERSON}
+            and not self._external_following
             and result.trace.fault_layer is None
             and result.final_actuation.safety_decision is not SafetyDecision.FAULT
         )
@@ -797,6 +797,7 @@ def run_native_hardware_resident_control(
     enable_multirate_inputs: bool = True,
     open_imu_device: Callable[[NativeBno055DeviceConfig], Bno055SamplePort] | None = None,
     runtime_edges=None,
+    peripheral_config_id: str | None = None,
 ) -> ResidentRuntimeReport:
     """Own all hardware for one resident session behind an explicit cutover gate."""
 
@@ -842,39 +843,42 @@ def run_native_hardware_resident_control(
         )
 
     affinity = affinity_config or RuntimeAffinityConfig(enabled=False)
+    estimation_config = config.composition.live_control.control.estimation
+    independent_peripherals = (isinstance(config.composition.motor_output, PicoDriveConfig)
+        and estimation_config.local_provider == "robot_localization"
+        and config.composition.live_control.control.navigation.full_nav2_enabled)
     pico_drive = None
-    if isinstance(config.composition.motor_output,PicoDriveConfig):
-        from v3.adapters.pico_drive_config import runtime_drive_config
-        from v3.adapters.pico_drive_process import PicoDriveProcess
-        pico_config=config.composition.motor_output
-        pico_drive=PicoDriveProcess(pico_config,config.sensor_inputs.inputs,
-            runtime_drive_config(config,revision=pico_config.config_revision,timing=pico_config.timing))
-        motor_gpio_backend=pico_drive
-    try:
-        owner = NativeHardwareSensorOwner(
-            counter_gpio_backend,
-            open_imu_bus,
-            open_lidar_port,
-            config.sensor_inputs,
-            runtime_edges=runtime_edges,
-            affinity_config=affinity_config,
-            local_provider=config.composition.live_control.control.estimation.local_provider,
-            open_imu_device=open_imu_device,
-            monotonic_ns=monotonic_ns,
-            sleep=sleep,
-            encoder_source=pico_drive.encoder_source if pico_drive is not None else None,
-        )
-    except BaseException:
-        if pico_drive is not None:
-            pico_drive.close()
-        raise
+    if independent_peripherals:
+        from r2b4_hardware.peripheral_client import NativePeripheralClient
+        owner = NativePeripheralClient(Path(__file__).resolve().parent, motion=True,
+                                       config_id=peripheral_config_id)
+        pico_drive = motor_gpio_backend = owner
+    else:
+        if isinstance(config.composition.motor_output,PicoDriveConfig):
+            from v3.adapters.pico_drive_config import runtime_drive_config
+            from v3.adapters.pico_drive_process import PicoDriveProcess
+            pico_config=config.composition.motor_output
+            pico_drive=PicoDriveProcess(pico_config,config.sensor_inputs.inputs,
+                runtime_drive_config(config,revision=pico_config.config_revision,timing=pico_config.timing))
+            motor_gpio_backend=pico_drive
+        try:
+            owner = NativeHardwareSensorOwner(
+                counter_gpio_backend, open_imu_bus, open_lidar_port, config.sensor_inputs,
+                runtime_edges=runtime_edges, affinity_config=affinity_config,
+                local_provider=estimation_config.local_provider, open_imu_device=open_imu_device,
+                monotonic_ns=monotonic_ns, sleep=sleep,
+                encoder_source=pico_drive.encoder_source if pico_drive is not None else None,
+            )
+        except BaseException:
+            if pico_drive is not None:
+                pico_drive.close()
+            raise
     rollout_backend = None
     navigation_backend = None
     localization_source = None
     async_l6 = config.composition.live_control.control.async_l6
     try:
-        estimation_config = config.composition.live_control.control.estimation
-        if estimation_config.local_provider == "robot_localization":
+        if estimation_config.local_provider == "robot_localization" and not independent_peripherals:
             from v3.adapters.robot_localization import RobotLocalizationSource
             localization_source = RobotLocalizationSource(estimation_config)
         if config.composition.live_control.control.navigation.full_nav2_enabled:
@@ -893,7 +897,8 @@ def run_native_hardware_resident_control(
                 strict_affinity=(affinity.strict if affinity.enabled else False),
             )
         def observe(result: TickResult) -> None:
-            owner.publish_tick_result(result)
+            if not independent_peripherals:
+                owner.publish_tick_result(result)
             if raw_lidar_observer is not None:
                 raw_lidar_observer(owner.inputs.raw_lidar_snapshot())
             if tick_observer is not None:
