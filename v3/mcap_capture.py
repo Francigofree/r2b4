@@ -181,6 +181,7 @@ class EncodedRecord:
     points_truncated: bool = False
     published_monotonic_ns: int | None = None
     local_costmap_available: bool = False
+    has_replay_sample: bool = False
 
     @property
     def size_bytes(self) -> int:
@@ -203,6 +204,7 @@ class CaptureResult:
     raw_lidar_missing_revisions: tuple[int, ...]
     replay_complete: bool
     raw_evidence_complete: bool
+    sample_replay_complete: bool = False
 
 
 class _BoundedCaptureFile:
@@ -306,6 +308,7 @@ class McapCaptureConsumer:
         "_captured_tick_count",
         "_captured_raw_count",
         "_captured_checkpoint_count",
+        "_captured_replay_sample_count",
         "_captured_event_count",
         "_emergency_trigger",
     )
@@ -423,6 +426,7 @@ class McapCaptureConsumer:
         self._captured_tick_count = 0
         self._captured_raw_count = 0
         self._captured_checkpoint_count = 0
+        self._captured_replay_sample_count = 0
         self._captured_event_count = 0
         self._emergency_trigger: tuple[int | None, str] | None = None
 
@@ -710,6 +714,7 @@ class McapCaptureConsumer:
                 payload=_json_bytes(stored_row),
                 tick_id=tick_id,
                 referenced_lidar_revisions=referenced,
+                has_replay_sample=isinstance(row.get("sample_replay"), dict),
             )
             records: list[EncodedRecord] = [tick]
             if checkpoint is not None:
@@ -1105,6 +1110,7 @@ class McapCaptureConsumer:
                     self._sampled_tick_skip_count += tick_id - previous - 1
             self._captured_last_tick_id = tick_id
             self._captured_tick_count += 1
+            self._captured_replay_sample_count += int(item.has_replay_sample)
             self._referenced_raw_revisions.update(item.referenced_lidar_revisions)
         elif item.mcap_topic == RAW_LIDAR_TOPIC:
             if item.raw_lidar_revision is not None:
@@ -1330,12 +1336,14 @@ class McapCaptureConsumer:
         sample_complete = not replay_integrity_reasons
         sampled_tick_stream = self._config.tick_sample_hz != CONTROL_CAPTURE_HZ
         replay_complete = sample_complete and not sampled_tick_stream and self._captured_tick_count > 0
+        sample_replay_complete = (sample_complete and self._captured_tick_count > 0
+            and self._captured_replay_sample_count == self._captured_tick_count)
         raw_requested = self._config.sensor_debug and self._config.raw_lidar_requested
         raw_evidence_complete = raw_requested and not raw_integrity_reasons
         complete = (sample_complete and (not raw_requested or raw_evidence_complete)
                     and (not self._config.navigation_map_hz or navigation_map_complete))
         if sampled_tick_stream:
-            integrity_warnings.append("TICK_STREAM_SAMPLED_NOT_REPLAY_COMPLETE")
+            integrity_warnings.append("TICK_STREAM_SAMPLED_NOT_CONTINUOUS_REPLAY")
         if self._fault_observed and status == "PASS":
             status = "FAULT"
         if not complete and status == "PASS":
@@ -1359,6 +1367,9 @@ class McapCaptureConsumer:
             "sample_complete": sample_complete,
             "tick_sample_hz": self._config.tick_sample_hz,
             "replay_complete": replay_complete,
+            "sample_replay_complete": sample_replay_complete,
+            "sample_replay_count": self._captured_replay_sample_count,
+            "sample_replay_scope": "independent sampled decisions",
             "raw_evidence_complete": raw_evidence_complete,
             "replay_integrity_reasons": replay_integrity_reasons,
             "raw_integrity_reasons": raw_integrity_reasons,
@@ -1462,6 +1473,8 @@ class McapCaptureConsumer:
                 "local_costmap_snapshot_count": str(self._local_costmap_count),
                 "tick_sample_hz": str(self._config.tick_sample_hz),
                 "replay_complete": "true" if replay_complete else "false",
+                "sample_replay_complete": str(sample_replay_complete).lower(),
+                "sample_replay_count": str(self._captured_replay_sample_count),
                 "raw_evidence_complete": "true" if raw_evidence_complete else "false",
                 "message_stream_sha256": digest,
                 "integrity_reasons": json.dumps(sorted(self._integrity_reasons), separators=(",", ":")),
@@ -1497,6 +1510,7 @@ class McapCaptureConsumer:
             raw_lidar_missing_revisions=missing_raw,
             replay_complete=replay_complete,
             raw_evidence_complete=raw_evidence_complete,
+            sample_replay_complete=sample_replay_complete,
         )
 
 

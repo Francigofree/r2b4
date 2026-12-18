@@ -525,7 +525,8 @@ class LocalTaskPlanner:
                                if failure_code in {"NO_PATH", "TARGET_LOST"} else "")
                 target = outcome.get("target")
                 if (isinstance(target, Mapping) and target.get("target_track_id")
-                        and type(target.get("runtime_pid")) is int
+                        and isinstance(target.get("tracker_generation"), str)
+                        and type(target.get("odometry_source_session_id")) is int
                         and outcome.get("lifecycle") == "FAILED"
                         and outcome.get("current_subtask") == "behavior.follow_person"):
                     explanation = "A keresés személyt talált és rögzítette a követés célját; a hiba a követés részfeladatában történt."

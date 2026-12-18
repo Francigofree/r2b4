@@ -136,6 +136,12 @@ def replay_mcap(
     final_integrity = final.get("integrity") if isinstance(final, Mapping) else None
     if not isinstance(final_integrity, Mapping):
         raise McapReplayBridgeError("MCAP capture lacks final integrity")
+    if final_integrity.get("sample_replay_complete") is True:
+        from .sampled_replay import replay_sampled_mcap
+        return replay_sampled_mcap(reader, final, window=window or ReplayWindow(),
+            project_root=project_root, capture_source_manifest_path=capture_source_manifest_path,
+            authority_sha256=authority_sha256,
+            verify_authority_unchanged=verify_authority_unchanged)
     replay_eligible = bool(final_integrity.get("replay_complete", final_integrity.get("complete")))
     original_complete = bool(final_integrity.get("complete"))
     if not replay_eligible:

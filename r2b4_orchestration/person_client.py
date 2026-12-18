@@ -1,0 +1,64 @@
+"""Direct person consumer using the existing Following lifecycle and endpoint."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import time
+
+from r2b4_perception.person_protocol import MAX_PERSON_PACKET_BYTES
+
+
+class PersonClient:
+    def __init__(self, root: Path, *, endpoint=None, manage_service=True):
+        self.root = Path(root)
+        self.endpoint = str(endpoint or self.root/"runtime/following_server.sock")
+        self.manage_service = manage_service
+        self.consumer = "person-host:"+str(os.getpid())+":"+secrets.token_hex(8)
+        self._channel = self._lease = None
+        self._request_id = 0
+
+    def _request(self, operation):
+        if self._channel is None:
+            self._channel = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            self._channel.settimeout(.3)
+            self._channel.bind("\0r2b4-person-"+str(os.getpid())+"-"+secrets.token_hex(8))
+        self._request_id += 1
+        request = dict(operation=operation, consumer=self.consumer, request_id=self._request_id)
+        self._channel.sendto(json.dumps(request, separators=(",", ":")).encode(), self.endpoint)
+        deadline = time.monotonic()+.3
+        while time.monotonic() < deadline:
+            data = self._channel.recv(MAX_PERSON_PACKET_BYTES+1)
+            if len(data) > MAX_PERSON_PACKET_BYTES:
+                raise ValueError("person response exceeds bound")
+            value = json.loads(data)
+            if not isinstance(value, dict) or value.get("request_id") != self._request_id:
+                continue
+            if value.get("error"):
+                raise RuntimeError(value["error"])
+            return value["person"]
+        raise TimeoutError("person state unavailable")
+
+    def snapshot(self):
+        if self._lease is None and self.manage_service:
+            from tools import following_server
+            result = following_server.acquire(self.root)
+            self._lease = result
+        return self._request("PERSON_ACQUIRE")
+
+    def close(self):
+        try:
+            if self._channel is not None:
+                try:
+                    self._request("PERSON_RELEASE")
+                except (OSError, ValueError, RuntimeError):
+                    pass
+                self._channel.close()
+                self._channel = None
+        finally:
+            if self._lease is not None:
+                from tools import following_server
+                following_server.release(self.root, self._lease)
+                self._lease = None

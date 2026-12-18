@@ -23,6 +23,7 @@ from v3.composition.resident_physical_control import (
     ResidentPhysicalControlConfig,
 )
 from v3.capture_rate import CONTROL_CAPTURE_HZ, validate_capture_hz
+from v3.capture_behavior import DecisionReplaySample
 from v3.contracts import LifecycleState, SafetyDecision, TickContext
 from v3.device_health_policy import PRODUCTION_CRITICAL_DEVICE_IDS
 from v3.engine import TickExecutionError, TickResult
@@ -312,6 +313,29 @@ def run_resident_physical_control(
                 previous_clock_ns = now_ns
             else:
                 context = TickContext(tick_id, now_ns)
+            scheduled_capture_record = bool(
+                record_observer is not None
+                and (resolved_record_hz == CONTROL_CAPTURE_HZ
+                    or next_record_observer_ns is None
+                    or context.monotonic_ns >= next_record_observer_ns)
+            )
+            replay_checkpoint_before = None
+            if (record_observer is not None
+                    and config.composition.live_control.control.navigation.full_nav2_enabled
+                    and (scheduled_capture_record or shutdown_requested)):
+                # Only the compact Motion Core state is sampled. This happens
+                # before its decision and never advances a measurement time.
+                # A recorder failure relinquishes observation, not operation.
+                checkpoint_started_ns = time.perf_counter_ns()
+                try:
+                    replay_checkpoint_before = runtime.checkpoint()
+                except Exception as exc:
+                    record_observer = decision_observer = None
+                    print(f"capture sample checkpoint disabled: {type(exc).__name__}:{exc}",
+                        file=sys.stderr, flush=True)
+                if timing is not None:
+                    timing.observe_control_phase("CAPTURE_CHECKPOINT",
+                        time.perf_counter_ns() - checkpoint_started_ns)
             if shutdown_requested:
                 # Keep phase counts aligned with normal_tick_count; shutdown has
                 # separate safety semantics and is excluded from coarse control timing.
@@ -325,6 +349,9 @@ def run_resident_physical_control(
                     if decision_observer is not None and exc.capture_record is not None:
                         observe_capture(decision_observer, exc.capture_record)
                     raise
+                if isinstance(record, ExecutionRecord) and replay_checkpoint_before is not None:
+                    record = replace(record, replay_sample=DecisionReplaySample(
+                        record.inputs, replay_checkpoint_before, record.result))
                 if record_observer is not None:
                     if timing is not None and isinstance(record, ExecutionRecord):
                         timing_window = timing.take_capture_window()
@@ -367,6 +394,9 @@ def run_resident_physical_control(
                     observe_capture(decision_observer, exc.capture_record)
                 raise
             control_completed_ns = time.perf_counter_ns()
+            if isinstance(record, ExecutionRecord) and replay_checkpoint_before is not None:
+                record = replace(record, replay_sample=DecisionReplaySample(
+                    record.inputs, replay_checkpoint_before, record.result))
             if timing is not None:
                 timing.observe_control(control_completed_ns - control_started_ns)
 
@@ -397,14 +427,6 @@ def run_resident_physical_control(
                 last_result.trace.fault_layer is not None
                 or last_result.final_actuation.safety_decision is SafetyDecision.FAULT
             )
-            scheduled_capture_record = bool(
-                record_observer is not None
-                and (
-                    resolved_record_hz == CONTROL_CAPTURE_HZ
-                    or next_record_observer_ns is None
-                    or context.monotonic_ns >= next_record_observer_ns
-                )
-            )
             if record_observer is not None and (scheduled_capture_record or force_capture_record):
                 if timing is not None and isinstance(record, ExecutionRecord):
                     timing_window = timing.take_capture_window()
@@ -414,6 +436,7 @@ def run_resident_physical_control(
                 checkpoint_created = False
                 if (
                     resolved_record_hz == CONTROL_CAPTURE_HZ
+                    and not config.composition.live_control.control.navigation.full_nav2_enabled
                     and isinstance(record, ExecutionRecord)
                     and record.result.trace.fault_layer is None
                     and (

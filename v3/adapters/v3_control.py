@@ -206,9 +206,6 @@ class V3ControlInterfaceAdapter:
                 if expected_pid is not None:
                     if self.controller.snapshot().runtime_pid != expected_pid:
                         raise RuntimeError("person acquisition runtime session changed before admission")
-                    if (capture or self.controller.current_capture_mode() != capture_mode
-                            or self.controller.current_capture_hz() != capture_hz):
-                        raise RuntimeError("bound person acquisition requires the current capture session without re-arm")
                 return self.controller.faceperson(
                     max_omega_rad_s=max_omega, capture=capture, capture_mode=capture_mode, capture_hz=capture_hz, **session,
                 )
@@ -216,8 +213,6 @@ class V3ControlInterfaceAdapter:
             envelope = {name: params.pop(name) for name in ("max_v_mps", "max_omega_rad_s") if name in params}
             target = params.pop("target_track_id", None)
             expected_pid = params.pop("expected_runtime_pid", None)
-            if target is not None and (type(expected_pid) is not int or expected_pid <= 0):
-                raise ValueError("bound follow requires expected_runtime_pid")
             if expected_pid is not None and (type(expected_pid) is not int or expected_pid <= 0):
                 raise ValueError("expected_runtime_pid must be a positive integer")
             self._reject_unknown(params, set())
@@ -226,9 +221,6 @@ class V3ControlInterfaceAdapter:
                 if expected_pid is not None:
                     if self.controller.snapshot().runtime_pid != expected_pid:
                         raise RuntimeError("person target runtime session changed before admission")
-                    if (capture or self.controller.current_capture_mode() != capture_mode
-                            or self.controller.current_capture_hz() != capture_hz):
-                        raise RuntimeError("bound follow requires the current capture session without re-arm")
                 bound = {"target_track_id": target} if target is not None else {}
                 return self.controller.followperson(
                     **envelope, **bound,

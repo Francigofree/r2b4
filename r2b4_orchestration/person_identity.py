@@ -1,4 +1,4 @@
-"""Explicit human identity teaching above completed V3 tracks.
+"""Explicit human identity teaching above independent completed person tracks.
 
 The durable name and the current track association have different lifetimes.
 This adapter neither recognizes faces nor assigns the speaker to a detection.
@@ -13,14 +13,16 @@ from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from v3.resident_status import HOST_STATUS_MAX_AGE_NS
 from .world_model import KnowledgeState, PublicWorldModel, ValidityScope, WorldQuery
 
 
 _FRAMES = {"R2B4_BOOT_ROBOT_MAP", "R2B4_ODOM_LOCAL"}
 _CURRENT = {KnowledgeState.KNOWN, KnowledgeState.LIKELY}
-_BINDING_FIELDS = ("binding_session_id", "vision_generation", "vision_owner_pid", "vision_generation_started_ns",
-                   "localization_generation", "runtime_pid", "target_track_id")
+_ODOMETRY_FIELDS = ("odometry_bridge_generation", "odometry_source_session_id", "odometry_source_pid",
+                    "odometry_generation")
+_BINDING_FIELDS = ("binding_session_id", "tracker_generation", "vision_generation", *_ODOMETRY_FIELDS,
+                   "target_track_id")
+PERSON_STATE_MAX_AGE_NS = 1_000_000_000
 
 
 def _text(value, field, limit=256):
@@ -59,38 +61,33 @@ class PersonTeaching:
             object.__setattr__(self, "entity_id", entity)
 
 
-def _context(runtime, status, vision_status, now):
-    """Qualify actual source identities; missing source scope fails closed."""
-    if not all(isinstance(item, Mapping) for item in (runtime, status, vision_status)):
+def _context(person_state, now):
+    """Qualify the person owner's immutable source scope, independently of motion."""
+    if not isinstance(person_state, Mapping) or person_state.get("schema") != "R2B4_PERSON_STATE_V1":
         raise ValueError("PERSON_IDENTITY_CONTEXT_UNAVAILABLE")
-    pid, stamp, tick = runtime.get("runtime_pid"), status.get("monotonic_ns"), status.get("tick_id")
-    if (runtime.get("runtime_running") is not True or type(pid) is not int or pid <= 0
-            or status.get("state") != "RUNNING" or type(stamp) is not int
-            or not 0 <= now - stamp < HOST_STATUS_MAX_AGE_NS
-            or type(tick) is not int or tick < 0):
-        raise ValueError("PERSON_RUNTIME_STALE")
-    if (vision_status.get("running") is not True or vision_status.get("detector_running") is not True
-            or vision_status.get("last_error") or vision_status.get("detector_last_error")):
-        raise ValueError("PERSON_VISION_UNAVAILABLE")
-    generation, owner_pid = vision_status.get("owner_generation"), vision_status.get("owner_pid")
-    generation_started = vision_status.get("owner_generation_started_ns")
-    if (not isinstance(generation, str) or not 0 < len(generation) <= 256
-            or type(owner_pid) is not int or owner_pid <= 0
-            or type(generation_started) is not int or not 0 <= generation_started <= stamp):
-        raise ValueError("PERSON_VISION_IDENTITY_UNAVAILABLE")
-    local, estimate = status.get("world"), status.get("estimate")
-    quality = estimate.get("localization_quality") if isinstance(estimate, Mapping) else None
-    local_generation = quality.get("generation") if isinstance(quality, Mapping) else None
-    if (not isinstance(local, Mapping) or local.get("frame_id") not in _FRAMES
-            or type(local_generation) is not int or local_generation < 0):
-        raise ValueError("PERSON_FRAME_IDENTITY_UNAVAILABLE")
-    tracks = local.get("person_tracks", ())
-    if not isinstance(tracks, (list, tuple)) or len(tracks) > 64:
+    stamp = person_state.get("observed_monotonic_ns")
+    if (person_state.get("running") is not True or person_state.get("error")
+            or type(stamp) is not int or not 0 <= now-stamp < PERSON_STATE_MAX_AGE_NS):
+        raise ValueError("PERSON_OWNER_STALE")
+    generation, vision, frame = (person_state.get(key) for key in (
+        "tracker_generation", "vision_generation", "frame_id"))
+    epoch = person_state.get("odometry_epoch")
+    keys = ("bridge_generation", "source_session_id", "source_pid", "odom_generation")
+    if (any(not isinstance(value, str) or not 0 < len(value) <= 256 for value in (generation, vision))
+            or frame != "R2B4_ODOM_LOCAL" or not isinstance(epoch, Mapping) or set(epoch) != set(keys)
+            or any(type(epoch[key]) is not int or not (0 if key == "odom_generation" else 1)
+                   <= epoch[key] < 2**(32 if key == "source_pid" else 64) for key in keys)):
+        raise ValueError("PERSON_SOURCE_IDENTITY_UNAVAILABLE")
+    tracks = person_state.get("tracks")
+    if not isinstance(tracks, (list, tuple)) or len(tracks) > 4:
         raise ValueError("PERSON_TRACKS_UNAVAILABLE")
-    return (pid, generation, owner_pid, local_generation, local["frame_id"], generation_started), stamp, tick, tracks
+    context = (generation, vision, *(epoch[key] for key in keys), frame)
+    sequence = max((t.get("measurement_monotonic_ns", 0) for t in tracks
+        if isinstance(t, Mapping) and type(t.get("measurement_monotonic_ns")) is int), default=0)
+    return context, stamp, sequence, tracks
 
 
-def _fresh_tracks(tracks, stamp, now, age_limit, generation_started):
+def _fresh_tracks(tracks, stamp, now, age_limit, tracker_generation):
     visible = {}
     for track in tracks:
         if not isinstance(track, Mapping):
@@ -98,10 +95,10 @@ def _fresh_tracks(tracks, stamp, now, age_limit, generation_started):
         track_id, measured, until, confidence = (track.get(key) for key in (
             "track_id", "measurement_monotonic_ns", "prediction_valid_until_ns", "confidence"))
         if (not isinstance(track_id, str) or not track_id.startswith("person-") or len(track_id) > 256
-                or track.get("estimate_status") != "OBSERVED"
-                or type(measured) is not int or not generation_started <= measured <= stamp
-                or type(until) is not int or not stamp <= now <= until
-                or now - measured > age_limit
+                or not track_id.endswith(":"+tracker_generation) or track.get("estimate_status") != "OBSERVED"
+                or type(measured) is not int or not 0 <= measured <= stamp
+                or type(until) is not int or not stamp <= now < until
+                or now-measured > age_limit or until-measured > 350_000_000
                 or isinstance(confidence, bool) or not isinstance(confidence, (int, float))
                 or not math.isfinite(confidence) or not .5 <= confidence <= 1
                 or any(isinstance(track.get(key), bool) or not isinstance(track.get(key), (int, float))
@@ -113,11 +110,37 @@ def _fresh_tracks(tracks, stamp, now, age_limit, generation_started):
     return visible
 
 
-def qualified_person_target(location, binding, *, runtime, status, vision_status, now):
-    """Return follow evidence only for a fresh, human-taught same-person binding."""
+def _scope(context):
+    return ValidityScope(frame_id=context[-1])
+
+
+def _source_values(context):
+    generation, vision, bridge, session, pid, odom, frame = context
+    return dict(tracker_generation=generation, vision_generation=vision, frame_id=frame,
+        **dict(zip(_ODOMETRY_FIELDS, (bridge, session, pid, odom))))
+
+
+def qualified_track_reference(target, person_state, *, now):
+    """An anonymous search result remains bound to its original owner epochs."""
+    if not isinstance(target, Mapping):
+        return None
     try:
-        context, stamp, _, tracks = _context(runtime, status, vision_status, now)
-        visible = _fresh_tracks(tracks, stamp, now, 3_000_000_000, context[5])
+        context, stamp, _, tracks = _context(person_state, now)
+        visible = _fresh_tracks(tracks, stamp, now, 350_000_000, context[0])
+    except ValueError:
+        return None
+    track = visible.get(target.get("target_track_id"))
+    if track is None or any(target.get(key) != value for key, value in _source_values(context).items()
+            if key != "frame_id"):
+        return None
+    return track
+
+
+def qualified_person_target(location, binding, *, person_state, now):
+    """Return same-person evidence from current independent tracking and teaching."""
+    try:
+        context, stamp, _, tracks = _context(person_state, now)
+        visible = _fresh_tracks(tracks, stamp, now, 350_000_000, context[0])
     except ValueError:
         return None
     if (location is None or binding is None or location.entity_id != binding.entity_id
@@ -129,28 +152,25 @@ def qualified_person_target(location, binding, *, runtime, status, vision_status
     value, association = location.value, binding.value
     if not isinstance(value, Mapping) or not isinstance(association, Mapping) or association.get("active") is not True:
         return None
-    track_id = value.get("target_track_id")
-    track = visible.get(track_id)
-    pid, generation, owner_pid, local_generation, frame, generation_started = context
-    if (track is None or value.get("runtime_pid") != pid or value.get("vision_generation") != generation
-            or value.get("vision_owner_pid") != owner_pid or value.get("localization_generation") != local_generation
-            or value.get("vision_generation_started_ns") != generation_started
-            or value.get("frame_id") != frame or not value.get("binding_session_id")
+    track = visible.get(value.get("target_track_id"))
+    if (track is None or any(value.get(key) != expected for key, expected in _source_values(context).items())
+            or not value.get("binding_session_id")
             or any(value.get(field) != association.get(field) for field in _BINDING_FIELDS)
-            or type(association.get("expires_ns")) is not int or now > association["expires_ns"]
+            or type(association.get("expires_ns")) is not int or now >= association["expires_ns"]
+            or association["expires_ns"] != track["prediction_valid_until_ns"]
             or location.observation.measurement_time_ns != track["measurement_monotonic_ns"]
             or binding.observation.measurement_time_ns != location.observation.measurement_time_ns
             or location.observation.source != "person_identity:HUMAN"
             or binding.observation.source != "person_identity:HUMAN"
             or not location.observation.lineage or not binding.observation.lineage
-            or location.observation.validity_scope != ValidityScope(frame_id=frame, runtime_pid=pid)
+            or location.observation.validity_scope != _scope(context)
             or binding.observation.validity_scope != location.observation.validity_scope
             or any(value.get(key) != track[key] for key in ("x_m", "y_m"))):
         return None
     return {**{field: value[field] for field in _BINDING_FIELDS},
-            "target_entity_id": location.entity_id, "measurement_time_ns": location.observation.measurement_time_ns,
-            "expires_ns": association["expires_ns"], "world_revision": location.world_revision,
-            "semantic_evidence": True, "follow_target_available": True}
+        "target_entity_id": location.entity_id, "measurement_time_ns": location.observation.measurement_time_ns,
+        "expires_ns": association["expires_ns"], "world_revision": location.world_revision,
+        "semantic_evidence": True, "follow_target_available": True}
 
 
 class PersonIdentity:
@@ -192,7 +212,7 @@ class PersonIdentity:
                 "aliases": list(fact.value.get("aliases", ())), "request_id": request.request_id,
                 "identity_taught": True, "duplicate": True, "follow_target_available": False}
 
-    def teach(self, request: PersonTeaching, *, runtime, status, vision_status):
+    def teach(self, request: PersonTeaching, *, person_state):
         if not isinstance(request, PersonTeaching):
             raise TypeError("person teaching must be a PersonTeaching")
         request_value = {field: getattr(request, field) for field in request.__dataclass_fields__}
@@ -202,7 +222,7 @@ class PersonIdentity:
                 raise ValueError("PERSON_TEACHING_REQUEST_CONFLICT")
             # Repeated requests never renew or restore physical evidence.
             try:
-                fresh = self.validate_target(prior[1], runtime=runtime, status=status, vision_status=vision_status)
+                fresh = self.validate_target(prior[1], person_state=person_state)
                 return {**prior[1], **fresh, "duplicate": True}
             except ValueError:
                 return self._remembered_teaching(self.world.read(prior[1]["entity_id"], "identity"), request)
@@ -214,10 +234,10 @@ class PersonIdentity:
                     raise ValueError("PERSON_TEACHING_REQUEST_CONFLICT")
                 return self._remembered_teaching(fact, request)
         now = self.clock_ns()
-        context, stamp, tick, tracks = _context(runtime, status, vision_status, now)
-        self.completed_status(status, runtime_pid=runtime["runtime_pid"], vision_status=vision_status)
+        context, stamp, tick, tracks = _context(person_state, now)
+        self.completed_person_state(person_state)
         age = self.world.policies["person_position"].max_age_ns or 3_000_000_000
-        visible = _fresh_tracks(tracks, stamp, now, age, context[5])
+        visible = _fresh_tracks(tracks, stamp, now, age, context[0])
         selected = request.target_track_id
         if selected is None:
             if not visible:
@@ -271,7 +291,7 @@ class PersonIdentity:
             "first_teaching_request_id": previous_value.get("first_teaching_request_id", request.request_id),
         }, domain="person_identity", measurement_time_ns=now, confidence=1.0,
             source="person_identity:HUMAN", lineage=(f"human:{request.request_id}",
-                f"runtime:{context[0]}", f"vision:{context[1]}", f"track:{selected}"))
+                f"tracker:{context[0]}", f"vision:{context[1]}", f"track:{selected}"))
         if (not taught.accepted and taught.reason != "DUPLICATE"
                 or self.world.read(entity, "identity").conflicts):
             raise ValueError("PERSON_TEACHING_NOT_ACCEPTED:" + taught.reason)
@@ -298,41 +318,29 @@ class PersonIdentity:
         return result
 
     def _publish(self, entity, binding, track, tick, now):
-        pid, generation, owner_pid, local_generation, frame, generation_started = binding["context"]
-        value = {"runtime_pid": pid, "vision_generation": generation, "vision_owner_pid": owner_pid,
-                 "vision_generation_started_ns": generation_started,
-                 "localization_generation": local_generation, "frame_id": frame,
-                 "binding_session_id": self.session_id, "target_track_id": binding["target_track_id"],
-                 "expires_ns": binding["expires_ns"], "teaching_request_id": binding["request_id"],
-                 "teaching_world_revision": binding["teaching_world_revision"]}
+        context = binding["context"]
+        value = {**_source_values(context), "binding_session_id": self.session_id,
+            "target_track_id": binding["target_track_id"], "expires_ns": binding["expires_ns"],
+            "teaching_request_id": binding["request_id"],
+            "teaching_world_revision": binding["teaching_world_revision"]}
         common = dict(measurement_time_ns=track["measurement_monotonic_ns"], observation_time_ns=now,
-                      confidence=track["confidence"], source="person_identity:HUMAN", sequence=tick,
-                      validity_scope=ValidityScope(frame_id=frame, runtime_pid=pid),
-                      lineage=(f"human:{binding['request_id']}", f"runtime:{pid}", f"vision:{generation}",
-                               f"vision_owner:{owner_pid}", f"vision_started:{generation_started}",
-                               f"localization_generation:{local_generation}",
-                               f"track:{binding['target_track_id']}", f"tick:{tick}", f"session:{self.session_id}"))
+            confidence=track["confidence"], source="person_identity:HUMAN", sequence=tick,
+            validity_scope=_scope(context), lineage=(f"human:{binding['request_id']}",
+                f"tracker:{context[0]}", f"vision:{context[1]}",
+                f"odometry:{context[2:6]}", f"track:{binding['target_track_id']}", f"session:{self.session_id}"))
         for attribute, domain, payload in (
                 ("person_binding", "person_binding", {**value, "active": True}),
                 ("location", "person_position", {**value, "x_m": track["x_m"], "y_m": track["y_m"]})):
             event = self.world.observe(entity, attribute, payload, domain=domain, **common)
             if (not event.accepted and event.reason != "DUPLICATE"
                     or self.world.read(entity, attribute).conflicts):
-                raise ValueError("PERSON_BINDING_PUBLICATION_NOT_ACCEPTED:" + event.reason)
-        # A bounded retention pool may accept location while evicting the
-        # just-published binding. Both facts must still exist before returning
-        # usable physical evidence.
+                raise ValueError("PERSON_BINDING_PUBLICATION_NOT_ACCEPTED:"+event.reason)
         if not self._publication_current(entity, binding):
             raise ValueError("PERSON_BINDING_PUBLICATION_NOT_ACCEPTED:INCOMPLETE")
 
     def _publication_current(self, entity, binding):
-        pid, generation, owner_pid, local_generation, frame, generation_started = binding["context"]
-        scope = ValidityScope(frame_id=frame, runtime_pid=pid)
-        expected = {"binding_session_id": self.session_id, "vision_generation": generation,
-                    "vision_owner_pid": owner_pid, "vision_generation_started_ns": generation_started,
-                    "localization_generation": local_generation, "runtime_pid": pid,
-                    "target_track_id": binding["target_track_id"], "frame_id": frame,
-                    "expires_ns": binding["expires_ns"]}
+        expected = {**_source_values(binding["context"]), "binding_session_id": self.session_id,
+            "target_track_id": binding["target_track_id"], "expires_ns": binding["expires_ns"]}
         for attribute, domain in (("person_binding", "person_binding"), ("location", "person_position")):
             fact = self.world.read(entity, attribute)
             observation, value = fact.observation, fact.value
@@ -341,7 +349,7 @@ class PersonIdentity:
                     or any(value.get(key) != item for key, item in expected.items())
                     or observation.measurement_time_ns != binding["measured"]
                     or observation.source != "person_identity:HUMAN" or not observation.lineage
-                    or observation.validity_scope != scope
+                    or observation.validity_scope != _scope(binding["context"])
                     or attribute == "person_binding" and value.get("active") is not True):
                 return False
         return True
@@ -366,21 +374,20 @@ class PersonIdentity:
                 observation_time_ns=self.clock_ns(), confidence=0.0, source="person_identity:HUMAN",
                 lineage=(*old.lineage, reason), sequence=old.sequence, validity_scope=old.validity_scope)
 
-    def completed_status(self, status, *, runtime_pid, vision_status):
+    def completed_person_state(self, person_state):
         if not self._bindings:
             return
         now = self.clock_ns()
         try:
-            context, stamp, tick, tracks = _context({"runtime_running": True, "runtime_pid": runtime_pid},
-                                                   status, vision_status, now)
-            visible = _fresh_tracks(tracks, stamp, now, 3_000_000_000, context[5])
+            context, stamp, sequence, tracks = _context(person_state, now)
+            visible = _fresh_tracks(tracks, stamp, now, 350_000_000, context[0])
         except ValueError as exc:
             self.invalidate(str(exc))
             return
         for entity, binding in tuple(self._bindings.items()):
             track = visible.get(binding["target_track_id"])
-            if (context != binding["context"] or track is None or now > binding["expires_ns"]
-                    or tick < binding["last_tick"]
+            if (context != binding["context"] or track is None or now >= binding["expires_ns"]
+                    or sequence < binding["last_tick"]
                     or track["measurement_monotonic_ns"] < binding["measured"]
                     or not self._publication_current(entity, binding)):
                 self._invalidate_one(entity, "PERSON_BINDING_LOST_OR_CHANGED")
@@ -388,19 +395,16 @@ class PersonIdentity:
             measured = track["measurement_monotonic_ns"]
             if measured == binding["measured"]:
                 if qualified_person_target(self.world.read(entity, "location"),
-                        self.world.read(entity, "person_binding"),
-                        runtime={"runtime_running": True, "runtime_pid": runtime_pid},
-                        status=status, vision_status=vision_status, now=now) is None:
+                        self.world.read(entity, "person_binding"), person_state=person_state, now=now) is None:
                     self._invalidate_one(entity, "PERSON_BINDING_PUBLICATION_LOST_OR_CHANGED")
                 continue
-            binding.update(measured=measured, expires_ns=min(track["prediction_valid_until_ns"],
-                           measured + 3_000_000_000), last_tick=tick)
+            binding.update(measured=measured, expires_ns=track["prediction_valid_until_ns"], last_tick=sequence)
             try:
-                self._publish(entity, binding, track, tick, now)
+                self._publish(entity, binding, track, sequence, now)
             except ValueError:
                 self._invalidate_one(entity, "PERSON_BINDING_PUBLICATION_FAILED")
 
-    def validate_target(self, target, *, runtime, status, vision_status):
+    def validate_target(self, target, *, person_state):
         if not isinstance(target, Mapping):
             raise ValueError("PERSON_TARGET_MUST_BE_OBJECT")
         entity = target.get("target_entity_id")
@@ -408,15 +412,11 @@ class PersonIdentity:
             raise ValueError("PERSON_TARGET_ENTITY_UNAVAILABLE")
         if entity not in self._bindings or target.get("binding_session_id") != self.session_id:
             raise ValueError("PERSON_TARGET_BINDING_REQUIRES_NEW_TEACHING")
-        self.completed_status(status, runtime_pid=runtime.get("runtime_pid"), vision_status=vision_status)
+        self.completed_person_state(person_state)
         if entity not in self._bindings:
             raise ValueError("PERSON_TARGET_BINDING_LOST")
-        pid, _, _, _, frame, _ = self._bindings[entity]["context"]
-        scope = ValidityScope(frame_id=frame, runtime_pid=pid)
-        location = self.world.query(WorldQuery(entity_id=entity, attribute="location", scope=scope, limit=1)).facts
-        binding = self.world.query(WorldQuery(entity_id=entity, attribute="person_binding", scope=scope, limit=1)).facts
-        result = qualified_person_target(location[0] if location else None, binding[0] if binding else None,
-            runtime=runtime, status=status, vision_status=vision_status, now=self.clock_ns())
+        result = qualified_person_target(self.world.read(entity, "location"),
+            self.world.read(entity, "person_binding"), person_state=person_state, now=self.clock_ns())
         if result is None or any(target.get(field) != result[field] for field in _BINDING_FIELDS):
             self._invalidate_one(entity, "PERSON_TARGET_BINDING_STALE")
             raise ValueError("PERSON_TARGET_BINDING_STALE")

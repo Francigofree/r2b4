@@ -381,10 +381,21 @@ class PicoDriveProcess:
             self._stop_generation.value+=1
             raise OSError('Pico final handoff busy')
 
+    def revoke_motion(self):
+        """Retire a detached consumer's permits while continuing acquisition.
+
+        The independent measurement owner calls this on motion-consumer loss.
+        A new consumer starts a fresh context sequence, but no old mailbox
+        entry can cross the incremented STOP generation. MCU count identity,
+        measurement history and the absolute final lease are untouched.
+        """
+        self._stop_generation.value += 1
+        self._last_context = None
+
     def close(self):
         if not self._closed:
             self._closed=True
-            self._stop_generation.value+=1
+            self.revoke_motion()
             self._close_flag.value=1
             # The child's bounded STOP cleanup needs its full deadline before
             # the parent's termination fallback, including process scheduling.

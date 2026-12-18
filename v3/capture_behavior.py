@@ -1,8 +1,9 @@
 """Small immutable system-behavior observations for sampled capture.
 
 Projection is shallow and performed only for requested capture ticks, before
-IPC. Sensor values, costmap cells, rollout geometry and replay checkpoints are
-never walked or retained. Encoding remains a consumer responsibility.
+IPC. Raw sensor values, costmap cells and rollout geometry are never walked or
+retained. A compact, already closed decision replay sample can be passed by
+reference; its encoding remains a consumer responsibility.
 """
 
 from __future__ import annotations
@@ -20,6 +21,20 @@ class BehaviorFields:
 
 
 @dataclass(frozen=True, slots=True)
+class DecisionReplaySample:
+    """One decision's original closed inputs and state immediately before it.
+
+    Successive samples are independent. Omitted control ticks are neither
+    interpolated nor reconstructed by carrying the previous sample's state.
+    The producer owns the bounded immutable contract of these three values.
+    """
+
+    inputs: object
+    state_before: object
+    expected: object
+
+
+@dataclass(frozen=True, slots=True)
 class BehaviorCaptureRecord:
     context: TickContext
     record_type: str
@@ -30,6 +45,8 @@ class BehaviorCaptureRecord:
     edge_fault: BehaviorFields | None = None
     writer_failure: BehaviorFields | None = None
     evidence: tuple[object, ...] = ()
+    replay_sample: DecisionReplaySample | None = None
+    stage_order: tuple[str, ...] | None = None
 
 
 def _fields(value: object, *, omit: tuple[str, ...] = (),
@@ -109,6 +126,8 @@ def project_behavior_record(record: CaptureRecord) -> BehaviorCaptureRecord:
         tuple((layer.layer, _layer_fields(layer.layer, layer.output)) for layer in result.trace.layers),
         fault, trigger, edge_fault=edge,
         evidence=record.evidence if isinstance(record, ExecutionRecord) else (),
+        replay_sample=record.replay_sample if isinstance(record, ExecutionRecord) else None,
+        stage_order=getattr(result.trace, "stage_order", None),
     )
 
 
@@ -134,6 +153,8 @@ def encode_behavior_record(record: BehaviorCaptureRecord, *, compact_data_fields
         "fault_layer": record.fault_layer,
         "layers": {name: encode(value) for name, value in record.layers},
     }
+    if record.stage_order is not None:
+        expected["stage_order"] = list(record.stage_order)
     if record.writer_failure is not None:
         expected["writer_failure"] = encode(record.writer_failure)
     row = {
@@ -147,4 +168,9 @@ def encode_behavior_record(record: BehaviorCaptureRecord, *, compact_data_fields
         row["edge_fault"] = encode(record.edge_fault)
     if record.evidence:
         row["tick_evidence"] = encode_value(record.evidence, compact_data_fields=compact_data_fields)
+    if record.replay_sample is not None:
+        if not isinstance(record.replay_sample, DecisionReplaySample):
+            raise TypeError("replay_sample must be DecisionReplaySample")
+        row["sample_replay"] = encode_value(record.replay_sample,
+            compact_data_fields=compact_data_fields)
     return row

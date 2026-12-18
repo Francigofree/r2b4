@@ -949,6 +949,23 @@ class ProcessLidarPort:
                             else quality.heading is not QualityState.LOST),
         ))
 
+    def publish_local_odometry(self, pose: TimedPoseReference, source_sequence: int) -> None:
+        """Direct estimator ingress, independent of a completed control tick.
+
+        The pose keeps the estimator's original state time and generation.
+        This is the same bounded SLAM ingress used by publish_slam_odometry;
+        it does not integrate a second local pose or issue motor commands.
+        """
+        if not isinstance(pose, TimedPoseReference):
+            raise TypeError("local odometry requires TimedPoseReference")
+        if type(source_sequence) is not int or source_sequence < 0 or pose.generation is None:
+            raise ValueError("local odometry requires original sequence/generation")
+        self.publish_pose_reference(pose)
+        if not self._stopped and (self._slam_active or self._slam_enabled):
+            self._pending_slam_odometry.append((source_sequence, pose.monotonic_ns,
+                pose.generation, pose.x_m, pose.y_m, pose.yaw_rad,
+                pose.local_translation_valid, pose.heading_valid))
+
     def _recover_owner(self) -> None:
         if not self._slam_enabled:
             self._terminal_error = "LIDAR_LOCAL_MAP_RECOVERY_REQUIRES_REINITIALIZATION"

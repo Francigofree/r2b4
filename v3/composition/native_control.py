@@ -77,6 +77,18 @@ from v3.layers.l12_safety_final import (
 V3_NAVIGATION_CONTRACT = "R2B4_V3_NAVIGATION_V1"
 
 
+def core_config_from_native(config):
+    """Resolve the actual motion boundary without world/planner configuration."""
+    from r2b4_motion.core import CoreConfig
+    return CoreConfig(config.admission, config.estimation, config.mission,
+        config.motion_selection, config.motion_realization,
+        config.operational_constraints, config.chassis_control,
+        config.servo_control, config.lidar_safety, config.critical_device_ids,
+        config.navigation.max_world_freshness_ns,
+        config.speed_map if config.servo_control is None else None,
+        config.wheel_pi if config.servo_control is None else None)
+
+
 def _mapping(value: object, name: str) -> dict[str, object]:
     if not isinstance(value, dict):
         raise ValueError(f"{name} must be an object")
@@ -257,6 +269,7 @@ class NativeControlComposition:
     """
 
     __slots__ = (
+        "_core",
         "_actuator_control",
         "_admission",
         "_engine",
@@ -293,6 +306,15 @@ class NativeControlComposition:
             raise TypeError("motor_writer must provide a callable write method")
         if not isinstance(config, NativeControlCompositionConfig):
             raise TypeError("config must be NativeControlCompositionConfig")
+
+        self._core = None
+        if config.navigation.full_nav2_enabled:
+            if trajectory_rollout_backend is not None:
+                raise ValueError("full Nav2 mode cannot run the legacy L6 planner")
+            from r2b4_motion.core import MotionCore
+            self._core = MotionCore(motor_writer, core_config_from_native(config),
+                navigation_backend=navigation_backend)
+            return
 
         admission = InputAdmission(config.admission)
         estimator = NativeStateEstimator(config.estimation)
@@ -376,6 +398,9 @@ class NativeControlComposition:
     def tick_evidence(self) -> tuple[object, ...]:
         """Expose bounded EKF, wheel-feedback and caught exception facts."""
 
+        if self._core is not None:
+            return self._core.tick_evidence
+
         follow = self._navigation.follow_person_evidence
         follow_evidence = () if follow is None else (follow,)
         feedback = self._actuator_control.feedback_evidence
@@ -388,14 +413,21 @@ class NativeControlComposition:
     ) -> None:
         """Forward passive layer timing to the deterministic engine."""
 
-        self._engine.set_timing_observer(observer)
+        if self._core is not None:
+            self._core.set_timing_observer(observer)
+        else:
+            self._engine.set_timing_observer(observer)
 
     def planner_capability_snapshot(self, observed_monotonic_ns: int):
         """Passive transport evidence; never participates in input closure."""
+        if self._core is not None:
+            return None
         getter = getattr(self._rollout_backend, "capability_snapshot", None)
         return getter(observed_monotonic_ns) if callable(getter) else None
 
     def checkpoint(self) -> NativeControlStateCheckpoint:
+        if self._core is not None:
+            return self._core.checkpoint()
         context = self._engine.checkpoint()
         if context is None:
             raise RuntimeError("a state checkpoint requires one completed tick")
@@ -414,6 +446,9 @@ class NativeControlComposition:
         )
 
     def restore(self, checkpoint: NativeControlStateCheckpoint) -> None:
+        if self._core is not None:
+            self._core.restore(checkpoint)
+            return
         if not isinstance(checkpoint, NativeControlStateCheckpoint):
             raise TypeError("checkpoint must be NativeControlStateCheckpoint")
         if checkpoint.estimation.local_filter.last_context != checkpoint.engine_last_context:
@@ -463,6 +498,8 @@ class NativeControlComposition:
         runtime transport edge after L1-L12 has completed; worker output can still
         become visible only through a later ``close_inputs`` call.
         """
+        if self._core is not None:
+            return self._core.dispatch_pending_planner_request(monotonic_ns)
         if self._full_nav2_enabled:
             backend = self._navigation_backend
             if backend is not None:
@@ -490,6 +527,8 @@ class NativeControlComposition:
         fails closed on missing delivery. Replay consumes the frozen result/error
         and never re-evaluates worker scheduling.
         """
+        if self._core is not None:
+            return self._core.close_inputs(inputs)
         if self._full_nav2_enabled:
             if inputs.navigation_input is not None:
                 return inputs
@@ -572,6 +611,8 @@ class NativeControlComposition:
         return replace(inputs, planner_input=event)
 
     def verify_planner_input(self, inputs: TickInputs) -> None:
+        if self._core is not None:
+            return
         """Offline kernel check independent of recorded arrival scheduling."""
         event = inputs.planner_input
         request = self._navigation.pending_rollout_request
@@ -583,9 +624,12 @@ class NativeControlComposition:
     def run_tick(self, inputs: TickInputs) -> TickResult:
         if not isinstance(inputs, TickInputs):
             raise TypeError("inputs must be TickInputs")
-        return self._engine.run_tick(inputs)
+        return (self._core if self._core is not None else self._engine).run_tick(inputs)
 
     def close(self) -> None:
+        if self._core is not None:
+            self._core.close()
+            return
         navigation_backend = self._navigation_backend
         self._navigation_backend = None
         if navigation_backend is not None:
@@ -605,6 +649,8 @@ class NativeControlComposition:
     ) -> TickResult:
         """Close one upstream edge failure through the same single L12 call."""
 
+        if self._core is not None:
+            return self._core.run_fault_tick(context, lifecycle, reason, fault_layer, critical_health)
         if not isinstance(context, TickContext):
             raise TypeError("context must be TickContext")
         if not isinstance(lifecycle, LifecycleState):

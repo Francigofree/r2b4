@@ -144,6 +144,7 @@ class SpatialService:
         self._retention_rejected = {"knowledge": 0, "transient": 0}
         self._source_revision = -1
         self._context = None
+        self._person_state = None
         self._continuity = 0
         self._context_boundary_ns = None
         self._global_context_boundary_ns = None
@@ -419,6 +420,11 @@ class SpatialService:
                 self._remember_coverage(fact)
                 self._revision += 1
 
+    def completed_person_state(self, person_state):
+        """Independent person scope; motion-runtime state cannot renew it."""
+        with self._lock:
+            self._person_state = person_state
+
     def _qualified(self, entry, now):
         fact, generation, continuity, validated = entry
         observation = fact.observation
@@ -453,6 +459,23 @@ class SpatialService:
             return replace(fact, state=KnowledgeState.UNKNOWN, freshness="NOT_YET_OBSERVED", age_ns=age)
         if policy.max_age_ns is not None and age > policy.max_age_ns:
             return replace(fact, state=KnowledgeState.STALE, freshness="STALE", age_ns=age)
+        if fact.domain == "person_position" and isinstance(fact.value, Mapping) and fact.value.get("tracker_generation"):
+            from .person_identity import _context, _fresh_tracks, _source_values
+            try:
+                context, stamp, _, tracks = _context(self._person_state, now)
+                visible = _fresh_tracks(tracks, stamp, now, 350_000_000, context[0])
+                track = visible.get(fact.value.get("target_track_id", fact.value.get("track_id")))
+                if (track is None or any(fact.value.get(key) != value
+                        for key, value in _source_values(context).items())
+                        or observation.measurement_time_ns != track["measurement_monotonic_ns"]
+                        or fact.value.get("expires_ns") != track["prediction_valid_until_ns"]):
+                    raise ValueError("person source changed")
+            except ValueError:
+                return replace(fact, state=KnowledgeState.STALE, freshness="PERSON_SOURCE_UNAVAILABLE", age_ns=age)
+            current = self.world.read(fact.entity_id, fact.attribute, now_ns=now)
+            if current.observation != observation or current.conflicts != fact.conflicts:
+                return replace(fact, state=KnowledgeState.STALE, freshness="SOURCE_UNAVAILABLE", age_ns=age)
+            return replace(current, age_ns=age)
         scope = observation.validity_scope
         location = fact.location
         coordinates = location is not None and location.x_m is not None

@@ -690,7 +690,12 @@ def _capture_configuration(resolved) -> dict[str, object]:
     from v3.config import ResolvedRobotConfig
     if not isinstance(resolved, ResolvedRobotConfig):
         raise TypeError("capture requires the immutable resolved robot snapshot")
-    return {"resolved_robot": resolved, "snapshot_id": resolved.snapshot_id}
+    result = {"resolved_robot": resolved, "snapshot_id": resolved.snapshot_id}
+    control = resolved.runtime.composition.live_control.control
+    if control.navigation.full_nav2_enabled:
+        from v3.composition.native_control import core_config_from_native
+        result["motion_core"] = core_config_from_native(control)
+    return result
 
 
 def _parser() -> argparse.ArgumentParser:

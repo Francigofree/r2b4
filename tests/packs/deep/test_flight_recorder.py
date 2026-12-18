@@ -25,7 +25,7 @@ class FutureObservation:
     future_field: tuple[object, ...]
 
 
-def closed_stop_record():
+def closed_stop_record(context=None):
     from rig import resolved_config
     from v3.composition.full_fake import OfflineMotorSink
     from v3.composition.native_control import NativeControlComposition
@@ -35,10 +35,10 @@ def closed_stop_record():
 
     composition = NativeControlComposition(
         OfflineMotorSink(), resolved_config().runtime.composition.live_control.control)
-    context = TickContext(0, time.monotonic_ns())
+    context = context or TickContext(0, time.monotonic_ns())
     inputs = composition.close_inputs(TickInputs(
         context, RawDeviceBatch(context, (), ()),
-        CommandRequest(context, "flight-recorder-offline-stop", CommandMode.STOP, (), 0),
+        CommandRequest(context, "flight-recorder-offline-stop", CommandMode.STOP, (), context.tick_id),
         LifecycleState.IDLE))
     return ExecutionRecord(inputs, composition.run_tick(inputs))
 
@@ -140,6 +140,55 @@ def test_required_delivery_loss_persists_as_incomplete_evidence(tmp_path):
     assert "OBSERVATION_RELIABLE_LOSS" in integrity["integrity_reasons"]
     assert integrity["observation_subscription"]["first_lost_sequence"] == lost.sequence
     assert integrity["observation_subscription"]["queued"] == 0
+
+
+def test_sampled_decision_boundary_is_shallow_and_retains_original_time(tmp_path):
+    from dataclasses import replace
+    from v3.capture_behavior import DecisionReplaySample, project_behavior_record
+    from v3.capture_encoding import encode_value
+    from v3.contracts import TickContext
+    from v3.mcap_reader import TICK_TOPIC
+
+    original = closed_stop_record()
+    # The values stand for an owner-supplied compact state/input boundary.
+    # The recorder must not inspect or retime either original value.
+    state = TickContext(49, original.inputs.context.monotonic_ns - 20_000_000)
+    sample = DecisionReplaySample(original.inputs, state, original.result)
+    projected = project_behavior_record(replace(original, replay_sample=sample))
+    assert projected.replay_sample is sample
+    assert sample.inputs is original.inputs and sample.state_before is state
+    hub = ObservationHub()
+    worker = consumer(hub, tmp_path / "sampled-decisions.mcap")
+    hub.publish(projected, topic="v3.capture_record")
+    hub.close()
+    captured = worker.finish()
+    assert captured.complete and captured.sample_replay_complete and not captured.replay_complete
+    reader = McapReader(captured.path)
+    final = reader.capture_integrity()
+    assert final["integrity"]["sample_replay_count"] == 1
+    message, row = next(reader.iter_json_messages(topics=(TICK_TOPIC,)))
+    assert row["sample_replay"] == encode_value(sample)
+    assert row["sample_replay"]["inputs"]["context"]["monotonic_ns"] == message.log_time_ns
+
+
+def test_sample_replay_completeness_requires_a_boundary_for_every_row(tmp_path):
+    from dataclasses import replace
+    from v3.capture_behavior import DecisionReplaySample
+    from v3.contracts import TickContext
+
+    original = closed_stop_record()
+    next_context = TickContext(original.inputs.context.tick_id + 10,
+        original.inputs.context.monotonic_ns + 200_000_000)
+    later = closed_stop_record(next_context)
+    sample = DecisionReplaySample(original.inputs, original.inputs.context, original.result)
+    hub = ObservationHub()
+    worker = consumer(hub, tmp_path / "partial-sample-coverage.mcap")
+    hub.publish(replace(original, replay_sample=sample), topic="v3.capture_record")
+    hub.publish(later, topic="v3.capture_record")
+    hub.close()
+    captured = worker.finish()
+    assert captured.complete and not captured.sample_replay_complete and not captured.replay_complete
+    assert McapReader(captured.path).capture_integrity()["integrity"]["sample_replay_count"] == 1
 
 
 @pytest.mark.parametrize("required_loss", (False, True), ids=("exact-match", "required-loss"))

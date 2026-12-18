@@ -1,0 +1,248 @@
+"""The measurement pipeline survives a missing or detached motion consumer."""
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import time
+
+import pytest
+
+from r2b4_hardware.peripheral_client import NativePeripheralClient
+from r2b4_hardware.peripheral_owner import LocalPoseHistory, NativeMeasurementPipeline, NativePeripheralServer
+from r2b4_hardware.peripheral_wire import (decode_packet, encode_packet, final_from_wire,
+    final_to_wire, snapshot_from_wire, snapshot_to_wire)
+from r2b4_motion.contracts import (DataField, DeviceHealth, DeviceHealthState, DeviceSample,
+    FinalActuation, MotionValidity, SafetyDecision, TickContext, WheelServoTarget)
+from r2b4_motion.contracts.mcu import McuActuatorPermit
+from v3.adapters.live_inputs import LiveDeviceSnapshot
+from v3.adapters.native_lidar_port import TimedPoseReference
+
+
+class Source:
+    def __init__(self, device_id, kind):
+        self.device_id, self.kind = device_id, kind
+        self.sequence = 0
+        self.fixed = None
+
+    def read(self, context):
+        self.sequence += 1
+        measured_ns = context.monotonic_ns-10_000_000 if self.fixed is None else self.fixed
+        revision = self.sequence if self.fixed is None else 1
+        fields = {"left_mps": .1, "right_mps": .1, "omega_rad_s": 0.,
+                  "confidence": 1., "trust": 1.}
+        return LiveDeviceSnapshot(context, DeviceHealth(self.device_id, DeviceHealthState.OK),
+            (DeviceSample(self.device_id, self.kind, revision, measured_ns,
+                          tuple(DataField(key, value) for key, value in fields.items())),))
+
+
+class Localizer:
+    def __init__(self):
+        self.sent = []
+        self.closed = False
+        self.sequence = 0
+
+    def send(self, packet):
+        self.sent.append(packet)
+        return True
+
+    def read(self, context):
+        self.sequence += 1
+        values = dict(estimate_monotonic_ns=context.monotonic_ns-5_000_000,
+            wheel_measurement_ns=context.monotonic_ns-10_000_000,
+            imu_measurement_ns=context.monotonic_ns-10_000_000,
+            owner_generation="7", frame_id="R2B4_ODOM_LOCAL", child_frame_id="base_link",
+            x_m=self.sequence/100., y_m=0., yaw_rad=0.)
+        return LiveDeviceSnapshot(context, DeviceHealth("LOCAL_ODOMETRY", DeviceHealthState.OK),
+            (DeviceSample("LOCAL_ODOMETRY", "local_odometry", self.sequence,
+                context.monotonic_ns-10_000_000,
+                tuple(DataField(key, value) for key, value in values.items())),))
+
+    def close(self):
+        self.closed = True
+
+
+class Drive:
+    def __init__(self):
+        self.revocations = 0
+        self.enabled = False
+        self.closed = False
+        self.writes = []
+
+    def revoke_motion(self):
+        self.revocations += 1
+        self.enabled = False
+
+    def write(self, final):
+        self.writes.append(final)
+        self.enabled = final.enabled
+
+    def close(self):
+        self.closed = True
+
+
+class Lidar:
+    slam_odometry_source_identity = (17, 18)
+    def __init__(self):
+        self.poses = []
+
+    def publish_local_odometry(self, pose, sequence):
+        self.poses.append((pose, sequence))
+
+
+def pipeline():
+    return NativeMeasurementPipeline((Source("WHEEL_ENCODERS", "wheel_velocity"),
+        Source("BNO055_IMU", "ekf_heading"), Source("RPLIDAR_C1", "lidar_health")),
+        Localizer(), Lidar(), Drive(), config_id="native-config")
+
+
+def eventually(predicate, timeout_s=2.):
+    deadline = time.monotonic()+timeout_s
+    while time.monotonic() < deadline:
+        result = predicate()
+        if result:
+            return result
+        time.sleep(.005)
+    raise AssertionError("independent peripheral condition did not become true")
+
+
+def final(tick=0):
+    context = TickContext(tick, time.monotonic_ns())
+    validity = MotionValidity(context, context.monotonic_ns+500_000_000, "R2B4_ODOM_LOCAL", "test")
+    target = WheelServoTarget(.1, .1, context.monotonic_ns, validity.valid_until_ns,
+        validity, mcu_permit=McuActuatorPermit(1, 2, 3, 1, 0))
+    return FinalActuation(context, None, None, True, SafetyDecision.ALLOW,
+                          "CLEAR", wheel_servo=target)
+
+
+@pytest.fixture
+def service(tmp_path):
+    (tmp_path/"runtime").mkdir()
+    pipe = pipeline()
+    server = NativePeripheralServer(tmp_path/"runtime/native_peripherals.sock", pipe,
+                                    idle_grace_s=2., manual=True)
+    stopped = threading.Event()
+    errors = []
+    def loop():
+        try:
+            while not stopped.is_set():
+                server.step()
+                time.sleep(.01)
+        except BaseException as exc:
+            errors.append(exc)
+    thread = threading.Thread(target=loop)
+    thread.start()
+    yield tmp_path, pipe, server
+    stopped.set()
+    thread.join(2)
+    server.close()
+    assert not thread.is_alive()
+    assert not errors
+
+
+def test_native_data_feed_and_pose_publication_need_no_motion_core():
+    pipe = pipeline()
+    for source in pipe.sources[:2]:
+        source.fixed = 1_000_000_000
+    first = pipe.poll(1_020_000_000)
+    second = pipe.poll(1_040_000_000)
+    assert len(pipe.localization.sent) == 2  # once per original wheel/IMU event
+    assert {packet["measurement_ns"] for packet in pipe.localization.sent} == {1_000_000_000}
+    assert pipe.lidar_port.poses[-1][0].monotonic_ns == 1_035_000_000
+    assert pipe.lidar_port.poses[-1][0].generation == 7
+    assert len(pipe.lidar_port.poses) == 2
+    assert first[0].samples[0].captured_monotonic_ns == second[0].samples[0].captured_monotonic_ns
+    assert pipe.drive.writes == [] and pipe.drive.revocations == 0
+    assert pipe.pose_history(1_025_000_000).monotonic_ns == 1_025_000_000
+    assert pipe.pose_history(1_050_000_000) is None  # never extrapolate from a heartbeat
+    pipe.close()
+
+
+def test_cold_measurement_then_core_attach_detach_keeps_measurement_and_estimator(service):
+    root, pipe, _ = service
+    observer = NativePeripheralClient(root, motion=False, config_id="native-config", launch=False)
+    motion = None
+    try:
+        eventually(lambda: observer._latest.get("LOCAL_ODOMETRY"))
+        first = observer._latest["WHEEL_ENCODERS"].samples[0]
+        assert pipe.drive.writes == []
+        with pytest.raises(PermissionError):
+            observer.write(final())
+        motion = NativePeripheralClient(root, motion=True, config_id="native-config", launch=False)
+        eventually(lambda: motion._latest.get("WHEEL_ENCODERS"))
+        motion.write(final())
+        eventually(lambda: pipe.drive.enabled)
+        revocations = pipe.drive.revocations
+        motion.close()
+        motion = None
+        eventually(lambda: pipe.drive.revocations > revocations)
+        assert pipe.drive.enabled is False
+        eventually(lambda: observer._latest["WHEEL_ENCODERS"].samples[0].sequence > first.sequence+5)
+        assert not pipe.closed and not pipe.localization.closed and not pipe.drive.closed
+        assert observer.slam_odometry_source_identity == (17, 18)
+        assert len(pipe.lidar_port.poses) > 5
+        # A fresh consumer has its own tick sequence and no old pending permit.
+        motion = NativePeripheralClient(root, motion=True, config_id="native-config", launch=False)
+        motion.write(final(tick=0))
+        eventually(lambda: pipe.drive.enabled)
+    finally:
+        if motion is not None:
+            motion.close()
+        observer.close()
+
+
+def test_dead_motion_process_revokes_output_while_measurement_consumer_survives(service):
+    root, pipe, server = service
+    observer = NativePeripheralClient(root, motion=False, launch=False)
+    script = ("import sys,time; from r2b4_hardware.peripheral_client import NativePeripheralClient; "
+              "c=NativePeripheralClient(sys.argv[1],motion=True,launch=False); "
+              "print('ready',flush=True); time.sleep(20)")
+    child = subprocess.Popen([sys.executable, "-c", script, str(root)], stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True)
+    try:
+        assert child.stdout.readline().strip() == "ready"
+        eventually(lambda: server.motion_client is not None)
+        before = pipe.sequence
+        revoked = pipe.drive.revocations
+        child.kill()
+        child.wait(timeout=2)
+        eventually(lambda: server.motion_client is None)
+        assert pipe.drive.revocations > revoked and not pipe.drive.enabled
+        eventually(lambda: pipe.sequence > before+5)
+        assert not observer.failed and not pipe.localization.closed
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=2)
+        observer.close()
+
+
+def test_wire_preserves_original_samples_and_final_lease_and_rejects_bad_packets():
+    pipe = pipeline()
+    sample = pipe.poll(1_020_000_000)[0]
+    decoded = snapshot_from_wire(decode_packet(encode_packet(snapshot_to_wire(sample))))
+    assert decoded == sample
+    command = final()
+    restored = final_from_wire(decode_packet(encode_packet(final_to_wire(command))))
+    assert restored == command
+    assert restored.wheel_servo.valid_until_ns == command.wheel_servo.valid_until_ns
+    with pytest.raises(ValueError):
+        decode_packet(b'{"operation":"STATE","operation":"FINAL"}')
+    with pytest.raises(ValueError):
+        decode_packet(b'{"measurement_ns":NaN}')
+
+
+def test_local_pose_history_keeps_generations_and_rejects_rewrites():
+    history = LocalPoseHistory(maximum_gap_ns=100)
+    first = TimedPoseReference(100, 0., 0., 3., generation=1,
+                              local_translation_valid=True, heading_valid=True)
+    history.publish(first)
+    history.publish(replace(first, monotonic_ns=200, yaw_rad=-3.))
+    assert abs(history(150).yaw_rad) == pytest.approx(3.141592653589793)
+    with pytest.raises(ValueError):
+        history.publish(replace(first, monotonic_ns=200, x_m=1.))
+    history.publish(replace(first, monotonic_ns=250, generation=2))
+    assert history(200) is None
+    assert history(250).generation == 2

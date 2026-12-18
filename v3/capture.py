@@ -925,6 +925,7 @@ def validate_capture(payload: Mapping[str, object]) -> tuple[Mapping[str, object
                 tuple(str(layer) for layer in layers),
                 expected.get("fault_layer"),
                 preserve_order=False,
+                stage_order=expected.get("stage_order"),
             )
         elif not isinstance(writer_failure, Mapping) or expected.get("fault_layer") != "L12":
             raise V3CaptureError(f"tick {tick_id} writer failure is invalid")

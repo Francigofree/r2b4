@@ -279,6 +279,7 @@ class McapReader:
         final: dict[str, object] | None = None
         counts: dict[str, int] = {}
         last_tick: int | None = None
+        replay_sample_count = 0
         for message in self.iter_messages():
             if final is not None:
                 raise McapReadError("messages follow capture_finalized")
@@ -319,6 +320,20 @@ class McapReader:
                     and tick != last_tick + 1
                 ):
                     raise McapReadError("CAPTURE_INCOMPLETE: captured tick gap")
+                sample = value.get("sample_replay")
+                if sample is not None:
+                    if (not isinstance(sample, dict)
+                            or set(sample) != {"__type__", "inputs", "state_before", "expected"}
+                            or sample.get("__type__") != "DecisionReplaySample"
+                            or not isinstance(sample.get("inputs"), dict)
+                            or not isinstance(sample.get("state_before"), dict)
+                            or not isinstance(sample.get("expected"), dict)):
+                        raise McapReadError("invalid sampled decision replay boundary")
+                    context = sample["inputs"].get("context")
+                    if (not isinstance(context, dict) or context.get("tick_id") != tick
+                            or context.get("monotonic_ns") != message.log_time_ns):
+                        raise McapReadError("sampled decision replay context mismatch")
+                    replay_sample_count += 1
                 last_tick = tick
             counts[message.topic] = counts.get(message.topic, 0) + 1
             topic = message.topic.encode("utf-8")
@@ -361,6 +376,15 @@ class McapReader:
             raise McapReadError("capture tick_sample_hz mismatch")
         if metadata.get("tick_sample_hz", str(tick_sample_hz)) != str(tick_sample_hz):
             raise McapReadError("capture tick_sample_hz mismatch")
+        declared_sample_count = integrity.get("sample_replay_count", 0)
+        sample_replay_complete = integrity.get("sample_replay_complete", False)
+        if (type(declared_sample_count) is not int or declared_sample_count != replay_sample_count
+                or metadata.get("sample_replay_count", "0") != str(replay_sample_count)
+                or type(sample_replay_complete) is not bool
+                or metadata.get("sample_replay_complete", "false") != str(sample_replay_complete).lower()
+                or (sample_replay_complete and (not sample_complete
+                    or not replay_sample_count or replay_sample_count != counts.get(TICK_TOPIC, 0)))):
+            raise McapReadError("sampled decision replay coverage mismatch")
         if (integrity.get("raw_evidence_requested", raw_requested) is not raw_requested
                 or metadata.get("raw_evidence_requested", str(raw_requested).lower()) != str(raw_requested).lower()):
             raise McapReadError("capture raw_evidence_requested mismatch")

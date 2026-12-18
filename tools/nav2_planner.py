@@ -184,7 +184,12 @@ def _person_config(resolved):
         "acquisition_min_confidence": nav.follow_person_min_confidence,
         "retention_min_confidence": (nav.follow_person_retention_min_confidence
             if nav.follow_person_retention_min_confidence is not None else nav.follow_person_min_confidence),
-        "minimum_safe_distance_m": nav.follow_person_min_safe_distance_m}
+        "minimum_safe_distance_m": nav.follow_person_min_safe_distance_m,
+        "face_min_confidence": nav.face_person_min_confidence,
+        "face_align_tolerance_rad": nav.face_person_align_tolerance_rad,
+        "face_release_tolerance_rad": nav.face_person_release_tolerance_rad,
+        "face_heading_gain": control.motion_realization.heading_gain,
+        "face_minimum_spin_rad_s": control.motion_realization.wheel_limits.minimum_center_spin_rad_s}
 
 
 def _commands(paths, *, full, radius, robot_geometry=None, controller_limits=None, service="navigation", person_config=None):

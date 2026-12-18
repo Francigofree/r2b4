@@ -96,10 +96,13 @@ def replay(capture, root, output):
     from v3.mcap_reader import McapReader, McapReadError
     if Path(capture).suffix == ".mcap":
         try:
-            count = int(McapReader(capture).latest_metadata("r2b4.capture.final").get("tick_count", 0))
+            final_metadata = McapReader(capture).latest_metadata("r2b4.capture.final")
+            count = int(final_metadata.get("tick_count", 0))
+            sampled_core = final_metadata.get("sample_replay_complete") == "true"
         except (McapReadError, ValueError):
             count = 0  # The canonical reader below owns the actual rejection.
-        if count > ReplayWindow().max_materialized_ticks:
+            sampled_core = False
+        if count > ReplayWindow().max_materialized_ticks and not sampled_core:
             result = _replay_windows(capture, root, output)
             write_replay_result(result, output)
             return result

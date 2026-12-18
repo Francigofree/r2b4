@@ -1,4 +1,4 @@
-"""Project completed, compact V3 evidence into host semantic knowledge.
+"""Project completed, compact subsystem evidence into host semantic knowledge.
 
 This adapter has no execution port: it cannot inject a costmap, localization,
 safety state or command. Repeated publications preserve the original evidence.
@@ -26,8 +26,6 @@ class SemanticProjector:
                          persistent_map: Mapping[str, object] | None = None) -> None:
         stamp, tick = status.get("monotonic_ns"), status.get("tick_id")
         now = self.clock_ns()
-        if self.person_identity is not None:
-            self.person_identity.completed_status(status, runtime_pid=runtime_pid, vision_status=vision_status)
         if (type(stamp) is not int or not 0 <= stamp <= now
                 or type(tick) is not int or tick < 0):
             return
@@ -76,20 +74,6 @@ class SemanticProjector:
                     "map_id": map_id,
                 }, domain="map", validity_scope=scope, **common)
             self._geometric_area(estimate, local, bound_runtime, stamp, tick, now)
-            for track in local.get("person_tracks", ()):
-                if not isinstance(track, Mapping):
-                    continue
-                measured, track_id = track.get("measurement_monotonic_ns"), track.get("track_id")
-                if (type(measured) is not int or not 0 <= measured <= stamp
-                        or not isinstance(track_id, str) or track.get("estimate_status") != "OBSERVED"):
-                    continue
-                self.world.observe(f"person:{bound_runtime}:{track_id}", "location", {
-                    "x_m": track.get("x_m"), "y_m": track.get("y_m"),
-                    "frame_id": local.get("frame_id"), "runtime_pid": bound_runtime,
-                    "track_id": track_id,
-                    "map_id": map_id,
-                }, domain="person_position", validity_scope=scope,
-                    **{**common, "measurement_time_ns": measured, "confidence": track.get("confidence", 0.0)})
 
         if not isinstance(mission, Mapping) or bound_runtime is None:
             return
@@ -107,6 +91,28 @@ class SemanticProjector:
             self._outcome(entity, "navigation_outcome", {
                 key: navigation.get(key) for key in ("mission_id", "status", "reason", "progress")
             }, common)
+
+    def completed_person_state(self, person_state):
+        """The independent owner supplies identity even without a motion runtime."""
+        from .person_identity import _context, _fresh_tracks, _scope, _source_values
+        now = self.clock_ns()
+        if self.person_identity is not None:
+            self.person_identity.completed_person_state(person_state)
+        try:
+            context, stamp, sequence, tracks = _context(person_state, now)
+            visible = _fresh_tracks(tracks, stamp, now, 350_000_000, context[0])
+        except ValueError:
+            return
+        for track in visible.values():
+            self.world.observe(f"person:{context[0]}:{track['track_id']}", "location", {
+                **_source_values(context), "track_id": track["track_id"],
+                "x_m": track["x_m"], "y_m": track["y_m"],
+                "expires_ns": track["prediction_valid_until_ns"],
+            }, domain="person_position", validity_scope=_scope(context),
+                measurement_time_ns=track["measurement_monotonic_ns"], observation_time_ns=now,
+                confidence=track["confidence"], source=f"person_tracker:{context[0]}", sequence=sequence,
+                lineage=(f"tracker:{context[0]}", f"vision:{context[1]}",
+                    f"odometry:{context[2:6]}", f"track:{track['track_id']}"))
 
     def _geometric_area(self, estimate, local, runtime_pid, stamp, tick, now):
         """Remember a sampled area, without inferring a room or free space.

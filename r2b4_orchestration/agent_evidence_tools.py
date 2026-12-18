@@ -240,6 +240,9 @@ def _replay_summary(result: Mapping[str, object]) -> dict[str, object]:
         "repeated_trace_match": determinism.get("repeated_trace_match") if isinstance(determinism, Mapping) else None,
         "first_divergence": divergence,
         "result_sha256": result.get("result_sha256"),
+        **({"continuous_state_comparison": False,
+            "verification_scope": result.get("verification_scope")}
+            if result.get("schema") == "R2B4_MOTION_CORE_SAMPLED_REPLAY_V1" else {}),
     }
 
 

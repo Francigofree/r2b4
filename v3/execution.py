@@ -33,6 +33,9 @@ class ExecutionRecord:
     result: TickResult
     evidence: tuple[object, ...] = ()
     state_checkpoint_after: object | None = None
+    # Optional compact, closed decision boundary for independent sampled
+    # replay. This does not grant capture any production-state authority.
+    replay_sample: object | None = None
 
 
 @dataclass(frozen=True, slots=True)

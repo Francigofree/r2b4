@@ -37,7 +37,7 @@ from r2b4_orchestration.outcome_learning import OutcomeLearner
 from .robot_protocol import SCHEMA, MAX_REQUEST_BYTES, MAX_REPLY_BYTES, socket_path_for
 MAX_SKILL_SEMANTIC_EVIDENCE_BYTES = 32_768
 READS = frozenset({"robot.state", "world.snapshot", "world.history", "behavior.state", "behavior.history",
-                   "brain.state", "brain.history", "spatial.snapshot"})
+                   "brain.state", "brain.history", "spatial.snapshot", "person.state"})
 QUERIES = frozenset({"world.query", "spatial.query"})
 ACTIONS = frozenset({"world.observe", "behavior.room_cruise", "behavior.follow_person",
                      "behavior.search_person", "behavior.search_any_person", "behavior.start", "behavior.cancel",
@@ -260,6 +260,8 @@ class PublicRobotRuntime:
         self.observation_hub = observation_hub if observation_hub is not None else ObservationHub()
         self.world.set_event_sink(self._world_event)
         self.person_identity = PersonIdentity(self.world, clock_ns=clock_ns)
+        self._person_client = None
+        self._person_state = None
         self.learner = OutcomeLearner(self.world, clock_ns=clock_ns)
         self.projector = SemanticProjector(self.world, clock_ns=clock_ns, person_identity=self.person_identity)
         self._caller_pid = None
@@ -565,6 +567,8 @@ class PublicRobotRuntime:
 
     def close(self):
         self.preempt("HOST_CLOSED")
+        if self._person_client is not None:
+            self._person_client.close()
         self.spatial.close()
         if self.skills is not None:
             self.skills.close()
@@ -743,15 +747,15 @@ class PublicRobotRuntime:
         except (RuntimeError, OSError, ValueError):
             status = None
         runtime_pid = None
-        vision_status = None
         if isinstance(status, Mapping):
             try:
                 runtime_pid = self.interface.read("operator.status").get("runtime_pid")
             except (RuntimeError, OSError, ValueError, AttributeError):
                 pass
-        if self.person_identity.has_bindings:
+        person_state = None
+        if self._person_client is not None or self.person_identity.has_bindings:
             try:
-                vision_status = self.interface.read("camera.status")
+                person_state = self._person_context()
             except (RuntimeError, OSError, ValueError, KeyError):
                 pass
         slam_status = None
@@ -760,9 +764,13 @@ class PublicRobotRuntime:
             slam_status = read_slam_status(self.root)
         with self._state_lock:
             if isinstance(status, Mapping):
-                self.ingest_status(status, runtime_pid=runtime_pid, vision_status=vision_status, slam_status=slam_status)
-            else:
-                self.person_identity.invalidate("PERSON_RUNTIME_UNAVAILABLE")
+                self.ingest_status(status, runtime_pid=runtime_pid, slam_status=slam_status)
+            if person_state is not None:
+                self.projector.completed_person_state(person_state)
+                self.spatial.completed_person_state(person_state)
+                self.spatial.sync_world()
+            elif self.person_identity.has_bindings:
+                self.person_identity.invalidate("PERSON_OWNER_UNAVAILABLE")
         # No host lock around execution/waits: STOP must revoke STARTING too.
         # Finite RobotInterface actions can wait in the dispatcher. Observation,
         # memory persistence and evidence drain keep running during that wait.
@@ -860,6 +868,8 @@ class PublicRobotRuntime:
             return False
 
     def read(self, resource: str) -> object:
+        if resource == "person.state":
+            return self._person_context()
         if resource == "skill.list":
             return self.skill_library.list() if self.skill_library is not None else []
         with self._state_lock:
@@ -897,19 +907,20 @@ class PublicRobotRuntime:
             return self.spatial.query(query)
 
     def _person_context(self):
-        """Read one stable source session without relabelling older evidence."""
-        vision_before = self.interface.read("camera.status")
-        runtime_before = self.interface.read("operator.status")
-        status = self.interface.read("v3.status")
-        vision = self.interface.read("camera.status")
-        runtime = self.interface.read("operator.status")
-        if (not all(isinstance(value, Mapping) for value in (vision_before, runtime_before, vision, runtime))
-                or runtime_before.get("runtime_pid") != runtime.get("runtime_pid")
-                or runtime_before.get("runtime_running") is not True or runtime.get("runtime_running") is not True
-                or any(vision_before.get(key) != vision.get(key) for key in (
-                    "owner_generation", "owner_pid", "owner_generation_started_ns"))):
-            raise ValueError("PERSON_SOURCE_SESSION_CHANGED")
-        return runtime, status, vision
+        """Demand and read the person owner; motion and capture are irrelevant."""
+        if self.root is None:
+            state = self.interface.read("person.state")
+        else:
+            if self._person_client is None:
+                from .person_client import PersonClient
+                self._person_client = PersonClient(self.root)
+            state = self._person_client.snapshot()
+        with self._state_lock:
+            self._person_state = state
+            self.projector.completed_person_state(state)
+            self.spatial.completed_person_state(state)
+            self.spatial.sync_world()
+        return state
 
     def preempt(self, reason: str) -> object:
         try:
@@ -1098,17 +1109,16 @@ class PublicRobotRuntime:
             self._queue_evidence("map_place_taught", result)
             return result
         if action in {"person.teach", "person.validate_target"}:
-            runtime, status, vision = self._person_context()
+            person_state = self._person_context()
             with self._state_lock:
                 if action == "person.validate_target":
                     if set(params) != {"target"} or not isinstance(params["target"], Mapping):
                         raise ValueError("person.validate_target requires a target")
-                    target = self.person_identity.validate_target(params["target"], runtime=runtime,
-                                                                 status=status, vision_status=vision)
+                    target = self.person_identity.validate_target(params["target"], person_state=person_state)
                     return {"status": "VALIDATED", "target": target}
                 skill_descriptor(action).validate_parameters(params)
                 request = PersonTeaching(**params)
-                result = self.person_identity.teach(request, runtime=runtime, status=status, vision_status=vision)
+                result = self.person_identity.teach(request, person_state=person_state)
                 self.spatial.sync_world()
             saved = self._persist(force=True)
             teaching_result = {**result, "status": "TAUGHT", "durability": "SAVED" if saved else "MEMORY_ONLY",

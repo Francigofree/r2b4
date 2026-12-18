@@ -22,16 +22,22 @@ class CaptureEncodingError(RuntimeError):
     """A capture value violates the serialization/integrity contract."""
 
 
-def _expected_trace_layers(fault_layer: object) -> tuple[str, ...]:
+def _expected_trace_layers(fault_layer: object, stage_order: object = None) -> tuple[str, ...]:
+    order = LAYER_ORDER
+    if stage_order is not None:
+        from r2b4_motion.engine import CORE_LAYER_ORDER
+        if not isinstance(stage_order, (tuple, list)) or tuple(stage_order) != CORE_LAYER_ORDER:
+            raise CaptureEncodingError("unsupported explicit trace stage_order")
+        order = CORE_LAYER_ORDER
     if fault_layer is None:
-        return LAYER_ORDER
+        return order
     if not isinstance(fault_layer, str) or not fault_layer.strip():
         raise CaptureEncodingError("fault_layer must be a non-empty string or null")
     normalized = fault_layer.strip()
     if normalized == "L12":
         raise CaptureEncodingError("a completed trace cannot report L12 as its fault layer")
-    if normalized in LAYER_ORDER[:-1]:
-        return LAYER_ORDER[: LAYER_ORDER.index(normalized)] + ("L12",)
+    if normalized in order[:-1]:
+        return order[: order.index(normalized)] + ("L12",)
     return ("L12",)
 
 
@@ -40,8 +46,9 @@ def _validate_trace_layers(
     fault_layer: object,
     *,
     preserve_order: bool,
+    stage_order: object = None,
 ) -> tuple[str, ...]:
-    expected = _expected_trace_layers(fault_layer)
+    expected = _expected_trace_layers(fault_layer, stage_order)
     observed = tuple(layer_names)
     valid = observed == expected if preserve_order else (
         len(observed) == len(expected) and set(observed) == set(expected)
@@ -95,6 +102,8 @@ def _encode_value(value: object, compact_data_fields: bool) -> object:
 
 
 def _legacy_absent_field(value: object, name: str) -> bool:
+    if name == "stage_order" and type(value).__name__ == "TickTrace":
+        return getattr(value, name) is None
     if name == "local_state_monotonic_ns" and getattr(value, name) is None:
         return type(value).__name__ == "RobotEstimate"
     if name == "external_odometry" and getattr(value, name) is None:
@@ -158,6 +167,11 @@ def encode_capture_record(record: CaptureRecord, *, compact_data_fields: bool = 
         }
         if record.evidence:
             row["tick_evidence"] = encode(record.evidence)
+        if record.replay_sample is not None:
+            from .capture_behavior import DecisionReplaySample
+            if not isinstance(record.replay_sample, DecisionReplaySample):
+                raise TypeError("replay_sample must be DecisionReplaySample")
+            row["sample_replay"] = encode(record.replay_sample)
         return row
     if isinstance(record, EdgeFaultRecord):
         return {
@@ -217,7 +231,9 @@ def _encode_completed_result(
     if not isinstance(result, TickResult):
         raise TypeError("capture result must be TickResult")
     layer_names = tuple(layer.layer for layer in result.trace.layers)
-    _validate_trace_layers(layer_names, result.trace.fault_layer, preserve_order=True)
+    stage_order = getattr(result.trace, "stage_order", None)
+    _validate_trace_layers(layer_names, result.trace.fault_layer, preserve_order=True,
+        stage_order=stage_order)
     encoded_layers: dict[str, object] = {}
     for layer in result.trace.layers:
         output = layer.output
@@ -245,6 +261,7 @@ def _encode_completed_result(
     return {
         "fault_layer": result.trace.fault_layer,
         "layers": encoded_layers,
+        **({"stage_order": list(stage_order)} if stage_order is not None else {}),
     }
 
 

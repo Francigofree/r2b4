@@ -1093,28 +1093,25 @@ class BrainCore:
                         raise ValueError("TARGET_BINDING_UNPROVEN")
                     qualified = validation.get("target")
                     if (not isinstance(qualified, Mapping) or any(qualified.get(key) != target.get(key)
-                            for key in ("target_entity_id", "target_track_id", "runtime_pid", "binding_session_id"))):
+                            for key in ("target_entity_id", "target_track_id", "tracker_generation", "vision_generation",
+                                        "odometry_bridge_generation", "odometry_source_session_id", "odometry_source_pid",
+                                        "odometry_generation", "binding_session_id"))):
                         raise ValueError("TARGET_BINDING_IDENTITY_CHANGED")
                     target = dict(qualified)
                 except Exception as exc:
                     self._node_failure(generation, "TARGET_BINDING_VALIDATION_FAILED:" + type(exc).__name__ + ":" + str(exc))
                     return
-            track = target.get("target_track_id")
-            runtime_pid = target.get("runtime_pid")
+            from .person_identity import qualified_track_reference
             try:
-                runtime = self.robot.read("operator.status")
+                person_state = self.robot.read("person.state")
+                track = qualified_track_reference(target, person_state, now=self.clock_ns())
             except Exception as exc:
-                self.fail(goal.goal_id, "TARGET_BINDING_STATUS_ERROR:" + type(exc).__name__)
+                self.fail(goal.goal_id, "TARGET_BINDING_STATUS_ERROR:"+type(exc).__name__)
                 return
-            if not isinstance(track, str) or not isinstance(runtime, Mapping) or runtime.get("runtime_pid") != runtime_pid:
+            if track is None:
                 self.fail(goal.goal_id, "TARGET_BINDING_STALE")
                 return
-            params["target_track_id"] = track
-            mode, hz = runtime.get("capture_mode"), runtime.get("capture_hz")
-            if mode not in {"alap", "full", "nincs"} or type(hz) is not int or hz <= 0:
-                self.fail(goal.goal_id, "TARGET_CAPTURE_IDENTITY_UNAVAILABLE")
-                return
-            params.update(expected_runtime_pid=runtime_pid, capture=False, capture_mode=mode, capture_hz=hz)
+            params["target_track_id"] = track["track_id"]
         if goal.origin is not None and step.action != "vision.observe":
             try:
                 session = goal.origin.navigation_parameters(self.robot, self.clock_ns, cancel_event=cancel_event)
@@ -1514,7 +1511,9 @@ class BrainCore:
                 self._node_failure(generation, "PERSON_COMPLETION_UNPROVEN")
                 return
             if step.bind_target:
-                if not result.get("target_track_id") or type(result.get("runtime_pid")) is not int:
+                if (not result.get("target_track_id") or not result.get("tracker_generation")
+                        or not result.get("vision_generation") or any(type(result.get(key)) is not int for key in (
+                            "odometry_bridge_generation", "odometry_source_session_id", "odometry_source_pid", "odometry_generation"))):
                     self._node_failure(generation, "TARGET_BINDING_UNAVAILABLE")
                     return
                 with self._lock:

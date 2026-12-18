@@ -2,13 +2,12 @@
 
 Named identity must arrive as an explicit semantic world observation. A camera
 frame or an anonymous person track never becomes evidence of the requested
-person. Last-known locations rank places; V3 owns route feasibility and safety.
+person. Last-known locations rank places; the navigation service owns route feasibility and Motion Core owns safety.
 """
 from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from v3.resident_status import HOST_STATUS_MAX_AGE_NS
 
 from r2b4_orchestration.behavior_system import (
     BehaviorLifecycle,
@@ -25,7 +24,7 @@ from r2b4_orchestration.world_model import (
     WorldQueryResult,
 )
 from r2b4_orchestration.spatial_service import SpatialQuery
-from r2b4_orchestration.person_identity import qualified_person_target
+from r2b4_orchestration.person_identity import qualified_person_target, _context, _fresh_tracks, _source_values, _ODOMETRY_FIELDS
 
 
 _LOCAL_FRAMES = ("R2B4_BOOT_ROBOT_MAP", "R2B4_ODOM_LOCAL")
@@ -91,7 +90,8 @@ class SearchPerson:
         if location is None or not (location.place_id or self._target(location)):
             return None
         if (not location.place_id and (observation.validity_scope is None
-                                       or observation.validity_scope.runtime_pid is None)):
+                or observation.validity_scope.runtime_pid is None and not (
+                    isinstance(person.value, Mapping) and person.value.get("tracker_generation")))):
             return None
         source = observation.source[:96]
         result = {"target_entity_id": self.entity_id, "measurement_time_ns": observation.measurement_time_ns,
@@ -131,9 +131,8 @@ class SearchPerson:
                                 or validator.get("available", True) is not True
                                 or validator.get("ready", True) is not True):
                             return self._found_fact(fact)
-                        reference = {key: value.get(key) for key in ("binding_session_id", "vision_generation",
-                            "vision_owner_pid", "vision_generation_started_ns", "localization_generation",
-                            "runtime_pid", "target_track_id")}
+                        reference = {key: value.get(key) for key in ("binding_session_id", "tracker_generation", "vision_generation",
+                            *_ODOMETRY_FIELDS, "target_track_id")}
                         validated = robot.execute("person.validate_target", target={
                             **reference, "target_entity_id": self.entity_id})
                         if (not isinstance(validated, Mapping) or validated.get("status") != "VALIDATED"
@@ -150,8 +149,7 @@ class SearchPerson:
                         domain="person_binding", require_current=True,
                         scope=fact.observation.validity_scope, limit=1)).facts
                     target = qualified_person_target(fact, bindings[0] if bindings else None,
-                        runtime=runtime, status=robot.read("v3.status"), vision_status=robot.read("camera.status"),
-                        now=self._query_time_ns)
+                        person_state=robot.read("person.state"), now=self._query_time_ns)
                 except (ValueError, RuntimeError, OSError, KeyError):
                     target = None
             return self._found_fact(fact, target=target)
@@ -333,9 +331,9 @@ class SearchPerson:
 class SearchAnyPerson:
     """Bounded viewpoint sweep with canonical perception and navigation.
 
-    FACE_PERSON owns detector demand; yaw-only NAVIGATE goals turn to the next
-    view. No anonymous image becomes a named identity, and completion returns
-    the exact runtime-scoped V3 track.
+    The person owner retains detector demand across yaw-only NAVIGATE views.
+    No anonymous image becomes a named identity; completion returns the exact
+    independent track, source epochs and original measurement lifetime.
     """
 
     def __init__(self) -> None:
@@ -354,55 +352,27 @@ class SearchAnyPerson:
         pid = runtime.get("runtime_pid")
         return pid if runtime.get("runtime_running") is True and type(pid) is int and pid > 0 else None
 
-    def _found(self, robot: RobotOperations, runtime: Mapping[str, object],
-               status: Mapping[str, object]) -> BehaviorUpdate | None:
-        pid = self._pid(runtime)
-        local = status.get("world")
-        stamp = status.get("monotonic_ns")
-        if pid is None or not isinstance(local, Mapping) or type(stamp) is not int:
+    def _found(self, robot: RobotOperations, runtime: Mapping[str, object] | None = None,
+               status: Mapping[str, object] | None = None) -> BehaviorUpdate | None:
+        state = robot.read("person.state")
+        now = state.get("observed_monotonic_ns") if isinstance(state, Mapping) else None
+        if type(now) is not int:
             return None
-        frame = local.get("frame_id")
-        if frame not in _LOCAL_FRAMES:
+        try:
+            context, stamp, _, tracks = _context(state, now)
+            visible = _fresh_tracks(tracks, stamp, now, 350_000_000, context[0])
+        except ValueError:
             return None
-        visible = {}
-        for track in local.get("person_tracks", ()):
-            if not isinstance(track, Mapping):
-                continue
-            track_id, measured = track.get("track_id"), track.get("measurement_monotonic_ns")
-            until = track.get("prediction_valid_until_ns")
-            if (isinstance(track_id, str) and track_id.startswith("person-")
-                    and len(track_id) <= 256 and track.get("estimate_status") == "OBSERVED"
-                    and type(measured) is int and 0 <= measured <= stamp
-                    and type(until) is int and stamp <= until):
-                visible[track_id] = (measured, until)
         if not visible:
             return None
-        result = robot.query(WorldQuery(attribute="location", domain="person_position",
-                                        require_current=True,
-                                        scope=ValidityScope(frame_id=frame, runtime_pid=pid), limit=64))
-        if not 0 <= result.observation_time_ns - stamp < HOST_STATUS_MAX_AGE_NS:
-            return None
-        candidates = []
-        for fact in result.facts:
-            observation, value = fact.observation, fact.value
-            track_id = value.get("track_id") if isinstance(value, Mapping) else None
-            if (observation is not None and track_id in visible
-                    and fact.entity_id == f"person:{pid}:{track_id}"
-                    and observation.source == f"v3:{pid}" and observation.lineage
-                    and observation.measurement_time_ns == visible[track_id][0]
-                    and result.observation_time_ns <= visible[track_id][1]
-                    and observation.validity_scope is not None
-                    and observation.validity_scope.runtime_pid == pid
-                    and value.get("runtime_pid") == pid
-                    and fact.location is not None):
-                candidates.append(fact)
-        if not candidates:
-            return None
-        target = min(candidates, key=lambda fact: (-fact.confidence, fact.entity_id))
+        target = min(visible.values(), key=lambda track: (-track["confidence"], track["track_id"]))
         return BehaviorUpdate(BehaviorLifecycle.COMPLETED, "PERSON_FOUND", result={
-            "target_track_id": target.value["track_id"], "target_entity_id": target.entity_id,
-            "runtime_pid": pid, "measurement_time_ns": target.observation.measurement_time_ns,
-            "world_revision": result.revision,
+            "target_track_id": target["track_id"],
+            "target_entity_id": f"person:{context[0]}:{target['track_id']}",
+            "tracker_generation": context[0], "vision_generation": context[1],
+            **{key: value for key, value in _source_values(context).items() if key in _ODOMETRY_FIELDS},
+            "measurement_time_ns": target["measurement_monotonic_ns"],
+            "expires_ns": target["prediction_valid_until_ns"],
         })
 
     def start(self, robot: RobotOperations, parameters: Mapping[str, object]) -> object:
@@ -420,12 +390,9 @@ class SearchAnyPerson:
             raise ValueError("unsupported search_any_person parameter")
         self._parameters = params
         runtime = SearchPerson._runtime(robot)
-        if self._pid(runtime) is not None:
-            status = robot.read("v3.status")
-            if isinstance(status, Mapping):
-                found = self._found(robot, runtime, status)
-                if found is not None:
-                    return found
+        found = self._found(robot)
+        if found is not None:
+            return found
         handle = robot.execute("v3.command.face_person", **params)
         self._runtime_pid = self._pid(SearchPerson._runtime(robot))
         if self._runtime_pid is None:

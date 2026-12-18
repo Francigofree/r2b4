@@ -107,7 +107,10 @@ class NavigationDecisionRecorder:
             return None
         self._previous = signature
         self._sequence += 1
-        snapshot = project_behavior_record(record)
+        # Replay samples belong to the requested sampling schedule. A decision
+        # transition preserves its original event time without duplicating a
+        # replay checkpoint or claiming coverage of the omitted control ticks.
+        snapshot = replace(project_behavior_record(record), replay_sample=None)
         # Preserve the closed ingress timing at an already-recorded decision
         # (including expiry/resume), not every heartbeat revision. Other tick
         # evidence may be large or unrelated and is excluded from this scope.

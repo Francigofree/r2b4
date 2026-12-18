@@ -60,7 +60,7 @@ class Nav2NavigationConfig:
 def request_packet(request):
     return dict(operation="NAVIGATE", mission_id=request.mission_id, goal_id=request.goal_id,
         source_ns=request.context.monotonic_ns, source_tick_id=request.context.tick_id,
-        frame_id=LOCAL_FRAME_ID if request.mode is CommandMode.FOLLOW_PERSON else GLOBAL_FRAME_ID,
+        frame_id=LOCAL_FRAME_ID if request.mode in (CommandMode.FOLLOW_PERSON, CommandMode.FACE_PERSON) else GLOBAL_FRAME_ID,
         mode=request.mode.value,
         goal=None if request.goal is None else [request.goal.x_m, request.goal.y_m, request.goal.yaw_rad],
         max_v_mps=request.max_v_mps, max_omega_rad_s=request.max_omega_rad_s,
@@ -115,7 +115,7 @@ class Nav2NavigationClient:
         # A moving goal updates the same native action. Its original target
         # lifetime remains in every request; it is not an action identity.
         dynamic = (previous is not None and request is not None
-            and previous.mode is request.mode is CommandMode.FOLLOW_PERSON)
+            and previous.mode is request.mode in (CommandMode.FOLLOW_PERSON, CommandMode.FACE_PERSON))
         changed = (previous is None or request is None or
             (previous.mission_id, previous.goal_id, previous.odom_generation, None if dynamic else previous.goal,
              previous.mode, previous.max_v_mps, previous.max_omega_rad_s,
@@ -138,7 +138,7 @@ class Nav2NavigationClient:
         now = request.context.monotonic_ns
         if changed or now-self._last_sent_ns >= int(self.config.heartbeat_period_s * 1e9):
             packet = request_packet(request)
-            if request.mode is CommandMode.FOLLOW_PERSON:
+            if request.mode in (CommandMode.FOLLOW_PERSON, CommandMode.FACE_PERSON):
                 if self._odometry_source_identity is None:
                     self._error = "FOLLOW_ODOMETRY_SOURCE_UNAVAILABLE"
                     return
@@ -148,7 +148,7 @@ class Nav2NavigationClient:
 
     def _endpoint(self, request):
         return (self.config.following_socket_path if request is not None
-            and request.mode is CommandMode.FOLLOW_PERSON and self.config.following_socket_path
+            and request.mode in (CommandMode.FOLLOW_PERSON, CommandMode.FACE_PERSON) and self.config.following_socket_path
             else self.config.socket_path)
 
     def _send(self, packet, *, endpoint):

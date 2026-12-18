@@ -325,9 +325,10 @@ class _ProgramPort:
         if validation:
             # This host action admits existing semantic evidence; it cannot
             # teach a name or submit motion. Keep its event evidence scalar.
-            text_fields = {"target_entity_id", "binding_session_id", "vision_generation", "target_track_id"}
-            integer_fields = {"runtime_pid", "vision_owner_pid", "vision_generation_started_ns",
-                              "localization_generation"}
+            text_fields = {"target_entity_id", "binding_session_id", "tracker_generation",
+                           "vision_generation", "target_track_id"}
+            integer_fields = {"odometry_bridge_generation", "odometry_source_session_id", "odometry_source_pid",
+                              "odometry_generation"}
             target = parameters.get("target")
             if (set(parameters) != {"target"} or not isinstance(target, Mapping)
                     or set(target) != text_fields | integer_fields):

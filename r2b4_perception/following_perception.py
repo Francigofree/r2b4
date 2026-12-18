@@ -23,7 +23,7 @@ class FollowingTarget:
 
 
 class FollowingPerception:
-    """One mission binds one person, camera generation and odometry epoch.
+    """Shared person tracks with a separately revocable motion binding.
 
     Vision I/O lives on a receive thread. ROS callbacks add original completed
     geometry/odometry; poll only processes bounded semantic observations.
@@ -58,22 +58,69 @@ class FollowingPerception:
         self._latest_odometry = None
         self._expected_odometry_source = self._bound_odometry_epoch = None
         self.odometry_rejected = 0
+        self.consumers = set()
+        self.motion_active = False
+        self.motion_mode = "FOLLOW_PERSON"
+        self._last_poll_ns = 0
         self._closed_snapshot = dict(error=None, bound_track_id=None, tracker_generation=None,
             vision_generation=None, pending_images=0, pending_scans=0, dropped=0, counters={})
 
-    def start(self, odom_generation, requested_track_id=None, *, source_session_id, source_pid):
+    def acquire(self, consumer, *, source_identity=None):
+        if not isinstance(consumer, str) or not 0 < len(consumer) <= 128:
+            raise ValueError("invalid person consumer")
+        if consumer not in self.consumers and len(self.consumers) >= 16:
+            raise ValueError("person consumer bound exceeded")
+        self.consumers.add(consumer)
+        if self.tracker is None:
+            source = source_identity or (None if self._latest_odometry is None
+                else self._latest_odometry.source_identity)
+            if source is not None:
+                self._start_tracking(source[2], source_session_id=source[0], source_pid=source[1])
+        elif source_identity is not None and source_identity != self._expected_odometry_source:
+            consumers = set(self.consumers)
+            self.close()
+            self.consumers = consumers
+            self._start_tracking(source_identity[2], source_session_id=source_identity[0],
+                source_pid=source_identity[1])
+
+    def release(self, consumer):
+        self.consumers.discard(consumer)
+        if not self.consumers:
+            self.close()
+
+    def bind_motion(self, requested_track_id=None, *, mode="FOLLOW_PERSON"):
+        if mode not in {"FOLLOW_PERSON", "FACE_PERSON"}:
+            raise ValueError("invalid person motion mode")
+        if requested_track_id is not None and (not isinstance(requested_track_id, str)
+                or not requested_track_id.startswith("person-") or len(requested_track_id) > 256):
+            raise ValueError("invalid requested person track")
+        self.motion_active, self.motion_mode = True, mode
+        self.bound_track_id, self.requested_track_id = None, requested_track_id
+        self.target, self.target_observation = None, None
+
+    def end_motion(self):
+        self.motion_active = False
+        self.bound_track_id = self.requested_track_id = None
+        self.target = self.target_observation = None
+
+    def start(self, odom_generation, requested_track_id=None, *, source_session_id, source_pid,
+              mode="FOLLOW_PERSON"):
+        """Acquire the motion consumer without resetting shared track IDs."""
+        self.acquire("motion", source_identity=(source_session_id, source_pid, odom_generation))
+        self.bind_motion(requested_track_id, mode=mode)
+
+    def _start_tracking(self, odom_generation, *, source_session_id, source_pid):
         # Validate before replacing a live consumer. These values originate in
         # the same producer that exports the original completed robot pose.
         if (type(source_session_id) is not int or not 0 < source_session_id < 2**64
                 or type(source_pid) is not int or not 0 < source_pid < 2**32):
             raise ValueError("invalid person odometry source identity")
-        self.close()
         self.tracker = PersonTracker(generation=secrets.token_hex(12),
             odom_generation=odom_generation, config=self.config)
         self.poses = TrackingPoseHistory(odom_generation)
         self._expected_odometry_source = (source_session_id, source_pid, odom_generation)
         self._bound_odometry_epoch = None
-        self.bound_track_id, self.requested_track_id = None, requested_track_id
+        self.bound_track_id = self.requested_track_id = None
         self.target, self.error = None, None
         self.hold_reason, self.target_observation = "ACQUIRING_PERSON", None
         self.latest_image = None
@@ -119,6 +166,8 @@ class FollowingPerception:
             self._closed_snapshot = self.snapshot()
         self.tracker = self.poses = None
         self.target = None
+        self.consumers.clear()
+        self.motion_active = False
 
     def add_pose(self, pose: TrackingPose):
         if self.poses is not None:
@@ -149,6 +198,9 @@ class FollowingPerception:
             self.odometry_rejected += 1
             return False
         self._latest_odometry = packet
+        if self.tracker is None and self.consumers:
+            self._start_tracking(packet.odom_generation, source_session_id=packet.source_session_id,
+                source_pid=packet.source_pid)
         if self.tracker is None or self.error:
             return False
         if (packet.source_identity != self._expected_odometry_source
@@ -176,6 +228,7 @@ class FollowingPerception:
             self.pending_scans.append((stamp_ns, points))
 
     def poll(self, now_ns):
+        self._last_poll_ns = now_ns
         self.target = None
         if self.tracker is None or self.error:
             return None
@@ -226,11 +279,12 @@ class FollowingPerception:
             tracks = tuple(t for t in all_tracks
                 if t.measurement_monotonic_ns is not None and t.usable_at(now_ns)
                 and now_ns < t.prediction_valid_until_ns
-                and t.confidence >= self.config["retention_min_confidence" if
-                    t.track_id == self.bound_track_id else "acquisition_min_confidence"]
+                and t.confidence >= (self.config["face_min_confidence"] if self.motion_mode == "FACE_PERSON"
+                    else self.config["retention_min_confidence" if
+                    t.track_id == self.bound_track_id else "acquisition_min_confidence"])
                 and (self.requested_track_id is None or t.track_id == self.requested_track_id))
             pose = self.poses.samples[-1] if self.poses.samples else None
-            if self.bound_track_id is None and tracks and pose is not None:
+            if self.motion_active and self.bound_track_id is None and tracks and pose is not None:
                 self.bound_track_id = min(tracks, key=lambda t: (-t.confidence,
                     math.hypot(t.x_m-pose.x_m, t.y_m-pose.y_m), t.track_id)).track_id
             target = next((t for t in tracks if t.track_id == self.bound_track_id), None)
@@ -243,8 +297,9 @@ class FollowingPerception:
                 target_id=bound.track_id, measurement_ns=bound.measurement_monotonic_ns,
                 valid_until_ns=bound.prediction_valid_until_ns, confidence=bound.confidence,
                 x_m=bound.x_m, y_m=bound.y_m)
-            if (target is not None and pose is not None and
-                    math.hypot(target.x_m-pose.x_m, target.y_m-pose.y_m) > self.config["minimum_safe_distance_m"]):
+            if (self.motion_active and target is not None and pose is not None and
+                    math.hypot(target.x_m-pose.x_m, target.y_m-pose.y_m) > (
+                        1e-9 if self.motion_mode == "FACE_PERSON" else self.config["minimum_safe_distance_m"])):
                 self.hold_reason = None
                 self.target = FollowingTarget(target.track_id, target.measurement_monotonic_ns,
                     target.prediction_valid_until_ns, target.x_m, target.y_m)
@@ -262,6 +317,16 @@ class FollowingPerception:
                 person_count=len(image.detections),
                 maximum_confidence=max((d.confidence for d in image.detections), default=None))
         return dict(running=True, receiver_connected=self._session is not None,
+            consumers=sorted(self.consumers), motion_active=self.motion_active,
+            frame_id="R2B4_ODOM_LOCAL", observed_monotonic_ns=(None if self._latest_odometry is None
+                else self._latest_odometry.measurement_ns),
+            tracks=[dict(track_id=t.track_id, x_m=t.x_m, y_m=t.y_m, confidence=t.confidence,
+                estimate_status=t.estimate_status.value, measurement_monotonic_ns=t.measurement_monotonic_ns,
+                prediction_valid_until_ns=t.prediction_valid_until_ns)
+                for t in self.tracker.tracks(self._last_poll_ns)][:4],
+            robot_pose=(None if not self.poses.samples else dict(x_m=self.poses.samples[-1].x_m,
+                y_m=self.poses.samples[-1].y_m, yaw_rad=self.poses.samples[-1].yaw_rad,
+                measurement_ns=self.poses.samples[-1].monotonic_ns)),
             received_states=self.received_states, error=self.error,
             hold_reason=self.hold_reason, target_observation=self.target_observation, bound_track_id=self.bound_track_id,
             latest_image=image_summary(self.latest_image),

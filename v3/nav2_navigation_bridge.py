@@ -21,6 +21,8 @@ from v3.adapters.room_cruise_recovery import spin_velocity
 from v3.nav2_diagnostics import NAV2_SAMPLE_PERIOD_NS, Nav2Diagnostics, Nav2StatusWriter
 from r2b4_orchestration.following_protocol import decode_following_command
 from r2b4_perception.following_perception import FollowingPerception
+from r2b4_perception.face_person import FacePersonPolicy
+from r2b4_perception.person_protocol import PersonConsumers, PERSON_OPERATIONS
 from r2b4_perception.odometry_protocol import PERSON_ODOMETRY_TOPIC
 from r2b4_orchestration.vision_client import VisionClient
 
@@ -49,7 +51,7 @@ class NativeVelocityOrder:
 
 
 def same_navigation_session(left, right):
-    following = left["mode"] == right["mode"] == "FOLLOW_PERSON"
+    following = left["mode"] == right["mode"] and left["mode"] in {"FOLLOW_PERSON", "FACE_PERSON"}
     return (all(left[key] == right[key] for key in _REQUEST_IDENTITY
                 if not following or key != "goal")
             and (not following or all(left.get(key) == right.get(key) for key in (
@@ -134,7 +136,7 @@ def validate_request(packet, now_ns):
             raise ValueError("invalid navigation identity")
     if packet.get("operation") == "CANCEL":
         return
-    expected_frame = LOCAL_FRAME_ID if packet.get("mode") == "FOLLOW_PERSON" else GLOBAL_FRAME_ID
+    expected_frame = LOCAL_FRAME_ID if packet.get("mode") in {"FOLLOW_PERSON", "FACE_PERSON"} else GLOBAL_FRAME_ID
     if packet.get("operation") != "NAVIGATE" or packet.get("frame_id") != expected_frame:
         raise ValueError("invalid navigation operation/frame")
     for key in ("source_ns", "source_tick_id", "odom_generation", "transform_revision"):
@@ -154,8 +156,8 @@ def validate_request(packet, now_ns):
     if packet.get("mode") == "EXPLORE":
         if goal is not None:
             raise ValueError("EXPLORE goal belongs to map selector")
-    elif packet.get("mode") in ("NAVIGATE", "FOLLOW_PERSON"):
-        if packet["mode"] == "FOLLOW_PERSON" and goal is None:
+    elif packet.get("mode") in ("NAVIGATE", "FOLLOW_PERSON", "FACE_PERSON"):
+        if packet["mode"] in {"FOLLOW_PERSON", "FACE_PERSON"} and goal is None:
             pass
         elif (not isinstance(goal, list) or len(goal) != 3 or any(
                 (value is None and index != 2) or (value is not None and
@@ -164,7 +166,7 @@ def validate_request(packet, now_ns):
             raise ValueError("invalid navigation goal")
     else:
         raise ValueError("invalid navigation mode")
-    if packet["mode"] == "FOLLOW_PERSON":
+    if packet["mode"] in {"FOLLOW_PERSON", "FACE_PERSON"}:
         for key, bits in (("odom_source_session_id", 64), ("odom_source_pid", 32)):
             if type(packet.get(key)) is not int or not 0 < packet[key] < 2**bits:
                 raise ValueError("invalid follow odometry source identity")
@@ -188,7 +190,7 @@ def velocity_lifetime(packet, *, now_ns, produced_ns, accepted_ns, scan_ns, odom
     deadline = min(produced_ns+COMMAND_TTL_NS, packet["source_ns"]+HEARTBEAT_MAX_AGE_NS,
                    scan_ns+SENSOR_MAX_AGE_NS,
                    odom_ns+SENSOR_MAX_AGE_NS, tf_ns+SENSOR_MAX_AGE_NS)
-    if packet["mode"] == "FOLLOW_PERSON":
+    if packet["mode"] in {"FOLLOW_PERSON", "FACE_PERSON"}:
         deadline = min(deadline, packet["target_valid_until_ns"])
     return deadline if now_ns < deadline else None
 
@@ -342,6 +344,12 @@ def run(args):
     perception = (FollowingPerception(args.person_config,
         vision_client=VisionClient(args.vision_socket, owner_python=args.vision_owner_python))
         if service == "following" else None)
+    person_consumers = None if perception is None else PersonConsumers(perception)
+    face_policy = None if perception is None else FacePersonPolicy(
+        align_tolerance_rad=args.person_config["face_align_tolerance_rad"],
+        release_tolerance_rad=args.person_config["face_release_tolerance_rad"],
+        heading_gain=args.person_config["face_heading_gain"],
+        minimum_spin_rad_s=args.person_config["face_minimum_spin_rad_s"])
     target_history = deque(maxlen=64)
     last_published_target = None
 
@@ -384,11 +392,11 @@ def run(args):
                 if valid_until_ns is None else valid_until_ns),
             scan_measurement_ns=min(scan_evidence, produced_ns), odom_measurement_ns=min(odom_evidence, produced_ns),
             v_mps=v, omega_rad_s=omega,
-            selected_goal=packet["goal"] if packet["mode"] == "FOLLOW_PERSON" else selected_goal,
+            selected_goal=packet["goal"] if packet["mode"] in {"FOLLOW_PERSON", "FACE_PERSON"} else selected_goal,
             map_revision=state["map_revision"], child_goal_id=state["child_goal_id"])
         if controlled_stop:
             output["controlled_stop"] = True
-        if status == "ACTIVE" and packet["mode"] == "FOLLOW_PERSON":
+        if status == "ACTIVE" and packet["mode"] in {"FOLLOW_PERSON", "FACE_PERSON"}:
             output.update({key: packet[key] for key in (
                 "target_id", "target_measurement_ns", "target_valid_until_ns")})
         try:
@@ -816,8 +824,18 @@ def run(args):
                     # TF/ROS work above may have yielded the CPU since the
                     # loop timestamp. Validate against actual receipt time.
                     now = time.monotonic_ns()
+                    if packet.get("operation") in PERSON_OPERATIONS:
+                        if person_consumers is None:
+                            raise ValueError("person state belongs to Following service")
+                        try:
+                            person = person_consumers.request(packet, now)
+                            output = dict(request_id=packet.get("request_id"), person=person)
+                        except (ValueError, RuntimeError) as exc:
+                            output = dict(request_id=packet.get("request_id"), error=str(exc)[:256])
+                        ingress.sendto(encode_packet(output), address)
+                        continue
                     validate_request(packet, now)
-                    if packet["operation"] != "CANCEL" and ((packet["mode"] == "FOLLOW_PERSON")
+                    if packet["operation"] != "CANCEL" and ((packet["mode"] in {"FOLLOW_PERSON", "FACE_PERSON"})
                             != (service == "following")):
                         raise ValueError("request belongs to another navigation service")
                 except (ValueError, KeyError, TypeError, OverflowError) as exc:
@@ -835,7 +853,9 @@ def run(args):
                         sensor_hold.active = False
                         request_history.clear()
                         if perception is not None:
-                            perception.close()
+                            perception.end_motion()
+                            perception.release("motion")
+                            face_policy.reset()
                             target_history.clear()
                             last_published_target = None
                     continue
@@ -849,7 +869,9 @@ def run(args):
                     request_history.clear()
                     if perception is not None:
                         perception.start(packet["odom_generation"], packet.get("target_id"),
-                            source_session_id=packet["odom_source_session_id"], source_pid=packet["odom_source_pid"])
+                            source_session_id=packet["odom_source_session_id"], source_pid=packet["odom_source_pid"],
+                            mode=packet["mode"])
+                        face_policy.reset()
                         target_history.clear()
                         last_published_target = None
                     begin_cancel(now)
@@ -881,11 +903,16 @@ def run(args):
                 sensor_hold.active = False
                 request_history.clear()
                 if perception is not None:
-                    perception.close()
+                    perception.end_motion()
+                    perception.release("motion")
+                    face_policy.reset()
                     target_history.clear()
                     last_published_target = None
-            if current is not None and current[0]["mode"] == "FOLLOW_PERSON":
-                target = perception.poll(now)
+            if perception is not None:
+                person_consumers.expire(now)
+                perception.poll(now)
+            if current is not None and current[0]["mode"] in {"FOLLOW_PERSON", "FACE_PERSON"}:
+                target = perception.target
                 if perception.error:
                     terminal_status = "FAILED"
                     reply("FAILED")
@@ -900,6 +927,28 @@ def run(args):
                         begin_cancel(now)
                 else:
                     update_follow_goal()
+            face_mode = current is not None and current[0]["mode"] == "FACE_PERSON"
+            if face_mode and not cancelling and sending is None and handle is None:
+                packet = current[0]
+                pose = perception.poses.samples[-1] if perception.poses is not None and perception.poses.samples else None
+                proposal = face_policy.propose(perception.target, pose, now_ns=now,
+                    maximum_omega_rad_s=min(packet["max_omega_rad_s"], args.controller_limits[2]))
+                if perception.error:
+                    reply("FAILED")
+                elif proposal is None or any(not 0 < stamp <= now or now-stamp >= SENSOR_MAX_AGE_NS
+                        for stamp in (scan_ns, odom_ns, tf_ns)):
+                    if now-last_reply_ns >= 50_000_000:
+                        reply("STALE")
+                elif now-last_reply_ns >= 50_000_000:
+                    target = perception.target
+                    bound_packet = {**packet, "goal": [target.x_m, target.y_m, None],
+                        "target_id": target.track_id, "target_measurement_ns": target.measurement_ns,
+                        "target_valid_until_ns": target.valid_until_ns}
+                    until = velocity_lifetime(bound_packet, now_ns=now, produced_ns=now,
+                        accepted_ns=packet["source_ns"], scan_ns=scan_ns, odom_ns=odom_ns, tf_ns=tf_ns)
+                    if until is not None:
+                        reply("ACTIVE", produced_ns=now, valid_until_ns=until, omega=proposal[0],
+                            controlled_stop=proposal[1], binding=(bound_packet, current[1]))
             sensors_fresh = all(0 < stamp <= now and now-stamp <= SENSOR_MAX_AGE_NS
                 for stamp in (scan_ns, odom_ns, tf_ns))
             if (current is not None and current[0]["mode"] in ("NAVIGATE", "FOLLOW_PERSON")
@@ -1054,13 +1103,13 @@ def run(args):
             parameter_names = (("controller.v_linear_max", "controller.v_angular_max") if is_following
                 else ("goal_checker.xy_goal_tolerance", "goal_checker.yaw_goal_tolerance",
                       "FollowPath.desired_linear_vel", "FollowPath.rotate_to_heading_angular_vel"))
-            desired = None if current is None else ((
+            desired = None if current is None or face_mode else ((
                 min(current[0]["max_v_mps"], args.controller_limits[0]),
                 min(current[0]["max_omega_rad_s"], args.controller_limits[2])) if is_following else (
                     controller_goal_parameters(current[0])
                     + controller_velocity_parameters(current[0], args.controller_limits)))
             if (current is not None and active and not cancelling and sending is None and handle is None
-                    and terminal_status is None and now >= settle_until_ns):
+                    and terminal_status is None and not face_mode and now >= settle_until_ns):
                 if parameter_future is None and applied_tolerances != desired and parameter_client.service_is_ready():
                     parameters = SetParametersAtomically.Request()
                     parameters.parameters = [Parameter(name=name,
@@ -1141,7 +1190,7 @@ def run(args):
                     and not cancelling and handle is None and sending is None):
                 finish_navigation(False, 900, now)
             if (current is not None and active and not cancelling and sending is None and handle is None
-                    and terminal_status is None and parameter_future is None
+                    and terminal_status is None and not face_mode and parameter_future is None
                     and applied_tolerances == desired
                     and now >= settle_until_ns and (following if is_following else navigator).server_is_ready() and fresh
                     and (current[0]["mode"] != "EXPLORE" or cruise.grid is not None
@@ -1178,7 +1227,7 @@ def run(args):
                     dispatch_navigation(selected_goal)
                 elif now-last_reply_ns >= 100_000_000:
                     reply("PENDING")
-            if current is not None and now-last_reply_ns >= 100_000_000:
+            if current is not None and not face_mode and now-last_reply_ns >= 100_000_000:
                 status = fallback_status(now, last_active_until_ns,
                     terminal_status=terminal_status, fresh=fresh, lifecycle_active=active,
                     action_active=handle is not None and not cancelling)

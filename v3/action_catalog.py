@@ -160,8 +160,8 @@ _DESCRIPTORS = (
     ActionDescriptor(
         "behavior.follow_person", "Start the canonical host Follow Person behavior.",
         (
-            _p("target_track_id", "Optional exact V3 person track; requires its expected_runtime_pid.", value_type="string"),
-            _p("expected_runtime_pid", "Runtime identity of the bound person track; a restart rejects the request.", minimum=1),
+            _p("target_track_id", "Optional exact external person track with owner generation.", value_type="string"),
+            _p("expected_runtime_pid", "Optional motion runtime fence; person identity belongs to the external tracking owner.", minimum=1),
             _p("max_duration_s", "Maximum behavior duration in seconds.", minimum=0.1, maximum=3600),
             _p("max_v_mps", "Requested linear cap.", minimum=0.01, maximum=0.50),
             _p("max_omega_rad_s", "Requested angular cap.", minimum=0.01, maximum=1.20),
@@ -270,8 +270,8 @@ _DESCRIPTORS = (
         "v3.command.follow_person",
         "Follow the currently tracked person using the canonical navigation stack.",
         (
-            _p("target_track_id", "Optional exact V3 person track; requires its expected_runtime_pid and never selects another person.", value_type="string"),
-            _p("expected_runtime_pid", "Runtime identity of the bound person track; a restart rejects the request.", minimum=1),
+            _p("target_track_id", "Optional exact external person track; owner generation is part of the track ID.", value_type="string"),
+            _p("expected_runtime_pid", "Optional motion runtime fence; person identity belongs to the external tracking owner.", minimum=1),
             _p("max_v_mps", "Requested following linear cap; omitted values use behavior.followperson config.", minimum=0.01),
             _p("max_omega_rad_s", "Requested following angular cap; omitted values use behavior.followperson config.", minimum=0.01),
         ),

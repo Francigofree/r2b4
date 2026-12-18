@@ -411,6 +411,9 @@ def verify_replay_result(result_path: str | Path) -> dict[str, object]:
     if result.get("schema") == "R2B4_NATIVE_REPLAY_WINDOWS_V1":
         from .replay_windows import verify_windows_result
         return verify_windows_result(path, result)
+    if result.get("schema") == "R2B4_MOTION_CORE_SAMPLED_REPLAY_V1":
+        from .sampled_replay import verify_sampled_result
+        return verify_sampled_result(path, result)
     return _verify_native_result(path, result)
 
 

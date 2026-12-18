@@ -370,6 +370,9 @@ class Plant(DifferentialDriveExperiment):
     def step(self, active=False):
         if active and self.environment_started_ns is None:
             self.environment_started_ns = self.now_ns+(self.dt_ns if self.tick else 0)
+        # The plant may advance physical truth and collect inputs below, but no
+        # core decision occurs before this exact pre-decision state is closed.
+        self._replay_checkpoint_before = self.composition.checkpoint()
         result = super().step(active)
         if hasattr(self.writer, 'applied_output'):
             self.output = self.writer.applied_output
@@ -760,7 +763,9 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     else:
         sink = VirtualMotorSink()
     composition = NativeControlComposition(sink,config,navigation_backend=backend)
-    session = ProcessMcapCaptureSession("local-navigation",directory/"capture.mcap",configuration={"production_control":config},
+    from v3.composition.native_control import core_config_from_native
+    session = ProcessMcapCaptureSession("local-navigation",directory/"capture.mcap",configuration={
+        "production_control":config, "motion_core":core_config_from_native(config)},
         metadata={"source":"simulation","scenario":scenario,"drive_model":drive_model,
                   "physical_hardware":False,"source_sha256":snapshot["sha256"]},
         # Offline evidence finalization happens after virtual STOP and all ROS
@@ -821,12 +826,10 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
         nonlocal stationary,longest_stationary,min_clearance,samples,max_pose_error,trace_previous,first_failure
         nonlocal last_checkpoint_ns
         nonlocal previous_observed_acceleration
-        from v3.execution import REPLAY_STATE_CHECKPOINT_INTERVAL_NS
+        from v3.capture_behavior import DecisionReplaySample
         context = record.inputs.context
-        if (record.result.trace.fault_layer is None and (last_checkpoint_ns is None
-                or context.monotonic_ns-last_checkpoint_ns >= REPLAY_STATE_CHECKPOINT_INTERVAL_NS)):
-            record = replace(record, state_checkpoint_after=composition.checkpoint())
-            last_checkpoint_ns = context.monotonic_ns
+        record = replace(record, replay_sample=DecisionReplaySample(record.inputs,
+            plant._replay_checkpoint_before, record.result))
         layers = {layer.layer:layer.output for layer in record.result.trace.layers}
         estimate = layers.get("L3")
         if estimate is not None and "tf_drop" not in plant.faults:
