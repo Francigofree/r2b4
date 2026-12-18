@@ -40,9 +40,10 @@ def source_snapshot(root):
     for folder,pattern in (('src','*.c'),('include','*.h'),('vendor/cobs','*.[ch]')):
         paths.update(str(path.relative_to(root)) for path in (root/'firmware/pico_drive'/folder).glob(pattern))
     paths.update(("tools/nav2_navigation_probe.py", "tools/nav2_planner.py", "tools/following_server.py", "tools/slam_toolbox.py",
-                  "v3/nav2_navigation_bridge.py", "v3/slam_toolbox_bridge.py",
-                  "v3/adapters/room_cruise.py", "v3/adapters/room_cruise_recovery.py",
-                  "v3/adapters/ros2_frontier.py",
+                  "r2b4_navigation/navigation_bridge.py", "r2b4_navigation/planner_bridge.py",
+                  "r2b4_hardware/slam_toolbox_bridge.py",
+                  "r2b4_navigation/room_cruise.py", "r2b4_navigation/recovery.py",
+                  "r2b4_navigation/frontier.py",
                   "v3/adapters/robot_localization.py", "v3/robot_localization_bridge.py",
                   "conf/robot_localization.yaml",
                   "r2b4_orchestration/motion_simulation.py", "tools/tuners/r2b4_navigation_autotuner.py",

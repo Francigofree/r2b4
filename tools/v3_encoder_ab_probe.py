@@ -25,7 +25,7 @@ from v3.adapters.gpio_counter import (
 
 def load_pair(path: Path, gpio_chip: int):
     from dataclasses import replace
-    from v3.config import ConfigResolver
+    from r2b4_orchestration.config import ConfigResolver
     conf = path.parent
     resolved = ConfigResolver(path, conf / "fizika.json", conf / "speed_map.json",
                               conf / "vezerles.json").resolve()

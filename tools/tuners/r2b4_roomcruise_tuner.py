@@ -296,7 +296,7 @@ def _git_head(root: Path) -> str | None:
 
 
 def _load_resolved(root: Path):
-    from v3.config import ConfigResolver
+    from r2b4_orchestration.config import ConfigResolver
 
     return ConfigResolver.for_project(root).resolve()
 
@@ -739,7 +739,7 @@ def emit_config(root: Path, patch: dict[str, object], destination: Path) -> None
             value["behavior"]["roomcruise"]["preferences"].update(changed)
         else:
             value["behavior"]["roomcruise"][name] = changed
-    from v3.config import ConfigResolver
+    from r2b4_orchestration.config import ConfigResolver
     documents = [json.loads((root / "conf" / name).read_text(encoding="utf-8"))
                  for name in ("hardver.json", "fizika.json", "speed_map.json")]
     ConfigResolver.from_documents(*documents, value)

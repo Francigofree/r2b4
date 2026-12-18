@@ -67,7 +67,7 @@ _SOURCE_FIRST_ROOTS = (
     "r2b4_hardware/robot_localization_bridge.py",
     "r2b4_perception/vision_owner.py",
     "v3/nav2_navigation_bridge.py",
-    "v3/slam_toolbox_bridge.py",
+    "r2b4_hardware/slam_toolbox_bridge.py",
 )
 _SOURCE_FIRST_STATIC_PATHS = (
     "STRUKTURALIS_RETEGEK_V3.md",
@@ -908,7 +908,7 @@ def _production_control_config(
     """
 
     configuration = _mapping(payload.get("configuration"), "capture.configuration")
-    from v3.config import ResolvedRobotConfig, ConfigResolver
+    from r2b4_orchestration.config import ResolvedRobotConfig, ConfigResolver
     robot_value = _find_unique_typed_value(configuration, ResolvedRobotConfig.__name__)
     if robot_value is not None:
         # Verify the exact captured snapshot before any schema-only migration.
@@ -977,7 +977,7 @@ def _production_control_config(
 
 def _compat_control_config_from_documents(physics, speed_map_raw, hardware, inputs, control=None):
     """Document captures must contain the same complete schema as startup."""
-    from v3.config import ConfigResolver
+    from r2b4_orchestration.config import ConfigResolver
     try:
         # Historical document captures used a centered footprint and sensor.
         # Preserve that recorded geometry without consulting the live robot.

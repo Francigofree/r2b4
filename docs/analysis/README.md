@@ -10,6 +10,7 @@ minősíti át az eredeti mérési állítást újonnan ellenőrzött bizonyít�
 
 | Idő / fájl | Téma |
 | --- | --- |
+| [20261218_motion_core_owner_flight_recorder](20261218_motion_core_owner_flight_recorder.md) | L4 nélküli production Core, önálló mérési adatút, megosztott személy-owner, 5 Hz-es döntés-replay, öt ROS/Pico-szimuláció és álló fizikai lifecycle-próba |
 | [20261216_sdk_lifecycle_room_cruise](20261216_sdk_lifecycle_room_cruise.md) | Fogyasztói ROS-lifecycle, V3-import nélküli SDK/worker, RC skillút; natív ROS/Pico-szimuláció és motormentes élő ellenőrzés |
 | [20261215_rc_quality](20261215_rc_quality.md) | RC/golden összevetés, végrehajtási deadline és relatív scan-éhezés javítása; iterált 60 s live és verified replay, fennmaradó ROS scan-frissességi hiány |
 | [20261209_navigation_quality](20261209_navigation_quality.md) | Natív RPP, megőrzött 60 s-os referencia, recovery/célváltás és lokalizációs HOLD vizsgálata; ROS/Pico szimuláció és élő visszamérés |

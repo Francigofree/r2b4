@@ -3,7 +3,7 @@
 [Dokumentációs térkép](README.md) · [konfigurációs kísérletek](ROBOT_MOTION_EXPERIMENTS.md)
 
 A [`r sim`](../tools/navigation_simulator/__main__.py) virtuális device edge-et
-és motor-sinket kapcsol a production V3 execution boundaryhoz. Valódi izolált
+és motor-sinket kapcsol a production Motion Core-hoz. Valódi izolált
 SLAM Toolbox/Nav2 folyamatokat használ, Gazebo nélkül. Nem komponál fizikai
 motor/GPIO/szenzoradaptert. A source/config és a telepített ROS-prefix együtt
 szükséges; `doctor` ellenőrzi az előfeltételeket processzindítás nélkül.
@@ -19,7 +19,7 @@ a meglévő map-save/load és eltérő kezdőhelyes próbák megmaradnak.
 ## Adatút
 
 ```text
-virtuális kerék/PWM plant → encoder/IMU/raycast LiDAR → TickInputs → V3 L1…L12
+virtuális kerék/PWM plant → encoder/IMU/raycast LiDAR → TickInputs → Motion Core (L4 nélkül)
              ↑                                                ↓
              └────────────────── virtuális motor-sink ──────────┘
 scan + completed L3 odom → production SLAM bridge/SLAM → map/pose
@@ -51,6 +51,7 @@ nem truth-alapú lokalizációs javítások.
 ./r sim simulate --scenario room
 ./r sim simulate --scenario room --drive-model pico
 ./r sim simulate --scenario explore --drive-model pico --skill room_cruise
+./r sim simulate --scenario face_person --drive-model pico --output tmp/EGYEDI_FACE
 ./r sim simulate --scenario follow_person --drive-model pico --output tmp/EGYEDI_FP
 ./r sim simulate --scenario follow_person_occluded --drive-model pico --output tmp/EGYEDI_FP_TAKARAS
 ./r sim simulate --scenario corridor
@@ -90,7 +91,16 @@ vonja vissza a további publikálást. A natív Nav2/SLAM/EKF és Pico-modell ma
 Sikerhez a worker véglegesített `SUCCEEDED` és saját `COMPLETED` eredménye is
 kell. A scenario időtartama az execution-intervallum; a mért active idő
 előkészítési/várakozási időt is tartalmazhat. A futás faliórához ütemezett.
-A replay a lezárt natív tickeket ellenőrzi; a skillt/ROS-t nem futtatja újra.
+Az alap capture 5 Hz. Minden megőrzött Core-döntés eredeti lezárt inputtal,
+azonnali előállapottal és összehasonlítandó eredménnyel kerül az MCAP-be.
+A replayer minden mintát saját előállapotából számol újra; a köztes tickeket,
+a skillt és a ROS-t nem futtatja újra. A `--capture-hz 50` külön, motormentes
+sensor-debug lehetőség. A teljes virtuális truth-timeline továbbra is 50 Hz-es,
+és külön artifact; nem pótol replay-inputot.
+
+A `face_person` ugyanazon külső személy-ownerből kap javaslatot, mint FP.
+A kapu nulla kért transzlációt és az aktuális release-tolerancián belüli végső
+szögeltérést követel. Az ideális kamera nem bizonyít fizikai detektor-recallt.
 
 ## Modell, hibák és elkülönítés
 

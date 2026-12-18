@@ -340,7 +340,7 @@ def build_learning_tools(project_root: Path, *, interface=None, event_sink=None)
     def live_plan(arguments):
         """Prepare a reviewable experiment; this tool has no execution call."""
         from .skill_library import SkillLibrary
-        from v3.config import ConfigResolver
+        from r2b4_orchestration.config import ConfigResolver
         args = dict(arguments)
         if set(args) - {"name", "parameters", "steps", "max_duration_s", "purpose"}:
             raise ValueError("unknown learning.live_plan arguments; approval is supplied by the user conversation")

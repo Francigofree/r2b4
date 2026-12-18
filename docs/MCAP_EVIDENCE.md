@@ -7,6 +7,16 @@ közvetlenül ebből szolgáltat üzeneteket, diagnosztikai nézeteket és keres
 Nincs EVI compiler, külön `.evidence` könyvtár, NDJSON-export vagy SQLite-előfeltétel.
 A production shutdown elengedi a device-ownereket; a capture külön bounded lezárást kap. Diagnosztikai backlog vagy hiányos artifact nem akadályozhat recoveryt. Automatikus offline elemzés nincs.
 
+A processzes capture control-oldali tapja csak a lezárt, immutable rekord
+referenciáját teszi egy korlátos helyi C `SimpleQueue`-ba. A passzív CPU-kra
+indított relay thread végzi a projectiont, döntésváltozás-felismerést,
+map-packinget, processzliveness/Event ellenőrzést és a meglévő multiprocessing
+IPC publikálását; a control-oldali `failed` csak cache-t olvas. Telített helyi
+vagy IPC queue esetén jelölt capture-adatvesztés történik. Lezáráskor, a canonical
+STOP után, bounded relay-drain előzi meg a sidecar számlálóhoz kötött finishét.
+Ez eltávolítja a tapból a Condition/Event várakozás lehetőségét; a tényleges
+control jittert külön futás méri, a queue típusa önmagában nem időzítési bizonyíték.
+
 ```bash
 ./r mcap                           # inspect latest
 ./r mcap inspect CAPTURE.mcap

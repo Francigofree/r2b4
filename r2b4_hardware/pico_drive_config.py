@@ -14,7 +14,7 @@ import zlib
 from r2b4_hardware.pico_drive import Frame, Kind, ProtocolFault, _u64
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from v3.config import ResolvedRobotConfig
+    from r2b4_orchestration.config import ResolvedRobotConfig
 from r2b4_motion.actuator import WHEEL_CURVE_NAMES
 
 MAX_BLOB = 2200

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from r2b4_orchestration.control_config import BoundedLiveControlConfig
+
 from dataclasses import dataclass
 
 from v3.adapters.bounded_command import (
@@ -29,32 +31,6 @@ from v3.device_health_policy import (
 from v3.engine import TickExecutionError, TickInputs, TickResult
 
 from .native_control import NativeControlComposition, NativeControlCompositionConfig
-
-
-@dataclass(frozen=True, slots=True)
-class BoundedLiveControlConfig:
-    """Close one finite command window and its preflight freshness bound."""
-
-    command_profile: BoundedTeleopProfile | BoundedExploreProfile
-    control: NativeControlCompositionConfig
-    max_preflight_age_ns: int = 250_000_000
-
-    def __post_init__(self) -> None:
-        if not isinstance(
-            self.command_profile,
-            (BoundedTeleopProfile, BoundedExploreProfile),
-        ):
-            raise TypeError("command_profile must be a bounded command profile")
-        if not isinstance(self.control, NativeControlCompositionConfig):
-            raise TypeError("control must be NativeControlCompositionConfig")
-        if self.command_profile.start_tick_id == 0:
-            raise ValueError("command window must leave room for an earlier preflight tick")
-        if (
-            not isinstance(self.max_preflight_age_ns, int)
-            or isinstance(self.max_preflight_age_ns, bool)
-            or self.max_preflight_age_ns <= 0
-        ):
-            raise ValueError("max_preflight_age_ns must be a positive integer")
 
 
 class BoundedLiveControlComposition:

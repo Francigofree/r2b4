@@ -20,13 +20,13 @@ def validate(value):
     extra = {"schema", "behavior", "walls", "moving_obstacles", "person", "faults", "expect", "provenance", "map_origin", "lidar_scan_duration_s"}
     if not isinstance(value, dict) or value.get("schema") != SCHEMA:
         raise ValueError("expected " + SCHEMA)
-    if value.get("behavior", "navigate") not in {"navigate", "roomcruise", "followperson"}:
-        raise ValueError("behavior must be navigate, roomcruise or followperson")
+    if value.get("behavior", "navigate") not in {"navigate", "roomcruise", "followperson", "faceperson"}:
+        raise ValueError("behavior must be navigate, roomcruise, followperson or faceperson")
     plant = motion_scenario({k: v for k, v in value.items() if k not in extra}, maximum_duration_s=120.)
     if plant["v3_overrides"]:
         raise ValueError("use an explicit config overlay, not scenario v3_overrides")
     result = {**plant, "schema": SCHEMA, "behavior": value.get("behavior", "navigate")}
-    if result["behavior"] == "followperson":
+    if result["behavior"] in {"followperson", "faceperson"}:
         person = value.get("person")
         fields = {"x_m", "y_m", "vx_mps", "vy_mps", "radius_m"}
         if (not isinstance(person, dict) or not fields | {"occlusion_s"} <= set(person)
@@ -46,7 +46,7 @@ def validate(value):
         if "stop_s" in person:
             result["person"]["stop_s"] = _number(person["stop_s"], "person.stop_s", 0., plant["duration_s"])
     elif "person" in value:
-        raise ValueError("person requires followperson behavior")
+        raise ValueError("person requires followperson or faceperson behavior")
     result["lidar_scan_duration_s"] = _number(value.get("lidar_scan_duration_s", 0.),
         "lidar_scan_duration_s", 0., .1)
     origin = value.get("map_origin", [0., 0., 0.])
@@ -121,6 +121,10 @@ def builtin(name="room"):
         value.update(faults=[dict(kind="lidar_drop", start_s=3., duration_s=1.)])
     elif name == "explore":
         value.update(behavior="roomcruise", expect={"minimum_path_m": .1, "maximum_stationary_s": 15.})
+    elif name == "face_person":
+        value.update(behavior="faceperson", duration_s=8.,
+            person=dict(x_m=1.8, y_m=.6, vx_mps=0., vy_mps=.04, radius_m=.18, occlusion_s=[]),
+            expect={"minimum_path_m": 0., "maximum_stationary_s": 8.})
     elif name in {"follow_person", "follow_person_occluded"}:
         value.update(behavior="followperson", duration_s=12.,
             person=dict(x_m=1.8, y_m=0., vx_mps=.08, vy_mps=.02, radius_m=.18,
@@ -132,7 +136,7 @@ def builtin(name="room"):
 
 
 BUILTINS = ("room", "corridor", "dead_end", "moving_obstacle", "lidar_dropout", "explore",
-            "follow_person", "follow_person_occluded")
+            "follow_person", "follow_person_occluded", "face_person")
 
 
 class World:

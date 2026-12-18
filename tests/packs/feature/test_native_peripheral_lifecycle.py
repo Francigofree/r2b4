@@ -32,7 +32,7 @@ class Source:
         measured_ns = context.monotonic_ns-10_000_000 if self.fixed is None else self.fixed
         revision = self.sequence if self.fixed is None else 1
         fields = {"left_mps": .1, "right_mps": .1, "omega_rad_s": 0.,
-                  "confidence": 1., "trust": 1.}
+                  "yaw_rad": 0., "confidence": 1., "trust": 1.}
         return LiveDeviceSnapshot(context, DeviceHealth(self.device_id, DeviceHealthState.OK),
             (DeviceSample(self.device_id, self.kind, revision, measured_ns,
                           tuple(DataField(key, value) for key, value in fields.items())),))
@@ -54,7 +54,8 @@ class Localizer:
             wheel_measurement_ns=context.monotonic_ns-10_000_000,
             imu_measurement_ns=context.monotonic_ns-10_000_000,
             owner_generation="7", frame_id="R2B4_ODOM_LOCAL", child_frame_id="base_link",
-            x_m=self.sequence/100., y_m=0., yaw_rad=0.)
+            x_m=self.sequence/100., y_m=0., yaw_rad=0., v_mps=.1, omega_rad_s=0.,
+            **{f"cov_{r}_{c}": .0001 if r == c else 0. for r in range(5) for c in range(5)})
         return LiveDeviceSnapshot(context, DeviceHealth("LOCAL_ODOMETRY", DeviceHealthState.OK),
             (DeviceSample("LOCAL_ODOMETRY", "local_odometry", self.sequence,
                 context.monotonic_ns-10_000_000,
@@ -303,6 +304,34 @@ def test_cold_measurement_then_core_attach_detach_keeps_measurement_and_estimato
         if motion is not None:
             motion.close()
         observer.close()
+
+
+def test_actual_resident_composition_accepts_paired_remote_sources_and_commits_idle_safety(service):
+    from rig import resolved_config
+    from v3.adapters.fake_edges import FakeCommandGateway
+    from v3.composition.resident_physical_control import ResidentPhysicalControlComposition
+    from v3.composition.resident_live_control import ResidentLiveControlComposition
+    root, pipe, _ = service
+    client = NativePeripheralClient(root, motion=True, launch=False)
+    config = resolved_config().runtime.composition
+    control = None
+    try:
+        eventually(lambda: len(client._latest) == 4)
+        with pytest.raises(ValueError, match="share one motion client"):
+            ResidentLiveControlComposition(*client.sources, FakeCommandGateway(), Drive(),
+                config.live_control, auxiliary_sources=client.auxiliary_sources)
+        control = ResidentPhysicalControlComposition(*client.sources, FakeCommandGateway(), client,
+            config, auxiliary_sources=client.auxiliary_sources)
+        result, record = control.tick_execution(TickContext(0, time.monotonic_ns()))
+        assert result.trace.fault_layer is None
+        assert not result.final_actuation.enabled
+        assert result.final_actuation.left_output == result.final_actuation.right_output == 0.
+        assert "L4" not in {item.layer for item in result.trace.layers}
+        assert record.inputs.raw_devices.samples
+    finally:
+        if control is not None:
+            control._live_control.close()
+        client.close()
 
 
 def test_dead_motion_process_revokes_output_while_measurement_consumer_survives(service):

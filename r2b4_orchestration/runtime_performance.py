@@ -72,7 +72,7 @@ class RuntimeAffinityConfig:
 
 def load_runtime_affinity_config(path_value: str | Path) -> RuntimeAffinityConfig:
     """Compatibility entrypoint; policy is resolved with all robot files."""
-    from v3.config import ConfigResolver
+    from r2b4_orchestration.config import ConfigResolver
     path = Path(path_value)
     return ConfigResolver(path.with_name("hardver.json"), path.with_name("fizika.json"), path.with_name("speed_map.json"), path).resolve().affinity
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from r2b4_orchestration.control_config import ResidentPhysicalControlConfig
+
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -22,26 +24,6 @@ from .resident_live_control import (
     ResidentLiveControlConfig,
 )
 from .native_control import NativeControlStateCheckpoint
-
-
-@dataclass(frozen=True, slots=True)
-class ResidentPhysicalControlConfig:
-    """Immutable resident live-control and physical-output pair."""
-
-    live_control: ResidentLiveControlConfig
-    motor_output: GpioMotorFrameSinkConfig | PicoDriveConfig
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.live_control, ResidentLiveControlConfig):
-            raise TypeError("live_control must be ResidentLiveControlConfig")
-        if not isinstance(self.motor_output, (GpioMotorFrameSinkConfig, PicoDriveConfig)):
-            raise TypeError("motor_output must be GPIO or paired Pico configuration")
-        if isinstance(self.motor_output,GpioMotorFrameSinkConfig) and self.live_control.control.servo_control is not None:
-            raise ValueError("GPIO physical composition cannot use Pico servo control")
-        if isinstance(self.motor_output,PicoDriveConfig) and (
-                self.live_control.control.servo_control is None
-                or not self.live_control.control.servo_control.require_mcu_feedback):
-            raise ValueError('Pico physical composition requires MCU feedback and servo control')
 
 
 class ResidentPhysicalControlComposition:

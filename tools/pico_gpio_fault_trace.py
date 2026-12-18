@@ -17,7 +17,7 @@ from tools.pico_drive_update import EvidenceTransport, MaintenanceSession, _wait
 from v3.adapters.pico_drive import Kind, ProtocolFault
 from v3.adapters.pico_drive_control import PicoControlOwner, acquisition_fault_description
 from v3.adapters.pico_drive_process import open_pico_transport
-from v3.config import ConfigResolver
+from r2b4_orchestration.config import ConfigResolver
 from v3.host_cli import hardware_guard
 from v3.pico_config import encoder_identity
 

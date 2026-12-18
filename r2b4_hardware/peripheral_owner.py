@@ -186,7 +186,7 @@ def open_native_pipeline(root):
     """Close active config once and reuse the validated physical owners."""
     from functools import partial
     import smbus2
-    from v3.config import ConfigResolver
+    from r2b4_orchestration.config import ConfigResolver
     from r2b4_hardware.bno055_imu import NativeBno055ImuBackend
     from r2b4_hardware.live_imu import NativeImuSource
     from r2b4_hardware.latest_lidar import NativeLatestLidarBackend

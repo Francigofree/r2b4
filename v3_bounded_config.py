@@ -14,14 +14,14 @@ def load_bounded_physical_runtime_config(
     control_path: str | Path,
 ) -> BoundedPhysicalRuntimeConfig:
     """Compatibility entrypoint: one resolver, no separate bounded authority."""
-    from v3.config import ConfigResolver
+    from r2b4_orchestration.config import ConfigResolver
     if not isinstance(command_profile, (BoundedTeleopProfile, BoundedExploreProfile)):
         raise TypeError("command_profile must be bounded command profile")
     return ConfigResolver(hardware_path, physics_path, speed_map_path, control_path).resolve().bounded(command_profile)
 
 
 def load_v3_navigation_config(path_value: str | Path) -> V3NavigationConfig:
-    from v3.config import ConfigResolver
+    from r2b4_orchestration.config import ConfigResolver
     path = Path(path_value)
     resolved = ConfigResolver(path.with_name("hardver.json"), path.with_name("fizika.json"), path.with_name("speed_map.json"), path).resolve()
     return resolved.navigation

@@ -21,7 +21,7 @@ from v3.adapters.pico_drive import (
 from v3.adapters.pico_drive_config import drive_config
 from v3.adapters.pico_drive_control import PicoControlOwner
 from v3.adapters.pico_drive_process import PicoMotorSession, open_pico_transport
-from v3.config import ConfigResolver
+from r2b4_orchestration.config import ConfigResolver
 from v3.host_cli import hardware_guard
 from v3.pico_config import PicoDriveConfig, encoder_identity
 

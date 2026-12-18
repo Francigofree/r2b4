@@ -11,6 +11,7 @@ import multiprocessing
 import os
 import pickle
 import queue
+import threading
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -92,7 +93,7 @@ class _StatusMailbox:
 def observation_shutdown_budget_s(*, capture_enabled: bool) -> float:
     """Outer host shutdown includes both sequential observer finish paths."""
     status = _SIDECAR_IO_TIMEOUT_S + _STATUS_FINISH_TIMEOUT_S + _SIDECAR_TERMINATE_TIMEOUT_S
-    capture = (2 * _SIDECAR_IO_TIMEOUT_S + _SIDECAR_FINISH_TIMEOUT_S
+    capture = (3 * _SIDECAR_IO_TIMEOUT_S + _SIDECAR_FINISH_TIMEOUT_S
                + _SIDECAR_TERMINATE_TIMEOUT_S) if capture_enabled else 0.0
     return status + capture
 
@@ -377,7 +378,13 @@ def _status_sidecar_main(
 
 
 class ProcessMcapCaptureSession:
-    """Production MCAP capture whose expensive work lives outside control process."""
+    """Control publishes bounded references; a passive relay owns observer work.
+
+    The canonical control thread is the local queue's single producer. Start
+    runs during preflight, and finalize runs after canonical motion shutdown.
+    Neither observation publication nor ``failed`` touches a process/Event,
+    multiprocessing.Queue, projection, serializer or condition lock.
+    """
 
     transport_semantics = TransportSemantics.EVIDENCE_STREAM
 
@@ -404,6 +411,16 @@ class ProcessMcapCaptureSession:
         "_last_localmap_bucket",
         "_navigation_recorder",
         "_finish_timeout_s",
+        "_local_queue",
+        "_local_capacity",
+        "_relay_thread",
+        "_relay_closing",
+        "_accepting",
+        "_failed_cache",
+        "_relay_error",
+        "_transport_drop_count",
+        "_finish_status",
+        "_finish_sent",
     )
 
     def __init__(
@@ -446,6 +463,17 @@ class ProcessMcapCaptureSession:
         self._configuration = dict(configuration)
         self._metadata = dict(metadata or {})
         self._config = config or McapCaptureConfig()
+        # CPython's C SimpleQueue.put hands off the existing object reference;
+        # its producer does not acquire a Condition/OS lock or wake an Event.
+        # The SPSC producer checks the fixed bound before allocating a slot.
+        self._local_queue = queue.SimpleQueue()
+        self._local_capacity = capacity
+        self._relay_thread = None
+        self._relay_closing = self._accepting = self._failed_cache = False
+        self._relay_error = None
+        self._transport_drop_count = 0
+        self._finish_status = None
+        self._finish_sent = False
         self._last_localmap_bucket = None
         self._navigation_recorder = NavigationDecisionRecorder()
         self._transport_capacity = max(_CAPTURE_TRANSPORT_MIN_CAPACITY, capacity * 2)
@@ -486,12 +514,11 @@ class ProcessMcapCaptureSession:
 
     @property
     def failed(self) -> bool:
-        return bool(self._failed_event.is_set() or self._drop_count
-                    or self._started and not self._finished and not self._process.is_alive())
+        return bool(self._failed_cache or self._drop_count or self._transport_drop_count)
 
     @property
     def transport_drop_count(self) -> int:
-        return self._drop_count
+        return self._drop_count + self._transport_drop_count
 
     def start(self) -> None:
         if self._started:
@@ -512,6 +539,19 @@ class ProcessMcapCaptureSession:
         ):
             self._data_queue.put(("warmup", None), timeout=_SIDECAR_READY_TIMEOUT_S)
             self._control_queue.put(("warmup",), timeout=_SIDECAR_READY_TIMEOUT_S)
+        self._relay_thread = threading.Thread(target=self._relay,
+            name="r2b4-capture-relay", daemon=True)
+        try:
+            # Threads inherit the creating thread's affinity. Restore the
+            # control mask before any live tick, just as for the MP feeder.
+            with temporary_current_affinity(self._worker_cpus, role="capture-relay",
+                    strict=self._strict_affinity):
+                self._relay_thread.start()
+            self._accepting = True
+        except BaseException:
+            self._failed_cache = True
+            self._terminate()
+            raise
 
     def _raise_early_error(self) -> None:
         try:
@@ -523,70 +563,125 @@ class ProcessMcapCaptureSession:
         self._result_queue.put(message)
 
     def _enqueue(self, kind: str, payload: object) -> bool:
-        if not self._started:
-            self.start()
-        if self._failed_event.is_set() or not self._process.is_alive():
+        # Only the control producer updates _drop_count. The passive relay has
+        # its own counter, so concurrent increments cannot lose accounting.
+        if (not self._accepting or self._failed_cache
+                or self._local_queue.qsize() >= self._local_capacity):
             self._drop_count += 1
             return False
+        self._local_queue.put((kind, payload))
+        return True
+
+    def _refresh_failure(self) -> None:
+        """Passive-thread-only liveness checks; publication reads a plain cache."""
+        if self._failed_event.is_set() or not self._process.is_alive():
+            self._failed_cache = True
+
+    def _relay(self) -> None:
+        try:
+            while not (self._relay_closing and self._local_queue.empty()):
+                self._refresh_failure()
+                try:
+                    kind, payload = self._local_queue.get(timeout=.01)
+                except queue.Empty:
+                    continue
+                if self._failed_cache:
+                    self._transport_drop_count += 1
+                    continue
+                try:
+                    self._dispatch(kind, payload)
+                except Exception as exc:
+                    self._transport_drop_count += 1
+                    self._relay_error = f"{type(exc).__name__}:{exc}"[:256]
+                    self._failed_cache = True
+            if self._finish_status is not None and not self._failed_cache:
+                # The MP queue's timeout does not bound its Condition lock.
+                # Keep this last put on the relay too: the parent's bounded
+                # thread join encloses projection, IPC and the finish commit.
+                self._control_queue.put(("finish", self._finish_status, True,
+                    self._enqueued_count, self.transport_drop_count), timeout=_SIDECAR_IO_TIMEOUT_S)
+                self._finish_sent = True
+        except BaseException as exc:
+            self._relay_error = f"{type(exc).__name__}:{exc}"[:256]
+            self._failed_cache = True
+
+    def _send(self, kind: str, payload: object) -> bool:
+        """Passive-thread-only producer for the existing serialized IPC queue."""
         try:
             self._data_queue.put_nowait((kind, payload))
         except queue.Full:
-            self._drop_count += 1
+            self._transport_drop_count += 1
             return False
         else:
             self._enqueued_count += 1
             return True
 
     def observe(self, record: CaptureRecord) -> None:
-        # Sampled capture hands off a small immutable state summary. Full raw
-        # inputs/checkpoints cross this edge only for sensor debug. A requested
-        # planner grid uses bounded C-packed cells on this same queue item.
+        self._enqueue("observe", record)
+
+    def _dispatch(self, kind: str, payload: object) -> None:
+        if kind == "observe":
+            self._project_record(payload)
+        elif kind == "decision":
+            event = self._navigation_recorder.observe(payload)
+            if event is not None:
+                self._send("navigation_decision", event)
+        elif kind == "trigger":
+            reason, monotonic_ns = payload
+            try:
+                self._control_queue.put_nowait(("trigger", str(reason), monotonic_ns))
+            except queue.Full:
+                self._transport_drop_count += 1
+        else:
+            self._send(kind, payload)
+
+    def _project_record(self, record: CaptureRecord) -> None:
+        # Projection, map packing, decision detection and MP serialization
+        # belong to this passive thread, never the control caller.
         if self._config.sensor_debug:
-            self._enqueue("record", record)
+            self._send("record", record)
             return
         behavior = project_behavior_record(record)
         if self._config.navigation_map_hz:
             bucket = behavior.context.monotonic_ns // (1_000_000_000 // self._config.navigation_map_hz)
             if self._last_localmap_bucket is None or bucket > self._last_localmap_bucket:
                 self._last_localmap_bucket = bucket
-                self._enqueue("behavior_with_map", (behavior, pack_local_costmap(record)))
+                self._send("behavior_with_map", (behavior, pack_local_costmap(record)))
                 return
-        self._enqueue("record", behavior)
+        self._send("record", behavior)
 
     def observe_raw_lidar(self, snapshot: object | None) -> None:
         if self._config.sensor_debug and snapshot is not None:
             self._enqueue("raw_lidar", snapshot)
 
     def observe_decision(self, record: CaptureRecord) -> None:
-        event = self._navigation_recorder.observe(record)
-        if event is not None:
-            self._enqueue("navigation_decision", event)
+        self._enqueue("decision", record)
 
     def trigger(self, reason: str = "MANUAL", monotonic_ns: int | None = None) -> None:
-        if not self._started:
-            self.start()
-        try:
-            self._control_queue.put_nowait(("trigger", str(reason), monotonic_ns))
-        except queue.Full:
-            self._drop_count += 1
+        self._enqueue("trigger", (reason, monotonic_ns))
 
     def finalize(self, report: object | None, *, error: BaseException | None = None) -> Path | None:
         if not self._started:
             self.start()
-        if self._failed_event.is_set() or not self._process.is_alive():
-            self._terminate()
-            self._raise_early_error()
-            raise RuntimeError("capture sidecar unavailable during finalization")
         timing = getattr(report, "timing", None)
         if timing is not None:
             # The control loop has stopped. Preserve its bounded aggregate;
             # formatting and transport here cannot compete with a live tick.
             self._enqueue("runtime_timing", {"event_type": "runtime_timing", "timing": timing.as_dict()})
-        status = "PASS" if error is None and getattr(report, "status", 1) == 0 else "FAULT"
-        self._control_queue.put(
-            ("finish", status, True, self._enqueued_count, self._drop_count),
-            timeout=_SIDECAR_IO_TIMEOUT_S,
-        )
+        # Motion has already stopped. Drain every accepted local reference
+        # before closing the existing process protocol at its real send count.
+        self._accepting = False
+        self._finish_status = "PASS" if error is None and getattr(report, "status", 1) == 0 else "FAULT"
+        self._relay_closing = True
+        self._relay_thread.join(2 * _SIDECAR_IO_TIMEOUT_S)
+        if self._relay_thread.is_alive():
+            self._terminate()
+            raise RuntimeError("capture relay did not stop")
+        if self._failed_cache or not self._finish_sent:
+            self._terminate()
+            self._raise_early_error()
+            detail = "" if self._relay_error is None else ": " + self._relay_error
+            raise RuntimeError("capture sidecar unavailable during finalization" + detail)
         self._process.join(self._finish_timeout_s)
         if self._process.is_alive():
             self._terminate()
@@ -602,6 +697,8 @@ class ProcessMcapCaptureSession:
         return result_path
 
     def _terminate(self) -> None:
+        self._accepting = False
+        self._relay_closing = True
         if self._process.is_alive():
             self._process.terminate()
             self._process.join(timeout=_SIDECAR_TERMINATE_TIMEOUT_S)

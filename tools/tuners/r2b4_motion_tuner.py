@@ -64,7 +64,7 @@ def _merge(document, patch, path="vezerles"):
 
 def resolve_config(root, patch=None, config_path=None):
     """Resolve the same four authorities as live; never persist an overlay."""
-    from v3.config import ConfigResolver
+    from r2b4_orchestration.config import ConfigResolver
     conf = Path(root) / "conf"
     docs = [json.loads((conf / name).read_text()) for name in ("hardver.json", "fizika.json", "speed_map.json")]
     control = json.loads((Path(config_path) if config_path else conf / "vezerles.json").read_text())

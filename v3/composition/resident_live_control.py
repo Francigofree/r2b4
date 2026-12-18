@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from r2b4_orchestration.control_config import ResidentLiveControlConfig
+
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -35,33 +37,6 @@ from .native_control import (
     NativeControlCompositionConfig,
     NativeControlStateCheckpoint,
 )
-
-
-@dataclass(frozen=True, slots=True)
-class ResidentLiveControlConfig:
-    """Close the resident control layers and ACTIVE re-arm freshness bound."""
-
-    control: NativeControlCompositionConfig
-    max_preflight_age_ns: int = 250_000_000
-    required_lidar_preflight_revisions: int = 3
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.control, NativeControlCompositionConfig):
-            raise TypeError("control must be NativeControlCompositionConfig")
-        if (
-            not isinstance(self.max_preflight_age_ns, int)
-            or isinstance(self.max_preflight_age_ns, bool)
-            or self.max_preflight_age_ns <= 0
-        ):
-            raise ValueError("max_preflight_age_ns must be a positive integer")
-        if (
-            not isinstance(self.required_lidar_preflight_revisions, int)
-            or isinstance(self.required_lidar_preflight_revisions, bool)
-            or not 1 <= self.required_lidar_preflight_revisions <= 32
-        ):
-            raise ValueError(
-                "required_lidar_preflight_revisions must be within [1, 32]"
-            )
 
 
 class ResidentLiveControlComposition:
@@ -111,12 +86,23 @@ class ResidentLiveControlComposition:
         trajectory_rollout_backend: object | None = None,
         navigation_backend: object | None = None,
     ) -> None:
-        if not isinstance(encoder_source, NativeEncoderSource):
-            raise TypeError("encoder_source must be NativeEncoderSource")
-        if not isinstance(imu_source, NativeImuSource):
-            raise TypeError("imu_source must be NativeImuSource")
-        if not isinstance(lidar_source, NativeLidarSource):
-            raise TypeError("lidar_source must be NativeLidarSource")
+        from r2b4_hardware.peripheral_client import NativePeripheralSource
+        sources = encoder_source, imu_source, lidar_source
+        if any(isinstance(source, NativePeripheralSource) for source in sources):
+            if (not all(isinstance(source, NativePeripheralSource) for source in sources)
+                    or tuple(source.device_id for source in sources) != (
+                        "WHEEL_ENCODERS", "BNO055_IMU", "RPLIDAR_C1")
+                    or any(source.client is not encoder_source.client for source in sources)
+                    or motor_writer is not encoder_source.client
+                    or not encoder_source.client.owns_source(encoder_source)):
+                raise ValueError("native peripheral sources and final port must share one motion client")
+        else:
+            if not isinstance(encoder_source, NativeEncoderSource):
+                raise TypeError("encoder_source must be NativeEncoderSource")
+            if not isinstance(imu_source, NativeImuSource):
+                raise TypeError("imu_source must be NativeImuSource")
+            if not isinstance(lidar_source, NativeLidarSource):
+                raise TypeError("lidar_source must be NativeLidarSource")
         if not callable(getattr(command_gateway, "snapshot", None)):
             raise TypeError("command_gateway must provide a callable snapshot method")
         if not isinstance(config, ResidentLiveControlConfig):

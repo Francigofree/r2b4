@@ -163,7 +163,7 @@ def _check_adapter_masks(tmp_path, cpus):
         assert parent.poll(20), 'adapter startup timed out'
         rows = parent.recv()
         for name, expected in (
-            ('capture', cpus), ('capture-feeder', cpus), ('status', cpus),
+            ('capture', cpus), ('capture-feeder', cpus), ('capture-relay', cpus), ('status', cpus),
             ('lidar-matcher', (cpus[1],)), ('l6-planner', (cpus[1],)), ('l6-result', (cpus[1],)),
         ):
             matching = [row for row in rows if row['name'] == ('r2b4-' + name)[:15]]

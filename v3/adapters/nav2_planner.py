@@ -6,6 +6,8 @@ offline without asking a changing external map for another global path.
 """
 from __future__ import annotations
 
+from r2b4_orchestration.navigation_config import Nav2PlannerConfig
+
 from dataclasses import dataclass, replace
 import json
 import math
@@ -18,22 +20,6 @@ from v3.contracts.planner import GlobalPlanGuidance, GlobalPlanStatus, Trajector
 from v3.layers.l6_navigation import TrajectoryRolloutComputer
 
 MAX_PACKET_BYTES = 4096
-
-
-@dataclass(frozen=True, slots=True)
-class Nav2PlannerConfig:
-    socket_path: str
-    request_timeout_s: float = .18
-    max_map_age_s: float = 6.
-
-    def __post_init__(self):
-        if not isinstance(self.socket_path, str) or not self.socket_path.startswith("/") or len(self.socket_path.encode()) > 100:
-            raise ValueError("Nav2 socket requires a bounded absolute path")
-        for value in (self.request_timeout_s, self.max_map_age_s):
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-                raise ValueError("Nav2 deadlines must be finite and positive")
-        if self.request_timeout_s > 1. or self.max_map_age_s > 30.:
-            raise ValueError("Nav2 timeout/map age exceed bridge bounds")
 
 
 def encode_packet(value):

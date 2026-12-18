@@ -163,7 +163,7 @@ class NativeLidarPortConfig:
 
 def load_native_lidar_port_config(hardware_path, control_path, *, danger_zone_m):
     """Compatibility entrypoint delegated to the sole resolver."""
-    from v3.config import ConfigResolver
+    from r2b4_orchestration.config import ConfigResolver
     control = Path(control_path)
     resolved = ConfigResolver(hardware_path, control.with_name("fizika.json"), control.with_name("speed_map.json"), control).resolve()
     if danger_zone_m != resolved.lidar.danger_zone_m:

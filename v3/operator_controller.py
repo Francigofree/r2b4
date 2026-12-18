@@ -790,7 +790,7 @@ class OperatorController:
         session_owner_pid: int | None = None,
         session_watchdog_s: float | None = None,
     ) -> MotionHandle:
-        from v3.config import ConfigResolver
+        from r2b4_orchestration.config import ConfigResolver
         resolved = ConfigResolver.for_project(self.root).resolve()
         profile = resolved.roomcruise
         max_v = profile.max_v_mps if max_v_mps is None else self._finite(max_v_mps, "max_v_mps")
@@ -851,7 +851,7 @@ class OperatorController:
         session_owner_pid: int | None = None,
         session_watchdog_s: float | None = None,
     ) -> MotionHandle:
-        from v3.config import ConfigResolver
+        from r2b4_orchestration.config import ConfigResolver
         resolved = ConfigResolver.for_project(self.root).resolve()
         profile = resolved.followperson
         max_v = profile.max_v_mps if max_v_mps is None else self._finite(max_v_mps, "max_v_mps")
@@ -1203,7 +1203,7 @@ class OperatorController:
 
     def _runtime_dependencies(self):
         """Configured host compute edges; production layers do not call this."""
-        from v3.config import ConfigResolver
+        from r2b4_orchestration.config import ConfigResolver
         from tools import slam_toolbox
 
         resolved = ConfigResolver.for_project(self.root).resolve()
@@ -1217,7 +1217,7 @@ class OperatorController:
         """Activate Nav2 for a real navigation consumer, independently of V3 boot."""
         from tools import nav2_planner
         from tools.ros_service_demand import _process_start
-        from v3.config import ConfigResolver
+        from r2b4_orchestration.config import ConfigResolver
         navigation = ConfigResolver.for_project(self.root).resolve().runtime.composition.live_control.control.navigation
         if not (navigation.full_nav2_enabled or navigation.global_planner_enabled):
             return

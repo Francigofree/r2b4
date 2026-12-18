@@ -238,7 +238,7 @@ def _ros_environment(root: Path, prefix: Path) -> dict[str, str]:
 
 def _apply_ros_affinity(root: Path, role: str) -> list[int]:
     """ROS children follow the active policy, including scheduler-managed mode."""
-    from v3.runtime_performance import load_runtime_affinity_config, apply_current_affinity
+    from r2b4_orchestration.runtime_performance import load_runtime_affinity_config, apply_current_affinity
     policy = load_runtime_affinity_config(root / "conf" / "vezerles.json")
     if policy.enabled:
         apply_current_affinity(getattr(policy, role + "_cpus"), role=role,
@@ -377,7 +377,7 @@ def _supervise(root: Path) -> int:
         os.nice(10)
         state["cpus"] = _apply_ros_affinity(root, "lidar_matcher")
         env = _ros_environment(root, paths["prefix"])
-        from v3.config import ConfigResolver
+        from r2b4_orchestration.config import ConfigResolver
         resolved = ConfigResolver.for_project(root).resolve()
         maximum_pose_age_ns = resolved.runtime.composition.live_control.control.admission.global_pose_max_age_ns
         selected = _selection(paths)
@@ -390,7 +390,7 @@ def _supervise(root: Path) -> int:
             "node": [str(paths["prefix"] / "lib" / "slam_toolbox" / executable),
                      "--ros-args", "--params-file", str(paths["params"]), "-p", "use_sim_time:=false",
                      "-p", "mode:=" + state["slam_mode"]],
-            "bridge": [str(paths["prefix"] / "bin" / "python"), "-m", "v3.slam_toolbox_bridge",
+            "bridge": [str(paths["prefix"] / "bin" / "python"), "-m", "r2b4_hardware.slam_toolbox_bridge",
                        "--socket", str(paths["socket"]), "--status-path", str(paths["bridge"]),
                        "--maximum-pose-age-ns", str(maximum_pose_age_ns),
                        "--output-dir", str(paths["work"]), "--map-id", state["map_id"],

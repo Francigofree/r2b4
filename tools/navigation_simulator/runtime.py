@@ -724,7 +724,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
         from tools.slam_toolbox import with_initial_map_pose
         resolved = with_initial_map_pose(resolved, initial_pose)
     config = resolved.runtime.composition.live_control.control
-    if scenario["behavior"] == "followperson" and not config.world_model.person_tracking_enabled:
+    if scenario["behavior"] in {"followperson", "faceperson"} and not config.world_model.person_tracking_enabled:
         raise ValueError("Follow Person simulation requires production person_tracking_enabled")
     if drive_model not in {'duty','pico'}:
         raise ValueError('unsupported virtual drive model')
@@ -859,7 +859,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
             raise RuntimeError("SIMULATION_CAPTURE_INTEGRITY_FAILURE")
         nav, mission = layers.get("L6"),layers.get("L5")
         follow = next((item for item in record.evidence if type(item).__name__ == "FollowPersonEvidence"), None)
-        if scenario["behavior"] == "followperson":
+        if scenario["behavior"] in {"followperson", "faceperson"}:
             guidance = None if record.inputs.navigation_input is None else record.inputs.navigation_input.guidance
             # Observe the closed external proposal, not removed L6 tracker
             # internals or another blocking ROS/file read on the virtual tick.
@@ -872,6 +872,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
         row = {"tick_id":plant.tick,"measurement_monotonic_ns":plant.now_ns,"active":active,
                "pose":[plant.x,plant.y,plant.yaw],"v_mps":plant.previous_v,
                "omega_rad_s":(plant.right-plant.left)/config.chassis_control.track_width_m,
+               "requested_v_mps":getattr(layers.get("L8"), "requested_v_mps", 0.),
                "clearance_m":clearance,"mission_id":getattr(mission,"mission_id",None),
                "navigation_status":getattr(getattr(nav,"status",None),"value",None),
                "navigation_reason":getattr(nav,"reason",None),"goal":encode_value(getattr(nav,"local_goal",None)),
@@ -881,7 +882,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
                "applied_output":list(sink.applied_output) if drive_model=='pico'
                    else [final.left_output,final.right_output],
                "fault_layer":record.result.trace.fault_layer,"faults":sorted(plant.faults)}
-        if scenario["behavior"] == "followperson":
+        if scenario["behavior"] in {"followperson", "faceperson"}:
             person = plant.world.person_position(plant.environment_elapsed_s())
             row.update(person_position=list(person),
                 person_distance_m=math.hypot(person[0]-plant.x, person[1]-plant.y),
@@ -997,6 +998,9 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
                     profile = resolved.roomcruise
                     plant.client.publish_explore("simulation.cruise",max_v_mps=profile.max_v_mps,
                         max_omega_rad_s=profile.max_omega_rad_s,preferences=profile.preferences,ttl_ns=200_000_000)
+                elif scenario["behavior"]=="faceperson":
+                    plant.client.publish_face_person("simulation.face", max_omega_rad_s=.5,
+                        ttl_ns=200_000_000)
                 elif scenario["behavior"]=="followperson":
                     profile = resolved.followperson
                     plant.client.publish_follow_person("simulation.follow", max_v_mps=profile.max_v_mps,
@@ -1116,7 +1120,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     after = source_snapshot(root)
     if snapshot["sha256"]!=after["sha256"]: failures.append("SOURCE_CHANGED_DURING_RUN")
     result = {"schema":"R2B4_LOCAL_NAVIGATION_RESULT_V1","status":"FAIL" if failures else "PASS",
-              "physical_output":False,"backend":"production_v3_slam_nav2","scenario":scenario,
+              "physical_output":False,"backend":"production_motion_core_slam_nav2","scenario":scenario,
               "drive_model":drive_model,"skill":skill,"skill_terminal":skill_terminal,
               "persistent_map":{"restore_path":str(restore_map) if restore_map else None,
                                 "initial_pose_hint":initial_pose,"mode":slam_mode,
@@ -1149,9 +1153,9 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
               "following":read_status(directory/"follow_status.json"),
               "replay":{"status":"NOT_REQUESTED"},
               "limitations":["Synthetic PWM/traction/sensors; physical calibration is not proven.",
-                              "ROS scheduling is nondeterministic; compare behavior with repeated scenarios, replay only closed V3 inputs.",
+                              "ROS scheduling is nondeterministic; compare behavior with repeated scenarios, replay only the original closed sampled Core decisions.",
                               "Tick wall time includes synthetic device generation and evidence publication, not isolated L0-L12 or GIL attribution."]}
-    if scenario["behavior"] == "followperson":
+    if scenario["behavior"] in {"followperson", "faceperson"}:
         following = [row for row in timeline_rows if row["active"]]
         distances = [row["person_distance_m"] for row in following]
         states = Counter((row["follow"] or {}).get("state", "UNAVAILABLE") for row in following)
@@ -1162,6 +1166,24 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
             )/len(distances)) if distances else None),
             follow_state_duration_s={key: count*resolved.runtime.tick_period_ns/1e9 for key, count in states.items()})
         result["limitations"].append("Ideal camera bearings at 10 Hz; no image inference, camera calibration or visual identity validation.")
+    if scenario["behavior"] == "faceperson":
+        face_rows = [row for row in timeline_rows if row["active"]]
+        final_face = face_rows[-1] if face_rows else None
+        bearing_error = None
+        if final_face is not None:
+            x, y, yaw = final_face["pose"]
+            px, py = final_face["person_position"]
+            delta = math.atan2(py-y, px-x)-yaw
+            bearing_error = abs(math.atan2(math.sin(delta), math.cos(delta)))
+        max_translation = max((abs(row["requested_v_mps"]) for row in face_rows), default=0.)
+        result["metrics"].update(face_requested_translation_max_mps=max_translation,
+            face_final_bearing_error_rad=bearing_error)
+        if max_translation > 1e-12:
+            failures.append("FACE_REQUESTED_TRANSLATION")
+        if bearing_error is None or bearing_error > config.navigation.face_person_release_tolerance_rad:
+            failures.append("FACE_ALIGNMENT_NOT_REACHED")
+        if failures:
+            result["status"] = "FAIL"
     if replay and capture:
         from .evidence import replay as replay_run
         result["replay"] = replay_run(capture,root,directory/"replay.json")

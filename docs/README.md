@@ -18,9 +18,9 @@ le, nem friss live elfogadást. A konkrét plugin, algoritmus, tuning, processzs
 | Hogyan fut az L0–L12? | [V3 runtime](V3_RUNTIME.md) | [resident belépő](../v3_process_runtime.py), [composition](../v3/composition/native_control.py) |
 | Mit jelentenek a réteghatárok? | [Rétegcontract](../STRUKTURALIS_RETEGEK_V3.md) | [typed contracts](../v3/contracts/) |
 | Mi kerülhet async/process edge-re? | [Async contract](../ASZINKRON_RUNTIME_CONTRACT_V3.md) | Az érintett adapter és [runtime config](../conf/vezerles.json) |
-| Mi az aktív config és hogyan települ? | [Konfiguráció](CONFIGURATION.md) | [ConfigResolver](../v3/config.py), [deploy](../deploy/) |
+| Mi az aktív config és hogyan települ? | [Konfiguráció](CONFIGURATION.md) | [ConfigResolver](../r2b4_orchestration/config.py), [deploy](../deploy/) |
 | Mely ROS-komponensek futtathatók? | [ROS 2 leltár](ROS2_COMPONENTS.md) | [Nav2 launcher](../tools/nav2_planner.py), [SLAM launcher](../tools/slam_toolbox.py) |
-| Hogyan térképez/lokalizál? | [SLAM Toolbox](SLAM_TOOLBOX_INTEGRACIO.md) | [SLAM bridge](../v3/slam_toolbox_bridge.py) |
+| Hogyan térképez/lokalizál? | [SLAM Toolbox](SLAM_TOOLBOX_INTEGRACIO.md) | [SLAM bridge](../r2b4_hardware/slam_toolbox_bridge.py) |
 | Hogyan navigál/cirkál/recoverel? | [Nav2 / Room Cruise](NAV2_PLANNER.md) | [bridge](../v3/nav2_navigation_bridge.py), [L6 acceptance](../v3/layers/_l6_nav2.py) |
 | Mi történik a kért sebességgel? | [Sebesség/PWM](SPEED_PATH_AND_RP1_PWM.md), [hangolás](MOTION_TUNING.md) | [wheel limits](../v3/wheel_motion.py), [L9](../v3/layers/l9_operational_constraints.py) |
 | Mi a fizikai vezérlés következő fejlesztési sorrendje? | [Egységes Pico → LiDAR → AMR refaktorterv](PICO2W_HAJTAS_INTEGRACIOS_TERV.md) | [P0–P6 sorrend](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#12-egységes-prioritás-függőségek-és-kilépési-feltételek), [mérhető kapuk](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#20-közös-mérhető-elfogadás-és-offline-végrehajtás) |

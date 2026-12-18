@@ -4,7 +4,7 @@
 
 ## A futó robot beállításának feloldása
 
-A [ConfigResolver](../v3/config.py) startup előtt egyszer olvassa a négy robotfájlt,
+A [ConfigResolver](../r2b4_orchestration/config.py) startup előtt egyszer olvassa a négy robotfájlt,
 szigorúan validál és immutable feloldott értékeket ad a komponenseknek. A
 dataclass fixture-default nem production alapérték. Hardverindítás nélküli nézet:
 
@@ -19,10 +19,15 @@ python -m v3.control_cli config
 | [speed_map.json](../conf/speed_map.json) | Négy kerék/irány PWM–sebesség görbe, tartós minimum |
 | [vezerles.json](../conf/vezerles.json) | Behavior profil, rétegparaméterek, freshness, runtime/process budget, ingress, PWM és affinity |
 
+A konfigurációs típusok a végrehajtó algoritmusok importja nélkül tölthetők be;
+a perifériaproducer, a SLAM/EKF és a Motion Core cold konfigurációs útja
+V3-importtiltással tesztelt. A korábbi `v3.config` ugyanennek a resolvernek
+átmeneti importútja, külön parser nélkül.
+
 A kamera intrinsic/mount a `hardver.json` `camera.geometry` mezőjében van.
 A backup-fájlok nem vesznek részt a feloldásban.
 
-**Aktív repository-állapot, 2026-12-09:** globális LiDAR-backend `slam_toolbox`,
+**Aktív repository-állapot, 2026-12-18:** globális LiDAR-backend `slam_toolbox`,
 teljes `runtime.nav2_navigation`, planner-only `runtime.nav2_planner=null`,
 `drive.provider=motor.pwm_backend=pico2w`, `lidar_driver.provider=slamtec_sdk`,
 `layers.estimation.local_provider=robot_localization`, `runtime_affinity.enabled=false`.
@@ -31,7 +36,8 @@ az encoder-integritási blokkoló az [aktív tervben](DECENTRALIZACIO.md) szerep
 A processzekre bontás nem CPU-izoláció. Configmódosítás nem frissíti a futó snapshotot.
 
 Az encoder kizárólag `X4_BOTH_EDGES`, **2652 X4 count /
-kerékfordulat**, **0,0001611073155807535 m/count**. A `lepes_hossz_m` már ezt az
+kerékfordulat**. A feloldott lépéshosszt a `fizika.json` és az oldalankénti
+korrekció adja. A `lepes_hossz_m` már ezt az
 X4 egységet jelenti; a resolver nem osztja újra néggyel. X1 live módot elutasít;
 régi replay a rögzített skálát őrzi. A Pico PIO counter és Gray-monitor adja a
 count/integrity evidence-et. A korábbi RP1 speed map kiinduló kalibráció,
@@ -39,8 +45,8 @@ nem a Pico PWM teljes fizikai tartományának elfogadása.
 
 ## Explicit Pico-provider
 
-A [resolver](../v3/config.py) a négy canonical fájlból építi a
-[PicoDriveConfig](../v3/pico_config.py) értéket. A választás összetartozó:
+A [resolver](../r2b4_orchestration/config.py) a négy canonical fájlból építi a
+[PicoDriveConfig](../r2b4_hardware/pico_config.py) értéket. A választás összetartozó:
 
 - `hardver.json`: `drive={"provider":"pico2w","port":"/dev/serial/by-id/…","board_id_hex":"…"}`.
   A port egyetlen tényleges stabil eszköznév, a board ID 16 kisbetűs hex karakter.
@@ -74,8 +80,8 @@ Korábbi build/frissítési evidence a [történeti Pico-jelentésben](analysis/
 ## Aktív ROS lokális EKF
 
 A `layers.estimation.local_provider=robot_localization` a canonical resident
-multirate runtime-ot igényli. A [source](../v3/adapters/robot_localization.py)
-közvetlenül acquisitionből küld bounded kerék/IMU-adatot a külön ROS bridge-nek;
+native producert igényli. A [source](../r2b4_hardware/robot_localization.py)
+közvetlenül a producer mérési ciklusából küld bounded kerék/IMU-adatot a külön ROS bridge-nek;
 a Nav2-prefixből indított, **3.8.3** verzióra ellenőrzött `ekf_node` adja a becslést.
 A [robot_localization.yaml](../conf/robot_localization.yaml) külön ROS-paraméterfájl:
 2D, névleges 50 Hz, kerék-vx és vy=0 kényszer, gyro-wz; nincs control input vagy TF.

@@ -290,7 +290,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(_read_status(status_path), sort_keys=True))
             return 0
 
-        from v3.config import ConfigResolver
+        from r2b4_orchestration.config import ConfigResolver
         try:
             resolved = ConfigResolver.for_project(PROJECT_ROOT).resolve()
         except (ValueError, TypeError, KeyError, OSError):

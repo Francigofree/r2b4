@@ -125,10 +125,17 @@ def mutate(config, offset, fmt, value, *, revision=None):
 
 def test_full_config_uses_resolver_and_generator_provenance(config, tmp_path):
     from tools.pico_drive_config import generate
-    control = ConfigResolver.for_project(ROOT).resolve().runtime.composition.live_control.control
+    resolved = ConfigResolver.for_project(ROOT).resolve()
+    control = resolved.runtime.composition.live_control.control
+    encoder = resolved.runtime.sensor_inputs.inputs.encoder_backend
+    limits = control.operational_constraints.wheel_limits
+    pi = control.wheel_pi
     assert len(config.data) == 716
-    assert struct.unpack_from('<3d', config.data, 16) == (.3557, .0001611073155807535, .0001611073155807535)
-    assert struct.unpack_from('<7d', config.data, 40) == (.25, .6, .75, .75, .582, 0., 1.5)
+    assert struct.unpack_from('<3d', config.data, 16) == (
+        control.chassis_control.track_width_m, encoder.left_step_distance_m, encoder.right_step_distance_m)
+    assert struct.unpack_from('<7d', config.data, 40) == (
+        pi.kp, pi.ki, pi.integrator_limit, pi.max_normalized_output,
+        limits.maximum_mps, limits.minimum_mps, encoder.maximum_abs_velocity_mps)
     assert struct.unpack_from('<2i5I', config.data, 96) == (-1, 1, 100000, 3000, 150000, 1000, 2000)
     cursor = 124
     for curve in control.speed_map.curves:

@@ -358,6 +358,70 @@ def test_capture_exceptions_never_control_runtime_or_its_terminal_result(tmp_pat
             original(session, report)
 
 
+@pytest.mark.parametrize("observer", ["capture", "status"])
+def test_observer_failure_reports_only_after_canonical_runtime_stops(tmp_path, monkeypatch, observer):
+    from rig import resolved_config
+    from v3.adapters.resident_command import AtomicResidentCommandGateway, ResidentCommandMailboxConfig
+    from v3.contracts import LifecycleState
+    from v3_runtime import ResidentRuntimeReport
+    import v3_process_runtime as runtime_module
+
+    session = McapCaptureSession("deferred-error", tmp_path/"deferred-error.mcap",
+        configuration={}, project_root=tmp_path,
+        config=McapCaptureConfig(mode="append_only", tick_sample_hz=5))
+    publisher = runtime_module.AsyncResidentStatusPublisher(
+        runtime_module.ResidentStatusConfig(tmp_path/"status.json"))
+    report = ResidentRuntimeReport(0, "OFFLINE_COMPLETE", 2, 2, 0, LifecycleState.SHUTDOWN,
+        None, None, None, False)
+    completed = record()
+    active = [False]
+    writes, flushes = [], []
+
+    class Stderr:
+        def write(self, text):
+            assert not active[0], "observer failure wrote stderr during the control run"
+            writes.append(text)
+            return len(text)
+        def flush(self):
+            assert not active[0], "observer failure flushed stderr during the control run"
+            flushes.append(True)
+
+    def failed(*args, **kwargs):
+        raise OSError(observer+" observer failure")
+    if observer == "capture":
+        monkeypatch.setattr(McapCaptureSession, "observe", failed)
+    else:
+        monkeypatch.setattr(runtime_module.AsyncResidentStatusPublisher, "publish_tick", failed)
+    monkeypatch.setattr(runtime_module.sys, "stderr", Stderr())
+
+    def offline_runtime(*args, **kwargs):
+        active[0] = True
+        try:
+            for _ in range(2):
+                kwargs["record_observer"](completed)
+                kwargs["readiness_observer"](completed.result, False)
+                assert kwargs["stop_requested"]() is False
+                assert writes == [] and flushes == []
+        finally:
+            active[0] = False
+        return report
+
+    try:
+        returned = runtime_module.run_v3_resident_process(object(), lambda _: None, lambda _: None, object(),
+            AtomicResidentCommandGateway(ResidentCommandMailboxConfig(tmp_path/"command.json")),
+            resolved_config().runtime, publisher, approval="OFFLINE_EVIDENCE", stop_requested=lambda: False,
+            capture_session=session, capture_hz=5, run_hardware=offline_runtime)
+        assert returned is report
+        assert observer+" observer failure" in "".join(writes)
+        assert flushes
+        assert not publisher._thread.is_alive(), "a failed observer skipped its shutdown cleanup"
+    finally:
+        # Also close the test resource when deliberately checking an older,
+        # failing implementation; a red assertion must not hang pytest exit.
+        if publisher._thread is not None and publisher._thread.is_alive():
+            publisher.finish(report=report)
+
+
 def test_capture_child_death_loses_evidence_without_stalling_publication(tmp_path):
     from v3.process_sidecars import ProcessMcapCaptureSession
     import time
@@ -371,6 +435,11 @@ def test_capture_child_death_loses_evidence_without_stalling_publication(tmp_pat
     for _ in range(20):
         session.observe(closed)
     assert time.monotonic()-started < .2
+    # Liveness is a passive cache. The control publication itself must never
+    # call multiprocessing Event/Process methods to discover the dead peer.
+    deadline = time.monotonic()+1.
+    while (not session.failed or session.transport_drop_count != 20) and time.monotonic() < deadline:
+        time.sleep(.005)
     assert session.failed and session.transport_drop_count == 20
     with pytest.raises(RuntimeError, match='unavailable'):
         session.finalize(SimpleNamespace(status=0))

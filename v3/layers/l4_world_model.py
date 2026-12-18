@@ -15,6 +15,8 @@ checkpoint restore. No wall clock, worker or separate layer authority is used.
 
 from __future__ import annotations
 
+from r2b4_orchestration.navigation_config import WorldModelConfig
+
 import math
 from dataclasses import dataclass
 
@@ -99,196 +101,6 @@ def _wrapped_angle(value: float) -> float:
 
 
 @dataclass(frozen=True, slots=True)
-class WorldModelConfig:
-    # Existing fields stay first and in their original order for compatibility.
-    max_track_age_ns: int
-    local_costmap_resolution_m: float
-    local_costmap_radius_m: float
-    local_costmap_max_cell_age_ns: int
-    local_costmap_max_cells: int
-    local_costmap_max_points_per_scan: int
-    person_tracking_enabled: bool
-    # Compatibility-only fallback for historical captures that predate projected
-    # person bearings. New live observations receive geometry from the vision owner.
-    person_camera_horizontal_fov_rad: float | None
-    person_camera_yaw_offset_rad: float | None
-    person_lidar_max_skew_ns: int
-    person_lidar_angular_margin_rad: float
-    person_lidar_cluster_depth_m: float
-    person_lidar_min_points: int
-    person_track_max_association_distance_m: float
-    person_track_max_speed_mps: float
-    person_track_radius_m: float
-    person_track_max_age_ns: int
-    person_track_reacquire_max_age_ns: int
-
-    # TEMPORAL-1 private implementation bounds. No public contract changes.
-    pose_history_max_age_ns: int
-    pose_history_max_samples: int
-    pose_lookup_max_skew_ns: int
-    scan_history_max_age_ns: int
-    scan_history_max_scans: int
-    occupancy_hit_increment: int
-    occupancy_free_decrement: int
-    occupancy_max_score: int
-    person_track_alpha: float
-    person_track_beta: float
-    person_track_prediction_max_age_ns: int
-
-    # TEMPORAL-2 structural local-memory bounds. Still L4-private.
-    structural_memory_enabled: bool
-    structural_max_age_ns: int
-    structural_max_cells: int
-    structural_hit_increment: int
-    structural_free_decrement: int
-    structural_max_score: int
-    structural_confirm_score: int
-    structural_deconfirm_score: int | None
-    structural_confirm_min_hits: int
-    structural_confirm_min_span_ns: int
-    structural_clear_score: int
-    structural_dynamic_mask_margin_m: float
-    structural_dynamic_mask_min_speed_mps: float
-    structural_dynamic_mask_max_tracks: int
-    structural_max_position_variance: float
-    global_coverage_resolution_m: float
-    global_coverage_max_cells: int
-    structural_max_yaw_variance: float
-    continuity_translation_base_m: float
-    continuity_translation_rate_mps: float
-    continuity_yaw_base_rad: float
-    continuity_yaw_rate_rad_s: float
-
-    def __post_init__(self) -> None:
-        for name in (
-            "max_track_age_ns",
-            "local_costmap_max_cell_age_ns",
-            "person_lidar_max_skew_ns",
-            "person_track_max_age_ns",
-            "person_track_reacquire_max_age_ns",
-            "pose_history_max_age_ns",
-            "scan_history_max_age_ns",
-            "structural_max_age_ns",
-        ):
-            value = getattr(self, name)
-            if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
-                raise ValueError(f"{name} must be a positive integer")
-        if self.person_track_reacquire_max_age_ns <= self.person_track_max_age_ns:
-            raise ValueError("person_track_reacquire_max_age_ns must exceed active track max age")
-        for name in ("pose_lookup_max_skew_ns", "person_track_prediction_max_age_ns", "structural_confirm_min_span_ns"):
-            value = getattr(self, name)
-            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-                raise ValueError(f"{name} must be a non-negative integer")
-        for name in (
-            "local_costmap_resolution_m",
-            "local_costmap_radius_m",
-            "person_lidar_cluster_depth_m",
-            "person_track_max_association_distance_m",
-            "person_track_max_speed_mps",
-            "person_track_radius_m",
-            "structural_max_position_variance",
-            "global_coverage_resolution_m",
-            "structural_max_yaw_variance",
-            "structural_dynamic_mask_margin_m",
-            "structural_dynamic_mask_min_speed_mps",
-            "continuity_translation_base_m",
-            "continuity_translation_rate_mps",
-            "continuity_yaw_base_rad",
-            "continuity_yaw_rate_rad_s",
-        ):
-            value = getattr(self, name)
-            if (
-                isinstance(value, bool)
-                or not isinstance(value, (int, float))
-                or not math.isfinite(value)
-                or value <= 0.0
-            ):
-                raise ValueError(f"{name} must be finite and positive")
-        for name in (
-            "local_costmap_max_cells",
-            "local_costmap_max_points_per_scan",
-            "person_lidar_min_points",
-            "pose_history_max_samples",
-            "global_coverage_max_cells",
-            "scan_history_max_scans",
-            "occupancy_hit_increment",
-            "occupancy_free_decrement",
-            "occupancy_max_score",
-            "structural_max_cells",
-            "structural_hit_increment",
-            "structural_free_decrement",
-            "structural_max_score",
-            "structural_confirm_score",
-            "structural_confirm_min_hits",
-            "structural_dynamic_mask_max_tracks",
-        ):
-            value = getattr(self, name)
-            if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
-                raise ValueError(f"{name} must be a positive integer")
-        if (
-            not isinstance(self.structural_clear_score, int)
-            or isinstance(self.structural_clear_score, bool)
-            or self.structural_clear_score < 0
-        ):
-            raise ValueError("structural_clear_score must be a non-negative integer")
-        if self.structural_confirm_score > self.structural_max_score:
-            raise ValueError("structural_confirm_score cannot exceed structural_max_score")
-        if self.structural_deconfirm_score is not None and (
-            not isinstance(self.structural_deconfirm_score, int)
-            or isinstance(self.structural_deconfirm_score, bool)
-        ):
-            raise ValueError("structural_deconfirm_score must be an integer or None")
-        effective_deconfirm_score = (
-            max(
-                self.structural_clear_score,
-                (self.structural_clear_score + self.structural_confirm_score) // 2,
-            )
-            if self.structural_deconfirm_score is None
-            else self.structural_deconfirm_score
-        )
-        if not (
-            self.structural_clear_score
-            <= effective_deconfirm_score
-            < self.structural_confirm_score
-        ):
-            raise ValueError(
-                "structural scores must satisfy clear <= deconfirm < confirm"
-            )
-        if type(self.person_tracking_enabled) is not bool:
-            raise TypeError("person_tracking_enabled must be bool")
-        if type(self.structural_memory_enabled) is not bool:
-            raise TypeError("structural_memory_enabled must be bool")
-        if self.person_tracking_enabled and (
-            self.person_camera_horizontal_fov_rad is None
-            or self.person_camera_yaw_offset_rad is None
-        ):
-            raise ValueError("person tracking requires legacy camera projection fallback")
-        if self.person_camera_horizontal_fov_rad is not None and (
-            not math.isfinite(self.person_camera_horizontal_fov_rad)
-            or not 0.0 < self.person_camera_horizontal_fov_rad < math.pi
-        ):
-            raise ValueError("person_camera_horizontal_fov_rad must be in (0, pi) or None")
-        if self.person_camera_yaw_offset_rad is not None and not math.isfinite(
-            self.person_camera_yaw_offset_rad
-        ):
-            raise ValueError("person_camera_yaw_offset_rad must be finite or None")
-        if (
-            not math.isfinite(self.person_lidar_angular_margin_rad)
-            or not 0.0 <= self.person_lidar_angular_margin_rad < math.pi / 2.0
-        ):
-            raise ValueError("person_lidar_angular_margin_rad is outside its valid range")
-        for name in ("person_track_alpha", "person_track_beta"):
-            value = getattr(self, name)
-            if (
-                isinstance(value, bool)
-                or not isinstance(value, (int, float))
-                or not math.isfinite(value)
-                or not 0.0 < float(value) <= 1.0
-            ):
-                raise ValueError(f"{name} must be in (0, 1]")
-
-
-@dataclass(frozen=True, slots=True)
 class WorldModelStateCheckpoint:
     last_lidar_measurement_ns: int | None
     last_lidar_sequence: int | None
@@ -312,7 +124,6 @@ class WorldModelStateCheckpoint:
     robot_relative_geometry: RobotRelativeGeometry | None = None
     last_robot_relative_values: tuple[DataField, ...] | None = None
     pending_local_scan: Observation | None = None
-
 
 
 class ShadowWorldModel:

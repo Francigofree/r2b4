@@ -204,19 +204,18 @@ helyi mérési artifact: `tmp/decentralization_20261217/vision_native_independen
 Ez a valódi kamera/detektor V3-független indulásának és életciklusának
 bizonyítéka, nem személydetekciós recall vagy FP-mozgásminőségi elfogadás.
 
-## Fennmaradó kapuk
+## Fennmaradó kapuk — frissítve 2026-12-18
 
-Az élő FP megállásainak és mozgásminőségének javítása; önálló perifériák,
-L4/legacy L6 kivezetés, V3-tól független
-Motion Core és alrendszerek; követési és navigációs minőség; új, felhasználó
-által elfogadott 60 s RC és 60 s FP. Egyik élő elfogadási kapu sem teljesült
-ebben az iterációban.
+Az aktuális source- és mérési állapotot a [Motion Core/owner jelentés](20261218_motion_core_owner_flight_recorder.md)
+és az [aktív decentralizációs lap](../DECENTRALIZACIO.md) írja le.
+A vision owner már V3-import nélkül fut; a natív producer folyamatos
+kerék/IMU → EKF → deskew/SLAM adatútja nem igényel Core-t. A full-Nav2
+production Core nem hív L4-et vagy legacy trajectory plannert. FACE, keresés,
+névtanítás és kötött FP közös külső tracker-epochot használ.
 
-Source-first audit további konkrét függőségei: a vision driver/owner még V3
-csomagokat és ConfigResolvert használ; Pico/IMU/LiDAR/EKF életciklusa a
-residenthez kötött. Az EKF kerék/IMU feedje és a LiDAR/SLAM pose feedje is
-V3-read/tick közvetítésű. L4 eltávolítása előtt a FACE_PERSON, SearchAnyPerson,
-tanított személyazonosság és semantic/spatial projekció átvezetendő. A jelenlegi
-missziónként új tracker-session miatt korábbi L4 vagy FP track-ID átadása új,
-bound FP-misszióhoz nem működő azonossági handoff. Az unbound élő próbák ezt
-nem bizonyítják; számbeli person-ID alapján újrakötés nem megoldás.
+A végleges minimális Core, a resolver/host többi V3-függősége és a kiváltott
+legacy források törlése még hátravan. Az új ROS/Pico-szimulációk és 5 Hz-es
+sampled replay sikeresek; az álló hardveres próba nem mozgásminőségi elfogadás.
+A jelenlegi felhasználói kilépési cél elfogadott 60 s-os RC és megfelelő FP
+stabilitás/mozgásminőség. Új RC-elfogadás és az új FP-kombináció fizikai
+minőségi elfogadása még nincs.

@@ -61,7 +61,7 @@ def read_documents(root, config_path=None):
 
 
 def resolve_documents(documents, patch=None):
-    from v3.config import ConfigResolver
+    from r2b4_orchestration.config import ConfigResolver
     return ConfigResolver.from_documents(*documents[:3], motion._merge(documents[3], patch or {}))
 
 

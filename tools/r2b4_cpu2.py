@@ -379,7 +379,9 @@ def _recognize_role(group: str, argv: tuple[str, ...], pid: int, root_pid: int) 
         return group + ".supervisor" if group != "v3" else "v3.control"
     joined = " ".join(argv)
     if group == "nav2":
-        for match, role in (("v3.nav2_navigation_bridge", "bridge"),
+        for match, role in (("r2b4_navigation.navigation_bridge", "bridge"),
+                            ("r2b4_navigation.planner_bridge", "bridge"),
+                            ("v3.nav2_navigation_bridge", "bridge"),
                             ("v3.nav2_planner_bridge", "bridge"),
                             ("controller_server", "controller_mppi"),
                             ("planner_server", "planner"),
@@ -390,7 +392,7 @@ def _recognize_role(group: str, argv: tuple[str, ...], pid: int, root_pid: int) 
             if match in joined:
                 return "nav2." + role
     elif group == "slam":
-        if "v3.slam_toolbox_bridge" in joined:
+        if "v3.slam_toolbox_bridge" in joined or "r2b4_hardware.slam_toolbox_bridge" in joined:
             return "slam.bridge"
         if "async_slam_toolbox_node" in joined or "sync_slam_toolbox_node" in joined:
             return "slam.node"

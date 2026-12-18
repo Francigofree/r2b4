@@ -7,6 +7,8 @@ FAILED transport state and immutable completions from the current generation.
 """
 from __future__ import annotations
 
+from r2b4_orchestration.navigation_config import PlannerRecoveryPolicy
+
 import threading
 import time
 from dataclasses import dataclass
@@ -25,35 +27,6 @@ from v3.contracts.planner import PlannerCompletion, TrajectoryRolloutRequest
 from v3.config_types import PlannerProcessConfig
 from v3.layers.l6_navigation import NavigationConfig
 from .l6_planner_process import ProcessTrajectoryRolloutBackend
-
-
-@dataclass(frozen=True, slots=True)
-class PlannerRecoveryPolicy:
-    """Small bounded technical recovery budget for one worker-generation failure."""
-
-    max_attempts: int = 3
-    retry_backoff_ns: int = 50_000_000
-    ready_timeout_s: float = 1.25
-
-    def __post_init__(self) -> None:
-        if (
-            not isinstance(self.max_attempts, int)
-            or isinstance(self.max_attempts, bool)
-            or self.max_attempts <= 0
-        ):
-            raise ValueError("max_attempts must be a positive integer")
-        if (
-            not isinstance(self.retry_backoff_ns, int)
-            or isinstance(self.retry_backoff_ns, bool)
-            or self.retry_backoff_ns < 0
-        ):
-            raise ValueError("retry_backoff_ns must be a non-negative integer")
-        if (
-            isinstance(self.ready_timeout_s, bool)
-            or not isinstance(self.ready_timeout_s, (int, float))
-            or self.ready_timeout_s <= 0.0
-        ):
-            raise ValueError("ready_timeout_s must be positive")
 
 
 @dataclass(slots=True)

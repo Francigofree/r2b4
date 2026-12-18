@@ -439,7 +439,7 @@ def run_v3_resident_process(
     runtime_edges=None,
     peripheral_config_id=None,
 ) -> ResidentRuntimeReport:
-    """Run one process ownership session and stop if status publication fails."""
+    """Run canonical control; passive observation failures cannot stop it."""
 
     if not isinstance(command_gateway, AtomicResidentCommandGateway):
         raise TypeError("command_gateway must be AtomicResidentCommandGateway")
@@ -490,7 +490,6 @@ def run_v3_resident_process(
             return result
         except Exception as exc:
             capture_error = exc
-            print(f"capture disabled: {type(exc).__name__}:{exc}", file=sys.stderr, flush=True)
             return False
 
     if capture_session is not None:
@@ -523,7 +522,6 @@ def run_v3_resident_process(
             method(*args, **kwargs)
         except Exception as exc:
             status_error = exc
-            print(f"status observation disabled: {type(exc).__name__}:{exc}", file=sys.stderr, flush=True)
 
     try:
         if isinstance(command_gateway, AsyncResidentCommandGateway):
@@ -572,15 +570,27 @@ def run_v3_resident_process(
                 command_gateway.close()
             except BaseException as exc:
                 caught = caught or exc
-        # Capture finalization drains journal collectors before closing its hub.
+        # Always close the passive workers, even when publication was already
+        # disabled. A cached observer failure must not skip lifecycle cleanup.
         try:
-            observe_status(status_publisher.finish, report=report, error=caught)
-        finally:
-            if capture_session is not None:
-                try:
-                    capture_session.finalize(report, error=caught)
-                except BaseException as exc:
-                    print(f"capture finalization failed: {type(exc).__name__}:{exc}", file=sys.stderr, flush=True)
+            status_publisher.finish(report=report if caught is None else None, error=caught)
+        except Exception as exc:
+            status_error = status_error or exc
+        capture_finalization_error = None
+        if capture_session is not None:
+            try:
+                capture_session.finalize(report, error=caught)
+            except BaseException as exc:
+                capture_finalization_error = exc
+        # Canonical shutdown and passive cleanup have completed. Formatting or
+        # flushing diagnostics here cannot stall a control tick or recovery.
+        if capture_error is not None:
+            print(f"capture disabled: {type(capture_error).__name__}:{capture_error}", file=sys.stderr, flush=True)
+        if status_error is not None:
+            print(f"status observation disabled: {type(status_error).__name__}:{status_error}", file=sys.stderr, flush=True)
+        if capture_finalization_error is not None:
+            exc = capture_finalization_error
+            print(f"capture finalization failed: {type(exc).__name__}:{exc}", file=sys.stderr, flush=True)
 
     if caught is not None:
         raise caught
@@ -590,7 +600,7 @@ def run_v3_resident_process(
 
 def load_resident_runtime_config(project_root: Path = PROJECT_ROOT) -> ResidentPhysicalRuntimeConfig:
     """Compatibility entrypoint delegated to the sole production resolver."""
-    from v3.config import ConfigResolver
+    from r2b4_orchestration.config import ConfigResolver
     return ConfigResolver.for_project(project_root).resolve().runtime
 
 
@@ -690,7 +700,7 @@ def _runtime_owned_path(value: str | None, project_root: Path, *, filename: str 
 
 
 def _capture_configuration(resolved) -> dict[str, object]:
-    from v3.config import ResolvedRobotConfig
+    from r2b4_orchestration.config import ResolvedRobotConfig
     if not isinstance(resolved, ResolvedRobotConfig):
         raise TypeError("capture requires the immutable resolved robot snapshot")
     result = {"resolved_robot": resolved, "snapshot_id": resolved.snapshot_id}
@@ -766,7 +776,7 @@ def main(argv: list[str] | None = None) -> int:
             process_paths.append(capture_path)
         if len(set(process_paths)) != len(process_paths):
             raise ValueError("command, status and capture paths must differ")
-        from v3.config import ConfigResolver
+        from r2b4_orchestration.config import ConfigResolver
         resolved = ConfigResolver.for_project(PROJECT_ROOT).resolve()
         if resolved.lidar.global_backend == "slam_toolbox":
             from tools.slam_toolbox import _paths as slam_paths, _selection, with_initial_map_pose

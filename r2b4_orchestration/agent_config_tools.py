@@ -58,7 +58,7 @@ def _revision(root: Path) -> str:
 
 
 def _validate_documents(documents: Mapping[str, Mapping[str, object]]) -> str:
-    from v3.config import ConfigResolver
+    from r2b4_orchestration.config import ConfigResolver
 
     resolved = ConfigResolver.from_documents(
         documents["hardver.json"],

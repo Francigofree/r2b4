@@ -523,7 +523,7 @@ class MotorlessSkillSimulator:
             self._trial_lock.release()
 
     def _trial(self, name, parameters, scenario, timeout_s, cancel_event):
-        from v3.config import ConfigResolver
+        from r2b4_orchestration.config import ConfigResolver
         from v3.composition.full_fake import OfflineMotorSink
         from v3.composition.native_control import NativeControlComposition
         from v3.adapters.fake_edges import FakeCommandGateway

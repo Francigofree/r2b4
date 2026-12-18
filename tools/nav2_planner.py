@@ -18,7 +18,7 @@ import time
 
 from tools.slam_toolbox import (_read_json, _write_json, _process_start, _ros_environment,
                                _terminate_with_parent, _apply_ros_affinity)
-from v3.adapters.nav2_lifecycle import Nav2LifecycleMonitor
+from r2b4_navigation.lifecycle import Nav2LifecycleMonitor
 
 
 _RECOVERY_STABLE_S = 60.0
@@ -93,7 +93,7 @@ def _paths(root, service="navigation"):
 
 
 def _resolved_config(root):
-    from v3.config import ConfigResolver
+    from r2b4_orchestration.config import ConfigResolver
     conf = root / "conf"
     return ConfigResolver(conf/"hardver.json", conf/"fizika.json", conf/"speed_map.json",
                           conf/"vezerles.json").resolve()
@@ -129,7 +129,7 @@ def _write_geometry(paths, control):
     half_width = navigation.footprint_width_m/2
     padding = max(navigation.footprint_safety_margin_m,
                   control.lidar_safety.minimum_clearance_m)
-    from v3.adapters.nav2_footprint import padded_footprint
+    from r2b4_navigation.footprint import padded_footprint
     footprint = padded_footprint((rear, front, -half_width, half_width), padding)
     radius = max(math.hypot(x, y) for x, y in footprint)
     text = ""
@@ -174,7 +174,7 @@ def _person_config(resolved):
         "person_track_max_speed_mps", "person_track_reacquire_max_age_ns", "scan_history_max_age_ns",
         "person_lidar_max_skew_ns", "person_track_radius_m", "person_track_max_association_distance_m",
         "person_track_max_age_ns")
-    from v3.adapters.nav2_navigation import SENSOR_MAX_AGE_NS
+    from r2b4_navigation.transport import SENSOR_MAX_AGE_NS
     source = resolved.runtime.sensor_inputs.inputs.person_detection_source
     if source is None:
         raise ValueError("Following requires a configured person detector")
@@ -232,7 +232,7 @@ def _commands(paths, *, full, radius, robot_geometry=None, controller_limits=Non
         "-p", "bond_timeout:=2.0", "-p", "attempt_respawn_reconnection:=false",
         "-p", "diagnostic_updater.period:=0.2"]))
     command = [str(paths["prefix"] / "bin" / "python"), "-m",
-               "v3.nav2_navigation_bridge" if full else "v3.nav2_planner_bridge",
+               "r2b4_navigation.navigation_bridge" if full else "r2b4_navigation.planner_bridge",
                "--socket", str(paths["socket"]), "--status-path", str(paths["status"])]
     if full:
         if robot_geometry is None:

@@ -496,3 +496,13 @@ def test_following_crash_scope_preserves_navigation_process_checks(monkeypatch):
     assert signals == [(123, signal.SIGTERM)]
     assert stack.expected_exits == {'following_server', 'following_bridge', 'following_lifecycle_manager'}
     assert not {'bridge', 'controller_server', 'planner_server', 'lifecycle_manager'} & stack.expected_exits
+
+
+def test_face_scenario_uses_external_person_and_default_5hz_capture():
+    from tools.navigation_simulator.scenario import builtin, validate
+    from tools.navigation_simulator.__main__ import parser
+    face = builtin("face_person")
+    assert face["behavior"] == "faceperson" and face["person"]["y_m"] > 0
+    assert validate(face) == face
+    args = parser().parse_args(["simulate", "--scenario", "face_person"])
+    assert args.capture_hz == 5

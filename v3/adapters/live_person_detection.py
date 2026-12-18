@@ -2,35 +2,14 @@
 
 from __future__ import annotations
 
+from r2b4_perception.source_config import NativePersonDetectionConfig
+
 from dataclasses import dataclass
 from v3.async_capability import CapabilitySnapshot, CapabilityState, TransportSemantics, latest_state_snapshot
 
 from v3.adapters.live_inputs import LiveDeviceSnapshot
 from r2b4_perception.person_detection import PersonDetectionPort, PersonDetectionSnapshot
 from v3.contracts import DataField, DeviceHealth, DeviceHealthState, DeviceSample, TickContext
-
-
-@dataclass(frozen=True, slots=True)
-class NativePersonDetectionConfig:
-    device_id: str = "PERSON_DETECTOR_FRONT"
-    maximum_result_age_ns: int = 500_000_000
-    maximum_detections: int = 5
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.device_id, str) or not self.device_id.strip():
-            raise ValueError("device_id must be a non-empty string")
-        if (
-            not isinstance(self.maximum_result_age_ns, int)
-            or isinstance(self.maximum_result_age_ns, bool)
-            or self.maximum_result_age_ns <= 0
-        ):
-            raise ValueError("maximum_result_age_ns must be a positive integer")
-        if (
-            not isinstance(self.maximum_detections, int)
-            or isinstance(self.maximum_detections, bool)
-            or self.maximum_detections <= 0
-        ):
-            raise ValueError("maximum_detections must be a positive integer")
 
 
 class NativePersonDetectionSource:

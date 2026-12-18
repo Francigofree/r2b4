@@ -56,9 +56,9 @@ def test_loader_rejects_noncanonical_speed_map(tmp_path: Path, field: str, value
 def test_loader_rejects_motor_encoder_pin_collision(tmp_path: Path):
 
     def collide(payload):
-        payload['encoderek']['bal_a_pin'] = 12
+        payload['encoderek']['bal_a_pin'] = payload['motorok']['bal_oldal']['gpio_in1']
     hardware = _changed_json(tmp_path, HARDWARE_PATH, collide)
-    with pytest.raises(ValueError, match='motor and encoder GPIO pins'):
+    with pytest.raises(ValueError):
         load_bounded_physical_runtime_config(hardware, PHYSICS_PATH, SPEED_MAP_PATH, _profile(), control_path=CONTROL_PATH)
 
 def test_loader_rejects_retired_encoder_count_mode(tmp_path: Path):

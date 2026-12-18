@@ -41,12 +41,15 @@ kétszer számol újra. A köztes tickeket nem interpolálja.
 
 A Core még nem a végleges minimális változat: a régi, bounded state-acceptance
 pose-history-ja és az offline PWM-replay opcionális útja megmaradt.
-Ezek további szűkítése és a konfiguráció/runtime V3-függőségeinek megszüntetése
-a következő teljes slice. Az aktív Pico konfiguráció nem ad host speed-map/PI
+Ezek további szűkítése és a runtime/host V3-függőségeinek megszüntetése
+fennmaradó feladat. A közös [resolver](../r2b4_orchestration/config.py) és
+konfigurációtípusai már V3-import nélkül használhatók, a végrehajtó L4/L6
+algoritmusait nem töltik be. Az aktív Pico konfiguráció nem ad host speed-map/PI
 konfigurációt a Core-nak; a kerékszervó a Pico-ban marad.
 
 Validáció: [Core regression](../tests/packs/feature/test_motion_core.py),
 [Nav2 integration](../tests/packs/feature/test_nav2_control_integration.py),
 [sampled replay](../tests/packs/deep/test_sampled_core_replay.py).
-Ezek szoftveres határokat bizonyítanak. A teljes új topológia ROS-szimulációja,
-5 Hz-es élő terhelésmérése és 60 s-os RC elfogadása külön kapu.
+Ezek szoftveres határokat bizonyítanak. Az első közös ROS-szimulációk és az
+álló fizikai capture eredményei az [iterációs jelentésben](analysis/20261218_motion_core_owner_flight_recorder.md)
+vannak. A végleges topológia 60 s-os RC elfogadása külön kapu.

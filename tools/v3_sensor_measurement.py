@@ -21,7 +21,7 @@ from v3.adapters.native_lidar_port import (
     open_native_lidar_port,
 )
 from v3.adapters.bounded_command import BoundedTeleopProfile
-from v3.config import ConfigResolver, ResolvedRobotConfig
+from r2b4_orchestration.config import ConfigResolver, ResolvedRobotConfig
 from v3.contracts import AcquisitionFrame, AdmittedFrame, RobotEstimate
 if TYPE_CHECKING:
     from v3_hardware_runtime import FiniteSensorMeasurementConfig, SensorMeasurementReport

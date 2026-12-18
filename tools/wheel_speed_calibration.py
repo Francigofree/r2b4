@@ -15,7 +15,7 @@ import statistics
 import subprocess
 import time
 
-from v3.config import ConfigResolver
+from r2b4_orchestration.config import ConfigResolver
 from v3.layers.l11_actuator_control import WHEEL_CURVE_NAMES, WheelSpeedMap
 
 ROOT = Path(__file__).resolve().parents[1]

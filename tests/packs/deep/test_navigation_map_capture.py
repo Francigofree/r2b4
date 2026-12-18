@@ -146,8 +146,12 @@ def test_ten_hz_capture_packs_at_most_five_physical_grid_buckets_even_with_force
     session = cls(kind, tmp_path / (kind + ".mcap"), configuration={}, project_root=tmp_path,
         config=McapCaptureConfig(mode="append_only", tick_sample_hz=10, navigation_map_hz=5))
     if kind == "process":
-        monkeypatch.setattr(ProcessMcapCaptureSession, "_enqueue",
+        monkeypatch.setattr(ProcessMcapCaptureSession, "_send",
             lambda self, key, value: enqueued.append((key, value)) or True)
+        # Exercise the passive worker's projection/cadence directly; normal
+        # publication only transfers the immutable reference to that worker.
+        monkeypatch.setattr(ProcessMcapCaptureSession, "_enqueue",
+            lambda self, key, value: self._dispatch(key, value))
     else:
         subscription = session.hub.subscribe_reliable("cadence-test", capacity=64, required=True)
     record, _ = _grid_record()
@@ -181,7 +185,9 @@ def test_grid_packer_is_never_called_without_sampled_map_demand(tmp_path, monkey
     session = cls(kind, tmp_path / (kind + ".mcap"), configuration={}, project_root=tmp_path,
         config=McapCaptureConfig(mode="append_only", tick_sample_hz=hz, navigation_map_hz=0))
     if kind == "process":
-        monkeypatch.setattr(ProcessMcapCaptureSession, "_enqueue", lambda *args: True)
+        monkeypatch.setattr(ProcessMcapCaptureSession, "_send", lambda *args: True)
+        monkeypatch.setattr(ProcessMcapCaptureSession, "_enqueue",
+            lambda self, key, value: self._dispatch(key, value))
     session.observe(closed_stop_record())
     if kind == "direct":
         session.hub.close()

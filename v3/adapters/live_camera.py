@@ -8,6 +8,8 @@ camera is a non-critical capability in the current production safety policy.
 
 from __future__ import annotations
 
+from r2b4_perception.source_config import NativeCameraConfig
+
 from dataclasses import dataclass
 from v3.async_capability import CapabilitySnapshot, CapabilityState, TransportSemantics, latest_state_snapshot
 from v3.adapters.live_inputs import LiveDeviceSnapshot
@@ -19,22 +21,6 @@ from v3.contracts import (
     DeviceSample,
     TickContext,
 )
-
-
-@dataclass(frozen=True, slots=True)
-class NativeCameraConfig:
-    device_id: str = "CAMERA_FRONT"
-    maximum_frame_age_ns: int = 250_000_000
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.device_id, str) or not self.device_id.strip():
-            raise ValueError("device_id must be a non-empty string")
-        if (
-            not isinstance(self.maximum_frame_age_ns, int)
-            or isinstance(self.maximum_frame_age_ns, bool)
-            or self.maximum_frame_age_ns <= 0
-        ):
-            raise ValueError("maximum_frame_age_ns must be a positive integer")
 
 
 class NativeCameraSource:

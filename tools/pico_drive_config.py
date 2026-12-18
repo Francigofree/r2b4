@@ -4,7 +4,7 @@ import argparse
 import json
 from dataclasses import asdict
 from pathlib import Path
-from v3.config import ConfigResolver
+from r2b4_orchestration.config import ConfigResolver
 from v3.adapters.pico_drive_config import PicoTiming, drive_config
 from v3.pico_config import PicoDriveConfig, encoder_identity
 

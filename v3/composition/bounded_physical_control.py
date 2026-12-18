@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from r2b4_orchestration.control_config import BoundedPhysicalControlConfig
+
 from dataclasses import dataclass
 
 from v3.adapters.gpio_motor import GpioMotorFrameSinkConfig, PwmGpioBackend
@@ -18,26 +20,6 @@ from .bounded_live_control import (
     BoundedLiveControlConfig,
 )
 from .motor_output import NativeMotorOutputComposition
-
-
-@dataclass(frozen=True, slots=True)
-class BoundedPhysicalControlConfig:
-    """Immutable live-control and physical-output configuration pair."""
-
-    live_control: BoundedLiveControlConfig
-    motor_output: GpioMotorFrameSinkConfig | PicoDriveConfig
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.live_control, BoundedLiveControlConfig):
-            raise TypeError("live_control must be BoundedLiveControlConfig")
-        if not isinstance(self.motor_output,(GpioMotorFrameSinkConfig,PicoDriveConfig)):
-            raise TypeError("motor_output must be GPIO or paired Pico configuration")
-        if isinstance(self.motor_output,GpioMotorFrameSinkConfig) and self.live_control.control.servo_control is not None:
-            raise ValueError("GPIO physical composition cannot use Pico servo control")
-        if isinstance(self.motor_output,PicoDriveConfig) and (
-                self.live_control.control.servo_control is None
-                or not self.live_control.control.servo_control.require_mcu_feedback):
-            raise ValueError('Pico physical composition requires MCU feedback and servo control')
 
 
 class BoundedPhysicalControlComposition:

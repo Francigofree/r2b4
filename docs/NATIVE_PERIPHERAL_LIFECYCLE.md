@@ -51,9 +51,14 @@ ugyanazon USB/session alatt igazolja a nulla kimenetet és tovább növekvő
 fizikai mérési időt a motion-visszavonás után. Ez automatizált, motor nélküli
 bizonyíték; nem élő robot- vagy mozgásminőségi elfogadás.
 
+A konfiguráció authorityja a közös, V3-import nélkül betölthető
+[ConfigResolver](../r2b4_orchestration/config.py). A native producer és a
+SLAM/EKF bridge ezt a lezárt konfigurációt használja; a resolver nem tölti be
+a régi világmodell vagy rollout végrehajtóját. A régi konfigurációs
+importhelyek azonos objektumokra mutató átmeneti kompatibilitási utak.
+
 A következő korlátok még érvényesek: a négy producer a fizikai adatút egy
 közös lifecycle-csoportja; az egyedi IMU/LiDAR recovery a meglévő saját
 implementációban marad. Ez nem bizonyít négy külön service tetszőleges
-újraindítását. A teljes cold production indítás konfigurációs belépője még
-a V3 resolver; ennek kiváltása és a kompatibilitási aliasok végleges törlése
-külön fennmaradó feladat.
+újraindítását. A host runtime-burkolat és a kompatibilitási aliasok végleges
+törlése még fennmaradó feladat.

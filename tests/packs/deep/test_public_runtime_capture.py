@@ -198,11 +198,14 @@ def test_taught_person_brain_results_and_learning_survive_hub_journal_both_captu
                            "owner_pid": 456, "last_error": None, "detector_last_error": None}
             self.status = {"state": "RUNNING", "tick_id": 10, "monotonic_ns": clock.now,
                            "estimate": {"localization_quality": {"generation": 1}},
-                           "world": {"frame_id": "R2B4_ODOM_LOCAL", "person_tracks": [{
-                               "track_id": "person-7", "x_m": 4.0, "y_m": 3.0, "confidence": .9,
-                               "measurement_monotonic_ns": clock.now,
-                               "prediction_valid_until_ns": clock.now + 500_000_000,
-                               "estimate_status": "OBSERVED"}]}}
+                           "world": {"frame_id": "R2B4_ODOM_LOCAL"}}
+            self.person = dict(schema="R2B4_PERSON_STATE_V1", running=True, error=None,
+                observed_monotonic_ns=clock.now, frame_id="R2B4_ODOM_LOCAL",
+                tracker_generation="tracker-a", vision_generation="camera-a",
+                odometry_epoch=dict(bridge_generation=100, source_session_id=42, source_pid=789, odom_generation=2),
+                tracks=[dict(track_id="person-7:tracker-a", x_m=4., y_m=3., confidence=.9,
+                    measurement_monotonic_ns=clock.now, prediction_valid_until_ns=clock.now+350_000_000,
+                    estimate_status="OBSERVED")])
 
         def capabilities(self):
             return {"capabilities": {"person.validate_target": {"supported": True, "available": True}}}
@@ -231,6 +234,14 @@ def test_taught_person_brain_results_and_learning_survive_hub_journal_both_captu
                               world=PublicWorldModel(clock_ns=clock, clock_epoch="executive-test"),
                               observation_hub=hub)
     backend.owner = owner
+    # This capture fixture supplies the independent person boundary; it must
+    # never acquire a physical peripheral owner from its temporary storage root.
+    class PersonPort:
+        def snapshot(self):
+            return backend.person
+        def close(self):
+            pass
+    owner._person_client = PersonPort()
     sessions = [kind(name, tmp_path / (name + ".mcap"), configuration={}, project_root=tmp_path,
                      config=McapCaptureConfig(mode="append_only", tick_sample_hz=10))
                 for kind, name in ((McapCaptureSession, "executive-direct"),
@@ -239,7 +250,7 @@ def test_taught_person_brain_results_and_learning_survive_hub_journal_both_captu
         session.start()
     try:
         taught = owner.execute("person.teach", {"name": "Anna", "entity_id": "person:anna",
-                               "target_track_id": "person-7", "request_id": "explicit-human-teaching"})
+                               "target_track_id": "person-7:tracker-a", "request_id": "explicit-human-teaching"})
         assert taught["status"] == "TAUGHT" and taught["durability"] == "SAVED"
         for attempt in range(3):
             pending = owner.brain.submit("Keresd Annát.", request_id=f"search-{attempt}")

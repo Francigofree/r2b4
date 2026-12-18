@@ -3,6 +3,10 @@
 
 from __future__ import annotations
 
+from r2b4_orchestration.control_config import core_config_from_native
+
+from r2b4_orchestration.control_config import _finite_float, _positive_int, V3NavigationConfig, NativeControlCompositionConfig
+
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import partial
@@ -77,32 +81,10 @@ from v3.layers.l12_safety_final import (
 V3_NAVIGATION_CONTRACT = "R2B4_V3_NAVIGATION_V1"
 
 
-def core_config_from_native(config):
-    """Resolve the actual motion boundary without world/planner configuration."""
-    from r2b4_motion.core import CoreConfig
-    return CoreConfig(config.admission, config.estimation, config.mission,
-        config.motion_selection, config.motion_realization,
-        config.operational_constraints, config.chassis_control,
-        config.servo_control, config.lidar_safety, config.critical_device_ids,
-        config.navigation.max_world_freshness_ns,
-        config.speed_map if config.servo_control is None else None,
-        config.wheel_pi if config.servo_control is None else None)
-
-
 def _mapping(value: object, name: str) -> dict[str, object]:
     if not isinstance(value, dict):
         raise ValueError(f"{name} must be an object")
     return value
-
-
-def _finite_float(value: object, name: str) -> float:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not -float("inf") < value < float("inf")
-    ):
-        raise ValueError(f"{name} must be finite numeric")
-    return float(value)
 
 
 def _positive_float(value: object, name: str) -> float:
@@ -110,138 +92,6 @@ def _positive_float(value: object, name: str) -> float:
     if parsed <= 0.0:
         raise ValueError(f"{name} must be finite and positive")
     return parsed
-
-
-def _positive_int(value: object, name: str) -> int:
-    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
-        raise ValueError(f"{name} must be a positive integer")
-    return value
-
-
-@dataclass(frozen=True, slots=True)
-class V3NavigationConfig:
-    """Closed generic V3 local-perception and navigation configuration."""
-
-    local_perception_min_range_m: float
-    local_perception_max_range_m: float
-    local_perception_max_points: int
-    world_model: WorldModelConfig
-    navigation: NavigationConfig
-    async_l6: AsyncL6PlannerConfig
-
-    def __post_init__(self) -> None:
-        minimum_range = _finite_float(
-            self.local_perception_min_range_m,
-            "local_perception_min_range_m",
-        )
-        maximum_range = _finite_float(
-            self.local_perception_max_range_m,
-            "local_perception_max_range_m",
-        )
-        if minimum_range < 0.0 or maximum_range <= minimum_range:
-            raise ValueError("local perception range must be finite and increasing")
-        _positive_int(
-            self.local_perception_max_points,
-            "local_perception_max_points",
-        )
-        if not isinstance(self.world_model, WorldModelConfig):
-            raise TypeError("world_model must be WorldModelConfig")
-        if not isinstance(self.navigation, NavigationConfig):
-            raise TypeError("navigation must be NavigationConfig")
-        if not isinstance(self.async_l6, AsyncL6PlannerConfig):
-            raise TypeError("async_l6 must be AsyncL6PlannerConfig")
-
-
-@dataclass(frozen=True, slots=True)
-class NativeControlCompositionConfig:
-    """Immutable production control configuration with no edge authority."""
-
-    speed_map: WheelSpeedMap
-    admission: AdmissionConfig
-    estimation: NativeStateEstimatorConfig
-    world_model: WorldModelConfig
-    mission: MissionConfig
-    navigation: NavigationConfig
-    async_l6: AsyncL6PlannerConfig
-    motion_selection: MotionSelectionConfig
-    motion_realization: MotionRealizationConfig
-    operational_constraints: OperationalConstraintsConfig
-    chassis_control: ChassisControlConfig
-    wheel_pi: WheelPiConfig
-    lidar_safety: LidarSafetyConfig | None
-    critical_device_ids: frozenset[str] | None
-    servo_control: WheelServoConfig | None = None
-
-    def __post_init__(self) -> None:
-        if self.servo_control is not None:
-            if not isinstance(self.servo_control, WheelServoConfig):
-                raise TypeError("servo_control must be WheelServoConfig or None")
-            if self.servo_control.wheel_limits != self.operational_constraints.wheel_limits:
-                raise ValueError("servo must share the canonical wheel limits")
-        expected_types = (
-            ("speed_map", self.speed_map, WheelSpeedMap),
-            ("admission", self.admission, AdmissionConfig),
-            ("estimation", self.estimation, NativeStateEstimatorConfig),
-            ("world_model", self.world_model, WorldModelConfig),
-            ("mission", self.mission, MissionConfig),
-            ("navigation", self.navigation, NavigationConfig),
-            ("async_l6", self.async_l6, AsyncL6PlannerConfig),
-            ("motion_selection", self.motion_selection, MotionSelectionConfig),
-            (
-                "motion_realization",
-                self.motion_realization,
-                MotionRealizationConfig,
-            ),
-            (
-                "operational_constraints",
-                self.operational_constraints,
-                OperationalConstraintsConfig,
-            ),
-            ("chassis_control", self.chassis_control, ChassisControlConfig),
-            ("wheel_pi", self.wheel_pi, WheelPiConfig),
-        )
-        for name, value, expected_type in expected_types:
-            if not isinstance(value, expected_type):
-                raise TypeError(f"{name} must be {expected_type.__name__}")
-        if self.estimation.track_width_m != self.chassis_control.track_width_m:
-            raise ValueError("L3 and L10 must use the same injected track width")
-        limits = self.navigation.wheel_limits
-        if (limits != self.motion_realization.wheel_limits
-                or limits != self.operational_constraints.wheel_limits
-                or limits.track_width_m != self.chassis_control.track_width_m
-                or limits.minimum_mps != self.speed_map.minimum_continuous_speed_mps
-                or limits.minimum_mps != self.chassis_control.minimum_continuous_wheel_speed_mps
-                or limits.maximum_mps != min(curve.points[-1].speed_mps for curve in self.speed_map.curves)):
-            raise ValueError("motion layers must share calibrated wheel limits and geometry")
-        if self.servo_control is None and (self.wheel_pi.minimum_reliable_speed_mps != self.estimation.minimum_reliable_wheel_speed_mps
-                or self.wheel_pi.velocity_unreliable_below_mps != self.estimation.wheel_velocity_unreliable_below_mps):
-            raise ValueError("L3 and L11 must share encoder velocity quality thresholds")
-        # Historical capture configs predate the derived forward envelope.
-        # Live resolution always supplies the existing L9/control-gap policy.
-        if math.isfinite(self.navigation.operational_max_v_mps) and (
-            self.navigation.operational_max_v_mps != self.operational_constraints.max_v_mps
-            or self.navigation.operational_max_omega_rad_s != self.operational_constraints.max_omega_rad_s
-            or self.navigation.operational_max_curvature_rad_per_m != self.operational_constraints.max_curvature_rad_per_m
-            or self.navigation.motion_proof_horizon_ns < max(
-                self.motion_realization.max_control_gap_ns,
-                self.wheel_pi.max_control_gap_ns if self.servo_control is None else 0)
-        ):
-            raise ValueError("navigation must consume the derived operational motion envelope")
-        if self.lidar_safety is not None and not isinstance(
-            self.lidar_safety,
-            LidarSafetyConfig,
-        ):
-            raise TypeError("lidar_safety must be LidarSafetyConfig or None")
-        if self.critical_device_ids is not None:
-            if not isinstance(self.critical_device_ids, frozenset):
-                raise TypeError("critical_device_ids must be frozenset[str] or None")
-            if not self.critical_device_ids:
-                raise ValueError("critical_device_ids cannot be empty")
-            if any(
-                not isinstance(device_id, str) or not device_id.strip()
-                for device_id in self.critical_device_ids
-            ):
-                raise ValueError("critical_device_ids must contain non-empty strings")
 
 
 @dataclass(frozen=True, slots=True)
