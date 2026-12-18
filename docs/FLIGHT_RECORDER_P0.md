@@ -15,7 +15,8 @@ host/HRI/ROS journal és telemetry ─┘
 ```
 
 A [ProcessMcapCaptureSession](../v3/process_sidecars.py) bounded publicationt
-használ: mintavett módban kompakt behavior summary és kérés szerint packed map,
+használ: mintavett módban kompakt behavior summary, lezárt Motion Core
+döntésminta és kérés szerint packed map,
 50 Hz sensor-debug módban teljes typed execution record lép át. A sidecar
 [capture IPC formátumait](../v3/capture_ipc.py) nem szabad a control összes
 publicationjének egységes protokolljaként értelmezni.
@@ -26,7 +27,7 @@ változását figyeli; nem ad új döntési inputot.
 
 | Scope | Mire való? |
 | --- | --- |
-| `c full`, alap 5 Hz | Folyamatos kompakt behavior/tick állapot és események; hosszabb megfigyeléshez |
+| `c full`, alap 5 Hz | Kompakt behavior, eredeti események és a Motion Core mintavett döntéseinek önálló replayje |
 | `c full c 50` | Lezárt input/state/checkpoint a natív V3-replayhez; teljes raw szenzorstream nélkül |
 | `c alap` | Bounded előzménygyűrű, trigger körüli ablak |
 | `c nincs` | Capture kikapcsolva |
@@ -53,6 +54,25 @@ LiDAR-scan vagy teljes 50 Hz-es input. A public journal follower nem készít
 visszamenőleg teljes kognitív checkpointot. Teljes feladatlánc felvételét a
 feladat kezdete előtt kell megnyitni.
 
+A Motion Core minden kért mintához a döntés **előtti** saját checkpointját,
+az eredeti lezárt inputot és az eredeti eredményt adja át. A control oldalon
+csak ezek immutable referenciái kerülnek a mintába; a teljes gráf bejárása,
+pickle és JSON-encoding a feeder/sidecar feladata. A checkpoint csak a kért
+minták előtt készül; a canonical shutdown külön zárómintát kap. Ez nem raw
+szenzorrögzítés, és a régi, ilyen mező nélküli 5 Hz-es MCAP nem válik utólag
+replayelhetővé.
+
+A meglévő `python -m v3.replay replay ...` belépő a
+[mintavett replayerrel](../v3/sampled_replay.py) minden megőrzött döntést kétszer,
+**a saját eredeti előállapotából** számol újra. Az eredeti eredmény kizárólag
+összehasonlítás. Nincs hiányzó tick interpolációja, időbélyeg-frissítés vagy
+előző kimenetből pótolt input. `sample_replay_complete` az összes tárolt
+döntésminta határainak meglétét jelzi; a `MATCH` csak e minták döntéseire
+vonatkozik. A result `continuous_state_comparison=false`: a köztes 50 Hz-es
+futás és a külső ROS/perception algoritmusok nincsenek újrafuttatva. Egy nem
+ütemezett fault körüli diagnosztikai sorhoz hiányozhat az előállapot; ilyenkor
+teljes mintavett replay-teljességet sem állítunk.
+
 ## Integrity, lezárás és költség
 
 A buffer/session record/byte kvóták a [McapCaptureConfig](../v3/mcap_capture.py)
@@ -78,5 +98,6 @@ nem rekonstruálható egyszerűen az 5 Hz-es mintákból.
 Fizikai feladathoz külön canonical mozgás és aktuális engedély kell.
 A lezárt, explicit capture további útja: [MCAP/replay](MCAP_EVIDENCE.md).
 Tesztek: [flight recorder](../tests/packs/deep/test_flight_recorder.py),
+[mintavett Core replay](../tests/packs/deep/test_sampled_core_replay.py),
 [navigation recorder](../tests/packs/deep/test_navigation_flight_recorder.py),
 [capture bounds](../tests/packs/deep/test_navigation_capture_bounds.py).

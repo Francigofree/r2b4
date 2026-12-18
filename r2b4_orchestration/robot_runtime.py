@@ -908,7 +908,9 @@ class PublicRobotRuntime:
 
     def _person_context(self):
         """Demand and read the person owner; motion and capture are irrelevant."""
-        if self.root is None:
+        if self._person_client is not None:
+            state = self._person_client.snapshot()
+        elif self.root is None:
             state = self.interface.read("person.state")
         else:
             if self._person_client is None:

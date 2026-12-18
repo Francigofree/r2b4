@@ -246,3 +246,47 @@ def test_local_pose_history_keeps_generations_and_rejects_rewrites():
     history.publish(replace(first, monotonic_ns=250, generation=2))
     assert history(200) is None
     assert history(250).generation == 2
+
+
+def test_production_resident_attaches_independent_inputs_without_tick_sensor_feed(service, monkeypatch):
+    from types import SimpleNamespace
+    from rig import resolved_config
+    import r2b4_hardware.peripheral_client as edge
+    import v3_hardware_runtime as hardware
+    root, pipe, server = service
+    resolved = resolved_config()
+    pipe.config_id = resolved.snapshot_id
+    attached = []
+    def attach(_root, **kwargs):
+        value = NativePeripheralClient(root, launch=False, **kwargs)
+        attached.append(value)
+        return value
+    def forbidden(*args, **kwargs):
+        raise AssertionError("resident must not construct or own the native sensor devices")
+    observed = []
+    expected_report = object()
+    def run_owned(inputs, gateway, writer, config, **kwargs):
+        assert inputs is writer is attached[0]
+        assert kwargs["localization_source"] is None
+        assert len(inputs.sources) == 3 and inputs.auxiliary_sources[0].device_id == "LOCAL_ODOMETRY"
+        eventually(lambda: inputs._latest.get("LOCAL_ODOMETRY"))
+        kwargs["tick_observer"](expected_report)
+        assert len(pipe.lidar_port.poses) > 0
+        return expected_report
+    class Navigation:
+        def __init__(self, _config, *, odometry_source_identity):
+            assert odometry_source_identity == (17, 18)
+        def close(self):
+            pass
+    monkeypatch.setattr(edge, "NativePeripheralClient", attach)
+    monkeypatch.setattr(hardware, "NativeHardwareSensorOwner", forbidden)
+    monkeypatch.setattr(hardware, "run_owned_resident_physical_control", run_owned)
+    monkeypatch.setattr(hardware, "Nav2NavigationClient", Navigation)
+    result = hardware.run_native_hardware_resident_control(None, forbidden, forbidden,
+        SimpleNamespace(snapshot=lambda: None), None, resolved.runtime,
+        approval=hardware.RESIDENT_PHYSICAL_RUN_APPROVAL, stop_requested=lambda: False,
+        runtime_edges=resolved.edges, peripheral_config_id=resolved.snapshot_id,
+        tick_observer=observed.append)
+    assert result is expected_report and observed == [expected_report]
+    assert attached[0].closed and not pipe.closed and not pipe.localization.closed
+    eventually(lambda: server.motion_client is None)

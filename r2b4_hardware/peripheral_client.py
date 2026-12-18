@@ -16,8 +16,8 @@ import sys
 import threading
 import time
 
-from v3.adapters.live_inputs import LiveDeviceSnapshot
-from v3.async_capability import SensorIntegritySnapshot, latest_state_snapshot
+from r2b4_hardware.live_inputs import LiveDeviceSnapshot
+from r2b4_orchestration.capability import SensorIntegritySnapshot, latest_state_snapshot
 from r2b4_motion.contracts import DeviceHealth, DeviceHealthState, FinalActuation
 from .peripheral_wire import (MAX_PACKET_BYTES, SCHEMA, decode_packet, encode_packet,
                               final_to_wire, snapshot_from_wire)

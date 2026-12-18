@@ -1,0 +1,52 @@
+# Motion Core
+
+2026-12-18. Az aktív full-Nav2 production kompozíció a
+[`MotionCore`](../r2b4_motion/core.py) osztályt használja. Ez valódi vezérlési
+átkötés; a régi runtime/resolver/CLI burkolatok teljes kivezetése még folyamatban van.
+
+A Core lezárt immutable `TickInputs`-ot fogyaszt, `TickResult`-ot állít elő,
+és a `FinalSafetyGate` egyszer hívja a befecskendezett final portot. A modul
+V3-import nélkül indul. A shared DTO-k owning forrása
+[`r2b4_motion.contracts`](../r2b4_motion/contracts/); a régi importhelyeken
+egyelőre azonos típusokra mutató kompatibilitás marad, második implementáció nélkül.
+
+Az aktív trace sorrendje `L1,L2,L3,L5,L6,L7,L8,L9,L10,L11,L12`.
+`TickTrace.stage_order` ezt kifejezetten rögzíti; hiánya a történeti V3
+L1–L12 sorrendet jelenti. Nincs üres vagy mesterséges L4-kimenet.
+
+| Határ | Feladat |
+| --- | --- |
+| Input admission és state acceptance | Eredeti idő/sorrend/health, külső EKF és scan-posterior ellenőrzése |
+| Command | Canonical gateway kérés, mission identity és STOP |
+| Guidance admission | Natív Nav2/Following javaslat identity, generation és abszolút lejárat ellenőrzése; TELEOP lokális command |
+| Motion | Egy objective, fizikai envelope/rampa, differenciálkinematika |
+| Final | Kerékcél/lease/MCU-permit és független health/LiDAR/latch safety |
+
+Nincs világmodell, occupancy-map, trajectory rollout, ROS-várakozás,
+detektor vagy második követőcontroller. FACE ugyanazon külső személy-ownerből
+kap eredeti target evidence-t, mint FP, és csak nulla transzlációjú javaslatot
+fogad el. Lejárat vagy target/worker-váltás nem válik új mozgásengedéllyé.
+
+Az önálló native producer `odometry_generation` mezője az eredeti becslő
+epochja. Core-újraindítás nem helyezi át a fizikai koordinátarendszert.
+Control-időrés megszünteti a folytonossági/mozgási jogot, de nem gyárt új
+odom-epochot. Az eredeti source idő és generáció változása fail-closed.
+A mező nélküli történeti input megőrzi korábbi generációértelmezését.
+
+`checkpoint()` a legelső tick előtt is érvényes (`engine_last_context=None`).
+`restore()` és `run_tick()` ugyanazt a döntést adja ugyanarra az előállapotra
+és lezárt inputra. Az 5 Hz-es flight recorder csak a kért minták előtti
+checkpointot veszi át, és a replayer minden megőrzött döntést önállóan,
+kétszer számol újra. A köztes tickeket nem interpolálja.
+
+A Core még nem a végleges minimális változat: a régi, bounded state-acceptance
+pose-history-ja és az offline PWM-replay opcionális útja megmaradt.
+Ezek további szűkítése és a konfiguráció/runtime V3-függőségeinek megszüntetése
+a következő teljes slice. Az aktív Pico konfiguráció nem ad host speed-map/PI
+konfigurációt a Core-nak; a kerékszervó a Pico-ban marad.
+
+Validáció: [Core regression](../tests/packs/feature/test_motion_core.py),
+[Nav2 integration](../tests/packs/feature/test_nav2_control_integration.py),
+[sampled replay](../tests/packs/deep/test_sampled_core_replay.py).
+Ezek szoftveres határokat bizonyítanak. A teljes új topológia ROS-szimulációja,
+5 Hz-es élő terhelésmérése és 60 s-os RC elfogadása külön kapu.

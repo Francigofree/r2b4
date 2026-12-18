@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import asdict
 import json
 
-from v3.adapters.live_inputs import LiveDeviceSnapshot
+from r2b4_hardware.live_inputs import LiveDeviceSnapshot
 from r2b4_motion.contracts import (DataField, DeviceHealth, DeviceHealthState, DeviceSample,
                          FinalActuation, LocalizationRequirement, MotionValidity,
                          SafetyDecision, TickContext, WheelServoTarget)

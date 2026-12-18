@@ -14,6 +14,7 @@ le, nem friss live elfogadást. A konkrét plugin, algoritmus, tuning, processzs
 | --- | --- | --- |
 | Merre tart a decentralizálás, mi az első fázis eredménye? | [Robotalkotmány](../ROBOT_ALKOTMANY.md), [fázisterv és P0 bizonyíték](DECENTRALIZACIO.md) | [Pico owner](../v3/adapters/pico_drive_process.py), [L11 servo](../v3/layers/l11_servo_control.py) |
 | Mi ez a robot? | [README](../README.hu.md) | [konfiguráció/hardver](CONFIGURATION.md) |
+| Mi a Motion Core határa? | [Motion Core](MOTION_CORE.md) | [core](../r2b4_motion/core.py), [production adapter](../v3/composition/native_control.py) |
 | Hogyan fut az L0–L12? | [V3 runtime](V3_RUNTIME.md) | [resident belépő](../v3_process_runtime.py), [composition](../v3/composition/native_control.py) |
 | Mit jelentenek a réteghatárok? | [Rétegcontract](../STRUKTURALIS_RETEGEK_V3.md) | [typed contracts](../v3/contracts/) |
 | Mi kerülhet async/process edge-re? | [Async contract](../ASZINKRON_RUNTIME_CONTRACT_V3.md) | Az érintett adapter és [runtime config](../conf/vezerles.json) |

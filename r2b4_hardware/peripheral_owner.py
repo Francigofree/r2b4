@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
+from dataclasses import replace
 import fcntl
 import math
 import os
@@ -21,10 +22,10 @@ import struct
 import time
 import uuid
 
-from v3.adapters.live_inputs import LiveDeviceSnapshot
-from v3.adapters.native_lidar_port import TimedPoseReference
-from v3.adapters.robot_localization import sensor_packet
-from r2b4_motion.contracts import DeviceHealth, DeviceHealthState, TickContext
+from r2b4_hardware.live_inputs import LiveDeviceSnapshot
+from r2b4_hardware.native_lidar_port import TimedPoseReference
+from r2b4_hardware.robot_localization import sensor_packet
+from r2b4_motion.contracts import DataField, DeviceHealth, DeviceHealthState, TickContext
 from .peripheral_wire import (MAX_PACKET_BYTES, SCHEMA, decode_packet, encode_packet,
                               final_from_wire, snapshot_to_wire)
 
@@ -107,7 +108,6 @@ class NativeMeasurementPipeline:
                 # existing direct ROS path. Control needs directional safety
                 # and closed pose evidence, never the point array.
                 if any(sample.kind == "lidar_local_points" for sample in snapshot.samples):
-                    from dataclasses import replace
                     snapshot = replace(snapshot, samples=tuple(sample for sample in snapshot.samples
                                                                if sample.kind != "lidar_local_points"))
             except Exception as exc:
@@ -121,6 +121,18 @@ class NativeMeasurementPipeline:
                     self._sent[source.device_id] = identity
         try:
             local = self.localization.read(context)
+            if local.samples:
+                # The physical odometry epoch belongs to this estimator, not
+                # to a control tick counter or an attached Motion Core.
+                samples = []
+                for sample in local.samples:
+                    values = {field.key: field.value for field in sample.values}
+                    generation = int(values["owner_generation"])
+                    if generation < 0 or generation >= 2**63 or "odometry_generation" in values:
+                        raise ValueError("invalid independent odometry generation")
+                    samples.append(replace(sample, values=sample.values+
+                                           (DataField("odometry_generation", generation),)))
+                local = replace(local, samples=tuple(samples))
             snapshots.append(local)
             if local.health.state is DeviceHealthState.OK and local.samples:
                 sample = local.samples[0]
@@ -175,16 +187,16 @@ def open_native_pipeline(root):
     from functools import partial
     import smbus2
     from v3.config import ConfigResolver
-    from v3.adapters.bno055_imu import NativeBno055ImuBackend
-    from v3.adapters.live_imu import NativeImuSource
-    from v3.adapters.latest_lidar import NativeLatestLidarBackend
-    from v3.adapters.live_lidar import NativeLidarSource
-    from v3.adapters.pico_drive_config import runtime_drive_config
-    from v3.adapters.pico_drive_process import PicoDriveProcess
-    from v3.adapters.process_imu_device import ProcessBno055Device
-    from v3.adapters.process_lidar_port import open_process_lidar_port
-    from v3.adapters.robot_localization import RobotLocalizationSource
-    from v3.pico_config import PicoDriveConfig
+    from r2b4_hardware.bno055_imu import NativeBno055ImuBackend
+    from r2b4_hardware.live_imu import NativeImuSource
+    from r2b4_hardware.latest_lidar import NativeLatestLidarBackend
+    from r2b4_hardware.live_lidar import NativeLidarSource
+    from r2b4_hardware.pico_drive_config import runtime_drive_config
+    from r2b4_hardware.pico_drive_process import PicoDriveProcess
+    from r2b4_hardware.process_imu_device import ProcessBno055Device
+    from r2b4_hardware.process_lidar_port import open_process_lidar_port
+    from r2b4_hardware.robot_localization import RobotLocalizationSource
+    from r2b4_hardware.pico_config import PicoDriveConfig
     root = Path(root)
     resolved = ConfigResolver.for_project(root).resolve()
     if resolved.lidar.global_backend == "slam_toolbox":

@@ -23,6 +23,15 @@ a mozgási sessiont; `navigation=True` kéri külön a Nav2-ownert, `following=T
 `motion.face_person` és `motion.follow_person` a meglévő provider műveletei.
 A STOP elsődleges SDK-belépője `robot.stop()`.
 
+`person.state` az önálló személytracker lezárt, legfeljebb négy személyt
+tartalmazó állapota. Az első olvasás a meglévő Following- és csak mérési jogú
+perifériaigényt nyitja meg; a publikus host fogyasztói élettartama tartja fenn.
+A `person.teach` és `person.validate_target` ezt használja. A név tartós tudás,
+a mozgásban használható kötés viszont az eredeti tracker-/vision-/odometriaepoch
+és a még érvényes eredeti személymérés függvénye. V3 PID és capture mód nem
+személyazonossági bizonyíték. STOP után a kamera/tracker fennmarad, ha ezt egy
+kereső, névtanító vagy egyéb személyfogyasztó még igényli.
+
 `subsystem.mapping.status` / `subsystem.navigation.status` /
 `subsystem.following.status` önálló státusz;
 a hozzájuk tartozó `.start` / `.stop` műveletek a meglévő ROS-ownereket kezelik.

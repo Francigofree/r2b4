@@ -39,8 +39,8 @@ def test_human_name_teaching_keeps_physical_goal_behavior_and_command(asynchrono
 def test_teaching_clarification_and_read_only_answer_leave_physical_goal_active():
     _, backend, owner = setup_person()
     physical = active_follow(owner)
-    backend.status["world"]["person_tracks"].append(dict(
-        backend.status["world"]["person_tracks"][0], track_id="person-8"))
+    backend.person_state["tracks"].append(dict(
+        backend.person_state["tracks"][0], track_id="person-8:tracker-person-a"))
     stops, actions = backend.stops, list(backend.actions)
     knowledge = teach_goal(owner, "Name this person Anna")
     assert knowledge["lifecycle"] == "FAILED" and "CLARIFICATION" in knowledge["reason"]
@@ -90,10 +90,10 @@ def test_stop_cancels_late_interjection_without_waiting_for_storage_or_restartin
 def test_feedback_distinguishes_absent_track_from_multiple_visible_people(visible):
     _, backend, owner = setup_person()
     if visible:
-        backend.status["world"]["person_tracks"].append(dict(
-            backend.status["world"]["person_tracks"][0], track_id="person-8"))
+        backend.person_state["tracks"].append(dict(
+            backend.person_state["tracks"][0], track_id="person-8:tracker-person-a"))
     else:
-        backend.status["world"]["person_tracks"] = []
+        backend.person_state["tracks"] = []
     knowledge = teach_goal(owner, "Name this person Anna")
     feedback = wait_for_brain_goal(owner.brain.robot, BrainAdoption("ACTIVE", "", knowledge["goal_id"]), timeout_s=1)
     assert ("Több személyt látok" in feedback.text) is visible

@@ -107,6 +107,35 @@ def test_incomplete_sample_boundaries_do_not_become_a_successful_replay(tmp_path
         replay_capture(captured.path, project_root=ROOT)
 
 
+def test_original_sample_boundaries_survive_the_production_capture_process(tmp_path):
+    from types import SimpleNamespace
+    from r2b4_motion.core import CoreStateCheckpoint
+    from r2b4_motion.engine import TickInputs, TickResult
+    from v3.process_sidecars import ProcessMcapCaptureSession
+    from v3.replay import _decode_production_value
+
+    original, _ = capture_samples(tmp_path / "direct.mcap")
+    reader = McapReader(original.path)
+    runtime = reader.first_json("/r2b4/runtime")[1]
+    session = ProcessMcapCaptureSession("sampled-process", tmp_path / "process.mcap",
+        configuration=runtime["configuration"], project_root=tmp_path,
+        config=McapCaptureConfig(mode="append_only", tick_sample_hz=5))
+    session.start()
+    try:
+        for _, row in reader.iter_json_messages(topics=(TICK_TOPIC,)):
+            value = row["sample_replay"]
+            sample = DecisionReplaySample(
+                _decode_production_value(value["inputs"], TickInputs, "inputs"),
+                _decode_production_value(value["state_before"], CoreStateCheckpoint, "before"),
+                _decode_production_value(value["expected"], TickResult, "expected"))
+            session.observe(ExecutionRecord(sample.inputs, sample.expected, replay_sample=sample))
+    finally:
+        output = session.finalize(SimpleNamespace(status=0, timing=None))
+    assert output is not None and not session.failed
+    result = replay_capture(output, project_root=ROOT)
+    assert result["status"] == "MATCH" and result["determinism"]["selected_tick_count"] == 5
+
+
 def test_verifier_rejects_resigned_scope_or_trace_without_original_source_proof(tmp_path):
     from v3.replay import _payload_sha256
     captured, _ = capture_samples(tmp_path / "source.mcap")

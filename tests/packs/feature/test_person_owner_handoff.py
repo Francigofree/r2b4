@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import threading
+from types import SimpleNamespace
 
 import pytest
 from rig import ROOT
@@ -199,13 +200,24 @@ def test_person_consumer_expiry_releases_camera_without_ending_other_consumers(o
     assert owner.tracker is None
 
 
-def test_person_client_uses_existing_endpoint_without_motion_or_capture(owner, tmp_path):
+@pytest.mark.parametrize("manage_service", [False, True])
+def test_person_client_uses_existing_endpoint_without_motion_or_capture(owner, tmp_path, monkeypatch, manage_service):
     add_people(owner)
     endpoint = str(tmp_path/"follow.sock")
     server = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     server.bind(endpoint)
     consumers = PersonConsumers(owner)
     calls = []
+    from tools import following_server
+    from r2b4_hardware import peripheral_client
+    def peripherals(root, *, motion):
+        assert manage_service and motion is False
+        calls.append("read_only_peripherals")
+        return SimpleNamespace(close=lambda: calls.append("peripherals_release"))
+    monkeypatch.setattr(peripheral_client, "NativePeripheralClient", peripherals)
+    monkeypatch.setattr(following_server, "acquire", lambda root: (calls.append("following_acquire") or
+        dict(token="lease", identity=[10, "start"])))
+    monkeypatch.setattr(following_server, "release", lambda root, lease: calls.append("following_release"))
     def respond():
         for _ in range(2):
             data, address = server.recvfrom(4096)
@@ -215,14 +227,18 @@ def test_person_client_uses_existing_endpoint_without_motion_or_capture(owner, t
             server.sendto(json.dumps(dict(request_id=request["request_id"], person=result)).encode(), address)
     receiver = threading.Thread(target=respond)
     receiver.start()
-    client = PersonClient(ROOT, endpoint=endpoint, manage_service=False)
+    client = PersonClient(ROOT, endpoint=endpoint, manage_service=manage_service)
     try:
         assert client.snapshot()["tracker_generation"] == owner.tracker.generation
     finally:
         client.close()
         receiver.join(1.)
         server.close()
-    assert calls == ["PERSON_ACQUIRE", "PERSON_RELEASE"]
+    expected = ["PERSON_ACQUIRE", "PERSON_RELEASE"]
+    if manage_service:
+        expected = ["read_only_peripherals", "following_acquire", *expected,
+            "following_release", "peripherals_release"]
+    assert calls == expected
 
 
 def test_person_identity_and_tracking_import_without_v3_or_capture():

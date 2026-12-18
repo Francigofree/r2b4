@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import secrets
 import socket
+import threading
 import time
 
 from r2b4_perception.person_protocol import MAX_PERSON_PACKET_BYTES
@@ -20,6 +21,7 @@ class PersonClient:
         self._channel = self._lease = None
         self._peripherals = None
         self._request_id = 0
+        self._lock = threading.RLock()
 
     def _request(self, operation):
         if self._channel is None:
@@ -43,16 +45,20 @@ class PersonClient:
         raise TimeoutError("person state unavailable")
 
     def snapshot(self):
-        if self._lease is None and self.manage_service:
-            if self._peripherals is None:
-                from r2b4_hardware.peripheral_client import NativePeripheralClient
-                self._peripherals = NativePeripheralClient(self.root, motion=False)
-            from tools import following_server
-            result = following_server.acquire(self.root)
-            self._lease = result
-        return self._request("PERSON_ACQUIRE")
+        with self._lock:
+            if self._lease is None and self.manage_service:
+                if self._peripherals is None:
+                    from r2b4_hardware.peripheral_client import NativePeripheralClient
+                    self._peripherals = NativePeripheralClient(self.root, motion=False)
+                from tools import following_server
+                self._lease = following_server.acquire(self.root)
+            return self._request("PERSON_ACQUIRE")
 
     def close(self):
+        with self._lock:
+            self._close()
+
+    def _close(self):
         try:
             if self._channel is not None:
                 try:
@@ -62,10 +68,12 @@ class PersonClient:
                 self._channel.close()
                 self._channel = None
         finally:
-            if self._lease is not None:
-                from tools import following_server
-                following_server.release(self.root, self._lease)
-                self._lease = None
-            if self._peripherals is not None:
-                self._peripherals.close()
-                self._peripherals = None
+            try:
+                if self._lease is not None:
+                    from tools import following_server
+                    following_server.release(self.root, self._lease)
+                    self._lease = None
+            finally:
+                if self._peripherals is not None:
+                    self._peripherals.close()
+                    self._peripherals = None

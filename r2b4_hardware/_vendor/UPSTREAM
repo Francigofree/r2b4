@@ -1,0 +1,4 @@
+https://github.com/cmcqueen/cobs-python
+commit 56f7499b3c962ae35c6366641102034a792ea84b
+src/cobs/cobs/_cobs_py.py copied unchanged as cobs.py; LICENSE.txt as
+LICENSE.cobs.txt. Pure Python fallback only; no extension or package dependency.

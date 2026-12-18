@@ -29,7 +29,8 @@ futtatási modellje.
 
 - Robotmozgás kérése a canonical `CommandGateway` úton jut be. Skill, AI,
   ROS-controller vagy CLI nem kap közvetlen motor/GPIO capabilityt.
-- A jelenlegi V3 egyetlen végső pozitív mozgásengedélyező pontja L12.
+- A Motion Core egyetlen végső pozitív mozgásengedélyező pontja a
+  `FinalSafetyGate` (a V3-kompatibilitási trace-ben L12).
   Pico a saját helyi feltételei alapján ezt tovább korlátozza: friss
   L12-engedély szükséges, de önmagában nem elegendő a fizikai kimenethez.
 - Pico saját hardveridejében végzi a kerék FF/PI/PWM szabályozását,

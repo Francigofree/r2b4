@@ -143,6 +143,22 @@ köt a missionhöz, és az upstream `FollowObject` actiont használja. A
 és a saját SmoothControlLaw szabályozója birtokolja a stand-off és kanyarodás
 mozgásdöntéseit. Az előző GoalUpdater/Smac/RPP FP-tree megszűnt.
 
+A tracker fogyasztói élettartama külön él a mozgási kötéstől. A nyilvános
+`person.state`, a keresés és a névtanítás ugyanazon Following endpoint
+`PERSON_ACQUIRE`/`PERSON_RELEASE` igényét használja; a meglévő ROS service-demand
+és egy csak mérési jogú perifériakliens tartja életben a forrásokat. A FACE →
+STOP → névtanítás → kötött FP átadás ezért ugyanazokat a trackazonosítókat
+használja. A STOP csak a mozgási kötést vonja vissza; az utolsó személyfogyasztó
+elengedése zárja a kamerás sessiont. A fogyasztói heartbeat nem fiatalít mérést.
+
+A `FACE_PERSON` is ezen a külső határon fut. A meglévő heading-szabályozás,
+align/release hiszterézis és kalibrált minimális fordulási sebesség tisztán
+szögsebesség-javaslatot ad; transzlációja mindig nulla. Az eredeti személymérés
+és a forrásepochok lejárati korlátai ugyanúgy megmaradnak, mint FP esetén.
+Nincs közvetlen ROS → motor út. A névtanítás és a személyek térbeli lekérdezése
+tracker-, vision- és atomikus odometria-epochhoz köt, nem V3 PID-hez vagy
+capture-beállításhoz. Forrásváltás új trackgenerációt és új explicit kötést kíván.
+
 A target a `R2B4_ODOM_LOCAL` frame-ben, az eredeti mérési idővel érkezik a
 `/r2b4/nav2/follow_target` topicra. Heartbeat és track-predikció nem hoz létre
 új mérést. Globális map-póz nem követési előfeltétel; friss lokális póz,

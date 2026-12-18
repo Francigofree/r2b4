@@ -21,19 +21,25 @@ class PersonBackend(Backend):
         self.vision_generation = "camera-person-a"
         self.mode = "NAVIGATE"
         super().__init__(clock)
+        self.person_state = self.make_person_state()
 
     def make_status(self, *, active=False):
         status = super().make_status(active=active)
         status["mission"]["mode"] = self.mode
-        status["world"]["person_tracks"] = [{
-            "track_id": "person-7", "x_m": 4., "y_m": 3., "confidence": .9,
-            "measurement_monotonic_ns": self.clock.now,
-            "prediction_valid_until_ns": self.clock.now + 500_000_000,
-            "estimate_status": "OBSERVED",
-        }] if self.person_visible else []
         return status
 
+    def make_person_state(self):
+        return dict(schema="R2B4_PERSON_STATE_V1", running=True, error=None,
+            observed_monotonic_ns=self.clock.now, frame_id="R2B4_ODOM_LOCAL",
+            tracker_generation="tracker-person-a", vision_generation=self.vision_generation,
+            odometry_epoch=dict(bridge_generation=100, source_session_id=42, source_pid=789, odom_generation=2),
+            tracks=[dict(track_id="person-7:tracker-person-a", x_m=4., y_m=3., confidence=.9,
+                measurement_monotonic_ns=self.clock.now, prediction_valid_until_ns=self.clock.now+350_000_000,
+                estimate_status="OBSERVED")] if self.person_visible else [])
+
     def read(self, resource):
+        if resource == "person.state":
+            return self.person_state
         if resource == "camera.status":
             return {"running": True, "detector_running": True,
                     "owner_generation": self.vision_generation, "owner_pid": 456,
@@ -44,9 +50,12 @@ class PersonBackend(Backend):
         self.clock.now += 10_000_000
         self.tick += 1
         self.status = self.make_status(active=active)
+        self.person_state = self.make_person_state()
         if self.owner is not None:
             self.owner.ingest_status(self.status, runtime_pid=self.runtime_pid,
                                      vision_status=self.read("camera.status"))
+            self.owner.projector.completed_person_state(self.person_state)
+            self.owner.spatial.completed_person_state(self.person_state)
 
     def execute(self, action, **parameters):
         if action == "v3.command.follow_person":
@@ -67,6 +76,14 @@ def setup_person(root=None):
     world = PublicWorldModel(clock_ns=clock, clock_epoch="person-executive-test")
     owner = PublicRobotRuntime(interface, root=root, world=world, clock_ns=clock)
     backend.owner = owner
+    class PersonPort:
+        def snapshot(self):
+            return backend.read("person.state")
+        def close(self):
+            pass
+    owner._person_client = PersonPort()
+    owner.projector.completed_person_state(backend.person_state)
+    owner.spatial.completed_person_state(backend.person_state)
     owner.ingest_status(backend.status, runtime_pid=123, vision_status=backend.read("camera.status"))
     return clock, backend, owner
 
@@ -94,8 +111,9 @@ def test_teaching_and_named_search_follow_share_person_and_runtime(tmp_path):
     assert owner.person_identity.resolve("Anna") == entity
     following = adopt(owner, "Kövesd Annát 1 másodpercig")
     assert following["lifecycle"] == "ACTIVE", following
-    assert [(action, params["target_track_id"], params["expected_runtime_pid"])
-            for action, params in backend.actions] == [("v3.command.follow_person", "person-7", 123)]
+    assert [(action, params["target_track_id"])
+            for action, params in backend.actions] == [("v3.command.follow_person", "person-7:tracker-person-a")]
+    assert "expected_runtime_pid" not in backend.actions[0][1]
     completed = [event.state for event in owner.brain.history() if event.kind == "SUBTASK_COMPLETED"]
     found = next(state for state in completed if state.to_jsonable()["current_subtask"] == "behavior.search_person")
     assert dict(found.result)["target_entity_id"] == entity
@@ -105,6 +123,7 @@ def test_teaching_and_named_search_follow_share_person_and_runtime(tmp_path):
     assert any(row[:3] == ("person.named_search", "1", 1) for row in snapshot.methods)
     # A later follow failure cannot replace the already completed search result.
     backend.status.update(safety_decision="STOP", safety_reason="OBSTACLE")
+    backend.status["mission"].update(lifecycle="FAILED", stop_reason="FOLLOW_TARGET_UNAVAILABLE")
     owner.behaviors.step()
     owner.brain.step()
     assert owner.brain.goal(following["goal_id"])["lifecycle"] == "FAILED"
@@ -136,26 +155,17 @@ def test_follow_refreshes_continuous_named_measurement_before_host_poll():
         clock.now += 10_000_000
         backend.tick += 1
         backend.status = backend.make_status(active=active)
+        backend.person_state = backend.make_person_state()
     backend.publish = publish_without_host
     following = adopt(owner, "Follow Anna for 1 second")
     assert following["lifecycle"] == "ACTIVE", following
-    assert backend.actions[0][1]["target_track_id"] == "person-7"
+    assert backend.actions[0][1]["target_track_id"] == "person-7:tracker-person-a"
 
 
-def test_source_restart_during_teaching_read_cannot_create_identity(monkeypatch):
+def test_atomic_person_state_with_old_track_after_owner_restart_cannot_teach(monkeypatch):
     _, backend, owner = setup_person()
-    read = backend.read
-    reads = 0
-    def changed_source(resource):
-        nonlocal reads
-        result = read(resource)
-        if resource == "camera.status":
-            reads += 1
-            if reads == 2:
-                result["owner_generation"] = "restarted-camera"
-        return result
-    monkeypatch.setattr(backend, "read", changed_source)
-    with pytest.raises(ValueError, match="SESSION_CHANGED"):
+    backend.person_state["tracker_generation"] = "restarted-tracker"
+    with pytest.raises(ValueError, match="FRESH_TRACK"):
         owner.execute("person.teach", {"name": "Anna", "request_id": "explicit-human"})
     assert owner.world.query(WorldQuery(domain="person_identity")).facts == ()
     assert backend.actions == []
@@ -201,8 +211,8 @@ def test_stop_does_not_wait_for_teaching_storage_and_late_result_does_not_revive
 @pytest.mark.parametrize("text", ["Ezt a személyt nevezd Annának", "Name this person Anna"])
 def test_teaching_with_multiple_people_returns_clarification_without_name_or_motion(text):
     clock, backend, owner = setup_person()
-    other = dict(backend.status["world"]["person_tracks"][0], track_id="person-8")
-    backend.status["world"]["person_tracks"].append(other)
+    other = dict(backend.person_state["tracks"][0], track_id="person-8:tracker-person-a")
+    backend.person_state["tracks"].append(other)
     goal = teach_goal(owner, text)
     assert goal["lifecycle"] == "FAILED"
     assert "CLARIFICATION" in goal["reason"]

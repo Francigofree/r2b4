@@ -140,13 +140,29 @@ python -m v3.replay verify-result tmp/EGYEDI_REPLAY.json
 ```
 
 A [Replayer](../v3/replay.py) a rögzített lezárt input/state/config alapján
-futtatja újra a V3-at; ROS EKF/SLAM/Nav2/vision nem indul. Az 50 Hz-es teljes
+futtatja újra a döntést; ROS EKF/SLAM/Nav2/vision nem indul. A legacy V3
+folyamatos replayéhez az 50 Hz-es teljes
 sensor-debug scope, szükséges checkpoint és integritás előfeltétel. Az 5 Hz-es
-behavior capture hiányzó inputját az offline olvasó nem pótolja. A kompakt,
+régi behavior capture hiányzó inputját az offline olvasó nem pótolja. A kompakt,
 lezárt Nav2 velocity-input és annak eredeti személy/mérés/lejárat lineage-e
 az 5 Hz-es behavior rekordban is megmarad; ez nem teszi teljes tick-replayvé
 a ritkított szenzor nélküli megfigyelést. MATCH nem
 független fizikai cél- vagy lokalizációs pontosságbizonyíték.
+
+Az új Motion Core 5 Hz-es flight recorder sora ezen felül
+`sample_replay={inputs,state_before,expected}` lezárt határt őriz, és a runtime
+az egzakt `CoreConfig` értékét menti. A `state_before.engine_last_context`
+közvetlenül az adott eredeti tick előtti kontextus; tick-zero esetén explicit
+`null`. A minták közötti rés nem helyettesítő input. A meglévő replayer-belépő
+ezeket streamelve, mintánként saját checkpointból és kizárólag memóriabeli
+final sinkkel kétszer futtatja. A `R2B4_MOTION_CORE_SAMPLED_REPLAY_V1` eredmény
+`continuous_state_comparison=false` scope-ja önálló mintavett döntésekre
+vonatkozik; az 5 Hz-es capture `replay_complete` mezője továbbra sem állít
+folyamatos legacy tick-replayt. A külön `sample_replay_complete` állítást a
+strict reader a tényleges sorokkal, kontextusokkal és számlálókkal veti össze.
+A `verify-result` a forrás MCAP hashét/integritását is ellenőrzi, és ugyanazt
+a mintavett scope-ot újrafuttatja: pusztán újraaláírt result-checksum nem
+igazol kitalált lefedettséget vagy trace-hasht.
 
 Hosszú simulator-capture esetén a meglévő bounded replay ablakokra bont.
 A [ReplayBatch](../v3/mcap_replay_bridge.py) egyszer végez strict preflightot,

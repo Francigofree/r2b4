@@ -10,7 +10,7 @@ import pytest
 from rig import ROOT
 from test_nav2_control_integration import _config, _guidance, _inputs, _layers, _zero
 from r2b4_motion.core import MotionCore
-from r2b4_motion.contracts import CommandMode, NavigationStatus
+from r2b4_motion.contracts import CommandMode, DataField, NavigationStatus, QualityState, TickContext
 from v3.composition.full_fake import OfflineMotorSink
 from v3.composition.native_control import core_config_from_native
 
@@ -76,3 +76,40 @@ def test_face_uses_original_person_identity_and_cannot_translate_or_renew(change
     assert len(writer.writes) == 3
     core.close()
     repeated.close()
+
+
+def test_core_restart_and_control_gap_do_not_reset_external_odometry_epoch():
+    native = _config()
+    epoch = 4242
+
+    def inputs(tick, *, gap_ns=0):
+        value = _inputs(native, tick)
+        samples = []
+        for sample in value.raw_devices.samples:
+            fields = {field.key: field.value for field in sample.values}
+            if sample.kind == "local_odometry":
+                fields.update(owner_generation=str(epoch), odometry_generation=epoch)
+            elif sample.kind == "lidar_pose" and "slam_generation" in fields:
+                fields["slam_generation"] = epoch
+            samples.append(replace(sample, values=tuple(DataField(k,v) for k,v in fields.items())))
+        if gap_ns:
+            # Same original samples, later control decision: no fabricated
+            # measurement is needed to exercise a control-clock interruption.
+            context = TickContext(tick, value.context.monotonic_ns+gap_ns)
+            value = replace(value, context=context, command=replace(value.command, context=context),
+                navigation_input=replace(value.navigation_input, context=context),
+                raw_devices=replace(value.raw_devices, context=context))
+        return replace(value, raw_devices=replace(value.raw_devices, samples=tuple(samples)))
+
+    core = MotionCore(OfflineMotorSink(), core_config_from_native(native))
+    first = core.run_tick(inputs(0))
+    assert _layers(first)["L3"].localization_quality.generation == epoch
+    held = core.run_tick(inputs(1, gap_ns=native.estimation.max_dt_ns+1))
+    quality = _layers(held)["L3"].localization_quality
+    assert quality.generation == epoch and not quality.local_pose_continuous
+    assert quality.local_translation is QualityState.LOST
+    _zero(held)
+    core.close()
+    restarted = MotionCore(OfflineMotorSink(), core_config_from_native(native))
+    assert _layers(restarted.run_tick(inputs(20)))["L3"].localization_quality.generation == epoch
+    restarted.close()

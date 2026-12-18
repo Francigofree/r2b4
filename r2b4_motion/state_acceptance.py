@@ -1365,10 +1365,17 @@ class _PoseFilter:
             values = {v.key: v.value for v in sample.values}
             if values.get("frame_id") != LOCAL_FRAME_ID or values.get("child_frame_id") != "base_link":
                 raise ValueError("external odometry frame mismatch")
+            producer_generation = values.get("odometry_generation")
+            if producer_generation is not None and (
+                    type(producer_generation) is not int or producer_generation < 0
+                    or values.get("owner_generation") != str(producer_generation)):
+                raise ValueError("external odometry must retain its producer generation")
             if old is not None:
                 prior = {v.key: v.value for v in old.values}
                 if values.get("owner_generation") != prior.get("owner_generation"):
                     raise ValueError("external odometry generation changed; new resident required")
+                if producer_generation != prior.get("odometry_generation"):
+                    raise ValueError("external odometry producer generation changed")
                 if sample.captured_monotonic_ns < old.captured_monotonic_ns:
                     raise ValueError("external odometry measurement regressed")
             for name in ("wheel_measurement_ns", "imu_measurement_ns", "estimate_monotonic_ns"):
@@ -1707,7 +1714,14 @@ class NativeStateEstimator:
             frame.context.tick_id == previous.tick_id+1
             and 0 < now-previous.monotonic_ns <= self._config.max_dt_ns)
         if not continuous:
-            self._generation += 1
+            external = _optional_observation(frame, "local_odometry") or self._local._external_odometry
+            producer_epoch = (self._config.local_provider == "robot_localization"
+                and external is not None and any(
+                    field.key == "odometry_generation" for field in external.values))
+            # A missed decision revokes control continuity. It does not reset
+            # the independent estimator's physical coordinate frame.
+            if not producer_epoch:
+                self._generation += 1
             if self._config.global_provider == "slam_toolbox":
                 # An anchor paired to a previous odom generation cannot grant
                 # global authority after continuity is lost.
@@ -1738,6 +1752,11 @@ class NativeStateEstimator:
         external_bootstrap = (self._config.local_provider == "robot_localization"
                               and self._local._external_odometry is None)
         local = self._local(replace(frame, accepted=tuple(o for o in fresh if o.kind != "lidar_pose")))
+        if self._config.local_provider == "robot_localization" and self._local._external_odometry is not None:
+            producer_generation = next((field.value for field in self._local._external_odometry.values
+                if field.key == "odometry_generation"), None)
+            if producer_generation is not None:
+                self._generation = producer_generation
         if external_bootstrap and self._local._external_odometry is not None:
             # Startup PENDING never established a local trajectory to lose.
             # This one-time origin is equivalent to native wheel/IMU bootstrap;
