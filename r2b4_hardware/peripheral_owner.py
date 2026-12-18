@@ -212,8 +212,20 @@ def open_native_pipeline(root):
         raise ValueError("independent native pipeline requires Pico and robot_localization")
     affinity = resolved.affinity
     drive = imu = lidar = localization = None
+    slam_lease = None
+    def release_slam():
+        nonlocal slam_lease
+        if slam_lease is not None:
+            from tools import slam_toolbox
+            lease, slam_lease = slam_lease, None
+            slam_toolbox.release(root, lease)
     history = LocalPoseHistory(capacity=resolved.edges.pose_history_capacity)
     try:
+        if resolved.lidar.global_backend == "slam_toolbox":
+            from tools import slam_toolbox
+            # LiDAR is the consumer of the scan/odometry bridge. A Core-free
+            # person/measurement demand must have this same direct data path.
+            slam_lease = slam_toolbox.acquire(root)
         drive = PicoDriveProcess(provider, config.inputs,
             runtime_drive_config(runtime, revision=provider.config_revision, timing=provider.timing))
         imu = ProcessBno055Device(config.imu_device, open_bus=smbus2.SMBus,
@@ -236,7 +248,10 @@ def open_native_pipeline(root):
             try:
                 lidar.stop()
             finally:
-                imu.close()
+                try:
+                    imu.close()
+                finally:
+                    release_slam()
         return NativeMeasurementPipeline(sources, localization, lidar, drive,
             pose_history=history, maximum_age_ns=estimation.max_measurement_age_ns,
             close_inputs=close_inputs, config_id=resolved.snapshot_id)
@@ -248,6 +263,7 @@ def open_native_pipeline(root):
                     close()
                 except Exception:
                     pass
+        release_slam()
         raise
 
 

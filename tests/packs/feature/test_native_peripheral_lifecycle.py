@@ -217,6 +217,61 @@ def test_native_data_feed_and_pose_publication_need_no_motion_core():
     pipe.close()
 
 
+
+@pytest.mark.parametrize("startup_failure", [False, True])
+def test_native_lidar_owns_slam_demand_without_core_and_releases_on_failure(monkeypatch, startup_failure):
+    from types import SimpleNamespace
+    from rig import ROOT, resolved_config
+    from tools import slam_toolbox
+    from v3.config import ConfigResolver
+    from r2b4_hardware.peripheral_owner import open_native_pipeline
+    from r2b4_hardware import (pico_drive_process, process_imu_device, process_lidar_port,
+        robot_localization, bno055_imu, latest_lidar, live_imu, live_lidar)
+    events = []
+    monkeypatch.setattr(ConfigResolver, "for_project", classmethod(lambda cls, root:
+        SimpleNamespace(resolve=resolved_config)))
+    monkeypatch.setattr(slam_toolbox, "_selection", lambda paths: None)
+    monkeypatch.setattr(slam_toolbox, "acquire", lambda root: events.append("acquire") or "lease")
+    monkeypatch.setattr(slam_toolbox, "release", lambda root, lease: events.append(("release", lease)))
+
+    class NativeDrive(Drive):
+        def __init__(self, *args, **kwargs):
+            super().__init__()
+            events.append("drive")
+            self.encoder_source = Source("WHEEL_ENCODERS", "wheel_velocity")
+
+    class NativeImu:
+        def __init__(self, *args, **kwargs): pass
+        def close(self): events.append("imu_close")
+
+    class NativeLidar(Lidar):
+        def stop(self): events.append("lidar_stop")
+
+    def open_lidar(*args, **kwargs):
+        if startup_failure:
+            raise RuntimeError("test lidar startup failure")
+        return NativeLidar()
+
+    monkeypatch.setattr(pico_drive_process, "PicoDriveProcess", NativeDrive)
+    monkeypatch.setattr(process_imu_device, "ProcessBno055Device", NativeImu)
+    monkeypatch.setattr(process_lidar_port, "open_process_lidar_port", open_lidar)
+    monkeypatch.setattr(robot_localization, "RobotLocalizationSource", lambda *a, **k: Localizer())
+    monkeypatch.setattr(bno055_imu, "NativeBno055ImuBackend", lambda *a: None)
+    monkeypatch.setattr(latest_lidar, "NativeLatestLidarBackend", lambda *a: None)
+    monkeypatch.setattr(live_imu, "NativeImuSource", lambda *a: Source("BNO055_IMU", "ekf_heading"))
+    monkeypatch.setattr(live_lidar, "NativeLidarSource", lambda *a: Source("RPLIDAR_C1", "lidar_health"))
+    if startup_failure:
+        with pytest.raises(RuntimeError, match="test lidar startup failure"):
+            open_native_pipeline(ROOT)
+    else:
+        opened = open_native_pipeline(ROOT)
+        opened.close()
+        opened.close()
+        assert events.index("lidar_stop") < events.index(("release", "lease"))
+    assert events.index("acquire") < events.index("drive")
+    assert events.count(("release", "lease")) == 1
+
+
 def test_cold_measurement_then_core_attach_detach_keeps_measurement_and_estimator(service):
     root, pipe, _ = service
     observer = NativePeripheralClient(root, motion=False, config_id="native-config", launch=False)

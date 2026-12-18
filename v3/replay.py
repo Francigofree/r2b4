@@ -61,6 +61,13 @@ _SOURCE_FIRST_ROOTS = (
     "v3_runtime.py",
     "v3_hardware_runtime.py",
     "v3/replay.py",
+    # These are actual subprocess entrypoints, not discoverable from a
+    # Python import of the client that launches `python -m ...`.
+    "r2b4_hardware/peripheral_owner.py",
+    "r2b4_hardware/robot_localization_bridge.py",
+    "r2b4_perception/vision_owner.py",
+    "v3/nav2_navigation_bridge.py",
+    "v3/slam_toolbox_bridge.py",
 )
 _SOURCE_FIRST_STATIC_PATHS = (
     "STRUKTURALIS_RETEGEK_V3.md",
