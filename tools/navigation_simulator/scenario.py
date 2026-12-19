@@ -17,7 +17,7 @@ TARGETS = {"slam", "slam_bridge", "bridge", "controller_server", "planner_server
 
 def validate(value):
     value = deepcopy(value)
-    extra = {"schema", "behavior", "walls", "moving_obstacles", "person", "faults", "expect", "provenance", "map_origin", "lidar_scan_duration_s"}
+    extra = {"schema", "behavior", "walls", "moving_obstacles", "person", "faults", "expect", "provenance", "map_origin", "lidar_scan_duration_s", "skill_phases"}
     if not isinstance(value, dict) or value.get("schema") != SCHEMA:
         raise ValueError("expected " + SCHEMA)
     if value.get("behavior", "navigate") not in {"navigate", "roomcruise", "followperson", "faceperson"}:
@@ -47,6 +47,19 @@ def validate(value):
             result["person"]["stop_s"] = _number(person["stop_s"], "person.stop_s", 0., plant["duration_s"])
     elif "person" in value:
         raise ValueError("person requires followperson or faceperson behavior")
+    if "skill_phases" in value:
+        phases = value["skill_phases"]
+        if (not isinstance(phases, list) or not 2 <= len(phases) <= 4 or "person" not in result):
+            raise ValueError("skill_phases requires 2..4 phases in a person scenario")
+        result["skill_phases"] = []
+        for phase in phases:
+            if (not isinstance(phase, dict) or set(phase) != {"behavior", "duration_s"}
+                    or phase["behavior"] not in {"face_person", "follow_person", "room_cruise"}):
+                raise ValueError("unsupported validation phase")
+            result["skill_phases"].append({"behavior": phase["behavior"],
+                "duration_s": _number(phase["duration_s"], "phase.duration_s", .1, 30)})
+        if sum(phase["duration_s"] for phase in result["skill_phases"]) > plant["duration_s"]:
+            raise ValueError("phase execution durations exceed scenario budget")
     result["lidar_scan_duration_s"] = _number(value.get("lidar_scan_duration_s", 0.),
         "lidar_scan_duration_s", 0., .1)
     origin = value.get("map_origin", [0., 0., 0.])
@@ -125,6 +138,13 @@ def builtin(name="room"):
         value.update(behavior="faceperson", duration_s=8.,
             person=dict(x_m=1.8, y_m=.6, vx_mps=0., vy_mps=.04, radius_m=.18, occlusion_s=[]),
             expect={"minimum_path_m": 0., "maximum_stationary_s": 8.})
+    elif name == "composed":
+        value.update(behavior="followperson", duration_s=15.,
+            person=dict(x_m=1.8, y_m=.3, vx_mps=.03, vy_mps=0., radius_m=.18, occlusion_s=[]),
+            skill_phases=[{"behavior": "face_person", "duration_s": 2.},
+                          {"behavior": "follow_person", "duration_s": 3.},
+                          {"behavior": "room_cruise", "duration_s": 3.}],
+            expect={"minimum_path_m": .05, "maximum_stationary_s": 15.})
     elif name in {"follow_person", "follow_person_occluded"}:
         value.update(behavior="followperson", duration_s=12.,
             person=dict(x_m=1.8, y_m=0., vx_mps=.08, vy_mps=.02, radius_m=.18,
@@ -136,7 +156,7 @@ def builtin(name="room"):
 
 
 BUILTINS = ("room", "corridor", "dead_end", "moving_obstacle", "lidar_dropout", "explore",
-            "follow_person", "follow_person_occluded", "face_person")
+            "follow_person", "follow_person_occluded", "face_person", "composed")
 
 
 class World:

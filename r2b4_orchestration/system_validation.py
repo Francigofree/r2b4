@@ -6,6 +6,13 @@ successful Python return. Unexercised requirements remain INCONCLUSIVE.
 from __future__ import annotations
 
 import asyncio
+import math
+
+
+def validation_timeout(value):
+    if type(value) not in (int, float) or not math.isfinite(value) or not 0 < value <= 10:
+        raise ValueError("timeout_s must be finite and within (0, 10]")
+    return float(value)
 
 
 def case(name, verdict, observed, **fields):

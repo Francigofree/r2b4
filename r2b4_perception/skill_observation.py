@@ -47,6 +47,9 @@ class PersonObserver:
         self._events = deque(maxlen=256)
         self._sequence = 0
         self._source_sequence = 0
+        self._source_frame_sequence = None
+        self._completed_ns = None
+        self._geometry_state = None
         self._last_measurement = 0
         self._last_source_time = time.monotonic()
         self._present = False
@@ -98,6 +101,9 @@ class PersonObserver:
                         skipped = max(0, detection["sequence"] - self._source_sequence - 1)
                         had_source = self._source_sequence > 0
                         self._source_sequence = detection["sequence"]
+                        self._source_frame_sequence = detection["source_frame_sequence"]
+                        self._completed_ns = detection["completed_monotonic_ns"]
+                        self._geometry_state = detection.get("geometry_state")
                         if had_source and skipped:
                             self._emit("coverage_gap", measured, reason="DETECTOR_RESULTS_SUPERSEDED",
                                        lost_results=skipped)
@@ -144,12 +150,19 @@ class PersonObserver:
         if type(limit) is not int or not 1 <= limit <= 32:
             raise ValueError("event limit must be within [1, 32]")
         with self._condition:
+            observed_ns = time.monotonic_ns()
+            age_ns = observed_ns - self._last_measurement if self._last_measurement else None
+            measurement_state = ("FAILED" if self._failed else "NO_DATA" if age_ns is None else
+                                 "FRESH" if 0 <= age_ns <= self.owner.maximum_age_ns else "STALE")
             latest_sequence = (max((event["sequence"] for event in self._events), default=0)
                                if self._finished and self._until is not None else self._sequence)
             oldest = self._events[0]["sequence"] if self._events else latest_sequence + 1
             return {"handle": self.handle, "status": "FAILED" if self._failed else "CLOSED" if self._closed
                     else "FINISHED" if self._finished else "READY",
-                "owner_generation": self.generation, "monotonic_ns": time.monotonic_ns(),
+                "owner_generation": self.generation, "monotonic_ns": observed_ns,
+                "measurement_state": measurement_state, "source_sequence": self._source_sequence,
+                "source_frame_sequence": self._source_frame_sequence,
+                "completed_monotonic_ns": self._completed_ns, "geometry_state": self._geometry_state,
                 "clock_domain": "host_monotonic",
                 "events": [dict(event) for event in self._events if event["sequence"] > after_sequence][:limit],
                 "latest_sequence": latest_sequence, "lost_events": max(0, oldest - after_sequence - 1),

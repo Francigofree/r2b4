@@ -2,11 +2,23 @@
 from pathlib import Path
 from types import SimpleNamespace
 import threading
+import pytest
 
 from tools.navigation_simulator.skill_session import SkillSession
 from v3.config import ConfigResolver
+from r2b4_orchestration.vision_client import VisionClient
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def test_missing_virtual_vision_never_launches_physical_owner(tmp_path, monkeypatch):
+    import r2b4_orchestration.vision_client as module
+    launches = []
+    monkeypatch.setattr(module.subprocess, "Popen", lambda *a, **kw: launches.append(a))
+    client = VisionClient(tmp_path / "absent.sock", allow_launch=False)
+    with pytest.raises(FileNotFoundError):
+        client.connect()
+    assert not launches
 
 
 def test_virtual_skill_watchdog_stops_instead_of_refreshing_its_original_deadline(tmp_path, monkeypatch):

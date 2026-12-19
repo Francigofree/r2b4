@@ -51,8 +51,17 @@ a production host/socket/worker/invoke utat használja a virtuális canonical
 gatewayhez. A `validation.context` az aktuális source/config kötést és az adott
 scenario szemantikus tervét adja. Az adapter a szükséges finite navigate, időzített FACE,
 RC/FP, prepare/session és STOP műveleteket támogatja. A régi `room_cruise`
-belépő megmarad. Az ismeretlen vagy itt nem támogatott observation művelet
-elutasul; nincs fizikai adapterre eső fallback a validációs útban.
+belépő megmarad. Személyt tartalmazó scenarióban az observer ugyanahhoz az
+explicit virtuális VisionMediaServerhez kapcsolódik, amely a Followingot
+ellátja. Hiányzó virtuális socketnél fizikai owner indítása tiltott;
+a nem támogatott observation művelet elutasul.
+
+A `composed` scenario `--skill system_validation` vagy `validate_behaviors`
+útján FACE → FP → Room Cruise fázisokat futtat egy invokációból. A fázisok
+között saját behavior-STOP és későbbi nulla Core-kimenet szükséges; a külön
+observernek ugyanabban a generációban új eredeti frame-et kell kapnia.
+Az opcionális `skill_phases` 2–4 véges fázist adhat meg személyes scenarióban.
+Ez ideális virtuális detektoradat, nem fizikai kamera- vagy recall-elfogadás.
 
 A simulator `status=PASS` az adott scenario funkcionális elvárásait jelenti.
 A `system_validation.verdict` ettől külön szerepel: kihagyott kötelező komponens,

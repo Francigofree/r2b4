@@ -82,12 +82,14 @@ def test_source_snapshot_tracks_ros_edge_goal_policy_and_bridge(tmp_path, monkey
     import v3.replay
     from tools.navigation_simulator.evidence import source_snapshot
     monkeypatch.setattr(v3.replay, "_source_first_paths", lambda root: ())
-    for name in ("v3/nav2_navigation_bridge.py", "v3/adapters/room_cruise.py"):
+    paths = ("r2b4_navigation/navigation_bridge.py", "r2b4_navigation/room_cruise.py",
+             "r2b4_orchestration/skill_observation.py")
+    for name in paths:
         path = tmp_path/name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("original edge\n")
     original = source_snapshot(tmp_path)
-    for name in ("v3/nav2_navigation_bridge.py", "v3/adapters/room_cruise.py"):
+    for name in paths:
         path = tmp_path/name
         path.write_text("changed edge\n")
         changed = source_snapshot(tmp_path)

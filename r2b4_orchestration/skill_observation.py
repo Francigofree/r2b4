@@ -60,9 +60,10 @@ class _Connection:
 class SkillObservationAdapter:
     capability_names = frozenset(_OPERATIONS)
 
-    def __init__(self, root: str | Path, *, client=None, event_sink=None):
+    def __init__(self, root: str | Path, *, client=None, event_sink=None, environment="live"):
         self.client = client or VisionClient(root=root)
         self.event_sink = event_sink
+        self.environment = environment
         self._lock = threading.Lock()
         self._sessions = {}
         self._pending = {}
@@ -73,7 +74,8 @@ class SkillObservationAdapter:
         return {name: {"name": name, "description": description, "parameters": parameters,
             "result": "compact session state, semantic events or media file references",
             "kind": "action", "supported": True, "available": not failed,
-            "ready": not failed, "owner": "vision-owner", "reason": "VISION_UNAVAILABLE" if failed else None}
+            "ready": not failed, "owner": "vision-owner", "environment": self.environment,
+            "reason": "VISION_UNAVAILABLE" if failed else None}
             for name, (description, parameters) in _OPERATIONS.items()}
 
     def call(self, name, parameters, invocation_id=None):

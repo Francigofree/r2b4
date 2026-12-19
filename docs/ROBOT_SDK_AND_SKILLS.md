@@ -87,6 +87,7 @@ régi hardverowner mellé nem indul új pozitív owner. Capture állapota külö
 | `await robot.stop()` | Host preemption és canonical STOP |
 | `robot.measurements()` | Owning, nem mozgási szenzor/lokális-pose session |
 | `robot.observe(region=..., object_kind="person", ...)` | Owning async observer context manager |
+| `await observer.status()` | Eredeti detektor-/frame-sequence, mérési és completion-idő, owner-generáció, geometria és külön FRESH/STALE/NO_DATA/FAILED mérési állapot |
 | `robot.events.wait(source, timeout_s=..., kinds=...)` | Observer- vagy hostesemény-várás |
 | `robot.skill.list/create/update/run/invoke/test/status/stop` | Skillkönyvtár és futtatás |
 | `robot.media.event_recorder(observer, ...)` | Owning async recorder context manager |
@@ -103,6 +104,11 @@ A `vision.observe` kivételes nagyadat-útja közvetlen
 [VisionClient](../r2b4_orchestration/vision_client.py) → kérő skill. A kép és videó
 nem a compact host socketen vagy a control tickben utazik. Az observer/media
 állapot, asset-hivatkozás és semantic event a hoston is követhető.
+Az üres, friss detektor-eredmény is eredeti mérés; nem generál mesterséges
+presence eseményt. Az observer READY életciklusállapota önmagában nem
+adatfrissesség. A képforrás előrehaladását az eredeti frame-sequence és mérési
+idő mutatja. Az observation capability az adapter tényleges `environment`
+értékét is hirdeti; a validáció ezt aktiválás előtt ellenőrzi.
 
 A publikált software capability-k is `call`-lal érhetők el, például MCAP-query,
 MCAP-olvasás, DIAG és replay. A nehéz műveletek host guardját a

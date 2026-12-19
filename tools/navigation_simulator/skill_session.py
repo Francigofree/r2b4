@@ -23,8 +23,10 @@ class SkillSession:
     capability_names = reads | {"v3.command.stop", "v3.command.explore", "v3.command.follow_person",
         "v3.command.face_person", "motion.navigate", "motion.prepare"}
 
-    def __init__(self, root, directory, plant, profile, *, validation_context=None):
+    def __init__(self, root, directory, plant, profile, *, validation_context=None, vision_socket=None,
+                 cruise_profile=None):
         self.plant, self.profile = plant, profile
+        self.cruise_profile = cruise_profile or profile
         self.validation_context = validation_context or {"environment": "sim"}
         self._lock = threading.Lock()
         self._intent = None
@@ -41,7 +43,14 @@ class SkillSession:
         # Every unsupported observation fails in this adapter. In particular a
         # saved skill must never launch a physical camera from a simulation.
         self.runtime.skill_observation.close()
-        self.runtime.skill_observation = _UnavailableObservation()
+        if vision_socket is None:
+            self.runtime.skill_observation = _UnavailableObservation()
+        else:
+            from r2b4_orchestration.skill_observation import SkillObservationAdapter
+            from r2b4_orchestration.vision_client import VisionClient
+            self.runtime.skill_observation = SkillObservationAdapter(directory,
+                client=VisionClient(vision_socket, root=directory, allow_launch=False), environment="sim",
+                event_sink=self.runtime._skill_observation_event)
         self._thread = threading.Thread(target=self._serve, name="simulator-sdk-host", daemon=True)
         self._error = None
         self._run_id = None
@@ -109,7 +118,7 @@ class SkillSession:
                 intent["max_v_mps"] = parameters.pop("max_v_mps", self.profile.max_v_mps)
             if operation == "explore":
                 intent["preferences"] = ExplorePreferences.from_mapping({
-                    name: parameters.pop(name, getattr(self.profile.preferences, name))
+                    name: parameters.pop(name, getattr(self.cruise_profile.preferences, name))
                     for name in ExplorePreferences.field_names()})
             if operation == "navigate":
                 for name in ("x_m", "y_m", "yaw_rad", "frame_id", "goal_tolerance_m", "yaw_tolerance_rad"):

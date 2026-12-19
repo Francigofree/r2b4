@@ -45,6 +45,11 @@ class SyntheticVision:
         self.generation = f"simvision{time.monotonic_ns()}"
         self.latest = None
         self.consumers = set()
+        self.maximum_age_ns = 350_000_000
+
+    def status(self):
+        return {"camera_state": "ON", "running": True, "owner_generation": self.generation,
+                "consumers": len(self.consumers)}
 
     def acquire(self, *, person=False):
         token = object()
@@ -720,6 +725,8 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
         "system_validation": {"navigate", "roomcruise", "followperson", "faceperson"}}
     if skill is not None and scenario["behavior"] not in skill_behaviors.get(skill, set()):
         raise ValueError("saved skill does not support this simulation scenario")
+    if scenario.get("skill_phases") and skill not in {"validate_behaviors", "system_validation"}:
+        raise ValueError("skill_phases requires validate_behaviors or system_validation")
     if not isinstance(overlay,dict) or set(overlay)-{"vezerles","nav2","slam"}:
         raise ValueError("unsupported simulation overlay fields")
     resolved = resolve_config(root, overlay.get("vezerles"))
@@ -946,11 +953,14 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
             context = {"environment": "sim", "source_id": snapshot["sha256"],
                 "config_id": resolved.snapshot_id, "artifact": str(directory),
                 "plan": {"behavior": names[scenario["behavior"]], "duration_s": scenario["duration_s"],
+                         "phases": scenario.get("skill_phases"),
                          "goal": {**scenario["goal"], "frame_id": "R2B4_ODOM_LOCAL",
                                   "max_v_mps": min(.25, ingress.maximum_linear_speed_mps),
                                   "max_omega_rad_s": min(1.4, ingress.maximum_angular_speed_rad_s)}}}
             profile = resolved.followperson if scenario["behavior"] == "followperson" else resolved.roomcruise
-            skill_session = SkillSession(root, directory, None, profile, validation_context=context)
+            skill_session = SkillSession(root, directory, None, profile, validation_context=context,
+                vision_socket=directory/"vision.sock" if "person" in scenario else None,
+                cruise_profile=resolved.roomcruise)
         plant = Plant(scenario,config,composition,sink,directory,time.monotonic_ns(),observe,lambda *args:None,
             command_directory=Path(command_directory.name),
             world=world,resolved=resolved,sender=sender,receiver=receiver,local_source=local_source,
@@ -1125,7 +1135,8 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
         completed = returned.get("status") == "COMPLETED"
         if skill != "room_cruise":
             parts = returned.get("components", [returned])
-            expected_case = ("navigation.reachable_goal" if scenario["behavior"] == "navigate" else
+            expected_case = ("behaviors.composed_transition" if scenario.get("skill_phases") else
+                "navigation.reachable_goal" if scenario["behavior"] == "navigate" else
                 "behaviors." + {"roomcruise": "room_cruise", "followperson": "follow_person",
                                 "faceperson": "face_person"}[scenario["behavior"]])
             completed = any(row.get("check") == expected_case and row.get("verdict") == "PASS"

@@ -254,11 +254,18 @@ class Observer:
     async def __aexit__(self, *_):
         await self.close()
 
+    async def status(self):
+        if self.handle is None:
+            raise RuntimeError("OBSERVER_CLOSED")
+        return await self.robot.call("observe.status", handle=self.handle)
+
     async def close(self):
         if self.handle is not None:
             handle, self.handle = self.handle, None
-            await self.robot.call("observe.close", handle=handle)
-        self.robot._sessions.discard(self)
+            try:
+                await self.robot.call("observe.close", handle=handle)
+            finally:
+                self.robot._sessions.discard(self)
 
     def _ingest(self, page):
         if page.get("lost_events"):

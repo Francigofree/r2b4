@@ -84,16 +84,20 @@ def test_real_worker_subskills_share_invocation_and_release_only_their_measureme
     root, pipe, server = service
     async def scenario():
         async with host(root) as (runtime, backend, sdk, adapter):
-            for name in ("system_validation", "validate_sensors", "validate_localization"):
+            for name in ("system_validation", "validate_sensors", "validate_localization", "validate_lifecycle"):
                 source = (Path(__file__).resolve().parents[3] / "robot_skills" / (name + ".py")).read_text()
                 await sdk.skill.create(name, source)
             async with sdk.measurements() as observer:
-                started = await sdk.skill.run("system_validation", components=["sensors", "localization"])
+                started = await sdk.skill.run("system_validation", components=["sensors", "localization", "lifecycle"])
                 terminal = await finished(runtime, sdk, started["run_id"])
                 assert terminal["state"] == "SUCCEEDED" and not terminal.get("callback_error"), terminal
                 assert terminal["result"]["verdict"] == "INCONCLUSIVE"
                 assert all(row["binding"]["invocation_id"] == started["run_id"]
                            for row in terminal["result"]["components"])
+                lifecycle = next(row for row in terminal["result"]["components"] if row["component"] == "lifecycle")
+                assert {row["check"]: row["verdict"] for row in lifecycle["cases"]} == {
+                    "lifecycle.consumer_release": "PASS", "lifecycle.reattach_continuity": "PASS",
+                    "lifecycle.blocked_observer_release": "INCONCLUSIVE"}, lifecycle
                 assert len(adapter._sessions) == 1
                 assert (await observer.snapshot())["state"] == "AVAILABLE"
                 assert not backend.calls and server.motion_client is None

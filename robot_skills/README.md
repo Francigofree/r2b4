@@ -35,12 +35,17 @@ A könyvtár nem automatikusan jóváhagyott vagy bizonyított viselkedések lis
 A [system_validation](system_validation.py) a `validate_sensors`, `validate_drive`,
 `validate_localization`, `validate_navigation`, `validate_perception`,
 `validate_lifecycle`, `validate_behaviors` részskilleket ugyanabban az invokációban
-hívja. Minden rész külön futtatható. Az első verzióban az önálló mérési
-megfigyelés és a kiválasztott szimulációs navigáció/behavior végrehajtása aktív;
+hívja. Minden rész külön futtatható. Aktív az önálló mérési megfigyelés,
+a perception eredeti detektor-/frame-lineage és két observer izolációja,
+a lifecycle mérési consumer-release/reattach folytonossága, valamint a
+kiválasztott szimulációs navigáció/behavior és összetett fázisváltás;
 a még nem implementált vagy nem futtatott hibaeset explicit INCONCLUSIVE.
 Részhalmaz kiválasztása sem teszi a teljes rendszereredményt PASS-szá.
 A sim motion-esetekhez a simulator `validation.context` adaptere kell;
 a `environment`/`exercise_motion` paraméter nem fizikai mozgásengedély.
+Az observer-ellenőrzés üres friss detektorméréssel is lefut; a pixellekérés,
+target-/epoch-hibainjektálás és a drive/safety részskill hiányzó esetei külön
+INCONCLUSIVE eredmények. A lifecycle részskill nem injektál production hibát.
 
 A `monitor_region` a readiness után méri az intervallumot, coverage-réseket és
 cliperedményeket követ. Az output media ownerben/assetként marad; a default

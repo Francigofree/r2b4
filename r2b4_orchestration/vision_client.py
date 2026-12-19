@@ -86,10 +86,13 @@ class VisionClient:
     """A consumer; owner launch is lazy and independent of robot lifecycle."""
 
     def __init__(self, socket_path: str | Path | None = None, *, root: str | Path | None = None,
-                 timeout_s: float = 15.0, owner_python: str | Path | None = None) -> None:
+                 timeout_s: float = 15.0, owner_python: str | Path | None = None, allow_launch: bool = True) -> None:
         self.socket_path = Path(socket_path) if socket_path is not None else default_vision_media_socket_path()
         self.root = Path(root) if root is not None else Path(__file__).resolve().parents[1]
         self.owner_python = None if owner_python is None else str(Path(owner_python))
+        if type(allow_launch) is not bool:
+            raise TypeError("allow_launch must be bool")
+        self.allow_launch = allow_launch
         if self.owner_python is not None and not Path(self.owner_python).is_absolute():
             raise ValueError("vision owner requires an absolute native Python path")
         self.timeout_s = float(timeout_s)
@@ -117,7 +120,7 @@ class VisionClient:
         try:
             return self._connect(deadline=deadline, cancel_event=cancel_event)
         except (FileNotFoundError, ConnectionRefusedError):
-            if not launch:
+            if not launch or not self.allow_launch:
                 raise
         # The service performs single-owner election before binding; simultaneous
         # first consumers therefore never open two physical devices.
