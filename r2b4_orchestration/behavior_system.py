@@ -419,6 +419,7 @@ class BehaviorSystem:
         self._factories: dict[str, Callable[[], BehaviorProgram]] = {
             "room_cruise": lambda: _MissionProgram("v3.command.explore", "EXPLORE"),
             "follow_person": lambda: _MissionProgram("v3.command.follow_person", "FOLLOW_PERSON"),
+            "face_person": lambda: _MissionProgram("v3.command.face_person", "FACE_PERSON"),
         }
 
     @property
@@ -638,6 +639,8 @@ class BehaviorSystem:
             execution_unproven = (update.lifecycle is not BehaviorLifecycle.ACTIVE or execution_started_ns is None
                     or state.name == "room_cruise" and (not isinstance(navigation, Mapping)
                         or navigation.get("status") != "ACTIVE" or status.get("safety_decision") != "ALLOW")
+                    or state.name == "face_person" and (not isinstance(navigation, Mapping)
+                        or navigation.get("status") != "ACTIVE")
                     or state.name == "follow_person" and isinstance(navigation, Mapping)
                     and navigation.get("reason") == "PERSON_TARGET_NOT_AVAILABLE")
             if execution_unproven:

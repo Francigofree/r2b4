@@ -108,3 +108,18 @@ def test_detector_not_ready_starts_no_motion_or_runtime():
     with pytest.raises(RuntimeError, match="OBSERVER_NOT_READY"):
         asyncio.run(follow_person.run(robot))
     assert not robot.calls
+
+
+def test_timed_face_uses_owned_behavior_following_readiness_and_no_translation(monkeypatch):
+    async def no_wait(seconds):
+        pass
+    monkeypatch.setattr(room_cruise.asyncio, "sleep", no_wait)
+    robot = Robot(resident=True)
+    result = asyncio.run(room_cruise._run_timed_behavior(
+        robot, "face_person", 8, None, .5, None, None, capture=False))
+    assert result["status"] == "COMPLETED"
+    assert [action for action, _ in robot.calls] == ["motion.prepare", "behavior.start"]
+    assert robot.calls[0][1]["following"] is True
+    parameters = robot.calls[1][1]
+    assert parameters["name"] == "face_person" and parameters["completion_on_duration"] is True
+    assert "max_v_mps" not in parameters

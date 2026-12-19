@@ -11,12 +11,10 @@ async def run(robot, *, environment="offline", exercise_motion=False):
         return await unsupported(robot, "behaviors", "behaviors.selected_plan_unavailable", environment=environment)
     plan = context["plan"]
     name = plan["behavior"]
-    if name in {"room_cruise", "follow_person"}:
+    if name in {"room_cruise", "follow_person", "face_person"}:
         # Virtual detections are supplied by the existing isolated Following
         # stack. This does not claim physical camera/calibration acceptance.
         result = await _run_timed_behavior(robot, name, plan["duration_s"], None, None, None, None, capture=False)
-    elif name == "face_person":
-        result = await robot.call("motion.face_person", finite_timeout_s=plan["duration_s"])
     else:
         return await unsupported(robot, "behaviors", "behaviors.selected_plan_unavailable", environment=environment)
     return await report(robot, "behaviors", [

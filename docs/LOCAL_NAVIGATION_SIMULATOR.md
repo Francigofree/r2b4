@@ -49,7 +49,7 @@ nem truth-alapú lokalizációs javítások.
 A `--skill system_validation`, `validate_navigation` és `validate_behaviors`
 a production host/socket/worker/invoke utat használja a virtuális canonical
 gatewayhez. A `validation.context` az aktuális source/config kötést és az adott
-scenario szemantikus tervét adja. Az adapter a szükséges finite navigate/FACE,
+scenario szemantikus tervét adja. Az adapter a szükséges finite navigate, időzített FACE,
 RC/FP, prepare/session és STOP műveleteket támogatja. A régi `room_cruise`
 belépő megmarad. Az ismeretlen vagy itt nem támogatott observation művelet
 elutasul; nincs fizikai adapterre eső fallback a validációs útban.

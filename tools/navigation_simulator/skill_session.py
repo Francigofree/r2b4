@@ -21,7 +21,7 @@ class SkillSession:
     name = "virtual_motion"
     reads = frozenset({"v3.status", "operator.status", "motion.session", "validation.context"})
     capability_names = reads | {"v3.command.stop", "v3.command.explore", "v3.command.follow_person",
-        "v3.command.face_person", "motion.navigate", "motion.face_person", "motion.prepare"}
+        "v3.command.face_person", "motion.navigate", "motion.prepare"}
 
     def __init__(self, root, directory, plant, profile, *, validation_context=None):
         self.plant, self.profile = plant, profile
@@ -89,8 +89,8 @@ class SkillSession:
             if set(parameters) - {"navigation", "following", "capture_mode", "capture_hz"}:
                 raise ValueError("unsupported virtual preparation parameters")
             return self.read("motion.session")
-        finite = action in {"motion.navigate", "motion.face_person"}
-        operation = {"motion.navigate": "navigate", "motion.face_person": "face_person",
+        finite = action == "motion.navigate"
+        operation = {"motion.navigate": "navigate",
             "v3.command.explore": "explore", "v3.command.follow_person": "follow_person",
             "v3.command.face_person": "face_person"}.get(action)
         with self._lock:

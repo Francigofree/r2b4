@@ -127,3 +127,23 @@ def test_revoke_during_slow_measurement_attach_closes_the_late_client(tmp_path):
     finally:
         release.set()
         thread.join(2)
+
+
+def test_host_exit_does_not_wait_for_blocked_passive_state_storage(tmp_path):
+    async def scenario():
+        entered, release = threading.Event(), threading.Event()
+        try:
+            async with host(tmp_path) as (runtime, backend, sdk, adapter):
+                def blocked_persist(**kwargs):
+                    entered.set()
+                    assert release.wait(5)
+                    return True
+                runtime._persist = blocked_persist
+                runtime._storage_pending = True
+                runtime._flush_evidence()
+                assert await asyncio.to_thread(entered.wait, 1)
+            # The actual serve loop has closed and released its socket/lock.
+            assert not (tmp_path / "robot.sock").exists()
+        finally:
+            release.set()
+    asyncio.run(scenario())

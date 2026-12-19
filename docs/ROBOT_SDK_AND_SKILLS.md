@@ -21,6 +21,8 @@ szenzorfrissességet vagy mozgásengedélyt nem állít. `motion.prepare` elők�
 a mozgási sessiont; `navigation=True` kéri külön a Nav2-ownert, `following=True` a külön Following-ownert.
 `motion.navigate`, `motion.move_relative`, `motion.turn_by`,
 `motion.face_person` és `motion.follow_person` a meglévő provider műveletei.
+A `behavior.start(name="face_person", ...)` a folyamatos FACE kérést is a közös
+behavior-ownerhez köti; időzített befejezés és saját cancel használható.
 A STOP elsődleges SDK-belépője `robot.stop()`.
 
 `person.state` az önálló személytracker lezárt, legfeljebb négy személyt
@@ -63,7 +65,9 @@ terminális esemény létrejötte megelőzi a saját runtime-release-t; lemezre 
 nem előfeltétele a cleanupnak, a pollernek vagy a következő skillnek.
 `hri.report` visszatérése `QUEUED`, `delivered_to=null`, `event_sequence` értékkel;
 ez enqueue-átvétel, nem tartós kézbesítés. Az `evidence.status` adja a queued,
-inflight, dropped, written_sequence és integrity/error tényeket.
+inflight, dropped, written_sequence és integrity/error tényeket. A periodikus és
+hostkilépéskori állapotmentés is passzív; elakadt storage nem tartja meg a host
+socketjét vagy a következő sessiont.
 
 A resident a lezárt hardver/input/command út és a leállított régi status-writer
 után külön release-jelet ad. Supervisora saját ROS-demandjeit elengedi, majd

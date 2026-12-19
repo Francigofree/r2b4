@@ -600,6 +600,7 @@ class PublicRobotRuntime:
         # daemon I/O never owns host exit or the next invocation.
         with self._evidence_lock:
             self._evidence_closed = True
+        self._storage_pending = True
         self._evidence_stop.set()
         self._evidence_wake.set()
         if self._evidence_thread is not None:
@@ -765,9 +766,9 @@ class PublicRobotRuntime:
             self._evidence_wake.clear()
             try:
                 self._write_evidence_batch()
-                if self._storage_pending and not self._evidence_stop.is_set():
+                if self._storage_pending:
                     self._storage_pending = False
-                    self._persist()
+                    self._persist(force=self._evidence_stop.is_set())
             except Exception as exc:
                 self._evidence_error = self._health_error = f"EVIDENCE_WRITE_FAILED:{type(exc).__name__}:{exc}"
             if self._evidence_stop.is_set():
@@ -1459,7 +1460,6 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None) -> in
                 stop_event.set()
                 poller.join(timeout=1)
                 runtime.close()
-                runtime._persist(force=True)
                 socket_path.unlink(missing_ok=True)
 
 

@@ -48,17 +48,18 @@ async def _run_timed_behavior(robot, name, duration_s, max_v_mps,
         parameters.update(capture_mode=session["recording"]["mode"], capture_hz=session["recording"]["hz"])
     elif session.get("running") is not False:
         raise RuntimeError("MOTION_SESSION_UNAVAILABLE")
-    needs_navigation = name in {"room_cruise", "follow_person"}
+    needs_navigation = name in {"room_cruise", "follow_person", "face_person"}
     if session.get("running") is False or needs_navigation:
         # Cold device readiness is preparation, not part of the requested
         # execution interval or the behavior's bounded admission deadline.
         await robot.call("motion.prepare", **{
             key: value for key, value in parameters.items() if key in {"capture_mode", "capture_hz"}
-        }, **({"following": True} if name == "follow_person"
+        }, **({"following": True} if name in {"follow_person", "face_person"}
               else {"navigation": True} if needs_navigation else {}))
     parameters.update(max_duration_s=duration_s, completion_on_duration=True,
                       session_watchdog_s=duration_s + 30)
-    state = await robot.call("behavior." + name, **parameters)
+    state = (await robot.call("behavior.start", name=name, **parameters) if name == "face_person"
+             else await robot.call("behavior." + name, **parameters))
     identity = state.get("behavior_id")
     if not isinstance(identity, str) or not identity:
         raise RuntimeError(prefix + "_IDENTITY_MISSING")

@@ -49,8 +49,9 @@ A célzott Core/Nav2 suite ellenőrzi a világmodell hiányát, az eredeti targe
 és command-lifetime korlátokat, a safety STOP-ot és a determinisztikus replayt.
 A mintavett MCAP-replay minden megőrzött döntést a saját eredeti előállapotából
 számol újra; nem rekonstruálja a köztes 50 Hz-es futást vagy a külső ROS-t.
-A producer életciklus- és adatfolyamtesztjei hardvermentesek; az új topológia
-élő indulása és a teljes közös ROS-szimuláció külön ellenőrzés.
+A producer életciklus- és adatfolyamtesztjei hardvermentesek. Az új topológia
+motormentes élő indulása továbbra is külön ellenőrzés; az aktuális ROS/Pico és
+SDK-scenario eredmények alább szerepelnek.
 
 Az előző élő FP-futásokon a robot követett, de sokszor megállt. A 20 s-os
 próba tizenegy holdja target-measurement lejárat volt, nem sensor-hold.
@@ -73,7 +74,7 @@ megszakíthatóság és funkcionális előrehaladás az elfogadási scope.
 | R1 | Passzív journal-writer; terminal/poll/report nem vár tartósításra. Resident resource-release külön a capture finalizálásától, ellenőrzött supervisor-demand release után. Blokkolt writer mellett cleanup és következő skill tesztelt. |
 | R2 | Önálló `robot.measurements()` szenzor/lokális-pose SDK, saját demanddel és eredeti lineage-dzsel. Navigation/following fixture és izoláció rendezve. Simulator a szükséges SDK/validációs belépőket támogatja; nem támogatott hardveres eset nem kap live fallbacket. |
 | R3 | Aktív dokumentum- és source-manifest hivatkozások rendezve. DIAG lokalizációhoz L1–L3 kötelező, legacy L4 opcionális; világmodell-adatot nem szintetizálunk. Történeti replayhez használt alias/legacy kód megmarad; nem azonosítottunk szükséges általános kódtörlést. |
-| R4 | Friss ROS/Pico és SDK/producer integrációs ellenőrzés folyamatban; az alábbi artifactok saját scope-jukban értendők. Teljes hibamátrix és összetett transition még nincs elfogadva. |
+| R4 | Hat kiválasztott ROS/Pico/SDK-scenario funkcionális PASS, 449 független Core-minta replay MATCH ugyanazon forráslenyomaton. Native producer lifecycle külön SDK/socket integrációval tesztelt. Teljes hibamátrix és összetett transition még nincs elfogadva. |
 | R5 | Motormentes élő readiness/consumer-release és a külön engedélyezett rövid mozgáspróbák még nem elfogadottak. Fizikai mozgásengedély ebben a feladatban nincs. |
 
 A System Validation jelenlegi első változata **nem teljes rendszerelfogadás**.
@@ -86,3 +87,26 @@ A mintavételen kívüli production FAULT eredeti előállapota továbbra is hi�
 az 5 Hz-es capture-ből. Ilyen futás teljes replayjét nem követeljük és nem állítjuk
 MATCH-nek; szükség esetén külön célzott capture-scope kell. Támogatott történeti
 olvasót vagy hibarögzítést emiatt nem távolítunk el.
+
+## Friss ellenőrzés, 2026-12-19
+
+- `./r test`: **24 PASS**; `./r test release`: **34 PASS**.
+- SDK/producer, időzített behavior, blokkolt writer/state-storage és
+  resource-release célzott ellenőrzés: **90 PASS**. A motormentes skill-/recorded
+  observer integráció külön **28 PASS**; a natív Pico/plant kilenc célzott
+  lease/időzítés/dropout esete **9 PASS** (natív/natív offline becslőfixture,
+  nem a ROS-stack helyettesítője).
+- Az aktuális forráson RC, navigáció, FP, FACE, takarásos FP és TF-megszakítás:
+  az adott funkcionális scope **PASS**, final STOP és virtuális body settling
+  teljesült. A hat MCAP kért capture-scope-jának integritása ellenőrzött;
+  **449 sampled Core-döntés MATCH**, köztes tick vagy külső ROS-újrafuttatás nélkül.
+- Mind a hat scenario azonos aktuális source-lenyomathoz kötött. Az eredeti
+  MCAP-ek, configok, invocationök, replay-scope-ok és tesztlogok a
+  [tömör iterációs eredményből](../tmp/decentralizacio_20261219_f7n4k0ae/summary.json)
+  érhetők el. Ez a kiválasztott funkcionális scope elfogadása; a koordinátor
+  teljes rendszerszintű verdictje továbbra is **INCONCLUSIVE**.
+
+Fizikai robotmozgás és motormentes hardver-readiness próba ebben az iterációban
+nem indult. A következő fejlesztési szelet a drive/perception/lifecycle részskillek
+hiányzó integrációja, az összetett transition és a kötelező hibaeset-mátrix
+lezárása; utána következhet R5 motormentes, majd külön engedélyezett mozgásos elfogadása.
