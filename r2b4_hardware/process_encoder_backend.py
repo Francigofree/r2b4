@@ -19,6 +19,7 @@ from r2b4_motion.contracts import TickContext
 from r2b4_orchestration.runtime_config import EncoderProcessConfig
 from r2b4_orchestration.capability import SensorUnavailable, TransportSemantics
 from r2b4_orchestration.runtime_performance import CpuSet, normalize_cpus, apply_process_cpuset, temporary_current_affinity
+from r2b4_orchestration.process_affinity import set_current_task_role
 
 from .counter_encoder import CounterEncoderBackendConfig, NativeCounterEncoderBackend
 from .gpio_counter import GpioCounterPairConfig, NativeGpioSignedCounterPair
@@ -103,6 +104,7 @@ def _encoder_process_main(
 ) -> None:
     counter_pair: NativeGpioSignedCounterPair | None = None
     failed = False
+    set_current_task_role("encoder-owner-process")
     try:
         if worker_cpus is not None:
             apply_process_cpuset(

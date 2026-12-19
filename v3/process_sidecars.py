@@ -31,6 +31,7 @@ from v3.observation import ObservationHub
 from v3.public_runtime_evidence import PublicRuntimeEventFollower
 from v3.local_costmap_capture import LOCAL_COSTMAP_TOPIC, pack_local_costmap
 from v3.runtime_performance import CpuSet, normalize_cpus, apply_process_cpuset, temporary_current_affinity
+from r2b4_orchestration.process_affinity import set_current_task_role
 from v3.resident_status import (
     RESIDENT_PROCESS_STATUS_SCHEMA,
     _atomic_private_json,
@@ -115,6 +116,7 @@ def _capture_sidecar_main(
     worker_cpus: int | CpuSet | None,
     strict_affinity: bool,
 ) -> None:
+    set_current_task_role("capture")
     try:
         if worker_cpus is not None:
             apply_process_cpuset(
@@ -253,6 +255,7 @@ def _status_sidecar_main(
     strict_affinity: bool,
     effective_config=None,
 ) -> None:
+    set_current_task_role("status")
     try:
         if worker_cpus is not None:
             apply_process_cpuset(

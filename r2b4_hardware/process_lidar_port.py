@@ -25,6 +25,7 @@ from r2b4_orchestration.runtime_config import LidarProcessConfig
 from r2b4_motion.contracts import QualityState, RobotEstimate
 from r2b4_orchestration.capability import SensorUnavailable, TransportSemantics, latest_state_snapshot
 from r2b4_orchestration.runtime_performance import CpuSet, normalize_cpus, apply_process_cpuset, temporary_current_affinity
+from r2b4_orchestration.process_affinity import set_current_task_role
 
 from .latest_lidar import MATCHER_CONFIDENCE_MODEL, MATCHER_CONTRACT_ID, MATCHER_TRANSPORT
 from .live_lidar import LidarRelativeMotionReading
@@ -497,6 +498,7 @@ def _lidar_owner_process_main(
     slam_odometry_state: Any | None = None,
     source_sequence_base: int = 0,
 ) -> None:
+    set_current_task_role("lidar-owner-process")
     port = None
     last_raw_revision = 0
     slam_enabled = config.global_backend == "slam_toolbox"

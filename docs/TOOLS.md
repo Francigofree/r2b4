@@ -43,7 +43,7 @@ kell ellenőrizni. Ebben a refaktorban egyik sem indult el.
 
 | Eszköz | Feladat |
 | --- | --- |
-| [cpu2](../tools/r2b4_cpu2.py) | Passzív egész-host CPU/scheduler profiler |
+| [cpu2](../tools/r2b4_cpu2.py) | Passzív host- és alrendszer CPU/scheduler profiler; Motion Core nélkül is használható |
 | [phase_timing_report](../tools/v3_phase_timing_report.py) | Meglévő phase timing evidence kiírása |
 | [performance_audit](../tools/v3_performance_audit.py) | Affinity és leállítás utáni timing evidence |
 | [control_rootcause](../tools/r2b4_control_rootcause_diag.py), [live_control_rootcause](../tools/r2b4_live_control_rootcause_diag.py) | Specifikus teljes-runtime/control-loop diagnosztikák |
@@ -55,6 +55,40 @@ kell ellenőrizni. Ebben a refaktorban egyik sem indult el.
 | [nav2_navigation_probe](../tools/nav2_navigation_probe.py) | Motormentes valódi Nav2 integration, külön domain |
 | [voice_mic_test](../tools/r2b4_voice_mic_test.py) | Motormentes live mikrofon/HAL mérés |
 | [camera_test](../tools/v3_camera_test.py), [camera_calibrate](../tools/v3_camera_calibrate.py), [person_detection_test](../tools/v3_person_detection_test.py) | Maintenance/exclusive kamera-próbák és kalibráció; [owner gate](PERCEPTION_AND_VOICE.md) |
+
+### CPU2 alrendszermérés
+
+`./r cpu2 30 0.5` a már futó folyamatokat figyeli; nem indít alrendszert vagy
+mozgást. Ugyanígy mérhető egy önálló validáció és több képesség együttműködése.
+A Motion Core hiánya, kilépése vagy újraindulása nem szakítja meg a mérést.
+A minták és összegzés alaphelye `runtime/cpu/`; ideiglenes próbához használható
+a `--output-dir tmp/SAJAT_EGYEDI_CEL` kapcsoló.
+
+A V2 sample/summary schema a korábbi `v3` folyamatfa helyett egymást kizáró
+ownercsoportokat ad: `motion_core`, `peripherals`, `pico_drive`, `encoders`,
+`imu`, `lidar`, `localization`, `slam`, `navigation`, `following`, `vision`,
+`orchestration`, `skills`, `voice`, `tts`, `capture`, `status`. A közös Python
+segédfolyamatok `support`, az azonosítatlan R2B4-workerek `r2b4_unidentified`,
+a mérő saját folyamata `diagnostics`, a többi program `other` csoportba kerül.
+Az önálló owner megelőzi a szülőfolyamat csoportját. Az azonosítás a tényleges
+entrypoint, projektgyökér, folyamatfa, illetve supervisor PID/starttime/argv
+ellenőrzésére épül; a worker szerepcímkéje önmagában nem elég.
+
+A spawn-workerek induláskor best-effort `/proc` szerepcímkét kapnak kikapcsolt
+affinity mellett is. A korábban indult, címke nélküli példányok azonosítatlanok
+maradnak a következő szokásos újraindításukig. Az `observed=false` csoport nem
+bizonyítottan üres alrendszer: nem figyeltünk meg hozzá besorolható CPU-deltát.
+A folyamaton belül megosztott képességek költsége az ownernél marad;
+`pico_drive` a host driverét méri, nem az MCU CPU-ját.
+
+A CPU-adatok továbbra is egy magra és a teljes hostra normalizálva szerepelnek,
+PID/starttime-azonossággal, thread/scheduler adatokkal, hőmérséklettel és
+throttlinggal. Az átlag a megfigyelt időt súlyozza; a rövid életű vagy nem
+olvasható folyamatok, IRQ/kernel és mintavételi eltérés reziduális marad.
+A besorolás változásakor egy folyamat/thread több csoportszegmensben is
+szerepelhet, korábbi CPU-ját nem soroljuk visszamenőleg az új csoportba.
+A megtartott `runtime_*` mezők csak az induláskor opcionálisan kiválasztott
+resident identitását követik; hiányzó CPU/scheduler adatuk `null`.
 
 ## Egyéb fejlesztői eszközök
 

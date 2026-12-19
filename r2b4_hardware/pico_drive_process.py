@@ -235,6 +235,8 @@ def open_pico_transport(config: PicoDriveConfig):
 
 def _pico_process_main(config,identity,blob,encoder_settings,results,commands,
                        stop_generation,close_flag,transport_factory):
+    from r2b4_orchestration.process_affinity import set_current_task_role
+    set_current_task_role("pico-drive")
     owner=None
     error_message=None
     try:

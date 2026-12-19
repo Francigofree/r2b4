@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """R2B4 CPU2: passive, whole-host Linux CPU and scheduler profiler.
 
-Drop-in replacement for tools/r2b4_cpu2.py (source af9537f, 2026-11-18).
-
 No motor, navigation, sensor or ROS authority. Reads /proc, supervisor JSON,
-CPU clock/thermal metadata. Preserves the original positional CLI and core
-sample/summary keys; adds independently launched Nav2 and SLAM groups and a
-whole-system reconciliation. Never treats residual kernel/IRQ/short-lived CPU
-as if it belonged to a named process. No root-cause claims.
+CPU clock/thermal metadata. Independent subsystem roots override ancestry;
+Motion Core is optional. Positional CLI and CPU/scheduler metrics are retained.
+V2 schemas replace the former V3-subtree grouping. Residual kernel/IRQ/short-lived
+CPU is never assigned to a named process. No root-cause claims.
 """
 from __future__ import annotations
 
@@ -22,9 +20,9 @@ import sys
 import time
 from typing import Any, Mapping
 
-SAMPLE_SCHEMA = "R2B4_CPU2_SAMPLE_V1"
-SUMMARY_SCHEMA = "R2B4_CPU2_SUMMARY_V1"
-EXTENSION_SCHEMA = "R2B4_CPU2_FULL_SYSTEM_P0_V1"
+SAMPLE_SCHEMA = "R2B4_CPU2_SAMPLE_V2"
+SUMMARY_SCHEMA = "R2B4_CPU2_SUMMARY_V2"
+EXTENSION_SCHEMA = "R2B4_CPU2_SUBSYSTEMS_V2"
 PROC = Path("/proc")
 
 
@@ -106,7 +104,7 @@ def pin_monitor_to_diagnostics_cpus(root: Path) -> dict[str, Any]:
     try:
         if str(root) not in sys.path:
             sys.path.insert(0, str(root))
-        from v3.runtime_performance import apply_host_affinity
+        from r2b4_orchestration.runtime_performance import apply_host_affinity
         evidence = apply_host_affinity(root, "diagnostics")
         return {"attempted": bool(evidence), "tasks": [v.as_dict() for v in evidence],
                 "applied": bool(evidence) and all(v.applied for v in evidence)}
@@ -324,149 +322,249 @@ def _mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
 
+# These are disjoint process accounting buckets, not an assertion that every
+# logical capability has its own process. Shared in-process work stays with its
+# owner; physical MCU CPU is not measured by Linux /proc.
+GROUPS = ("motion_core", "peripherals", "pico_drive", "encoders", "imu", "lidar",
+          "localization", "slam", "navigation", "following", "vision",
+          "orchestration", "skills", "voice", "tts", "capture", "status",
+          "support", "r2b4_unidentified", "diagnostics", "other")
+SUPERVISORS = {
+    "navigation": ("nav2_planner", "tools.nav2_planner"),
+    "following": ("following_server", "tools.nav2_planner"),
+    "slam": ("slam_toolbox", "tools.slam_toolbox"),
+}
+ENTRYPOINTS = {
+    "v3_process_runtime": ("motion_core", "control"),
+    "r2b4_hardware.peripheral_owner": ("peripherals", "owner"),
+    "r2b4_hardware.robot_localization_bridge": ("localization", "bridge"),
+    "r2b4_perception.vision_owner": ("vision", "owner"),
+    "r2b4_orchestration.robot_runtime": ("orchestration", "host"),
+    "r2b4_orchestration.skill_worker": ("skills", "worker"),
+    "r2b4_voice.voice_service": ("voice", "service"),
+    "r2b4_voice.wake_service": ("voice", "wake"),
+    "r2b4_voice.conversation_cli": ("voice", "conversation"),
+    "r2b4_voice.tts_daemon": ("tts", "daemon"),
+    "v3.operator_cli": ("orchestration", "operator"),
+    "v3.control_cli": ("orchestration", "command"),
+    "tools.r2b4_cpu2": ("diagnostics", "cpu2"),
+}
+# Exact Linux comm labels emitted by each worker main, even with affinity off.
+WORKER_ROLES = {
+    "r2b4-pico-drive": ("pico_drive", "owner"),
+    "r2b4-encoder-ow": ("encoders", "owner"),
+    "r2b4-imu-acquir": ("imu", "acquire"),
+    "r2b4-lidar-owne": ("lidar", "owner"),
+    "r2b4-capture": ("capture", "writer"),
+    "r2b4-status": ("status", "writer"),
+}
+
+
+def _python_entrypoint(argv: tuple[str, ...]) -> str | None:
+    """Inspect the executed program, never matches inside arbitrary arguments."""
+    if len(argv) < 2 or not Path(argv[0]).name.startswith("python"):
+        return None
+    args = list(argv[1:])
+    while args and args[0] in {"-u", "-B", "-s", "-E"}:
+        args.pop(0)
+    if len(args) >= 2 and args[0] == "-m":
+        return args[1]
+    if args and not args[0].startswith("-") and args[0].endswith(".py"):
+        path = Path(args[0])
+        return "tools.r2b4_cpu2" if path.name == "r2b4_cpu2.py" else path.stem
+    return None
+
+
+def _option(argv: tuple[str, ...], flag: str) -> str | None:
+    for i, word in enumerate(argv):
+        if word == flag:
+            return argv[i + 1] if i + 1 < len(argv) else ""
+        if word.startswith(flag + "="):
+            return word.split("=", 1)[1]
+    return None
+
+
+def _cwd(pid: int) -> Path | None:
+    try:
+        return (PROC / str(pid) / "cwd").resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+
+
+def _belongs_to_root(root: Path, pid: int, argv: tuple[str, ...]) -> bool:
+    cwd = _cwd(pid)
+    # A same-named script from a different checkout is not this project's root.
+    script = next((v for v in argv[1:] if not v.startswith("-")), "")
+    entry = _python_entrypoint(argv)
+    if script.endswith(".py") and entry in ENTRYPOINTS:
+        path = Path(script)
+        if not path.is_absolute():
+            if cwd is None:
+                return False
+            path = cwd / path
+        if path.resolve() != root / (entry.replace(".", "/") + ".py"):
+            return False
+    for flag in ("--root", "--project-root"):
+        value = _option(argv, flag)
+        if value is not None:
+            path = Path(value)
+            if not value or (not path.is_absolute() and cwd is None):
+                return False
+            return (path if path.is_absolute() else cwd / path).resolve() == root
+    if entry == "r2b4_hardware.robot_localization_bridge":
+        return _option(argv, "--params") == str(root / "conf/robot_localization.yaml")
+    return cwd == root
+
+
 def find_runtime_pid(root: Path) -> tuple[int | None, str]:
-    """Trust the PID file only after inspecting the live process command."""
+    """Optional legacy focus process; all runtime roots are still classified."""
+    def valid(pid):
+        argv = read_argv(pid)
+        return read_process(pid) and _is_runtime_command(argv) and _belongs_to_root(root, pid, argv)
     value = _read(root / "runtime/.r2b4_runtime_pid")
     try:
-        p = int(value) if value else -1
+        pid = int(value) if value else -1
     except ValueError:
-        p = -1
-    if p > 1 and read_process(p) and _is_runtime_command(read_argv(p)):
-        return p, "runtime/.r2b4_runtime_pid:cmdline_verified"
-    matches = [p for p in all_processes()
-               if _is_runtime_command(read_argv(p))]
-    return ((matches[0], "proc_cmdline_fallback") if len(matches) == 1 else
+        pid = -1
+    if pid > 1 and valid(pid):
+        return pid, "runtime/.r2b4_runtime_pid:cmdline_root_verified"
+    matches = [pid for pid in all_processes() if valid(pid)]
+    return ((matches[0], "proc_cmdline_root_fallback") if len(matches) == 1 else
             (None, "not_found" if not matches else "ambiguous_proc_cmdline"))
 
 
 def _is_runtime_command(argv: tuple[str, ...]) -> bool:
-    return any(token == "v3_process_runtime" or token.endswith("/v3_process_runtime.py")
-               or token == "v3_process_runtime.py" for token in argv)
+    return _python_entrypoint(argv) == "v3_process_runtime"
 
 
 def _supervisor_command(argv: tuple[str, ...], module: str) -> bool:
-    return module in argv and "__supervise" in argv
+    return _python_entrypoint(argv) == module and "__supervise" in argv
 
 
 def _verified_supervisor(root: Path, group: str,
                          processes: Mapping[int, Mapping[str, Any]]) -> dict[str, Any]:
-    folder, module = (("nav2_planner", "tools.nav2_planner") if group == "nav2" else
-                      ("slam_toolbox", "tools.slam_toolbox"))
+    folder, module = SUPERVISORS[group]
     file = root / "runtime" / folder / "supervisor.json"
     state = _json_file(file)
-    result: dict[str, Any] = {"group": group, "supervisor_file": str(file),
-                              "state": state.get("state"), "verified": False,
-                              "pid": state.get("pid"), "reason": "missing_or_stale"}
-    pid, recorded = state.get("pid"), state.get("process_start")
+    result = {"group": group, "supervisor_file": str(file),
+              "state": state.get("state"), "verified": False,
+              "pid": state.get("pid"), "reason": "root_or_pid_invalid"}
+    pid = state.get("pid")
     if state.get("root") != str(root) or type(pid) is not int or pid < 2:
-        result["reason"] = "root_or_pid_invalid"
         return result
     proc = processes.get(pid)
-    if proc is None or str(proc["start_ticks"]) != str(recorded):
+    if proc is None or str(proc["start_ticks"]) != str(state.get("process_start")):
         result["reason"] = "pid_starttime_mismatch_or_exited"
         return result
     argv = read_argv(pid)
-    if not _supervisor_command(argv, module):
-        result["reason"] = "supervisor_cmdline_mismatch"
+    service = _option(argv, "--service") or "navigation"
+    if (not _supervisor_command(argv, module) or not _belongs_to_root(root, pid, argv)
+            or (group != "slam" and (service != group or state.get("service", "navigation") != group))):
+        result["reason"] = "supervisor_cmdline_root_or_service_mismatch"
         return result
-    result.update(verified=True, reason="pid_starttime_cmdline_verified",
-                  command=_command(argv), start_ticks=proc["start_ticks"])
+    result.update(verified=True, reason="pid_starttime_cmdline_root_verified",
+                  command=_safe_command(argv, group), start_ticks=proc["start_ticks"])
     return result
 
 
-def _recognize_role(group: str, argv: tuple[str, ...], pid: int, root_pid: int) -> str:
-    if pid == root_pid:
-        return group + ".supervisor" if group != "v3" else "v3.control"
-    joined = " ".join(argv)
-    if group == "nav2":
-        for match, role in (("r2b4_navigation.navigation_bridge", "bridge"),
-                            ("r2b4_navigation.planner_bridge", "bridge"),
-                            ("v3.nav2_navigation_bridge", "bridge"),
-                            ("v3.nav2_planner_bridge", "bridge"),
-                            ("controller_server", "controller_mppi"),
-                            ("planner_server", "planner"),
-                            ("behavior_server", "behavior"),
-                            ("bt_navigator", "bt_navigator"),
-                            ("lifecycle_manager", "lifecycle_manager"),
-                            ("explore_lite/explore", "frontier_explorer")):
-            if match in joined:
-                return "nav2." + role
-    elif group == "slam":
-        if "v3.slam_toolbox_bridge" in joined or "r2b4_hardware.slam_toolbox_bridge" in joined:
-            return "slam.bridge"
-        if "async_slam_toolbox_node" in joined or "sync_slam_toolbox_node" in joined:
-            return "slam.node"
-        if "slam_toolbox" in joined:
-            return "slam.node_or_helper"
-    elif group == "v3":
-        if "multiprocessing" in joined:
-            return "v3.python_worker_unidentified"
-        for match, role in (("resource_tracker", "resource_tracker"),
-                            ("v3_process_runtime", "control")):
-            if match in joined:
-                return "v3." + role
-    if group == "other":
-        return "other.unattributed_program"
-    return group + ".unidentified_child"
+def _assignment(group: str, role: str, source: str) -> dict[str, str]:
+    return {"group": group, "role": group + "." + role, "attribution": source}
+
+
+def _multiprocessing_kind(argv: tuple[str, ...]) -> str | None:
+    if len(argv) < 3 or not Path(argv[0]).name.startswith("python") or argv[1] != "-c":
+        return None
+    if (argv[2].startswith("from multiprocessing.spawn import spawn_main;")
+            and "--multiprocessing-fork" in argv):
+        return "spawn"
+    if argv[2].startswith("from multiprocessing.resource_tracker import main;main("):
+        return "resource_tracker"
+    if argv[2].startswith("from multiprocessing.forkserver import main; main("):
+        return "forkserver"
+    return None
+
+
+def _child_assignment(parent: Mapping[str, str], proc: Mapping[str, Any],
+                      argv: tuple[str, ...]) -> dict[str, str]:
+    kind = _multiprocessing_kind(argv)
+    if kind == "spawn":
+        role = WORKER_ROLES.get(str(proc["comm"]))
+        return (_assignment(*role, "worker_comm_and_verified_ancestry") if role else
+                _assignment("r2b4_unidentified", "python_worker", "verified_ancestry_missing_worker_label"))
+    if kind:
+        return _assignment("support", kind, "multiprocessing_and_verified_ancestry")
+    group = parent["group"]
+    executable = Path(argv[0]).name if argv else "unidentified_child"
+    roles = {"controller_server": "controller_mppi", "planner_server": "planner",
+             "behavior_server": "behavior", "bt_navigator": "bt_navigator",
+             "lifecycle_manager": "lifecycle_manager", "explore": "frontier_explorer",
+             "opennav_following": "following_server", "ekf_node": "ekf",
+             "async_slam_toolbox_node": "node", "sync_slam_toolbox_node": "node"}
+    entry = _python_entrypoint(argv)
+    role = ("bridge" if entry in {"r2b4_navigation.navigation_bridge", "r2b4_navigation.planner_bridge",
+                                 "r2b4_hardware.slam_toolbox_bridge"} else roles.get(executable, "child"))
+    return _assignment(group, role, "verified_parent_chain")
 
 
 def classify_processes(root: Path, processes: Mapping[int, Mapping[str, Any]],
-                       runtime_pid: int,
-                       trusted: dict[tuple[int, int], str]) -> tuple[dict[int, str], dict[str, Any]]:
-    """Classification is identity-bound; no name-only adoption into ROS groups."""
-    supervisors = {name: _verified_supervisor(root, name, processes)
-                   for name in ("nav2", "slam")}
-    memberships: dict[int, str] = {}
-    if runtime_pid in processes and _is_runtime_command(read_argv(runtime_pid)):
-        members = _child_set(runtime_pid, processes)
-        for p in members:
-            memberships[p] = "v3"
+                       trusted: dict[tuple[int, int], dict[str, str]]) -> tuple[dict[int, dict[str, str]], dict[str, Any]]:
+    """Explicit subsystem roots override ancestors, independent of Motion Core."""
+    supervisors = {name: _verified_supervisor(root, name, processes) for name in SUPERVISORS}
+    argv = {pid: read_argv(pid) for pid in processes}
+    memberships: dict[int, dict[str, str]] = {}
+    for pid in processes:
+        entry = _python_entrypoint(argv[pid])
+        if entry in ENTRYPOINTS and _belongs_to_root(root, pid, argv[pid]):
+            memberships[pid] = _assignment(*ENTRYPOINTS[entry], "entrypoint_and_project_root")
     for group, owner in supervisors.items():
         if not owner["verified"]:
             continue
-        pid = int(owner["pid"])
-        members = _child_set(pid, processes)
-        # Validate named children even if /proc children enumeration missed them.
+        pid = owner["pid"]
+        memberships[pid] = _assignment(group, "supervisor", "supervisor_pid_starttime_cmdline_root")
         state = _json_file(Path(owner["supervisor_file"]))
-        if group == "nav2":
-            starts = state.get("child_process_starts", {})
-            for rawpid, rawstart in (starts.items() if isinstance(starts, dict) else []):
-                try:
-                    childpid = int(rawpid)
-                except (TypeError, ValueError):
-                    continue
-                child = processes.get(childpid)
-                if (child is not None and str(child["start_ticks"]) == str(rawstart)
-                        and child["pgrp"] == processes[pid]["pgrp"]):
-                    members.add(childpid)
-        else:
-            children = state.get("children", {})
-            if isinstance(children, dict):
-                for label, childpid in children.items():
-                    child = processes.get(childpid) if type(childpid) is int else None
-                    if (child and child["pgrp"] == processes[pid]["pgrp"]
-                            and (childpid in members or _slam_child_command(read_argv(childpid), label))):
-                        members.add(childpid)
-        for p in members:
-            if p not in memberships:
-                memberships[p] = group
-    # Verified earlier in this measurement, same PID and /proc starttime.
-    for pid, proc in processes.items():
-        key = _proc_identity(proc)
-        if pid not in memberships and key in trusted:
-            memberships[pid] = trusted[key]
+        starts = state.get("child_process_starts", {})
+        for rawpid, start in (starts.items() if isinstance(starts, dict) else []):
+            try:
+                childpid = int(rawpid)
+            except (TypeError, ValueError):
+                continue
+            child = processes.get(childpid)
+            if (child and str(child["start_ticks"]) == str(start)
+                    and child["pgrp"] == processes[pid]["pgrp"] and childpid not in memberships):
+                memberships[childpid] = _child_assignment(memberships[pid], child, argv[childpid])
+    # Resolve each ancestry chain from its nearest explicit root. Cached orphan
+    # identities are fallback anchors; a live explicit root always wins.
+    def resolve(pid: int, visiting: set[int]) -> dict[str, str] | None:
         if pid in memberships:
-            trusted[key] = memberships[pid]
+            return memberships[pid]
+        if pid in visiting:
+            return None
+        visiting.add(pid)
+        proc = processes[pid]
+        ppid = int(proc["ppid"])
+        parent = resolve(ppid, visiting) if ppid in processes else None
+        cached = trusted.get(_proc_identity(proc))
+        if parent is not None:
+            result = _child_assignment(parent, proc, argv[pid])
+            # After reparenting to a known shared host, retain a previously
+            # identified subsystem instead of turning it into that host's CPU.
+            if cached and result["role"].endswith(".child"):
+                result = cached
+        elif cached:
+            result = cached
+            # An initially unlabeled spawn can become identifiable after startup.
+            if _multiprocessing_kind(argv[pid]) == "spawn" and proc["comm"] in WORKER_ROLES:
+                result = _assignment(*WORKER_ROLES[proc["comm"]], "worker_comm_and_previous_identity")
+        else:
+            return None
+        memberships[pid] = dict(result)
+        return memberships[pid]
+    for pid in processes:
+        resolve(pid, set())
+    # No PID-only cache, and no unbounded accumulation of dead identities.
+    trusted.clear()
+    trusted.update({_proc_identity(processes[pid]): value for pid, value in memberships.items()})
     return memberships, supervisors
-
-
-def _slam_child_command(argv: tuple[str, ...], label: str) -> bool:
-    joined = " ".join(argv)
-    if label == "bridge":
-        return "v3.slam_toolbox_bridge" in argv
-    if label == "node":
-        return "slam_toolbox" in joined
-    return False
 
 
 def _safe_command(argv: tuple[str, ...], group: str) -> str:
@@ -502,37 +600,33 @@ def _threads_of(pids: list[int]) -> dict[tuple[int, int], dict[str, Any]]:
     return ans
 
 
-def _identity_row(pid: int, proc: Mapping[str, Any], group: str, root_pid: int,
+def _identity_row(pid: int, proc: Mapping[str, Any], assignment: Mapping[str, str],
                   argv_cache: dict[tuple[int, int], tuple[str, ...]]) -> dict[str, Any]:
     identity = _proc_identity(proc)
-    if identity not in argv_cache:
-        argv_cache[identity] = read_argv(pid)
+    # Refresh argv as a process may exec without changing PID/starttime.
+    argv_cache[identity] = read_argv(pid)
     argv = argv_cache[identity]
     return {"pid": pid, "start_ticks": proc["start_ticks"], "ppid": proc["ppid"],
-            "pgrp": proc["pgrp"], "session": proc["session"],
-            "comm": proc["comm"], "role": _recognize_role(group, argv, pid, root_pid),
-            "group": group, "command": _safe_command(argv, group),
-            "command_available": bool(argv),
-            "attribution": "verified_owner_or_parent_chain" if group != "other" else
-                           "outside_verified_R2B4_process_groups"}
+            "pgrp": proc["pgrp"], "session": proc["session"], "comm": proc["comm"],
+            **assignment, "command": _safe_command(argv, assignment["group"]),
+            "command_available": bool(argv)}
 
 
-def _process_update(aggregate: dict[tuple[int, int], dict[str, Any]],
-                    proc: Mapping[str, Any], group: str, root_pid: int,
+def _process_update(aggregate: dict[tuple[int, int, str], dict[str, Any]],
+                    proc: Mapping[str, Any], assignment: Mapping[str, str],
                     argv_cache: dict[tuple[int, int], tuple[str, ...]],
                     elapsed: float, ticks_delta: int, hz: int, total_s: float) -> dict[str, Any]:
-    identity = _proc_identity(proc)
-    row = aggregate.get(identity)
+    # Keep accounting segments when an unknown worker becomes identifiable.
+    # Earlier CPU remains in its actually observed group, never relabeled.
+    group = assignment["group"]
+    key = (*_proc_identity(proc), group)
+    row = aggregate.get(key)
     if row is None:
-        row = _identity_row(int(proc["pid"]), proc, group, root_pid, argv_cache)
+        row = _identity_row(int(proc["pid"]), proc, assignment, argv_cache)
         row.update(cpu_ticks_delta=0, samples=0, cpu_pct_max_one_core=0.0,
                    processors_observed=set(), groups_seen=set(),
                    first_observed_s=total_s)
-        aggregate[identity] = row
-    if row["group"] != group and group != "other":
-        # A verified group may appear after a supervisor finishes starting.
-        corrected = _identity_row(int(proc["pid"]), proc, group, root_pid, argv_cache)
-        row.update({k: corrected[k] for k in ("group", "role", "command", "attribution")})
+        aggregate[key] = row
     row["samples"] += 1
     row["cpu_ticks_delta"] += ticks_delta
     row["cpu_pct_max_one_core"] = max(row["cpu_pct_max_one_core"],
@@ -554,11 +648,11 @@ def _new_thread_aggregate(pid: int, t: Mapping[str, Any], group: str,
             "schedstat_samples": 0}
 
 
-def _update_thread(aggregate: dict[tuple[int, int, int], dict[str, Any]],
+def _update_thread(aggregate: dict[tuple[int, int, int, int, str], dict[str, Any]],
                    pid: int, after: Mapping[str, Any], row: Mapping[str, Any],
                    group: str, ticks_delta: int, elapsed: float, hz: int,
                    process_start_ticks: int) -> None:
-    key = (pid, process_start_ticks, int(after["tid"]), int(after["start_ticks"]))
+    key = (pid, process_start_ticks, int(after["tid"]), int(after["start_ticks"]), group)
     target = aggregate.setdefault(key, _new_thread_aggregate(pid, after, group, process_start_ticks))
     target["samples"] += 1
     target["schedstat_samples"] += int(isinstance(row.get("sched_runtime_ns"), int)
@@ -644,20 +738,16 @@ def selftest() -> None:
     assert _supervisor_command(("python3", "-m", "tools.nav2_planner", "__supervise"), "tools.nav2_planner")
     assert _safe_command(("program", "--token", "supersecret"), "nav2") == "program --token [REDACTED]"
     assert parse_cpu_list("0-2,3") == {0, 1, 2, 3}
-    print("cpu2 selftest: PASS (full-system P0)")
+    print("cpu2 selftest: PASS (subsystems V2)")
 
 
-def run(root: Path, seconds: float, interval: float) -> int:
+def run(root: Path, seconds: float, interval: float, *, output_dir: Path | None = None) -> int:
     runtime_pid, pid_source = find_runtime_pid(root)
-    if runtime_pid is None:
-        print(f"ERROR: resident runtime PID unavailable ({pid_source})")
-        return 3
-
     affinity = load_affinity(root)
     monitor_affinity = pin_monitor_to_diagnostics_cpus(root)
     expected_control = (set(affinity["control_cpus"])
                         if affinity.get("enabled") is True and "control_cpus" in affinity else None)
-    out_dir = root / "runtime/cpu"
+    out_dir = output_dir if output_dir is not None else root / "runtime/cpu"
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     ndjson_path = out_dir / f"cpu2_{stamp}.ndjson"
@@ -666,28 +756,30 @@ def run(root: Path, seconds: float, interval: float) -> int:
     throttle_start = throttled()
 
     prev_processes = all_processes()
-    if runtime_pid not in prev_processes:
-        print("ERROR: runtime disappeared before measurement start")
-        return 3
-    runtime_identity = _proc_identity(prev_processes[runtime_pid])
-    trusted: dict[tuple[int, int], str] = {}
-    memberships, owners = classify_processes(root, prev_processes, runtime_pid, trusted)
+    runtime_identity = (_proc_identity(prev_processes[runtime_pid])
+                        if runtime_pid in prev_processes else None)
+    trusted: dict[tuple[int, int], dict[str, str]] = {}
+    memberships, owners = classify_processes(root, prev_processes, trusted)
     prev_threads = _threads_of([p for p in prev_processes if p in memberships])
     prev_cores = read_cores()
     started = prev_time = time.monotonic()
     argv_cache: dict[tuple[int, int], tuple[str, ...]] = {}
-    proc_agg: dict[tuple[int, int], dict[str, Any]] = {}
-    thread_agg: dict[tuple[int, int, int, int], dict[str, Any]] = {}
-    total_group_ticks = {g: 0 for g in ("v3", "nav2", "slam", "other")}
-    group_sums = {g: 0.0 for g in total_group_ticks}
+    proc_agg: dict[tuple[int, int, str], dict[str, Any]] = {}
+    thread_agg: dict[tuple[int, int, int, int, str], dict[str, Any]] = {}
+    total_group_ticks = {g: 0 for g in GROUPS}
     group_samples: dict[str, list[float]] = {g: [] for g in total_group_ticks}
     core_values: dict[int, list[float]] = {}
     freq_values: dict[int, list[float]] = {}
     temp_values: list[float] = []
     busy_values: list[float] = []
-    other_values: list[float] = []
     residual_values: list[float] = []
     runtime_values: list[float] = []
+    runtime_ticks = 0
+    host_core_seconds = 0.0
+    observed_group_core_seconds = {g: 0.0 for g in GROUPS}
+    host_duration = 0.0
+    core_durations: dict[int, list[float]] = {}
+    main_sched_samples = 0
     main_processors: set[int] = set()
     main_allowed: set[str] = set()
     main_runtime_ns = main_wait_ns = main_voluntary = main_involuntary = 0
@@ -695,16 +787,16 @@ def run(root: Path, seconds: float, interval: float) -> int:
     missed_intervals = 0
     failed_proc_reads = 0
     reuses = 0
-    observed_supervisors = {"nav2": False, "slam": False}
+    observed_supervisors = {g: bool(owners[g]["verified"]) for g in SUPERVISORS}
     supervisor_states: dict[str, Any] = owners
     sample_count = 0
     last_duration = 0.0
     next_print = 0.0
     runtime_exited = False
 
-    print(f"R2B4 CPU2 full-system P0: {seconds:g}s interval={interval:g}s runtime_pid={runtime_pid}")
-    print(f"runtime identity: pid={runtime_identity[0]} start_ticks={runtime_identity[1]} via {pid_source}")
-    print("Groups: V3 subtree, verified Nav2 supervisor, verified SLAM supervisor, other processes.")
+    print(f"R2B4 CPU2 subsystems: {seconds:g}s interval={interval:g}s")
+    print(f"Optional initial Motion Core focus: {runtime_identity} via {pid_source}")
+    print("Disjoint subsystem groups; explicit owners override ancestry. Motion Core is optional.")
     print("Residual CPU = IRQ/kernel/short-lived/unreadable processes + sampling mismatch; not invented attribution.")
     print(f"Monitor affinity: {monitor_affinity}")
 
@@ -723,13 +815,12 @@ def run(root: Path, seconds: float, interval: float) -> int:
             busy = core_busy(prev_cores, curr_cores)
             curr_processes = all_processes()
             curr_runtime = curr_processes.get(runtime_pid)
-            if curr_runtime is None or _proc_identity(curr_runtime) != runtime_identity:
+            focus_alive = (curr_runtime is not None and runtime_identity is not None
+                           and _proc_identity(curr_runtime) == runtime_identity)
+            if runtime_identity is not None and not focus_alive:
                 runtime_exited = True
-                print("runtime process exited or PID was reused; safely ending CPU2 measurement")
-                break
 
-            curr_memberships, supervisors = classify_processes(root, curr_processes,
-                                                                runtime_pid, trusted)
+            curr_memberships, supervisors = classify_processes(root, curr_processes, trusted)
             for g in observed_supervisors:
                 observed_supervisors[g] |= bool(supervisors[g]["verified"])
             supervisor_states = supervisors
@@ -747,14 +838,13 @@ def run(root: Path, seconds: float, interval: float) -> int:
                     failed_proc_reads += 1
                     continue
                 matched_pids.add(pid)
-                group = curr_memberships.get(pid, "other")
+                assignment = curr_memberships.get(pid, _assignment(
+                    "other", "unattributed_program", "outside_verified_R2B4_process_groups"))
+                group = assignment["group"]
                 # All processes are measured exactly once; groups never overlap.
                 group_pcts[group] += 100.0 * tickdiff / clk / duration
                 total_group_ticks[group] += tickdiff
-                owner_pid = (runtime_pid if group == "v3" else
-                             supervisors[group]["pid"] if group in supervisors and
-                             supervisors[group]["verified"] else -1)
-                agg = _process_update(proc_agg, curr, group, owner_pid,
+                agg = _process_update(proc_agg, curr, assignment,
                                       argv_cache, duration, tickdiff, clk, last_duration)
                 if tickdiff > 0 or group != "other":
                     process_rows.append({"pid": pid, "start_ticks": curr["start_ticks"],
@@ -775,16 +865,16 @@ def run(root: Path, seconds: float, interval: float) -> int:
                 tickdiff = _delta(after["cpu_ticks"], before["cpu_ticks"])
                 if tickdiff is None:
                     continue
-                group = curr_memberships.get(pid)
-                if group is None:
-                    continue
+                group = curr_memberships[pid]["group"]
                 _update_thread(thread_agg, pid, after, row, group, tickdiff, duration, clk,
                                int(curr_processes[pid]["start_ticks"]))
                 active_thread_rows.append({"pid": pid, "group": group, **row})
 
-            main = next((v for v in active_thread_rows if v["pid"] == runtime_pid
+            main = next((v for v in active_thread_rows if focus_alive and v["pid"] == runtime_pid
                          and v["tid"] == runtime_pid), None)
             if main:
+                main_sched_samples += int(main["sched_runtime_ns"] is not None
+                                          and main["runqueue_wait_ns"] is not None)
                 main_processors.add(main["processor"])
                 if main["allowed_cpus"]:
                     main_allowed.add(main["allowed_cpus"])
@@ -802,50 +892,55 @@ def run(root: Path, seconds: float, interval: float) -> int:
                                      if core_count else None)
             residual = (system_busy - measured_process_busy
                         if system_busy is not None and measured_process_busy is not None else None)
-            measured_pct = (group_pcts["v3"] / core_count if core_count else None)
-            external_pct = (group_pcts["other"] / core_count if core_count else None)
+            if system_busy is not None:
+                host_duration += duration
+                host_core_seconds += system_busy / 100 * duration
+                for g in GROUPS:
+                    observed_group_core_seconds[g] += group_pcts[g] / 100 / core_count * duration
             if system_busy is not None:
                 busy_values.append(system_busy)
             if residual is not None:
                 residual_values.append(residual)
-            if external_pct is not None:
-                other_values.append(external_pct)
             for g, pct in group_pcts.items():
-                group_sums[g] += pct
                 group_samples[g].append(pct)
             for cpu, val in busy.items():
                 core_values.setdefault(cpu, []).append(val)
+                core_durations.setdefault(cpu, []).append(duration)
             freq = frequencies_mhz()
             for cpu, val in freq.items():
                 freq_values.setdefault(cpu, []).append(val)
             temp = temperature_c()
             if temp is not None:
                 temp_values.append(temp)
-            runtime_pct = group_pcts["v3"]
-            runtime_control_pct = (100 * (curr_runtime["ticks"] - prev_processes[runtime_pid]["ticks"])
-                                   / clk / duration)
-            runtime_values.append(runtime_control_pct)
+            focus_delta = (_delta(curr_runtime["ticks"], prev_processes[runtime_pid]["ticks"])
+                           if focus_alive and _same_proc(prev_processes.get(runtime_pid), curr_runtime) else None)
+            runtime_control_pct = (100 * focus_delta / clk / duration if focus_delta is not None else None)
+            if runtime_control_pct is not None:
+                runtime_values.append(runtime_control_pct)
+                runtime_ticks += focus_delta
             if duration > max(1.5 * interval, interval + 0.05):
                 missed_intervals += 1
 
             process_rows.sort(key=lambda x: x["cpu_pct_one_core"], reverse=True)
             active_thread_rows.sort(key=lambda x: x["cpu_pct_one_core"], reverse=True)
-            v3_children = [{"pid": p["pid"], "comm": p["comm"],
-                            "cpu_pct_one_core": p["cpu_pct_one_core"],
-                            "processor": p["processor"]}
-                           for p in process_rows if p["group"] == "v3" and p["pid"] != runtime_pid]
+            focus_descendants = (_child_set(runtime_pid, curr_processes) - {runtime_pid}
+                                 if focus_alive else set())
+            descendant_rows = [p for p in process_rows if p["pid"] in focus_descendants]
             sample = {
                 "schema": SAMPLE_SCHEMA, "extension_schema": EXTENSION_SCHEMA,
                 "timestamp": dt.datetime.now().isoformat(),
-                "t_s": last_duration, "runtime_pid": runtime_pid,
+                "t_s": last_duration, "interval_duration_s": duration,
+                "runtime_pid": runtime_pid if focus_alive else None,
                 "core_busy_pct": {str(k): v for k, v in sorted(busy.items())},
                 "core_frequency_mhz": {str(k): v for k, v in sorted(freq.items())},
                 "temperature_c": temp,
                 "runtime_process_cpu_pct_one_core": runtime_control_pct,
                 "runtime_main_task": main,
-                "runtime_thread_count": sum(p == runtime_pid for p, t in curr_threads),
-                "top_runtime_threads": [x for x in active_thread_rows if x["pid"] == runtime_pid][:12],
-                "descendant_processes": v3_children,
+                "runtime_thread_count": sum(p == runtime_pid for p, t in curr_threads) if focus_alive else None,
+                "top_runtime_threads": [x for x in active_thread_rows if focus_alive and x["pid"] == runtime_pid][:12],
+                "descendant_processes": descendant_rows,
+                "subsystem_processes": [{"pid": pid, "start_ticks": curr_processes[pid]["start_ticks"], **a}
+                                        for pid, a in sorted(curr_memberships.items())],
                 "process_groups_cpu_pct_one_core": group_pcts,
                 "process_groups_cpu_pct_entire_host":
                     ({k: val / core_count for k, val in group_pcts.items()} if core_count else {}),
@@ -863,7 +958,7 @@ def run(root: Path, seconds: float, interval: float) -> int:
             sample_count += 1
             if current_time - started >= next_print:
                 parts = (f"{g}={_rate(group_pcts[g] / core_count if core_count else None)}"
-                         for g in ("v3", "nav2", "slam", "other"))
+                         for g in GROUPS if group_pcts[g] > 0)
                 print(f"t={last_duration:5.1f}s host={_rate(system_busy)} "
                       + " ".join(parts)
                       + f" residual={_rate(residual)} temp={temp if temp is not None else 'n/a'}C")
@@ -882,12 +977,13 @@ def run(root: Path, seconds: float, interval: float) -> int:
                              key=lambda x: x["cpu_pct_mean_one_core"], reverse=True)
     thread_details = sorted((_thread_report(v, actual_s, clk) for v in thread_agg.values()),
                             key=lambda x: x["cpu_pct_mean_one_core"], reverse=True)
-    runtime_threads = [v for v in thread_details if v["pid"] == runtime_pid]
+    runtime_threads = [v for v in thread_details if runtime_identity is not None
+                       and (v["pid"], v["process_start_ticks"]) == runtime_identity]
     # Also publish scheduler evidence per program (not just per thread/group).
     # An absent /proc/<pid>/task measurement is reported as unknown, not zero.
-    process_thread_stats: dict[tuple[int, int], dict[str, Any]] = {}
+    process_thread_stats: dict[tuple[int, int, str], dict[str, Any]] = {}
     for thread in thread_details:
-        key = (int(thread["pid"]), int(thread["process_start_ticks"]))
+        key = (int(thread["pid"]), int(thread["process_start_ticks"]), thread["group"])
         a = process_thread_stats.setdefault(key, {
             "thread_identities_observed": 0, "sched_runtime_ms": 0.0,
             "runqueue_wait_ms": 0.0, "schedstat_samples": 0,
@@ -903,7 +999,7 @@ def run(root: Path, seconds: float, interval: float) -> int:
         a["nonvoluntary_ctxt_switches"] += thread["nonvoluntary_ctxt_switches"]
         a["allowed_cpu_sets_observed"].update(thread["allowed_cpu_sets_observed"])
     for program in process_details:
-        stats = process_thread_stats.get((program["pid"], program["start_ticks"])) if program["group"] != "other" else None
+        stats = process_thread_stats.get((program["pid"], program["start_ticks"], program["group"])) if program["group"] != "other" else None
         if stats is None:
             program.update(thread_metrics_available=False,
                            thread_identities_observed=None,
@@ -922,22 +1018,24 @@ def run(root: Path, seconds: float, interval: float) -> int:
             if not program["thread_metrics_available"]:
                 program["sched_runtime_ms"] = None
                 program["runqueue_wait_ms"] = None
-    descendants_summary = [{"pid": p["pid"],
-                            "cpu_pct_mean_one_core": p["cpu_pct_mean_one_core"],
-                            "cpu_pct_max_one_core": p["cpu_pct_max_one_core"]}
-                           for p in process_details if p["group"] == "v3" and p["pid"] != runtime_pid]
+    # Legacy descendant summary is structural only, never a CPU ownership group.
+    descendants_summary = [p for p in process_details if runtime_pid is not None and p["ppid"] == runtime_pid]
     group_report = {}
     for group, total in total_group_ticks.items():
         one_core_mean = _pct(total, actual_s, clk)
         values = group_samples[group]
         group_report[group] = {
             "cpu_pct_mean_one_core": one_core_mean,
-            "cpu_pct_mean_entire_host": (one_core_mean / core_count if core_count else None),
+            "cpu_pct_mean_entire_host": (100 * observed_group_core_seconds[group] / host_duration
+                                         if host_duration > 0 else None),
+            "observed": any(p["group"] == group for p in process_details),
             "cpu_pct_max_one_core": max(values) if values else None,
             "cpu_pct_p95_one_core": _p95(values),
             "process_identities_observed": sum(1 for p in process_details if p["group"] == group),
-            "scheduler_runqueue_wait_ms": sum(t["runqueue_wait_ms"] or 0.0 for t in thread_details
-                                              if t["group"] == group),
+            "scheduler_runqueue_wait_ms": (sum(t["runqueue_wait_ms"] or 0.0 for t in thread_details
+                                              if t["group"] == group)
+                                           if any(t["group"] == group and t["schedstat_samples"] > 0
+                                                  for t in thread_details) else None),
             "schedstat_samples": sum(t["schedstat_samples"] for t in thread_details
                                      if t["group"] == group),
             "voluntary_ctxt_switches": sum(t["voluntary_ctxt_switches"] for t in thread_details
@@ -947,40 +1045,45 @@ def run(root: Path, seconds: float, interval: float) -> int:
         }
     main_wait_share = (main_wait_ns / (main_runtime_ns + main_wait_ns)
                        if main_runtime_ns + main_wait_ns else None)
-    host_mean = _mean(busy_values)
+    host_mean = (100 * host_core_seconds / host_duration if busy_values and host_duration > 0 else None)
     group_mean_sum = sum(g["cpu_pct_mean_entire_host"] or 0.0 for g in group_report.values())
     residual_mean = (host_mean - group_mean_sum) if host_mean is not None else None
     summary = {
         "schema": SUMMARY_SCHEMA, "extension_schema": EXTENSION_SCHEMA,
         "claim_policy": {
             "root_cause_inferred": False,
-            "statement": "Linux /proc and scheduler evidence; no V3/ROS algorithm root-cause inference.",
+            "statement": "Linux /proc and scheduler evidence; no subsystem algorithm root-cause inference.",
         },
         "measurement": {
             "requested_duration_s": seconds, "actual_duration_s": actual_s,
             "interval_s": interval, "sample_count": sample_count,
             "runtime_pid": runtime_pid, "runtime_pid_source": pid_source,
-            "runtime_start_ticks": runtime_identity[1],
+            "runtime_start_ticks": runtime_identity[1] if runtime_identity else None,
+            "runtime_focus_policy": "Initial optional resident identity only; subsystem groups follow all starts/stops.",
+            "host_cpu_count_observed": core_count,
+            "host_cpu_observed_duration_s": host_duration,
             "clock_ticks_per_second": clk, "monitor_affinity": monitor_affinity,
             "configured_runtime_affinity": affinity,
             "runtime_exited_or_reused": runtime_exited,
             "delayed_sampling_intervals": missed_intervals,
             "pid_reuses_observed": reuses, "failed_process_delta_count": failed_proc_reads,
         },
-        "core_busy": {str(cpu): {"mean_pct": _mean(vals), "max_pct": max(vals)}
+        "core_busy": {str(cpu): {"mean_pct": sum(v*d for v, d in zip(vals, core_durations[cpu]))
+                                            / sum(core_durations[cpu]), "max_pct": max(vals)}
                       for cpu, vals in sorted(core_values.items())},
         "core_frequency": {str(cpu): {"min_mhz": min(vals),
                                       "mean_mhz": _mean(vals), "max_mhz": max(vals)}
                            for cpu, vals in sorted(freq_values.items())},
-        "runtime_process": {"cpu_pct_mean_one_core": _mean(runtime_values),
+        "runtime_process": {"cpu_pct_mean_one_core": _pct(runtime_ticks, actual_s, clk) if runtime_values else None,
                             "cpu_pct_max_one_core": max(runtime_values) if runtime_values else None},
         "runtime_main_task": {
             "expected_control_cpus": sorted(expected_control) if expected_control is not None else None,
             "processors_observed": sorted(main_processors),
             "allowed_cpu_sets_observed": sorted(main_allowed),
             "affinity_mismatch_sample_count": affinity_mismatches,
-            "sched_runtime_ms": main_runtime_ns / 1e6,
-            "runqueue_wait_ms": main_wait_ns / 1e6,
+            "schedstat_samples": main_sched_samples,
+            "sched_runtime_ms": main_runtime_ns / 1e6 if main_sched_samples else None,
+            "runqueue_wait_ms": main_wait_ns / 1e6 if main_sched_samples else None,
             "runqueue_wait_share": main_wait_share,
             "voluntary_ctxt_switches": main_voluntary,
             "nonvoluntary_ctxt_switches": main_involuntary,
@@ -993,10 +1096,11 @@ def run(root: Path, seconds: float, interval: float) -> int:
             "idle_mean_pct": 100 - host_mean if host_mean is not None else None,
             "named_process_groups_mean_pct":
                 (sum(group_report[g]["cpu_pct_mean_entire_host"] or 0
-                     for g in ("v3", "nav2", "slam")) if core_count else None),
+                     for g in GROUPS if g not in {"other", "diagnostics"}) if core_count else None),
+            "diagnostics_mean_pct": group_report["diagnostics"]["cpu_pct_mean_entire_host"],
             "other_userspace_mean_pct": group_report["other"]["cpu_pct_mean_entire_host"],
             "residual_unattributed_mean_pct": residual_mean,
-            "reconciliation": "busy = V3 + Nav2 + SLAM + other /proc processes + residual",
+            "reconciliation": "busy = disjoint R2B4 subsystem groups + diagnostics + other /proc processes + residual",
             "residual_definition": "IRQ/kernel activity, short-lived/unreadable processes and sampling mismatch",
             "residual_is_not_per_process_attribution": True,
             "residual_may_be_negative_due_to_sampling": True,
@@ -1013,7 +1117,10 @@ def run(root: Path, seconds: float, interval: float) -> int:
         "limitations": [
             "Process CPU is sampled from /proc; tasks shorter than a sampling interval can disappear.",
             "Threads of verified R2B4 groups are measured; unrelated process threads are not.",
-            "A Python multiprocessing spawn command cannot prove an individual V3 worker role.",
+            "Unlabeled Python spawn workers remain r2b4_unidentified; restart old workers to expose role labels.",
+            "Shared in-process capability CPU stays with its process owner; no per-function CPU attribution.",
+            "Pico MCU CPU is not measured; pico_drive is host transport/driver process CPU.",
+            "Process/thread rows may contain multiple group segments for one identity during discovery.",
             "Per-core process attribution is not available from last-CPU snapshots; core busy is measured.",
             "Residual host CPU includes IRQ/kernel and measurement/permission differences.",
             "Runqueue wait is scheduler evidence, not an algorithmic cause verdict.",
@@ -1024,15 +1131,17 @@ def run(root: Path, seconds: float, interval: float) -> int:
     summary_path.write_text(json.dumps(summary, sort_keys=True, indent=2,
                                        ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
 
-    print("\nCPU2 FULL-SYSTEM SUMMARY (passive observation)")
-    print(f"host busy (4-core-normalized): {_rate(host_mean)}")
-    for g in ("v3", "nav2", "slam", "other"):
+    print("\nCPU2 SUBSYSTEM SUMMARY (passive observation)")
+    print(f"host busy ({core_count} observed CPUs): {_rate(host_mean)}")
+    for g in GROUPS:
         row = group_report[g]
+        if not row["observed"]:
+            continue
         print(f"  {g:6} {_rate(row['cpu_pct_mean_entire_host'])} of host"
               f"  ({_rate(row['cpu_pct_mean_one_core'])} of one core)")
     print(f"residual, not attributed: {_rate(residual_mean)}")
     print("verified supervisor observed: " + ", ".join(
-        f"{name}={observed_supervisors[name]}" for name in ("nav2", "slam")))
+        f"{name}={observed_supervisors[name]}" for name in SUPERVISORS))
     print("\nTop processes (percent of ONE core; incl. external processes):")
     for row in [p for p in process_details if p["cpu_pct_mean_one_core"] > 0][:20]:
         print(f"  {_rate(row['cpu_pct_mean_one_core'])} PID={row['pid']:<7}"
@@ -1053,10 +1162,11 @@ def run(root: Path, seconds: float, interval: float) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="R2B4 whole-system /proc CPU2 P0 diagnostics")
+    parser = argparse.ArgumentParser(description="Passive R2B4 subsystem /proc CPU diagnostics; Motion Core optional")
     parser.add_argument("seconds", nargs="?", type=float, default=30.0)
     parser.add_argument("interval", nargs="?", type=float, default=0.5)
     parser.add_argument("--root", type=Path, default=Path("/home/alba/project_r2b4"))
+    parser.add_argument("--output-dir", type=Path, help="artifact directory (default: ROOT/runtime/cpu)")
     parser.add_argument("--selftest", action="store_true")
     args = parser.parse_args(argv)
     if args.selftest:
@@ -1066,7 +1176,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("seconds must be finite and > 0")
     if not math.isfinite(args.interval) or args.interval <= 0:
         parser.error("interval must be finite and > 0")
-    return run(args.root.resolve(), args.seconds, args.interval)
+    return run(args.root.resolve(), args.seconds, args.interval,
+               output_dir=args.output_dir.resolve() if args.output_dir else None)
 
 
 if __name__ == "__main__":

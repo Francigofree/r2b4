@@ -46,8 +46,12 @@ class AffinityEvidence:
         }
 
 
-def _set_linux_task_name(role: str) -> None:
-    """Best-effort /proc task name for live affinity auditing."""
+def set_current_task_role(role: str) -> None:
+    """Best-effort /proc role label, independent of CPU-affinity policy.
+
+    Call once in a worker's main task, before device/compute startup. Failure
+    never affects the worker's lifecycle; Linux truncates comm to 15 bytes.
+    """
 
     if os.name != "posix":
         return
@@ -101,7 +105,7 @@ def apply_current_affinity(
     evidence = _apply_task_affinity(normalize_cpus(cpus), role=role, strict=strict,
                                     tid=threading.get_native_id())
     if set_task_name:
-        _set_linux_task_name(role)
+        set_current_task_role(role)
     return evidence
 
 

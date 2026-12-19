@@ -5400,3 +5400,12 @@ Failed to publish log message to rosout: publisher's context is invalid, at /hom
 [INFO] [1797625765.364133171] [explore_node]: Exploration stopped.
 [INFO] [1797625765.372792202] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1797625765.373113390] [explore_node]: Exploration stopped.
+[WARN] [1797711823.245029609] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797711823.246874458] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+[INFO] [1797711823.363302155] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1797711825.826864726] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1797711826.799331939] [explore_node]: Connected to move_base nav2 server
+[WARN] [1797711826.871228493] [explore_node]: No frontiers found, stopping.
+[INFO] [1797711826.871355290] [explore_node]: Exploration stopped.
+[INFO] [1797711826.880715515] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1797711826.881784153] [explore_node]: Exploration stopped.

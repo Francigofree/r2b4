@@ -17,6 +17,7 @@ from collections.abc import Callable, Mapping
 
 from r2b4_hardware.bno055_device import NativeBno055Device, NativeBno055DeviceConfig
 from r2b4_orchestration.runtime_performance import CpuSet, normalize_cpus, apply_process_cpuset, temporary_current_affinity
+from r2b4_orchestration.process_affinity import set_current_task_role
 from r2b4_orchestration.runtime_config import ImuProcessConfig
 from r2b4_orchestration.capability import SensorUnavailable, TransportSemantics
 
@@ -34,6 +35,7 @@ def _acquire_imu(config, open_bus, lock, sequence, times, values,
                  error_bytes, recoverable=None) -> None:
     device = None
     retry_reported = False
+    set_current_task_role("imu-acquire")
     try:
         if worker_cpus is not None:
             apply_process_cpuset(worker_cpus, role="imu-acquire", strict=strict_affinity)
