@@ -1,0 +1,4 @@
+# Python 3.12 ROS edge; NumPy is supplied by the pinned RoboStack prefix.
+# No detector, deep-learning runtime, GUI or additional owner process.
+opencv-python-headless==4.11.0.86
+scipy==1.17.1

@@ -182,7 +182,8 @@ class ProcessVisionPort:
             raw = dict(raw)
             if len(raw["detections"]) > 64:
                 raise ValueError("VISION_DETECTIONS_EXCEEDED_BOUND")
-            raw["detections"] = tuple(PersonDetection(x["confidence"], PersonBox(**x["box"])) for x in raw["detections"])
+            raw["detections"] = tuple(PersonDetection(x["confidence"], PersonBox(**x["box"]),
+                x.get("class_id", 0), x.get("label", "person")) for x in raw["detections"])
             raw["projections"] = tuple(PersonDetectionProjection(**x) for x in raw["projections"])
             detection = PersonDetectionSnapshot(**raw)
             if detection.owner_generation != generation:

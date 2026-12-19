@@ -12,7 +12,10 @@ import time
 from r2b4_perception.person_protocol import MAX_PERSON_PACKET_BYTES
 
 
-class PersonClient:
+class ObjectClient:
+    """All-class observations over the shared owner's bounded endpoint."""
+    operation_prefix = "OBJECT"
+    response_key = "objects"
     def __init__(self, root: Path, *, endpoint=None, manage_service=True):
         self.root = Path(root)
         self.endpoint = str(endpoint or self.root/"runtime/following_server.sock")
@@ -24,6 +27,7 @@ class PersonClient:
         self._lock = threading.RLock()
 
     def _request(self, operation):
+        operation = self.operation_prefix+"_"+operation.rsplit("_", 1)[-1]
         if self._channel is None:
             self._channel = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
             self._channel.settimeout(.3)
@@ -41,7 +45,7 @@ class PersonClient:
                 continue
             if value.get("error"):
                 raise RuntimeError(value["error"])
-            return value["person"]
+            return value[self.response_key]
         raise TimeoutError("person state unavailable")
 
     def snapshot(self):
@@ -77,3 +81,9 @@ class PersonClient:
                 if self._peripherals is not None:
                     self._peripherals.close()
                     self._peripherals = None
+
+
+class PersonClient(ObjectClient):
+    """Person-only compatibility view over the same shared object tracks."""
+    operation_prefix = "PERSON"
+    response_key = "person"

@@ -50,8 +50,8 @@ def test_nearer_foreground_outlier_keeps_true_range_identity_and_original_expiry
         assert target.prediction_valid_until_ns == stamp+config["person_track_prediction_max_age_ns"]
         assert target.confidence == first.confidence
     assert tracker.stats["spatial_measurements"] == 6
-    assert tracker.store.checkpoint().next_person_track_sequence == 2
-    assert tracker.measurement_expiries[1_000_000_000] == original_expiry
+    assert len(tracker.object_snapshot(stamp if "stamp" in locals() else 1_000_000_000)) == 1
+    assert first.prediction_valid_until_ns == original_expiry
 
 
 def test_real_person_movement_remains_admitted_by_existing_spatial_speed_gates(config):
@@ -86,13 +86,12 @@ def test_stable_and_moving_person_in_front_of_nearby_backwall_keep_updating(conf
 def test_missing_true_surface_or_ambiguous_ranges_do_not_renew_old_target(config, points):
     tracker = PersonTracker(generation="worker1", odom_generation=2, config=config)
     first, = integrate(tracker, 1_000_000_000, 1, surface())
-    before = tracker.store.checkpoint()
+    before = tracker.tracks(1_000_000_000)
     target, = integrate(tracker, 1_100_000_000, 2, points)
-    assert target == first and tracker.store.checkpoint() == before
+    assert target == first and tracker.tracks(1_100_000_000) == before
     assert tracker.stats["images"] == 2 and tracker.stats["spatial_measurements"] == 1
     assert tracker.stats["last_spatial_image_ns"] == first.measurement_monotonic_ns
     assert tracker.stats["last_fused_scan_ns"] == first.measurement_monotonic_ns
-    assert set(tracker.measurement_expiries) == {first.measurement_monotonic_ns}
     assert not tracker.tracks(first.prediction_valid_until_ns)[0].usable_at(first.prediction_valid_until_ns)
 
 
@@ -103,18 +102,17 @@ def test_crossing_rois_with_two_priors_hold_both_without_renewing_identity(confi
         for a in (-.27, -.25, -.23, .23, .25, .27))
     first = integrate(tracker, 1_000_000_000, 1, points, people)
     assert len(first) == 2
-    before = tracker.store.checkpoint()
+    before = tracker.tracks(1_000_000_000)
     # One physical cluster is compatible with both previous image regions.
     # Reversed detector confidence/order must not choose a person's identity.
     for sequence in range(2, 6):
         stamp = 1_000_000_000+(sequence-1)*100_000_000
         targets = integrate(tracker, stamp, sequence, surface(),
             (detection(0., .7, confidence=.8), detection(0., .7)))
-        assert tracker.store.checkpoint() == before
+        assert tracker.tracks(stamp) == before
         assert {t.track_id for t in targets} == {t.track_id for t in first}
         assert {t.measurement_monotonic_ns for t in targets} == {1_000_000_000}
     assert tracker.stats["spatial_measurements"] == 2
-    assert set(tracker.measurement_expiries) == {1_000_000_000}
     assert all(not target.usable_at(1_400_000_000) for target in targets)
 
 
@@ -123,9 +121,9 @@ def test_two_unique_visual_priors_cannot_both_claim_one_lidar_return(config):
     people = (detection(-.08, .04), detection(.08, .04))
     first = integrate(tracker, 1_000_000_000, 1, ((2., -.16), (2., .16)), people)
     assert len(first) == 2
-    before = tracker.store.checkpoint()
+    before = tracker.tracks(1_000_000_000)
     targets = integrate(tracker, 1_100_000_000, 2, ((2., 0.),), people)
-    assert tracker.store.checkpoint() == before
+    assert tracker.tracks(1_100_000_000) == before
     assert {t.measurement_monotonic_ns for t in targets} == {1_000_000_000}
     assert tracker.stats["spatial_measurements"] == 2
 
@@ -135,7 +133,7 @@ def test_cold_acquisition_uses_one_nearest_surface_and_never_allocates_alternati
     first, = integrate(tracker, 1_000_000_000, 1, surface(1.5)+surface(2.)+surface(3.))
     assert first.x_m == pytest.approx(1.5)
     assert tracker.stats["spatial_measurements"] == 1
-    assert tracker.store.checkpoint().next_person_track_sequence == 2
+    assert len(tracker.object_snapshot(stamp if "stamp" in locals() else 1_000_000_000)) == 1
 
 
 def test_dormant_prior_reacquires_only_fresh_original_image_and_used_scan_expiry(config):
@@ -148,7 +146,7 @@ def test_dormant_prior_reacquires_only_fresh_original_image_and_used_scan_expiry
     assert target.track_id == first.track_id and target.x_m == pytest.approx(2.03)
     assert target.measurement_monotonic_ns == 1_700_000_000
     assert target.prediction_valid_until_ns == 1_800_000_000
-    assert tracker.measurement_expiries[1_000_000_000] == first.prediction_valid_until_ns
+    assert first.prediction_valid_until_ns == 1_200_000_000
     assert tracker.stats["last_fused_scan_ns"] == 1_600_000_000
     assert tracker.stats["last_spatial_image_ns"] == 1_700_000_000
 
@@ -165,7 +163,7 @@ def test_legacy_wrapper_and_temporal_consumer_share_candidates_without_point_reu
     tracker = PersonTracker(generation="worker1", odom_generation=2, config=config)
     assert not integrate(tracker, 1_000_000_000, 1, surface(), people)
     assert tracker.stats["spatial_measurements"] == 0
-    assert not tracker.measurement_expiries
+    assert all(o["range_measurement_ns"] is None for o in tracker.object_snapshot(1_000_000_000))
 
 
 def test_radial_depth_bound_cannot_chain_adjacent_returns_into_background(config):

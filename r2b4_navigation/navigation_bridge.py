@@ -352,6 +352,7 @@ def run(args):
         minimum_spin_rad_s=args.person_config["face_minimum_spin_rad_s"])
     target_history = deque(maxlen=64)
     last_published_target = None
+    last_target_publication_ns = 0
 
     def edge_call(name, function, *values, **options):
         # Fixed call sites in this ROS edge only. Separate CPU work, middleware
@@ -688,7 +689,7 @@ def run(args):
         return pose
 
     def update_follow_goal():
-        nonlocal selected_goal, last_published_target
+        nonlocal selected_goal, last_published_target, last_target_publication_ns
         if (current is None or current[0]["mode"] != "FOLLOW_PERSON"
                 or cancelling or handle is None or terminal_status is not None):
             return
@@ -698,14 +699,19 @@ def run(args):
         if last_published_target is not None and target.measurement_ns == last_published_target.measurement_ns:
             if target != last_published_target:
                 raise RuntimeError("FOLLOW_TARGET_MEASUREMENT_REWRITTEN")
-            return
+            if time.monotonic_ns()-last_target_publication_ns < 50_000_000:
+                return
         selected_goal = [target.x_m, target.y_m, None]
         # Record before publish; native output must reference exactly this
         # immutable measurement, even when a newer target callback arrives.
         published = time.monotonic_ns()
+        last_target_publication_ns = published
         target_history.append((published, target))
         last_published_target = target
-        goal_updates.publish(goal_pose(selected_goal, target.measurement_ns, LOCAL_FRAME_ID))
+        # A FollowObject subscriber is created after action acceptance. Repeat
+        # this same immutable measurement until it arrives; repetition renews
+        # neither measurement age nor motion validity.
+        goal_updates.publish(goal_pose([target.x_m, target.y_m, 0.], target.measurement_ns, LOCAL_FRAME_ID))
         state["follow_goal_updates"] = state.get("follow_goal_updates", 0) + 1
 
     def dispatch_navigation(values, kind="NAVIGATE"):
@@ -724,8 +730,8 @@ def run(args):
         if current[0]["mode"] == "FOLLOW_PERSON":
             goal = FollowObject.Goal()
             goal.pose_topic = "/r2b4/nav2/follow_target"
-            # Host skill/heartbeat owns the finite session. Target loss cancels
-            # this action before any native retry can acquire motion authority.
+            # The native server owns continuous following and pose filtering.
+            # A range gap revokes guidance, not this action's visual identity.
             sending = edge_call("following_request", following.send_goal_async, goal,
                 feedback_callback=lambda message, action_id=next_generation: following_feedback(message, action_id))
             state["following_dispatches"] = state.get("following_dispatches", 0) + 1
@@ -829,7 +835,8 @@ def run(args):
                             raise ValueError("person state belongs to Following service")
                         try:
                             person = person_consumers.request(packet, now)
-                            output = dict(request_id=packet.get("request_id"), person=person)
+                            key = "objects" if packet["operation"].startswith("OBJECT_") else "person"
+                            output = {"request_id":packet.get("request_id"), key:person}
                         except (ValueError, RuntimeError) as exc:
                             output = dict(request_id=packet.get("request_id"), error=str(exc)[:256])
                         ingress.sendto(encode_packet(output), address)
@@ -919,12 +926,18 @@ def run(args):
                     begin_cancel(now)
                 elif target is None:
                     if sending is not None or handle is not None:
-                        if not cancelling:
+                        if last_active_until_ns:
                             state["last_follow_hold"] = dict(measurement_ns=now,
                                 reason=perception.hold_reason,
                                 target_observation=perception.target_observation)
-                        reply("STALE")
-                        begin_cancel(now)
+                        if last_active_until_ns or now-last_reply_ns >= 50_000_000:
+                            reply("STALE")
+                        if (perception.bound_track_id is not None
+                                and not perception.bound_identity_valid(now)):
+                            terminal_status = "FAILED"
+                            state["last_rejection"] = "TARGET_IDENTITY_EXPIRED"
+                            reply("FAILED")
+                            begin_cancel(now)
                 else:
                     update_follow_goal()
             face_mode = current is not None and current[0]["mode"] == "FACE_PERSON"

@@ -98,7 +98,9 @@ class NativePersonDetectionSource:
             reason = "PERSON_GEOMETRY_INVALID"
         else:
             reason = None
-        detections = result.detections[: self._config.maximum_detections]
+        indices = [i for i,d in enumerate(result.detections) if d.label == "person"]
+        selected = indices[: self._config.maximum_detections]
+        detections = tuple(result.detections[i] for i in selected)
         primary = detections[0] if detections else None
         values = [
             DataField("age_ns", age_ns),
@@ -106,7 +108,7 @@ class NativePersonDetectionSource:
             DataField("measurement_stale", stale),
             DataField("source_frame_sequence", result.source_frame_sequence),
             DataField("inference_duration_ns", result.inference_duration_ns),
-            DataField("person_count", len(result.detections)),
+            DataField("person_count", len(indices)),
             DataField("emitted_person_count", len(detections)),
             DataField("person_detected", primary is not None),
             DataField("owner_generation", getattr(result, "owner_generation", "")),
@@ -115,7 +117,7 @@ class NativePersonDetectionSource:
             values.append(DataField("geometry_projection_state", result.geometry_state))
             if result.geometry_reason:
                 values.append(DataField("geometry_projection_reason", result.geometry_reason))
-        projections = result.projections[: len(detections)]
+        projections = tuple(result.projections[i] for i in selected if i < len(result.projections))
         if primary is not None:
             values.extend(
                 (

@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 
-from r2b4_perception.person_detection import PersonBox, PersonDetection
+from .object_detection import ImageBox as PersonBox, ObjectDetection as PersonDetection
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,6 +178,11 @@ class LiteRtSsdPersonDetector:
         return self._config
 
     def detect(self, frame: object) -> tuple[PersonDetection, ...]:
+        """Person-only compatibility port; inference remains shared."""
+        return tuple(d for d in self.detect_objects(frame) if d.class_id == self._config.person_class_id)
+
+    def detect_objects(self, frame: object) -> tuple[PersonDetection, ...]:
+        """All model classes, without a second inference or neural tracker."""
         image = _frame_rgb(frame)
         resized = _bilinear_resize_rgb(image, self._input_height, self._input_width)
         tensor = self._prepare_input(resized)
@@ -193,7 +198,7 @@ class LiteRtSsdPersonDetector:
         for index in range(limit):
             class_id = int(round(float(classes[index])))
             confidence = float(scores[index])
-            if class_id != self._config.person_class_id or confidence < self._config.score_threshold:
+            if confidence < self._config.score_threshold:
                 continue
             ymin, xmin, ymax, xmax = (float(item) for item in boxes[index])
             ymin = min(1.0, max(0.0, ymin))
@@ -206,6 +211,8 @@ class LiteRtSsdPersonDetector:
                 PersonDetection(
                     confidence=confidence,
                     box=PersonBox(ymin=ymin, xmin=xmin, ymax=ymax, xmax=xmax),
+                    class_id=class_id,
+                    label="person" if class_id == self._config.person_class_id else f"coco-{class_id}",
                 )
             )
         detections.sort(key=lambda item: item.confidence, reverse=True)

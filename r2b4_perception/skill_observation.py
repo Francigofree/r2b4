@@ -37,9 +37,11 @@ def _region(value):
 
 class PersonObserver:
     def __init__(self, owner, *, region=None, object_kind="person", ready_timeout_s=5.0):
-        if object_kind != "person":
+        if not (object_kind == "person" or isinstance(object_kind, str)
+                and object_kind.startswith("coco-") and object_kind[5:].isdigit()):
             raise RuntimeError(f"DETECTOR_UNAVAILABLE:{object_kind}")
         self.owner = owner
+        self.object_kind = object_kind
         self.region = _region(region)
         self.handle = uuid.uuid4().hex
         self._condition = threading.Condition()
@@ -120,6 +122,8 @@ class PersonObserver:
                             self._ready.set()
                             qualified = []
                             for item in detection["detections"]:
+                                if item.get("label", "person") != self.object_kind:
+                                    continue
                                 box = item["box"]
                                 x = (box["xmin"] + box["xmax"]) / 2
                                 y = (box["ymin"] + box["ymax"]) / 2
@@ -127,7 +131,7 @@ class PersonObserver:
                                         and self.region["ymin"] <= y <= self.region["ymax"]):
                                     qualified.append(item)
                             if qualified and not self._present:
-                                self._emit("qualified_presence", measured, object_kind="person",
+                                self._emit("qualified_presence", measured, object_kind=self.object_kind,
                                     detections=qualified[:4], source_frame_sequence=detection["source_frame_sequence"],
                                     completed_monotonic_ns=detection["completed_monotonic_ns"],
                                     geometry_state=detection.get("geometry_state"), region=self.region)
@@ -167,7 +171,7 @@ class PersonObserver:
                 "events": [dict(event) for event in self._events if event["sequence"] > after_sequence][:limit],
                 "latest_sequence": latest_sequence, "lost_events": max(0, oldest - after_sequence - 1),
                 "finished": self._finished, "reason": self._failed, "region": self.region,
-                "object_kind": "person", "last_measurement_monotonic_ns": self._last_measurement}
+                "object_kind": self.object_kind, "last_measurement_monotonic_ns": self._last_measurement}
 
     def finish(self, *, until_monotonic_ns, timeout_s=5.0, after_sequence=0, limit=32):
         if type(until_monotonic_ns) is not int or until_monotonic_ns < self._started_ns:

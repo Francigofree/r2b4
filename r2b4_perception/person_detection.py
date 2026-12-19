@@ -21,68 +21,10 @@ from .camera_geometry import (
 )
 
 
-def _positive_int(value: object, name: str) -> int:
-    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
-        raise ValueError(f"{name} must be a positive integer")
-    return value
-
-
-def _nonnegative_int(value: object, name: str) -> int:
-    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-        raise ValueError(f"{name} must be a non-negative integer")
-    return value
-
-
-def _unit(value: object, name: str) -> float:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-        or not 0.0 <= float(value) <= 1.0
-    ):
-        raise ValueError(f"{name} must be finite and in [0, 1]")
-    return float(value)
-
-
-@dataclass(frozen=True, slots=True)
-class PersonBox:
-    """Normalized image-space bounding box."""
-
-    ymin: float
-    xmin: float
-    ymax: float
-    xmax: float
-
-    def __post_init__(self) -> None:
-        ymin = _unit(self.ymin, "ymin")
-        xmin = _unit(self.xmin, "xmin")
-        ymax = _unit(self.ymax, "ymax")
-        xmax = _unit(self.xmax, "xmax")
-        if ymax <= ymin or xmax <= xmin:
-            raise ValueError("person bounding box must have positive area")
-
-    @property
-    def center_x(self) -> float:
-        return (self.xmin + self.xmax) * 0.5
-
-    @property
-    def center_y(self) -> float:
-        return (self.ymin + self.ymax) * 0.5
-
-    @property
-    def area(self) -> float:
-        return (self.xmax - self.xmin) * (self.ymax - self.ymin)
-
-
-@dataclass(frozen=True, slots=True)
-class PersonDetection:
-    confidence: float
-    box: PersonBox
-
-    def __post_init__(self) -> None:
-        _unit(self.confidence, "confidence")
-        if not isinstance(self.box, PersonBox):
-            raise TypeError("box must be PersonBox")
+from .object_detection import (
+    ImageBox as PersonBox, ObjectDetection as PersonDetection,
+    _positive_int, _nonnegative_int, _unit,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,11 +34,14 @@ class PersonDetectionProjection:
     left_bearing_rad: float
     right_bearing_rad: float
     geometry_quality: str
+    camera_x_m: float = 0.0
+    camera_y_m: float = 0.0
 
     def __post_init__(self) -> None:
         for value, name in (
             (self.left_bearing_rad, "left_bearing_rad"),
             (self.right_bearing_rad, "right_bearing_rad"),
+            (self.camera_x_m, "camera_x_m"), (self.camera_y_m, "camera_y_m"),
         ):
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 raise ValueError(f"{name} must be finite")
@@ -153,7 +98,7 @@ class PersonDetectionSnapshot:
 
     @property
     def primary(self) -> PersonDetection | None:
-        return self.detections[0] if self.detections else None
+        return next((d for d in self.detections if d.label == "person"), None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,6 +170,7 @@ class NativePersonDetector:
         "_thread",
         "_worker_poll_s",
         "_stop_join_timeout_s",
+        "_all_objects",
     )
 
     def __init__(
@@ -233,6 +179,7 @@ class NativePersonDetector:
         backend: PersonDetectorBackend,
         *,
         camera_geometry_config: CameraGeometryConfig | None = None,
+        all_objects: bool = False,
         worker_poll_s: float = 0.20,
         stop_join_timeout_s: float = 2.0,
         monotonic_ns=time.monotonic_ns,
@@ -262,6 +209,7 @@ class NativePersonDetector:
             raise TypeError("monotonic_ns must be callable")
         self._camera = camera
         self._backend = backend
+        self._all_objects = all_objects
         self._camera_geometry_config = camera_geometry_config
         self._worker_poll_s = float(worker_poll_s)
         self._stop_join_timeout_s = float(stop_join_timeout_s)
@@ -400,6 +348,8 @@ class NativePersonDetector:
                         left_bearing_rad=math.atan2(left_ray[1], left_ray[0]),
                         right_bearing_rad=math.atan2(right_ray[1], right_ray[0]),
                         geometry_quality=projection_quality,
+                        camera_x_m=geometry.camera_origin_base_m[0],
+                        camera_y_m=geometry.camera_origin_base_m[1],
                     )
                 )
             return state, reason, tuple(projections)
@@ -429,7 +379,8 @@ class NativePersonDetector:
                     continue
                 last_frame_sequence = frame.sequence
                 started_ns = self._monotonic_ns()
-                detections = self._backend.detect(frame)
+                detections = (self._backend.detect_objects(frame) if self._all_objects
+                    else self._backend.detect(frame))
                 completed_ns = self._monotonic_ns()
                 if not isinstance(detections, tuple) or not all(
                     isinstance(item, PersonDetection) for item in detections

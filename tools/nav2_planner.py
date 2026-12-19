@@ -156,6 +156,7 @@ def _write_geometry(paths, control):
     text += ("bt_navigator:\n  ros__parameters:\n"
              f"    default_nav_to_pose_bt_xml: {json.dumps(str(paths['bt']))}\n")
     text += ("following_server:\n  ros__parameters:\n"
+             f"    detection_timeout: {control.world_model.person_track_reacquire_max_age_ns / 1e9}\n"
              f"    desired_distance: {navigation.follow_person_stand_off_m}\n"
              f"    linear_tolerance: {navigation.follow_person_distance_deadband_m}\n"
              f"    controller.v_linear_max: {limits.max_v_mps}\n"
@@ -170,7 +171,7 @@ def _person_config(resolved):
     control = resolved.runtime.composition.live_control.control
     world, nav = control.world_model, control.navigation
     keys = ("person_lidar_angular_margin_rad", "person_lidar_cluster_depth_m", "person_lidar_min_points",
-        "person_track_alpha", "person_track_beta", "person_track_prediction_max_age_ns",
+        "person_track_prediction_max_age_ns",
         "person_track_max_speed_mps", "person_track_reacquire_max_age_ns", "scan_history_max_age_ns",
         "person_lidar_max_skew_ns", "person_track_radius_m", "person_track_max_association_distance_m",
         "person_track_max_age_ns")

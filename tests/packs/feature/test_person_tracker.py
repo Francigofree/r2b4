@@ -116,6 +116,7 @@ def test_existing_vision_wire_preserves_qualified_horizontal_bearings_and_origin
 
 def test_following_binds_identity_through_loss_and_rejects_camera_restart(config):
     owner = FollowingPerception(config)
+    owner.bind_motion()
     # Exercise the actual consumer with original wire snapshots, without I/O.
     owner.tracker = PersonTracker(generation="worker1", odom_generation=2, config=config)
     owner.poses = TrackingPoseHistory(2)
@@ -256,6 +257,7 @@ def test_following_receiver_fuses_original_existing_person_stream(config, tmp_pa
 
 def test_older_unmatched_image_cannot_block_newer_qualified_person(config):
     owner = FollowingPerception(config)
+    owner.bind_motion()
     owner.tracker = PersonTracker(generation="worker1", odom_generation=2, config=config)
     owner.poses = TrackingPoseHistory(2)
     first_stamp=900_000_000
@@ -280,6 +282,7 @@ def test_older_unmatched_image_cannot_block_newer_qualified_person(config):
 
 def test_perception_diagnostics_distinguish_received_processed_and_bound_evidence(config):
     owner = FollowingPerception(config)
+    owner.bind_motion()
     owner.tracker = PersonTracker(generation="worker1", odom_generation=2, config=config)
     owner.poses = TrackingPoseHistory(2)
     stamp = 1_000_000_000

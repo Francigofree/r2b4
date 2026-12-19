@@ -4,6 +4,7 @@ lgpio
 numpy==1.24.2
 pyserial
 scipy==1.10.1
+opencv-python-headless==4.11.0.86
 smbus2
 pytest
 

@@ -49,9 +49,16 @@ class PersonImageDetection:
     ymax: float | None = None
     left_bearing_rad: float | None = None
     right_bearing_rad: float | None = None
+    label: str = "person"
+    camera_x_m: float = 0.0
+    camera_y_m: float = 0.0
 
     def __post_init__(self):
         require_unit_interval(self.confidence, "person confidence")
+        if not isinstance(self.label, str) or not 0 < len(self.label) <= 64:
+            raise ValueError("invalid object label")
+        require_finite(self.camera_x_m, "camera origin x")
+        require_finite(self.camera_y_m, "camera origin y")
         require_unit_interval(self.xmin, "person xmin")
         require_unit_interval(self.xmax, "person xmax")
         if self.xmin >= self.xmax or (self.ymin is None) != (self.ymax is None):
@@ -112,11 +119,16 @@ def localize_person_candidates(detections: tuple[PersonImageDetection, ...],
         range_m = math.hypot(dx, dy)
         if range_m <= 0.0:
             continue
-        bearing = _wrapped_angle(math.atan2(dy, dx) - detection_pose.yaw_rad)
-        lidar_points.append((index, world_x, world_y, range_m, bearing))
+        lidar_points.append((index, world_x, world_y, range_m, dx, dy))
 
     result: list[PersonDetectionCandidates] = []
     for detection in detections:
+        # A camera ray starts at the calibrated optical center. Translating
+        # it to the base origin is range-dependent, especially for near objects.
+        camera_x = (math.cos(detection_pose.yaw_rad)*detection.camera_x_m
+            - math.sin(detection_pose.yaw_rad)*detection.camera_y_m)
+        camera_y = (math.sin(detection_pose.yaw_rad)*detection.camera_x_m
+            + math.cos(detection_pose.yaw_rad)*detection.camera_y_m)
         if detection.left_bearing_rad is None:
             left = legacy_bearing(detection.xmin)
             right = legacy_bearing(detection.xmax)
@@ -130,7 +142,8 @@ def localize_person_candidates(detections: tuple[PersonImageDetection, ...],
         candidates = [
             point
             for point in lidar_points
-            if lower <= point[4] <= upper
+            if lower <= _wrapped_angle(math.atan2(point[5]-camera_y,
+                point[4]-camera_x)-detection_pose.yaw_rad) <= upper
         ]
         candidates.sort(key=lambda item: (item[3], item[1], item[2], item[0]))
         region = None

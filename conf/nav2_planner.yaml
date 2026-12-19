@@ -197,7 +197,8 @@ following_server:
     fixed_frame: R2B4_ODOM_LOCAL
     base_frame: base_link
     odom_topic: /r2b4/odom
-    detection_timeout: 0.35
+    # Identity wait; original fused-range validity independently gates motion.
+    detection_timeout: 2.5
     transform_tolerance: 0.2
     static_object_timeout: -1.0
     max_retries: 0

@@ -5,12 +5,8 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 from .contracts import ObstacleTrack, TrackEstimateStatus
-
-if TYPE_CHECKING:
-    from .person_fusion import PersonDetectionCandidates
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,100 +163,6 @@ class TemporalTrackStore:
             used_track_ids.add(track_id)
             changed = True
         return changed
-
-    def associate_person_candidates(
-        self,
-        groups: tuple[PersonDetectionCandidates, ...],
-        *,
-        captured_ns: int,
-        radius_m: float,
-        max_association_distance_m: float,
-        observed_ns: int | None = None,
-    ) -> tuple[PersonMeasurement, ...]:
-        """Select one physical surface per unambiguous ROI, then integrate it.
-
-        An overlapping prior must have a distinguishable best candidate under
-        the existing spatial/speed gates and prediction. Ambiguous people or
-        surfaces supply no new range,
-        timestamp, confidence or identity. With no visual prior, acquisition
-        retains the nearest eligible surface policy. Only selected points and
-        tracks are claimed; alternative surfaces never allocate person IDs.
-        """
-        active, dormant = self._person_pools(captured_ns)
-        priors = {**active, **dormant}
-        used_points: set[int] = set()
-        used_track_ids: set[str] = set()
-        proposed = []
-        for group in groups:
-            overlapping = {
-                track_id: state for track_id, state in priors.items()
-                if group.image_region is not None and state.image_region is not None
-                and 0 < captured_ns-state.captured_ns <= self._person_reacquire_max_age_ns
-                and state.image_region.overlap(group.image_region) > 0.0
-            }
-            available = group.candidates
-            best, chosen = None, None
-            if overlapping:
-                if len(overlapping) != 1:
-                    continue
-                admissible = []
-                for candidate in available:
-                    value = candidate.measurement
-                    measurement = PersonMeasurement(value.confidence, value.x_m,
-                        value.y_m, value.image_region)
-                    match = self._best_person_match(overlapping, used_track_ids,
-                        measurement, captured_ns, max_association_distance_m)
-                    if match is not None:
-                        admissible.append((candidate, measurement, match))
-                if not admissible:
-                    continue
-                admissible.sort(key=lambda item: (item[2][1], item[0].point_indices))
-                candidate, value, match = admissible[0]
-                # Rank by the existing prediction residual. Use the actual
-                # cluster's observed support extent to distinguish surfaces:
-                # a stable person must not stall merely because a back wall
-                # also passes the broad association gate. Overlapping residual
-                # intervals are ambiguous; no new numerical threshold is used.
-                upper = match[1]+candidate.support_radius_m
-                if any(upper >= max(0., other_match[1]-other.support_radius_m)
-                        for other, _, other_match in admissible[1:]):
-                    continue
-                chosen, measurement, best = candidate, value, match
-            elif available:
-                chosen = available[0]
-                value = chosen.measurement
-                measurement = PersonMeasurement(value.confidence, value.x_m,
-                    value.y_m, value.image_region)
-                best = self._best_person_match(active, used_track_ids,
-                    measurement, captured_ns, max_association_distance_m)
-                if best is None:
-                    best = self._best_person_match(dormant, used_track_ids,
-                        measurement, captured_ns, max_association_distance_m)
-            if chosen is None:
-                continue
-            proposed.append((chosen, measurement, best))
-
-        # Competing ROIs must not make detection order choose the physical
-        # owner of a shared return or prior. Neither supplies a range update.
-        ambiguous: set[int] = set()
-        for index, (candidate, _, best) in enumerate(proposed):
-            for other_index in range(index):
-                other, _, other_best = proposed[other_index]
-                if (not set(candidate.point_indices).isdisjoint(other.point_indices)
-                        or best is not None and other_best is not None and best[2] == other_best[2]):
-                    ambiguous.update((index, other_index))
-        integrated = []
-        for index, (chosen, measurement, best) in enumerate(proposed):
-            if (index in ambiguous or not used_points.isdisjoint(chosen.point_indices)
-                    or best is not None and best[2] in used_track_ids):
-                continue
-            track_id = self._integrate_person_measurement(measurement, best,
-                captured_ns=captured_ns, observed_ns=observed_ns, radius_m=radius_m,
-                reactivated=best is not None and best[2] in dormant)
-            used_points.update(chosen.point_indices)
-            used_track_ids.add(track_id)
-            integrated.append(measurement)
-        return tuple(integrated)
 
     def _person_pools(self, captured_ns):
         return ({track_id: state for track_id, state in self._states.items()

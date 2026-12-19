@@ -16,6 +16,7 @@ git -C "${build_dir}/source" apply --check "${repo_dir}/deploy/nav2-following-co
 git -C "${build_dir}/source" apply "${repo_dir}/deploy/nav2-following-completed-pose.patch"
 
 source "${base_prefix}/setup.bash"
+"${base_prefix}/bin/python" -m pip install --no-deps -r "${repo_dir}/deploy/following-requirements.txt"
 export LD_LIBRARY_PATH="${overlay_prefix}/lib:${base_prefix}/lib:${LD_LIBRARY_PATH:-}"
 for package in nav2_graceful_controller nav2_docking/opennav_docking_core \
                nav2_docking/opennav_docking nav2_following/opennav_following; do

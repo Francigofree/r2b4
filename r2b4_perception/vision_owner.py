@@ -233,7 +233,7 @@ def main(argv=None) -> int:
             if config.person_detection_backend is None:
                 raise RuntimeError("PERSON_DETECTOR_NOT_CONFIGURED")
             return NativePersonDetector(camera, LiteRtSsdPersonDetector(config.person_detection_backend),
-                                        camera_geometry_config=config.camera_geometry)
+                                        camera_geometry_config=config.camera_geometry, all_objects=True)
         owner = CameraVisionOwner(camera_factory, detector_factory,
             idle_grace_s=float(os.environ.get("R2B4_VISION_IDLE_GRACE_S", "1.0")),
             maximum_age_ns=config.maximum_frame_age_ns)
