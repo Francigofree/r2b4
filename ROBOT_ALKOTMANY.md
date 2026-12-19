@@ -79,8 +79,7 @@ Az [L0–L12 contract](STRUKTURALIS_RETEGEK_V3.md) és az
 kötelező részletspecifikációi, ennek az alkotmánynak alárendelve. Az egyetlen
 TickEngine, input closure és rétegsorrend a V3 tartományán belüli garancia.
 Nem tiltja a többi alrendszer saját állapotát, közvetlen adatcseréjét vagy V3
-nélküli működését. V3-boundaryt csak ténylegesen átvezetett source, config,
-teszt és replay mellett bontunk ki.
+nélküli működését. A V3 komponensei és architekturális határai indokolt esetben átalakíthatók vagy kiválthatók. Az átállást az érintett működés célzott ellenőrzésével kell igazolni. Replay akkor szükséges, ha a változtatás az ellenőrzött döntési vagy replay-határt érinti.
 
 Kiváltáskor egy lépésben át kell vezetni a produkciós bekötést, CLI/SDK
 fogyasztókat és bizonyítási utat. Átállás nélküli átnevezés nem decentralizáció.

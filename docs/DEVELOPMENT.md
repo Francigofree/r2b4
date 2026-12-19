@@ -13,9 +13,7 @@ célzott teszt. A source-beli alternatíva nem automatikusan live út.
 Az első hibás tick/boundary/konkrét érték vizsgálandó, downstream tünet helyett.
 Csak a konkrét nyitott kérdés indokol más modult, historyt, logot vagy capture-t.
 
-A legkisebb teljes adapter/runtime-edge változtatás az alap. Normatív contract
-csak tényleges architekturális szabályváltozáskor módosul; algoritmus,
-tuning és pillanatnyi komponensválasztás az owning source/config kérdése.
+A legegyszerűbb, hosszú távon megfelelő megoldás az alap. Indokolt esetben az architektúra, az interfészek és az alrendszerek felelőssége szabadon módosítható. A kiváltott implementációkat és az elavult előírásokat távolítsd el.
 
 ## Meglévő validációs utak
 
