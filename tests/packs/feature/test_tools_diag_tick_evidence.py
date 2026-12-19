@@ -45,6 +45,25 @@ class Bundle:
             yield ViewRow(view, f"m{index}", "", "/r2b4/tick", value["monotonic_ns"], value["tick_id"], value)
 
 
+def test_core_localization_is_analyzable_without_a_legacy_world_model(tmp_path):
+    source = tmp_path / "core.mcap"
+    value = tick(1, 1, 1_000)
+    del value["expected"]["layers"]["L4"]
+    with source.open("wb") as stream:
+        writer = StdlibMcapWriter(stream)
+        writer.start()
+        channel = writer.register_channel("/r2b4/tick")
+        writer.add_message(channel, log_time_ns=value["monotonic_ns"], sequence=1, data=json.dumps(value).encode())
+        writer.finish()
+    context = open_context(Path(__file__).resolve().parents[3], source)
+    registry = build_default_registry()
+    localization = registry.run("localization", context)
+    assert localization.admission.applicable
+    assert localization.metrics["layer_views"] == ["layers/L1", "layers/L2", "layers/L3"]
+    world = registry.run("world_model", context)
+    assert not world.admission.applicable  # Never manufacture missing L4 evidence.
+
+
 def test_native_mcap_evi_diag_uses_compact_evidence_without_raw_sensor_views(tmp_path):
     source = tmp_path / "compact.mcap"
     values = [tick(1, 251, 1_000), tick(2, 252, 1_900), tick(3, 253, 2_000, received=2_600, observed=2_610)]

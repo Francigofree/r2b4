@@ -44,6 +44,23 @@ lezárt lokális pose-history végpontjáig jut be. A SLAM posterior a productio
 session/generation identityt viszi át. Ezek mérési idő- és lineage-határok,
 nem truth-alapú lokalizációs javítások.
 
+## Mentett validációs skillek
+
+A `--skill system_validation`, `validate_navigation` és `validate_behaviors`
+a production host/socket/worker/invoke utat használja a virtuális canonical
+gatewayhez. A `validation.context` az aktuális source/config kötést és az adott
+scenario szemantikus tervét adja. Az adapter a szükséges finite navigate/FACE,
+RC/FP, prepare/session és STOP műveleteket támogatja. A régi `room_cruise`
+belépő megmarad. Az ismeretlen vagy itt nem támogatott observation művelet
+elutasul; nincs fizikai adapterre eső fallback a validációs útban.
+
+A simulator `status=PASS` az adott scenario funkcionális elvárásait jelenti.
+A `system_validation.verdict` ettől külön szerepel: kihagyott kötelező komponens,
+összetett transition vagy hibaeset mellett INCONCLUSIVE. A capture-integrity és
+sampled replay külön, véglegesített artifactból értékelhető. A native producer
+attach/detach topológiáját a külön SDK/producer integrációs teszt ellenőrzi;
+az itt előállított virtuális mérési lánc ezt nem helyettesíti.
+
 ## Parancsok
 
 ```bash
@@ -51,6 +68,8 @@ nem truth-alapú lokalizációs javítások.
 ./r sim simulate --scenario room
 ./r sim simulate --scenario room --drive-model pico
 ./r sim simulate --scenario explore --drive-model pico --skill room_cruise
+./r sim simulate --scenario room --drive-model pico --skill system_validation
+./r sim simulate --scenario follow_person --drive-model pico --skill validate_behaviors
 ./r sim simulate --scenario face_person --drive-model pico --output tmp/EGYEDI_FACE
 ./r sim simulate --scenario follow_person --drive-model pico --output tmp/EGYEDI_FP
 ./r sim simulate --scenario follow_person_occluded --drive-model pico --output tmp/EGYEDI_FP_TAKARAS
@@ -197,4 +216,6 @@ Explicit, előkészített ARM/ROS runneren futó integrációs smoke:
 [navigation-simulator workflow](../.github/workflows/navigation-simulator.yml).
 Csak kézi indítás és bekapcsolt `run_ros_smoke` esetén fut, virtuális device-okkal;
 nem indít fizikai motor-/szenzoradaptert. Előfeltételek és korlátok:
-[validáció](DEVELOPMENT.md#automatizált-és-explicit-integrációs-ellenőrzés).
+a repo `runtime/deps` prefixei és az előkészített `[self-hosted, linux, ARM64,
+r2b4-ros-sim]` runner szükséges. A workflow nem állít le aktív resident runtime-ot;
+ilyen esetben elutasít. A smoke eredménye modellezett integráció, nem fizikai elfogadás.

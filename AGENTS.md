@@ -14,11 +14,9 @@ formális bizonyítás és minden elképzelhető hibamód lefedése nem alapköv
   fenntartási költségben. Indokolt szerkezeti javítást ne helyettesíts adapterek
   halmozásával; kapcsolódás nélküli refaktort és feltételezett igényre frameworköt ne építs.
 - A [robotalkotmány](ROBOT_ALKOTMANY.md) az aktuális robotszintű szerződés.
-  A [rétegcontract](STRUKTURALIS_RETEGEK_V3.md) és az
-  [async contract](ASZINKRON_RUNTIME_CONTRACT_V3.md) az érintett V3 végrehajtóra
-  érvényes. Indokolt szabályváltáskor az érintett contractot a source, bekötés,
-  fogyasztók és tesztek átvezetésével együtt módosítsd. A jelenlegi réteg-,
-  processz- és csomaghatárok fejleszthetők.
+  Indokolt szabályváltáskor az alkotmányt a source, bekötés, fogyasztók és
+  tesztek átvezetésével együtt módosítsd. A jelenlegi réteg-, processz- és
+  csomaghatárok fejleszthetők.
 - Fejlesztési irány a [decentralizációs értékelés](docs/analysis/20261219_decentralizacio_szakmai_ertekeles.md):
   saját felelősségű és életciklusú alrendszerek, szemantikus publikus SDK,
   komponálható skillek és moduláris System Validation. Egy állapottartó
@@ -54,7 +52,7 @@ formális bizonyítás és minden elképzelhető hibamód lefedése nem alapköv
 - A teszt a fontos garanciát és megfigyelhető eredményt védje. Elavult fixture,
   privát implementációt befagyasztó assert és kiváltott teszt átvezethető vagy
   eltávolítható; szükséges garancia az aktív úton maradjon ellenőrzött.
-  Részletek: [pytest policy](docs/PYTEST_POLICY.md), [validáció](docs/DEVELOPMENT.md).
+  Részletek: [pytest policy](docs/PYTEST_POLICY.md), [validáció](ROBOT_ALKOTMANY.md#validáció-és-bizonyítási-határok).
 - Csak tartós működési/API/architekturális változásnál frissítsd az érintett rövid
   leírást. Az elavult részt cseréld. Külön terv, audit, jelentés vagy checklist
   nem kell minden feladathoz; értékes részletes mérés a `docs/analysis/` alá kerülhet.

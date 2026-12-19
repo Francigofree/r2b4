@@ -34,7 +34,11 @@ def test_runtime_supervisor_releases_consumers_after_resident_closes(tmp_path, m
             return 0
 
     monkeypatch.setattr(module.subprocess, "Popen", lambda *a, **kw: calls.append("resident.start") or Resident())
-    assert controller.run_runtime_session(tmp_path / "capture.mcap", "nincs") == 0
+    if release_error:
+        with pytest.raises(OSError, match="service cleanup failed"):
+            controller.run_runtime_session(tmp_path / "capture.mcap", "nincs")
+    else:
+        assert controller.run_runtime_session(tmp_path / "capture.mcap", "nincs") == 0
     assert calls == ["slam.acquire", "resident.start", "resident.close", "nav2.release", "following.release", "slam.release"]
 
 

@@ -42,7 +42,7 @@ def parser():
                 help="virtual duty sink or native Pico firmware servo; neither opens devices")
         if name=="simulate":
             child.add_argument("--no-replay",action="store_true")
-            child.add_argument("--skill", choices=("room_cruise",), help="run the saved skill through the production SDK/socket/worker")
+            child.add_argument("--skill", choices=("room_cruise", "validate_navigation", "validate_behaviors", "system_validation"), help="run the saved skill through the production SDK/socket/worker")
             child.add_argument("--save-map",action="store_true",help="serialize the owned SLAM map after virtual STOP")
             child.add_argument("--restore-map",type=Path,help="verified saved SLAM map prefix from a previous run")
             child.add_argument("--initial-pose",nargs=3,type=float,metavar=("X","Y","YAW"))

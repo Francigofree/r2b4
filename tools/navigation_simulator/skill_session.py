@@ -1,4 +1,4 @@
-"""Saved Room Cruise on the existing virtual gateway and production SDK host.
+"""Saved validation skills on the existing virtual gateway and production SDK host.
 
 This adapter only replaces device-facing session/command entrypoints. Native
 V3, Pico, localization, Nav2, deadline proof and worker revocation remain real.
@@ -19,11 +19,13 @@ from v3.robot_interface import RobotInterface
 
 class SkillSession:
     name = "virtual_motion"
-    reads = frozenset({"v3.status", "operator.status", "motion.session"})
-    capability_names = reads | {"v3.command.stop", "v3.command.explore", "motion.prepare"}
+    reads = frozenset({"v3.status", "operator.status", "motion.session", "validation.context"})
+    capability_names = reads | {"v3.command.stop", "v3.command.explore", "v3.command.follow_person",
+        "v3.command.face_person", "motion.navigate", "motion.face_person", "motion.prepare"}
 
-    def __init__(self, root, directory, plant, profile):
+    def __init__(self, root, directory, plant, profile, *, validation_context=None):
         self.plant, self.profile = plant, profile
+        self.validation_context = validation_context or {"environment": "sim"}
         self._lock = threading.Lock()
         self._intent = None
         self._stop = threading.Event()
@@ -32,7 +34,14 @@ class SkillSession:
         self.socket = Path(self._transport.name) / "robot.sock"
         interface = RobotInterface(project_root=directory, controller=self, adapters=(self,), upper_runtime=False)
         self.runtime = PublicRobotRuntime(interface, root=directory, socket_path=self.socket)
-        self.runtime.skill_library.create("room_cruise", (root / "robot_skills/room_cruise.py").read_text())
+        for name in ("room_cruise", "system_validation", "validate_sensors", "validate_drive",
+                     "validate_localization", "validate_navigation", "validate_perception",
+                     "validate_lifecycle", "validate_behaviors"):
+            self.runtime.skill_library.create(name, (root / "robot_skills" / (name + ".py")).read_text())
+        # Every unsupported observation fails in this adapter. In particular a
+        # saved skill must never launch a physical camera from a simulation.
+        self.runtime.skill_observation.close()
+        self.runtime.skill_observation = _UnavailableObservation()
         self._thread = threading.Thread(target=self._serve, name="simulator-sdk-host", daemon=True)
         self._error = None
         self._run_id = None
@@ -43,15 +52,21 @@ class SkillSession:
         except BaseException as exc:
             self._error = exc
 
-    def start(self, duration_s):
+    def start(self, duration_s, *, skill="room_cruise"):
         self._thread.start()
         deadline = time.monotonic() + 3
         while not self.socket.exists():
             if self._error or time.monotonic() >= deadline:
                 raise RuntimeError(f"SIMULATION_SKILL_HOST_UNAVAILABLE:{self._error}")
             time.sleep(.01)
-        started = self.runtime.execute("skill.run", {"name": "room_cruise", "parameters": {
-            "duration_s": duration_s, "capture": False}})
+        if skill == "room_cruise":
+            parameters = {"duration_s": duration_s, "capture": False}
+        else:
+            parameters = {"environment": "sim", "exercise_motion": True}
+            if skill == "system_validation":
+                component = "navigation" if self.validation_context["plan"]["behavior"] == "navigate" else "behaviors"
+                parameters["components"] = [component]
+        started = self.runtime.execute("skill.run", {"name": skill, "parameters": parameters})
         self._run_id = started["run_id"]
 
     def capabilities(self):
@@ -59,6 +74,8 @@ class SkillSession:
                        "available": True, "ready": True} for name in self.capability_names}
 
     def read(self, resource):
+        if resource == "validation.context":
+            return self.validation_context
         if resource == "v3.status":
             return self.plant.status
         if resource == "operator.status":
@@ -69,36 +86,71 @@ class SkillSession:
 
     def execute(self, action, **parameters):
         if action == "motion.prepare":
+            if set(parameters) - {"navigation", "following", "capture_mode", "capture_hz"}:
+                raise ValueError("unsupported virtual preparation parameters")
             return self.read("motion.session")
+        finite = action in {"motion.navigate", "motion.face_person"}
+        operation = {"motion.navigate": "navigate", "motion.face_person": "face_person",
+            "v3.command.explore": "explore", "v3.command.follow_person": "follow_person",
+            "v3.command.face_person": "face_person"}.get(action)
         with self._lock:
             if action == "v3.command.stop":
                 self._intent = None
                 self.plant.client.publish_stop("simulation.skill.stop", ttl_ns=200_000_000)
                 return {"status": "STOPPED"}
-            if action != "v3.command.explore":
+            if operation is None:
                 raise KeyError(action)
             parameters = dict(parameters)
-            preferences = ExplorePreferences.from_mapping({
-                name: parameters.pop(name, getattr(self.profile.preferences, name))
-                for name in ExplorePreferences.field_names()})
-            intent = {"max_v_mps": parameters.pop("max_v_mps", self.profile.max_v_mps),
-                      "max_omega_rad_s": parameters.pop("max_omega_rad_s", self.profile.max_omega_rad_s),
-                      "preferences": preferences}
-            watchdog = parameters.pop("session_watchdog_s")
+            watchdog = parameters.pop("finite_timeout_s", 30) if finite else parameters.pop("session_watchdog_s")
+            if type(watchdog) not in (int, float) or not 0 < watchdog <= 150:
+                raise ValueError("virtual motion requires a finite bounded deadline")
+            intent = {"max_omega_rad_s": parameters.pop("max_omega_rad_s", .5 if operation == "face_person" else self.profile.max_omega_rad_s)}
+            if operation != "face_person":
+                intent["max_v_mps"] = parameters.pop("max_v_mps", self.profile.max_v_mps)
+            if operation == "explore":
+                intent["preferences"] = ExplorePreferences.from_mapping({
+                    name: parameters.pop(name, getattr(self.profile.preferences, name))
+                    for name in ExplorePreferences.field_names()})
+            if operation == "navigate":
+                for name in ("x_m", "y_m", "yaw_rad", "frame_id", "goal_tolerance_m", "yaw_tolerance_rad"):
+                    if name in parameters:
+                        intent[name] = parameters.pop(name)
             for name in ("capture", "capture_mode", "capture_hz", "session_owner_pid"):
                 parameters.pop(name, None)
             if parameters:
-                raise ValueError("unsupported virtual cruise parameters")
-            command_id = "simulation.skill." + uuid.uuid4().hex
-            self._intent = (command_id, time.monotonic_ns() + int(watchdog * 1e9), intent)
-            return {"command_id": command_id}
+                raise ValueError("unsupported virtual motion parameters")
+            identity = "simulation.skill." + uuid.uuid4().hex
+            self._intent = (identity, time.monotonic_ns() + int(watchdog * 1e9), operation, intent)
+        if not finite:
+            return {"command_id": identity}
+        try:
+            while True:
+                with self._lock:
+                    if self._intent is None or self._intent[0] != identity:
+                        return {"status": "CANCELLED", "command_id": identity}
+                    expired = time.monotonic_ns() >= self._intent[1]
+                status = self.plant.status
+                mission, navigation = status.get("mission") or {}, status.get("navigation") or {}
+                if mission.get("mission_id") == "mission-" + identity:
+                    if navigation.get("status") == "COMPLETE" or mission.get("lifecycle") == "COMPLETED":
+                        return {"status": "COMPLETED", "command_id": identity, "mission_id": mission["mission_id"]}
+                    if status.get("fault_layer") or mission.get("lifecycle") in {"FAILED", "CANCELLED"}:
+                        return {"status": "FAILED", "command_id": identity, "reason": mission.get("stop_reason")}
+                if expired:
+                    return {"status": "FAILED", "command_id": identity, "reason": "TIMEOUT"}
+                time.sleep(.02)
+        finally:
+            with self._lock:
+                if self._intent is not None and self._intent[0] == identity:
+                    self._intent = None
+                    self.plant.client.publish_stop("simulation.skill.finite_end", ttl_ns=200_000_000)
 
     def publish(self):
         with self._lock:
             if self._intent is not None:
-                identity, deadline, parameters = self._intent
+                identity, deadline, operation, parameters = self._intent
                 if time.monotonic_ns() < deadline:
-                    self.plant.client.publish_explore(identity, ttl_ns=200_000_000, **parameters)
+                    getattr(self.plant.client, "publish_" + operation)(identity, ttl_ns=200_000_000, **parameters)
                 else:
                     self._intent = None
                     self.plant.client.publish_stop("simulation.skill.watchdog", ttl_ns=200_000_000)
@@ -117,3 +169,21 @@ class SkillSession:
         self._transport.cleanup()
         if self._error is not None:
             raise self._error
+
+
+class _UnavailableObservation:
+    capability_names = frozenset({"observe.open", "observe.status", "observe.close", "observe.events",
+        "observe.finish", "media.recorder.open", "media.recorder.close"})
+
+    def descriptors(self):
+        return {name: {"kind": "action", "supported": False, "available": False, "ready": False,
+                       "reason": "SIMULATION_CAPABILITY_UNAVAILABLE"} for name in self.capability_names}
+
+    def call(self, *args, **kwargs):
+        raise RuntimeError("SIMULATION_CAPABILITY_UNAVAILABLE")
+
+    def close_invocation(self, *args):
+        pass
+
+    def close(self):
+        pass

@@ -7,7 +7,8 @@ from ..episodes import contiguous_field_episodes
 from ..profiling import profile_views
 from ..tick_evidence import ekf_updates_summary
 
-LAYERS = ("layers/L1", "layers/L2", "layers/L3", "layers/L4")
+LAYERS = ("layers/L1", "layers/L2", "layers/L3")
+OPTIONAL_LAYERS = ("layers/L4",)
 TOKENS = (
     "pose", "position", "heading", "yaw", "theta", "velocity", "speed", "omega",
     "quality", "confidence", "covariance", "valid", "fresh", "stale", "age", "revision",
@@ -19,11 +20,11 @@ LOCALIZATION_SENSOR_TOKENS = (
 
 CONTRACT = AnalyzerContract(
     analyzer_id="localization",
-    description="L1-L4 and sensor evidence for pose, heading, odometry, freshness and quality measurements.",
+    description="L1-L3, optional legacy L4 and sensor evidence for pose, heading, odometry, freshness and quality measurements.",
     required_views=LAYERS,
-    optional_views=("ticks",),
+    optional_views=("ticks", *OPTIONAL_LAYERS),
     required_topics=("/r2b4/tick",),
-    contract_version=3,
+    contract_version=4,
 )
 
 
@@ -49,7 +50,8 @@ def run(context, registry) -> AnalyzerOutput:
     del registry
     all_sensor_views = tuple(view for view in context.bundle.view_names() if view.startswith("sensors/"))
     sensor_views = _localization_sensor_views(all_sensor_views)
-    views = (*LAYERS, *sensor_views)
+    layers = (*LAYERS, *(view for view in OPTIONAL_LAYERS if context.bundle.has_view(view)))
+    views = (*layers, *sensor_views)
     profiles = profile_views(context.bundle, views, tokens=TOKENS, max_examples=1, top_values=10)
     updates = ekf_updates_summary(context.bundle)
     quality_episodes = contiguous_field_episodes(
@@ -71,9 +73,9 @@ def run(context, registry) -> AnalyzerOutput:
         DiagnosticObservation(
             kind=ObservationKind.DERIVED_MEASUREMENT,
             code="LOCALIZATION_VIEW_INVENTORY",
-            message="Localization-related fields are profiled across L1-L4 and localization-relevant materialized sensor views.",
+            message="Localization-related fields are profiled across recorded localization layers and localization-relevant materialized sensor views.",
             values={
-                "layer_views": list(LAYERS),
+                "layer_views": list(layers),
                 "sensor_views_profiled": list(sensor_views),
                 "sensor_views_available": list(all_sensor_views),
                 "quality_episode_count": len(quality_episodes),
@@ -90,7 +92,7 @@ def run(context, registry) -> AnalyzerOutput:
     )
     return AnalyzerOutput(
         metrics={
-            "layer_views": list(LAYERS),
+            "layer_views": list(layers),
             "sensor_views_profiled": list(sensor_views),
             "sensor_views_available": list(all_sensor_views),
             "profiles": profiles,

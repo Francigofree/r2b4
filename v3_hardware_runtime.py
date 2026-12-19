@@ -798,6 +798,7 @@ def run_native_hardware_resident_control(
     open_imu_device: Callable[[NativeBno055DeviceConfig], Bno055SamplePort] | None = None,
     runtime_edges=None,
     peripheral_config_id: str | None = None,
+    resource_release_observer: Callable[[], None] | None = None,
 ) -> ResidentRuntimeReport:
     """Own all hardware for one resident session behind an explicit cutover gate."""
 
@@ -943,6 +944,10 @@ def run_native_hardware_resident_control(
             finally:
                 if pico_drive is not None:
                     pico_drive.close()
+        # Reached only if every cleanup above completed, including an error
+        # unwinding the control loop. A failed close cannot acknowledge release.
+        if resource_release_observer is not None:
+            resource_release_observer()
 
 
 __all__ = [

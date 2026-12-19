@@ -841,29 +841,41 @@ class ProcessResidentStatusPublisher:
         if not accepted:
             self._drop_count += 1
 
-    def finish(self, *, report: object | None = None, error: BaseException | None = None) -> None:
+    @property
+    def quiesced(self):
+        return not self._started or not self._process.is_alive()
+
+    def finish(self, *, report: object | None = None, error: BaseException | None = None,
+               timeout_s: float | None = None) -> None:
         if not self._started or self._finished:
             return
         if report is not None and error is not None:
             raise ValueError("finish accepts report or error, not both")
-        self._poll_error()
         self._finished = True
         report_payload = report.as_dict() if report is not None else None
-        self._control_queue.put(
-            (
+        try:
+            self._control_queue.put((
                 "finish",
                 report_payload,
                 type(error).__name__ if error is not None else None,
                 str(error) if error is not None else None,
-            ),
-            timeout=_SIDECAR_IO_TIMEOUT_S,
-        )
-        self._process.join(timeout=_STATUS_FINISH_TIMEOUT_S)
-        if self._process.is_alive():
-            self._process.terminate()
-            self._process.join(timeout=_SIDECAR_TERMINATE_TIMEOUT_S)
-            raise RuntimeError("status sidecar did not stop")
+            ), timeout=_SIDECAR_IO_TIMEOUT_S if timeout_s is None else min(timeout_s, .01))
+            self._process.join(timeout=_STATUS_FINISH_TIMEOUT_S if timeout_s is None else timeout_s)
+        finally:
+            if self._process.is_alive():
+                self._error_text = "STATUS_FINALIZATION_INCOMPLETE"
+                self._process.terminate()
+                self._process.join(timeout=.1)
+            if self._process.is_alive():
+                self._process.kill()
+                self._process.join(timeout=.1)
+            if self._process.is_alive():
+                raise RuntimeError("status sidecar could not be stopped")
+            # A stopped observer must not retain an implicit queue-feeder wait.
+            self._control_queue.cancel_join_thread()
         self._poll_error()
+        if self._error_text is not None:
+            raise RuntimeError(self._error_text)
 
 
 __all__ = [

@@ -715,8 +715,11 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     from v3.process_sidecars import ProcessMcapCaptureSession
     root, directory = Path(root).resolve(), Path(directory).resolve()
     scenario, overlay = validate(scenario), overlay or {}
-    if skill is not None and (skill != "room_cruise" or scenario["behavior"] != "roomcruise"):
-        raise ValueError("room_cruise skill requires a roomcruise scenario")
+    skill_behaviors = {"room_cruise": {"roomcruise"}, "validate_navigation": {"navigate"},
+        "validate_behaviors": {"roomcruise", "followperson", "faceperson"},
+        "system_validation": {"navigate", "roomcruise", "followperson", "faceperson"}}
+    if skill is not None and scenario["behavior"] not in skill_behaviors.get(skill, set()):
+        raise ValueError("saved skill does not support this simulation scenario")
     if not isinstance(overlay,dict) or set(overlay)-{"vezerles","nav2","slam"}:
         raise ValueError("unsupported simulation overlay fields")
     resolved = resolve_config(root, overlay.get("vezerles"))
@@ -935,6 +938,19 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
         os.setpriority(os.PRIO_PROCESS,session._process.pid,10)
         world = World(scenario,resolved.lidar.safety_body_bounds_m)
         ingress = resolved.edges.command_ingress
+        skill_started = False
+        if skill is not None:
+            from .skill_session import SkillSession
+            names = {"roomcruise": "room_cruise", "followperson": "follow_person",
+                     "faceperson": "face_person", "navigate": "navigate"}
+            context = {"environment": "sim", "source_id": snapshot["sha256"],
+                "config_id": resolved.snapshot_id, "artifact": str(directory),
+                "plan": {"behavior": names[scenario["behavior"]], "duration_s": scenario["duration_s"],
+                         "goal": {**scenario["goal"], "frame_id": "R2B4_ODOM_LOCAL",
+                                  "max_v_mps": min(.25, ingress.maximum_linear_speed_mps),
+                                  "max_omega_rad_s": min(1.4, ingress.maximum_angular_speed_rad_s)}}}
+            profile = resolved.followperson if scenario["behavior"] == "followperson" else resolved.roomcruise
+            skill_session = SkillSession(root, directory, None, profile, validation_context=context)
         plant = Plant(scenario,config,composition,sink,directory,time.monotonic_ns(),observe,lambda *args:None,
             command_directory=Path(command_directory.name),
             world=world,resolved=resolved,sender=sender,receiver=receiver,local_source=local_source,
@@ -942,6 +958,8 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
             tick_period_ns=resolved.runtime.tick_period_ns,lidar_ray_count=360,
             local_perception_config=resolved.runtime.sensor_inputs.inputs.lidar_source,
             maximum_linear_speed_mps=ingress.maximum_linear_speed_mps,maximum_angular_speed_rad_s=ingress.maximum_angular_speed_rad_s)
+        if skill_session is not None:
+            skill_session.plant = plant
         started = time.monotonic()
         last_check = 0.
         while True:
@@ -977,10 +995,9 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
                     stack.fault(fault,enabled)
                     (applied_faults.add if enabled else applied_faults.discard)(index)
             if active and skill is not None:
-                if skill_session is None:
-                    from .skill_session import SkillSession
-                    skill_session = SkillSession(root, directory, plant, resolved.roomcruise)
-                    skill_session.start(scenario["duration_s"])
+                if not skill_started:
+                    skill_session.start(scenario["duration_s"], skill=skill)
+                    skill_started = True
                 current_skill = skill_session.status()
                 if current_skill.get("state") in {"SUCCEEDED", "FAILED", "CANCELLED"} and not current_skill.get("finalizing"):
                     skill_terminal = current_skill
@@ -1027,7 +1044,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
                 termination = "FOOTPRINT_COLLISION" if plant.collision_count else "NATIVE_FAULT"
                 first_failure = plant.first_boundary
                 break
-            if (active and scenario["behavior"]=="navigate"
+            if (skill is None and active and scenario["behavior"]=="navigate"
                     and plant.status.get("navigation",{}).get("status")=="COMPLETE"
                     and all(elapsed >= f["start_s"]+f["duration_s"] for f in scenario["faults"])):
                 termination = "GOAL_COMPLETE"
@@ -1103,9 +1120,19 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     body_stopped=plant is not None and max(abs(plant.left),abs(plant.right))<.005
     failures = []
     if error: failures.append(f"{type(error).__name__}:{error}")
-    if skill is not None and (not skill_terminal or skill_terminal.get("state") != "SUCCEEDED"
-            or skill_terminal.get("callback_error") or skill_terminal.get("result", {}).get("status") != "COMPLETED"):
-        failures.append("SAVED_SKILL_COMPLETION_NOT_PROVEN")
+    if skill is not None:
+        returned = (skill_terminal or {}).get("result") or {}
+        completed = returned.get("status") == "COMPLETED"
+        if skill != "room_cruise":
+            parts = returned.get("components", [returned])
+            expected_case = ("navigation.reachable_goal" if scenario["behavior"] == "navigate" else
+                "behaviors." + {"roomcruise": "room_cruise", "followperson": "follow_person",
+                                "faceperson": "face_person"}[scenario["behavior"]])
+            completed = any(row.get("check") == expected_case and row.get("verdict") == "PASS"
+                            for part in parts for row in part.get("cases", []))
+        if (not skill_terminal or skill_terminal.get("state") != "SUCCEEDED"
+                or skill_terminal.get("callback_error") or not completed):
+            failures.append("SAVED_SKILL_COMPLETION_NOT_PROVEN")
     if not samples: failures.append("NO_ACTIVE_SAMPLES")
     if not final_stop: failures.append("FINAL_STOP_NOT_PROVEN")
     if not body_stopped: failures.append("VIRTUAL_BODY_NOT_SETTLED")
@@ -1122,6 +1149,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     result = {"schema":"R2B4_LOCAL_NAVIGATION_RESULT_V1","status":"FAIL" if failures else "PASS",
               "physical_output":False,"backend":"production_motion_core_slam_nav2","scenario":scenario,
               "drive_model":drive_model,"skill":skill,"skill_terminal":skill_terminal,
+              "system_validation": (skill_terminal or {}).get("result") if skill not in {None, "room_cruise"} else None,
               "persistent_map":{"restore_path":str(restore_map) if restore_map else None,
                                 "initial_pose_hint":initial_pose,"mode":slam_mode,
                                 "saved":saved_map,"saved_path":str(directory/"slam_map") if saved_map else None},

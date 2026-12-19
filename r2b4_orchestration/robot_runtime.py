@@ -37,7 +37,7 @@ from r2b4_orchestration.outcome_learning import OutcomeLearner
 from .robot_protocol import SCHEMA, MAX_REQUEST_BYTES, MAX_REPLY_BYTES, socket_path_for
 MAX_SKILL_SEMANTIC_EVIDENCE_BYTES = 32_768
 READS = frozenset({"robot.state", "world.snapshot", "world.history", "behavior.state", "behavior.history",
-                   "brain.state", "brain.history", "spatial.snapshot", "person.state"})
+                   "brain.state", "brain.history", "spatial.snapshot", "person.state", "evidence.status"})
 QUERIES = frozenset({"world.query", "spatial.query"})
 ACTIONS = frozenset({"world.observe", "behavior.room_cruise", "behavior.follow_person",
                      "behavior.search_person", "behavior.search_any_person", "behavior.start", "behavior.cancel",
@@ -59,7 +59,7 @@ def skill_capabilities(library=None):
         "skill.status": "Read a run's state, returned result or error; success is program completion.",
         "skill.source": "Read the saved source and its hash for a targeted repair.",
         "skill.test": "Run the skill's optional saved pytest through the canonical launcher; no physical-goal proof.",
-        "hri.report": "Record a report in the host journal; audio delivery requires a voice capability.",
+        "hri.report": "Queue a passive journal report; receipt is not durable delivery. Read evidence.status for loss/errors.",
     }
     params = {
         "skill.create": {"name": {"type": "string", "required": True}, "source": {"type": "string", "required": True},
@@ -233,6 +233,8 @@ class PublicRobotRuntime:
                  world: PublicWorldModel | None = None, clock_ns=time.monotonic_ns,
                  observation_hub=None, socket_path: Path | None = None):
         self.interface = interface
+        self.measurements = next((adapter for adapter in getattr(interface, "adapters", ())
+                                  if adapter.name == "measurements"), None)
         self.root = root
         self.clock_ns = clock_ns
         self.world = world or PublicWorldModel(clock_ns=clock_ns)
@@ -246,7 +248,16 @@ class PublicRobotRuntime:
         self._persisted_revision = -1
         self._evidence_queue = deque(maxlen=256)
         self._evidence_lock = threading.Lock()
-        self._evidence_write_lock = threading.Lock()
+        self._evidence_wake = threading.Event()
+        self._evidence_stop = threading.Event()
+        self._evidence_idle = threading.Event()
+        self._evidence_idle.set()
+        self._evidence_thread = None
+        self._evidence_inflight = 0
+        self._evidence_written_sequence = 0
+        self._evidence_error = None
+        self._evidence_closed = False
+        self._storage_pending = False
         self._evidence_sequence = 0
         self._evidence_dropped = 0
         self._reported_evidence_dropped = 0
@@ -319,6 +330,11 @@ class PublicRobotRuntime:
                 except (OSError, TypeError, ValueError, KeyError) as exc:
                     self._health_error = f"WORLD_RESTORE_FAILED:{type(exc).__name__}:{exc}"
 
+        if root is not None:
+            self._evidence_thread = threading.Thread(target=self._journal_loop,
+                name="public-journal", daemon=True)
+            self._evidence_thread.start()
+
     def _evidence(self, record: Mapping[str, object]) -> None:
         if self.root is None:
             return
@@ -334,7 +350,7 @@ class PublicRobotRuntime:
                 "producer_id": self._evidence_producer_id, "event_sequence": self._evidence_sequence,
                 "evidence_dropped": self._evidence_dropped}
 
-    def _queue_evidence(self, kind: str, value: object, *, world_input: bool = False) -> None:
+    def _queue_evidence(self, kind: str, value: object, *, world_input: bool = False) -> int | None:
         # Publish independently of journal/capture storage. The generic hub
         # neither serializes the payload nor invokes consumers synchronously.
         try:
@@ -342,15 +358,19 @@ class PublicRobotRuntime:
         except Exception:
             pass
         with self._evidence_lock:
-            if (len(self._evidence_queue) == self._evidence_queue.maxlen
+            if (self._evidence_closed or len(self._evidence_queue) == self._evidence_queue.maxlen
                     or world_input and self._world_evidence_pending >= 4):
                 self._evidence_sequence += 1
                 self._evidence_dropped += 1
                 self._health_error = "PUBLIC_RUNTIME_EVIDENCE_OVERFLOW"
-                return
+                return None
+            self._evidence_idle.clear()
             self._evidence_queue.append(self._event_record(kind, value))
             if world_input:
                 self._world_evidence_pending += 1
+            sequence = self._evidence_sequence
+        self._evidence_wake.set()
+        return sequence
 
     def _world_event(self, event: object) -> None:
         brain = getattr(self, "brain", None)
@@ -491,8 +511,12 @@ class PublicRobotRuntime:
             # identify a runtime it started before terminal cleanup can own it.
             with self._action_lock:
                 try:
-                    if self.skill_observation is not None:
-                        self.skill_observation.close_invocation(run_id)
+                    try:
+                        if self.skill_observation is not None:
+                            self.skill_observation.close_invocation(run_id)
+                    finally:
+                        if self.measurements is not None:
+                            self.measurements.close_invocation(run_id)
                 except Exception as exc:
                     cleanup_error = cleanup_error or f"SKILL_OBSERVATION_CLOSE_FAILED:{type(exc).__name__}:{exc}"
                     self._skill_cleanup_error = cleanup_error
@@ -505,10 +529,6 @@ class PublicRobotRuntime:
                         with self._state_lock:
                             self._skill_evidence(state, event_type="skill_terminal", cleanup_error=cleanup_error,
                                                  runtime_pid=runtime_pid)
-                        # The capture follower drains this journal at shutdown.
-                        # Publish the source-bound outcome before finalization.
-                        if runtime_pid is not None:
-                            self._flush_evidence()
                     except Exception as exc:
                         self._health_error = "SKILL_TERMINAL_EVIDENCE_FAILED:" + type(exc).__name__
                     try:
@@ -574,12 +594,18 @@ class PublicRobotRuntime:
             self.skills.close()
         if self.skill_observation is not None:
             self.skill_observation.close()
-        # All owned intent is already revoked. Preserve queued terminal
-        # evidence on host shutdown without making it a cleanup prerequisite.
-        try:
-            self._flush_evidence()
-        except Exception:
-            pass
+        if self.measurements is not None:
+            self.measurements.close()
+        # All production resources are released. A stuck writer is abandoned;
+        # daemon I/O never owns host exit or the next invocation.
+        with self._evidence_lock:
+            self._evidence_closed = True
+        self._evidence_stop.set()
+        self._evidence_wake.set()
+        if self._evidence_thread is not None:
+            self._evidence_thread.join(timeout=.05)
+            if self._evidence_thread.is_alive():
+                self._evidence_error = "EVIDENCE_CLOSE_INCOMPLETE"
 
     def dispatch(self, request):
         """The socket and in-process clients use the same public owner routes."""
@@ -615,6 +641,12 @@ class PublicRobotRuntime:
             if params:
                 raise ValueError("STOP accepts no parameters")
             return self.preempt("STOP")
+        if self.measurements is not None and action in self.measurements.capability_names:
+            result = self.measurements.call(action, dict(params), invocation_id=invocation)
+            if invocation is not None and not self.skills.accepts(invocation):
+                self.measurements.close_invocation(invocation)
+                raise RuntimeError("SKILL_INVOCATION_REVOKED")
+            return result
         if self.skill_observation is not None and action in self.skill_observation.capability_names:
             result = self.skill_observation.call(action, dict(params), invocation_id=invocation)
             # An open request that raced revocation must release its new demand.
@@ -715,22 +747,57 @@ class PublicRobotRuntime:
         self._queue_evidence("world_input", snapshot, world_input=True)
 
     def _flush_evidence(self) -> None:
-        with self._evidence_write_lock:
-            with self._evidence_lock:
-                events = list(self._evidence_queue)
-                self._evidence_queue.clear()
-                self._world_evidence_pending = 0
-                if self._evidence_dropped != self._reported_evidence_dropped:
-                    events.append(self._event_record("evidence_loss", {"dropped": self._evidence_dropped}))
-                    self._reported_evidence_dropped = self._evidence_dropped
-            for index, event in enumerate(events):
-                try:
-                    self._evidence(event)
-                except (OSError, ValueError) as exc:
-                    with self._evidence_lock:
-                        self._evidence_dropped += len(events) - index
-                    self._health_error = f"EVIDENCE_WRITE_FAILED:{type(exc).__name__}:{exc}"
-                    break
+        """Request a passive drain; never wait for journal I/O."""
+        self._evidence_wake.set()
+
+    def evidence_status(self):
+        with self._evidence_lock:
+            return {"queued": len(self._evidence_queue), "inflight": self._evidence_inflight,
+                    "dropped": self._evidence_dropped,
+                    "written_sequence": self._evidence_written_sequence,
+                    "last_sequence": self._evidence_sequence,
+                    "error": self._evidence_error,
+                    "integrity": "INCOMPLETE" if self._evidence_dropped or self._evidence_error else "OK"}
+
+    def _journal_loop(self):
+        while True:
+            self._evidence_wake.wait()
+            self._evidence_wake.clear()
+            try:
+                self._write_evidence_batch()
+                if self._storage_pending and not self._evidence_stop.is_set():
+                    self._storage_pending = False
+                    self._persist()
+            except Exception as exc:
+                self._evidence_error = self._health_error = f"EVIDENCE_WRITE_FAILED:{type(exc).__name__}:{exc}"
+            if self._evidence_stop.is_set():
+                return
+
+    def _write_evidence_batch(self):
+        # Only the passive writer takes a batch. No production lock is retained
+        # across encoding, append or filesystem waits.
+        with self._evidence_lock:
+            events = list(self._evidence_queue)
+            self._evidence_queue.clear()
+            self._world_evidence_pending = 0
+            if self._evidence_dropped != self._reported_evidence_dropped:
+                events.append(self._event_record("evidence_loss", {"dropped": self._evidence_dropped}))
+                self._reported_evidence_dropped = self._evidence_dropped
+            self._evidence_inflight = len(events)
+        for index, event in enumerate(events):
+            try:
+                self._evidence(event)
+            except Exception as exc:
+                with self._evidence_lock:
+                    self._evidence_dropped += len(events) - index
+                self._evidence_error = self._health_error = f"EVIDENCE_WRITE_FAILED:{type(exc).__name__}:{exc}"
+                break
+            else:
+                self._evidence_written_sequence = event["event_sequence"]
+        with self._evidence_lock:
+            self._evidence_inflight = 0
+            if not self._evidence_queue:
+                self._evidence_idle.set()
 
     def ingest_status(self, status: Mapping[str, object], *, runtime_pid: object = None,
                       vision_status: Mapping[str, object] | None = None,
@@ -786,7 +853,7 @@ class PublicRobotRuntime:
             self.projector.completed_behavior(self.behaviors.snapshot())
             self.spatial.completed_behavior(self.behaviors.snapshot())
         self._project_goal_history()
-        self._persist()
+        self._storage_pending = True
         self._flush_evidence()
 
     def poll_safely(self) -> None:
@@ -868,6 +935,8 @@ class PublicRobotRuntime:
             return False
 
     def read(self, resource: str) -> object:
+        if resource == "evidence.status":
+            return self.evidence_status()
         if resource == "person.state":
             return self._person_context()
         if resource == "skill.list":
@@ -1089,20 +1158,14 @@ class PublicRobotRuntime:
                 raise RuntimeError("REPORT_AUDIO_DELIVERY_UNAVAILABLE")
             if self.root is None:
                 raise RuntimeError("REPORT_JOURNAL_UNAVAILABLE")
-            result = {"status": "RECORDED", "text": params["text"], "delivered_to": "journal",
-                      "audio_delivered": False, "measurement_time_ns": self.clock_ns()}
-            # Reports share the producer sequence/clock envelope consumed by
-            # the canonical capture follower. Drain the queue in order before
-            # acknowledging journal delivery; a raw report row loses lineage.
-            with self._evidence_lock:
-                dropped_before = self._evidence_dropped
-            self._queue_evidence("report", result)
-            self._flush_evidence()
-            with self._evidence_lock:
-                if self._evidence_dropped != dropped_before:
-                    raise RuntimeError("REPORT_JOURNAL_DELIVERY_FAILED")
+            result = {"status": "QUEUED", "text": params["text"], "destination": "journal",
+                      "delivered_to": None, "audio_delivered": False,
+                      "measurement_time_ns": self.clock_ns()}
+            sequence = self._queue_evidence("report", result)
+            if sequence is None:
+                raise RuntimeError("REPORT_JOURNAL_QUEUE_FULL")
             self._sdk_event("report", result)
-            return result
+            return {**result, "event_sequence": sequence}
         if action.startswith("skill."):
             return self._execute_skill(action, params)
         if action == "spatial.teach_place":

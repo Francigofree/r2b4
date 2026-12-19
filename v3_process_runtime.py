@@ -438,6 +438,7 @@ def run_v3_resident_process(
     capture_hz: int = CONTROL_CAPTURE_HZ,
     runtime_edges=None,
     peripheral_config_id=None,
+    resources_released=None,
 ) -> ResidentRuntimeReport:
     """Run canonical control; passive observation failures cannot stop it."""
 
@@ -478,6 +479,11 @@ def run_v3_resident_process(
     report: ResidentRuntimeReport | None = None
     caught: BaseException | None = None
     capture_error: Exception | None = None
+    hardware_released = False
+
+    def hardware_release():
+        nonlocal hardware_released
+        hardware_released = True
 
     def observe_capture(method, *args, **kwargs):
         nonlocal capture_error
@@ -537,6 +543,8 @@ def run_v3_resident_process(
             "stop_requested": combined_stop,
             "readiness_observer": lambda *args: observe_status(status_publisher.publish_tick, *args),
         }
+        if resources_released is not None:
+            hardware_kwargs["resource_release_observer"] = hardware_release
         if runtime_edges is not None:
             hardware_kwargs["runtime_edges"] = runtime_edges
         if peripheral_config_id is not None:
@@ -573,9 +581,23 @@ def run_v3_resident_process(
         # Always close the passive workers, even when publication was already
         # disabled. A cached observer failure must not skip lifecycle cleanup.
         try:
-            status_publisher.finish(report=report if caught is None else None, error=caught)
+            if resources_released is not None and isinstance(status_publisher, ProcessResidentStatusPublisher):
+                # Stop the old status writer before another session may publish
+                # to the same status target. Capture can keep draining separately.
+                status_publisher.finish(report=report if caught is None else None, error=caught, timeout_s=.1)
+            else:
+                status_publisher.finish(report=report if caught is None else None, error=caught)
         except Exception as exc:
             status_error = status_error or exc
+        status_quiesced = (status_publisher.quiesced if isinstance(status_publisher, ProcessResidentStatusPublisher)
+                           else status_error is None)
+        if resources_released is not None and (hardware_released or report is not None and caught is None) and status_quiesced:
+            # run_hardware returns after its finally closes all input/drive ports;
+            # command ingress is closed above. A failed close never reaches here.
+            try:
+                resources_released()
+            except OSError as exc:
+                status_error = status_error or exc
         capture_finalization_error = None
         if capture_session is not None:
             try:
@@ -716,6 +738,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--approval", required=True)
     parser.add_argument("--command-path")
     parser.add_argument("--status-path")
+    parser.add_argument("--release-fd", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--capture-path", help="new .mcap authority capture path")
     parser.add_argument("--capture-max-session-records", type=int, default=1_000_000)
     parser.add_argument("--capture-max-session-bytes", type=int, default=4 * 1024**3)
@@ -885,6 +908,8 @@ def main(argv: list[str] | None = None) -> int:
             capture_hz=args.capture_hz,
             runtime_edges=resolved.edges,
             peripheral_config_id=resolved.snapshot_id,
+            resources_released=(None if args.release_fd is None
+                else lambda: os.write(args.release_fd, b"R")),
         )
         output = report.as_dict()
         print(json.dumps(output, sort_keys=True))

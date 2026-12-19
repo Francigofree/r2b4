@@ -25,8 +25,7 @@ Pico and localization wiring was checked on **9 December 2026**.
 Human/agent/skill requests reach V3 through the common RobotInterface and canonical
 CommandGateway. ROS navigation returns timestamped guidance; L12 retains the final
 host motor decision; Pico enforces its local limits. The [robot constitution](ROBOT_ALKOTMANY.md)
-governs the robot; [layer](STRUKTURALIS_RETEGEK_V3.md) and [async](ASZINKRON_RUNTIME_CONTRACT_V3.md)
-contracts specify V3. The active refactor plan is [decentralization](docs/DECENTRALIZACIO.md).
+governs ownership, execution, safety and validation. The active refactor plan is [decentralization](docs/DECENTRALIZACIO.md).
 
 ## Start here
 

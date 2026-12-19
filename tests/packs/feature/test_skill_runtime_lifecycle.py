@@ -73,10 +73,9 @@ def test_invocation_stops_only_its_runtime_after_terminal_evidence(tmp_path, mod
             terminal_at_shutdown = []
 
             def observe_shutdown():
-                rows = [json.loads(line) for line in
-                        (tmp_path / "runtime/public_world/events.ndjson").read_text().splitlines()]
-                terminal_at_shutdown.extend(row["value"] for row in rows if row["kind"] == "skill"
-                    and row["value"]["event_type"] == "skill_terminal")
+                # Event creation precedes release; disk completion is passive.
+                terminal_at_shutdown.extend(row["event"] for row in owner.events(kinds=["skill"])["events"]
+                    if row["event"].get("run_id") == started["run_id"])
 
             backend.before_shutdown = observe_shutdown
             started = await sdk.skill.run("runtime_lifetime")
@@ -88,7 +87,8 @@ def test_invocation_stops_only_its_runtime_after_terminal_evidence(tmp_path, mod
             assert len(terminal_at_shutdown) == 1
             evidence = terminal_at_shutdown[0]
             assert evidence["run_id"] == started["run_id"] and evidence["source_hash"] == saved["source_hash"]
-            assert evidence["owned_runtime_pid"] == 1001 and evidence["runtime_cleanup"] == "PENDING"
+            assert evidence["state"] == terminal["state"]
+            await eventually(owner._evidence_idle.is_set)
             rows = [json.loads(line) for line in
                     (tmp_path / "runtime/public_world/events.ndjson").read_text().splitlines()]
             cleanup = next(row["value"] for row in rows if row["kind"] == "skill"
@@ -219,5 +219,43 @@ def test_journal_failure_cannot_retain_skill_owned_runtime(tmp_path):
             terminal = await finished(owner, sdk, started["run_id"])
             assert terminal["state"] == "SUCCEEDED" and not terminal.get("callback_error"), terminal
             assert backend.runtime_pid is None and backend.runtime_stops == 1
-            assert owner._health_error.startswith("EVIDENCE_WRITE_FAILED:")
+            await eventually(lambda: owner.evidence_status()["dropped"] > 0)
+            assert owner.evidence_status()["error"].startswith("EVIDENCE_WRITE_FAILED:")
+    asyncio.run(scenario())
+
+
+def test_blocked_journal_allows_runtime_release_poller_report_and_next_skill(tmp_path):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=RuntimeOwner) as (owner, backend, sdk):
+            entered, release = threading.Event(), threading.Event()
+            original = owner._evidence
+
+            def blocked(record):
+                entered.set()
+                assert release.wait(5)
+                original(record)
+
+            owner._evidence = blocked
+            try:
+                await sdk.skill.create("journal_stall", '''async def run(robot):
+    await robot.call("v3.command.move_relative", forward_m=0.1)
+    return await robot.call("hri.report", text="terminal measurement")
+''')
+                first = await sdk.skill.run("journal_stall")
+                await eventually(entered.is_set)
+                terminal = await asyncio.wait_for(finished(owner, sdk, first["run_id"]), 2)
+                assert terminal["state"] == "SUCCEEDED" and not terminal.get("callback_error"), terminal
+                assert backend.runtime_pid is None and backend.runtime_stops == 1
+                # The poller keeps moving while the passive writer owns its batch.
+                await asyncio.wait_for(asyncio.to_thread(owner.poll_safely), .5)
+                second = await sdk.skill.run("journal_stall")
+                next_terminal = await asyncio.wait_for(finished(owner, sdk, second["run_id"]), 2)
+                assert next_terminal["state"] == "SUCCEEDED"
+                assert backend.runtime_starts == backend.runtime_stops == 2
+                for index in range(300):
+                    owner._queue_evidence("overflow_probe", index)
+                assert (await sdk.read("evidence.status"))["integrity"] == "INCOMPLETE"
+            finally:
+                release.set()
+                await eventually(owner._evidence_idle.is_set)
     asyncio.run(scenario())

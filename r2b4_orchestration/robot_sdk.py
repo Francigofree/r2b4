@@ -96,6 +96,9 @@ class AsyncRobotSDK:
     def observe(self, *, region=None, object_kind="person", **parameters):
         return Observer(self, {"region": region, "object_kind": object_kind, **parameters})
 
+    def measurements(self):
+        return MeasurementSession(self)
+
     async def result(self, run_id):
         return await self.skill.status(run_id)
 
@@ -104,6 +107,34 @@ class AsyncRobotSDK:
 
     async def close(self):
         await asyncio.gather(*(session.close() for session in tuple(self._sessions)), return_exceptions=True)
+
+
+class MeasurementSession:
+    """An independent sensor/pose demand, with no motor or runtime handle."""
+    def __init__(self, robot):
+        self.robot, self.handle = robot, None
+
+    async def __aenter__(self):
+        opened = await self.robot.call("measurements.open")
+        self.handle = opened["handle"]
+        self.robot._sessions.add(self)
+        return self
+
+    async def snapshot(self):
+        if self.handle is None:
+            raise RuntimeError("MEASUREMENT_SESSION_CLOSED")
+        return await self.robot.call("measurements.snapshot", handle=self.handle)
+
+    async def close(self):
+        if self.handle is not None:
+            handle, self.handle = self.handle, None
+            try:
+                await self.robot.call("measurements.close", handle=handle)
+            finally:
+                self.robot._sessions.discard(self)
+
+    async def __aexit__(self, *_):
+        await self.close()
 
 
 class SkillClient:

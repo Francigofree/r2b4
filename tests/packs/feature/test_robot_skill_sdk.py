@@ -589,14 +589,15 @@ def test_hri_report_journal_records_delivery_and_rejects_unavailable_audio(tmp_p
         async with robot_service(tmp_path) as (owner, backend, sdk):
             text = "Egy minősített egéreseményt észleltem a konyhában."
             result = await sdk.call("hri.report", text=text)
-            assert result["status"] == "RECORDED"
-            assert result["delivered_to"] == "journal"
+            assert result["status"] == "QUEUED"
+            assert result["delivered_to"] is None
+            await eventually(owner._evidence_idle.is_set)
             assert result["audio_delivered"] is False
             journal = tmp_path / "runtime" / "public_world" / "events.ndjson"
             reports = [json.loads(line) for line in journal.read_text().splitlines()]
             assert len(reports) == 1
             assert reports[0]["schema"] == SCHEMA and reports[0]["kind"] == "report"
-            assert reports[0]["value"] == result
+            assert reports[0]["value"] == {k: v for k, v in result.items() if k != "event_sequence"}
             assert reports[0]["producer_id"] and reports[0]["clock_epoch"]
             assert reports[0]["event_sequence"] > 0 and reports[0]["evidence_dropped"] == 0
             assert reports[0]["value"]["text"] == text
@@ -614,10 +615,12 @@ def test_failed_report_storage_never_acknowledges_delivery_or_publishes_a_report
         async with robot_service(tmp_path) as (owner, backend, sdk):
             journal = tmp_path / "runtime" / "public_world" / "events.ndjson"
             journal.mkdir(parents=True)
-            with pytest.raises(RuntimeError, match="REPORT_JOURNAL_DELIVERY_FAILED"):
-                await sdk.call("hri.report", text="This report could not be stored.")
-            assert owner._health_error.startswith("EVIDENCE_WRITE_FAILED:")
+            result = await sdk.call("hri.report", text="This report could not be stored.")
+            assert result["status"] == "QUEUED" and result["delivered_to"] is None
+            await eventually(lambda: owner.evidence_status()["dropped"] > 0)
+            status = await sdk.read("evidence.status")
+            assert status["integrity"] == "INCOMPLETE" and status["error"].startswith("EVIDENCE_WRITE_FAILED:")
             events = await sdk.request("events", kinds=["report"])
-            assert events["events"] == []
+            assert events["events"][0]["event"]["status"] == "QUEUED"
             assert backend.calls == []
     asyncio.run(scenario())

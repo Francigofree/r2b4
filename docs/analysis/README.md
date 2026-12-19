@@ -1,6 +1,6 @@
 # Dátumozott robotikai elemzések
 
-[Dokumentációs térkép](../README.md) · [Bizonyítási határok](../DEVELOPMENT.md)
+[Dokumentációs térkép](../README.md) · [Bizonyítási határok](../../ROBOT_ALKOTMANY.md#validáció-és-bizonyítási-határok)
 
 Konkrét futások és fejlesztési állapotok; az eredeti eredmények megmaradtak.
 A source/config/tuning, tesztszám, parancs és következő lépés az akkori

@@ -16,6 +16,7 @@ import functools
 import json
 import math
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -319,9 +320,7 @@ class OperatorController:
         if old is not None:
             self._emit("info", "runtime: existing instance -> STOP")
             self.runtime_stop()
-            self._emit("info", "runtime: waiting 5 s")
-            self._transition_sleep(5.0)
-            if self._pid_matches(old, ("v3_process_runtime.py",)):
+            if self._runtime_owns_resources(old):
                 raise OperatorError(f"old runtime still running (PID {old})")
             self._unlink(self.runtime_pid_file)
         else:
@@ -603,27 +602,19 @@ class OperatorController:
         except ProcessLookupError:
             pass
 
-        from v3.process_sidecars import observation_shutdown_budget_s
-        deadline = time.monotonic() + 10.0 + observation_shutdown_budget_s(capture_enabled=mode != "nincs")
+        deadline = time.monotonic() + 10.0
         while time.monotonic() < deadline:
-            if not self._pid_matches(pid, ("v3_process_runtime.py",)):
-                self._unlink(self.runtime_pid_file)
-                if session_pid is not None and not self._wait_gone(session_pid, timeout=25.0):
+            released = not self._runtime_owns_resources(pid)
+            exited = not self._pid_matches(pid, ("v3_process_runtime.py",))
+            if released or exited:
+                if self._read_pid_file(self.runtime_pid_file) == pid:
+                    self._unlink(self.runtime_pid_file)
+                # A verified release already includes dependency cleanup. Legacy
+                # or exceptional exits still wait for their supervisor to do it.
+                if exited and session_pid is not None and not self._wait_gone(session_pid, timeout=25.0):
                     raise OperatorError("runtime supervisor did not release its dependencies")
                 self._emit("info", f"runtime: STOPPED (PID {pid})")
-                capture = self.current_capture_path()
-                if capture and capture.is_file():
-                    self._emit("info", f"capture: {self._display_path(capture)}")
-                    try:
-                        final = self._verified_capture_final(capture)
-                    except (OSError, ValueError, McapReadError) as exc:
-                        self._emit("warning", f"capture integrity failed after runtime shutdown: {exc}")
-                    else:
-                        self._emit("info", f"capture: finalized, integrity PASS (runtime status {final.get('status')})")
-                elif mode == "nincs":
-                    self._emit("info", "capture: OFF")
-                else:
-                    self._emit("warning", "capture was not finalized after runtime shutdown")
+                self._emit("info", "capture: finalization continues independently")
                 return
             self._transition_sleep(0.05)
         raise OperatorError(f"runtime did not exit after shutdown (PID {pid})")
@@ -1131,6 +1122,9 @@ class OperatorController:
         resident_start = None
         stopped = False
         started = []
+        dependencies_released = False
+        release_read, release_write = os.pipe2(os.O_CLOEXEC | os.O_NONBLOCK)
+        command += ["--release-fd", str(release_write)]
         old_handlers: dict[int, object] = {}
 
         def forward_signal(signum: int, _frame: object) -> None:
@@ -1155,10 +1149,25 @@ class OperatorController:
             if stopped:
                 return 130
             baseline = self._read_status_optional()
-            proc = subprocess.Popen(command, cwd=self.root)
+            proc = subprocess.Popen(command, cwd=self.root, pass_fds=(release_write,))
+            os.close(release_write)
+            release_write = None
             from tools.ros_service_demand import _process_start
             resident_start = _process_start(proc.pid)
             self._write_private_text(self.runtime_pid_file, str(proc.pid))
+            while proc.poll() is None:
+                readable, _, _ = select.select([release_read], [], [], .05)
+                if not readable:
+                    continue
+                message = os.read(release_read, 1)
+                if message != b"R":
+                    break  # EOF or malformed acknowledgement: wait for exit.
+                self._release_runtime_dependencies(proc.pid, resident_start, started)
+                dependencies_released = True
+                from r2b4_orchestration.runtime_release import acknowledge
+                acknowledge(self.root, proc.pid, resident_start)
+                break
+            # No production transition waits for this passive artifact drain.
             rc = proc.wait()
         finally:
             # Resident shutdown closes the only motor owner before compute
@@ -1173,33 +1182,33 @@ class OperatorController:
                         proc.kill()
                         proc.wait(timeout=5)
             finally:
-                if proc is not None and resident_start is not None:
-                    from tools import nav2_planner
-                    for navigation_service in ("navigation", "following"):
-                        try:
-                            nav2_planner.release_consumer(self.root, proc.pid, resident_start,
-                                **({"service": "following"} if navigation_service == "following" else {}))
-                        except Exception as exc:
-                            try:
-                                self._emit("warning", f"{navigation_service} shutdown failed: {exc}")
-                            except Exception:
-                                pass
-                for name, service, lease in reversed(started):
-                    try:
-                        service.release(self.root, lease)
-                    except Exception as exc:
-                        try:
-                            self._emit("warning", f"{name} shutdown failed: {exc}")
-                        except Exception:
-                            pass
-                for sig, handler in old_handlers.items():
-                    signal.signal(sig, handler)
+                try:
+                    if not dependencies_released:
+                        self._release_runtime_dependencies(
+                            None if proc is None else proc.pid, resident_start, started)
+                finally:
+                    os.close(release_read)
+                    if release_write is not None:
+                        os.close(release_write)
+                    for sig, handler in old_handlers.items():
+                        signal.signal(sig, handler)
 
         if capture.is_file():
             self._emit("info", f"capture: finalized -> {self._display_path(capture)}")
         else:
             self._emit("info", "capture: no finalized MCAP for this runtime session")
         return rc
+
+    def _release_runtime_dependencies(self, pid, resident_start, started):
+        if pid is not None and resident_start is not None:
+            from tools import nav2_planner
+            for service in ("navigation", "following"):
+                nav2_planner.release_consumer(self.root, pid, resident_start,
+                    **({"service": "following"} if service == "following" else {}))
+        while started:
+            name, service, lease = started[-1]
+            service.release(self.root, lease)
+            started.pop()
 
     def _runtime_dependencies(self):
         """Configured host compute edges; production layers do not call this."""
@@ -1972,11 +1981,21 @@ class OperatorController:
             except ProcessLookupError:
                 pass
 
+    def _runtime_owns_resources(self, pid):
+        from r2b4_orchestration.runtime_release import released
+        return self._pid_matches(pid, ("v3_process_runtime.py",)) and not released(self.root, pid)
+
     def _runtime_pid(self) -> int | None:
         pid = self._read_pid_file(self.runtime_pid_file)
-        if pid is not None and self._pid_matches(pid, ("v3_process_runtime.py",)):
+        if pid is not None and self._runtime_owns_resources(pid):
             return pid
-        return self._find_pid(("v3_process_runtime.py",))
+        # A previous resident may still be finalizing its own capture.
+        proc = Path("/proc")
+        if proc.is_dir():
+            for entry in proc.iterdir():
+                if entry.name.isdigit() and self._runtime_owns_resources(int(entry.name)):
+                    return int(entry.name)
+        return None
 
     def _find_pid(self, required_args: tuple[str, ...]) -> int | None:
         proc = Path("/proc")

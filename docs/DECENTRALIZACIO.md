@@ -1,6 +1,6 @@
 # Decentralizálás: aktív állapot és kilépés
 
-2026-12-18. Authority: [robotalkotmány](../ROBOT_ALKOTMANY.md).
+2026-12-19. Authority: [robotalkotmány](../ROBOT_ALKOTMANY.md).
 A forrásállapot és a validáció külön bizonyíték. A korábbi, elfogadott
 120 s-os RPP golden mozgásreferencia megmarad; nem fogadja el automatikusan
 az új architektúrát.
@@ -59,23 +59,30 @@ utáni bounded recovery javult; az új kombináció mozgásminősége még nincs
 fizikailag elfogadva. Az eredeti MCAP-ek és részletek a
 [Following jelentésben](analysis/20261216_following_server.md) maradnak.
 
-## Következő teljes iterációk
+## R0–R5 lezárási sorrend
 
-1. Az új owner/Core/replay együttes ROS/Pico-szimulációja: RC mentett skillel,
-   FP, takarás, TF-interruption és eredeti identity megőrzése.
-2. A Core további szűkítése: a régi state-acceptance/history és opcionális
-   offline PWM ág kivitele a kritikus döntési interpreterből. A jelenlegi
-   bounded checkpoint még tartalmazza ezek állapotát; nem tekintjük végleges
-   minimális Core-nak.
-3. A resolver, host/SDK adapterek és a maradék szolgáltatások V3-függőségeinek
-   megszüntetése. A forrásból ténylegesen kiváltott legacy kompozíciók,
-   L4/rollout és átvezető importok eltávolítása, a replay út átvezetésével együtt.
-4. Új élő, 5 Hz-en rögzített 60 s-os RC futás és felhasználói elfogadás;
-   FP stabilizáció és mozgásminőségi ellenőrzés, szükség szerinti rövidebb próbákkal.
+Az elfogadott munka sorrendje a [2026-12-19-i értékelés](analysis/20261219_decentralizacio_szakmai_ertekeles.md)
+R0–R5 javaslata. A korábbi mozgásminőség-/60 s-os golden-kapu és a már teljesült
+resolver-leválasztás nem új előfeltétel. A szükséges felelősség, függőség,
+megszakíthatóság és funkcionális előrehaladás az elfogadási scope.
 
-Kilépés: V3-független SDK, skillek és alrendszerek; minimális Motion Core;
-reprodukálható 5 Hz-es döntés-replay; elfogadott 60 s-os RC; megfelelő RC/FP
-navigáció és mozgásminőség; kiváltott legacy törlése és naprakész dokumentáció.
-Az új 60 s-os RC elfogadása még hiányzik. A történeti golden és a motormentes
-szimuláció ezt nem helyettesíti. Capture-integrity hiba soha nem production
-STOP-input; túlterheléskor a rögzítés veszít adatot.
+| Slice | Mostani eredmény / nyitott feltétel |
+| --- | --- |
+| Dokumentumkivezetés | A réteg-, async- és DEVELOPMENT-dokumentum törölve; tartós garanciáik a robotalkotmányban, hivatkozások átvezetve. |
+| R0 | Mentett `system_validation` + hét önálló részskill; közös invokáció, kicsi strukturált eredmény, explicit hiány. A még nem végrehajtott kötelező eset INCONCLUSIVE. |
+| R1 | Passzív journal-writer; terminal/poll/report nem vár tartósításra. Resident resource-release külön a capture finalizálásától, ellenőrzött supervisor-demand release után. Blokkolt writer mellett cleanup és következő skill tesztelt. |
+| R2 | Önálló `robot.measurements()` szenzor/lokális-pose SDK, saját demanddel és eredeti lineage-dzsel. Navigation/following fixture és izoláció rendezve. Simulator a szükséges SDK/validációs belépőket támogatja; nem támogatott hardveres eset nem kap live fallbacket. |
+| R3 | Aktív dokumentum- és source-manifest hivatkozások rendezve. DIAG lokalizációhoz L1–L3 kötelező, legacy L4 opcionális; világmodell-adatot nem szintetizálunk. Történeti replayhez használt alias/legacy kód megmarad; nem azonosítottunk szükséges általános kódtörlést. |
+| R4 | Friss ROS/Pico és SDK/producer integrációs ellenőrzés folyamatban; az alábbi artifactok saját scope-jukban értendők. Teljes hibamátrix és összetett transition még nincs elfogadva. |
+| R5 | Motormentes élő readiness/consumer-release és a külön engedélyezett rövid mozgáspróbák még nem elfogadottak. Fizikai mozgásengedély ebben a feladatban nincs. |
+
+A System Validation jelenlegi első változata **nem teljes rendszerelfogadás**.
+A drive/STOP/cancel/ownerhalál/lease, stale/identity, capture OFF/overflow/crash és
+perception consumer-isolation célzott tesztjei külön szoftveres evidence-ek;
+nem pótolják az önálló részskillek még hiányzó integrációját vagy a live eseteket.
+A safety-, funkció-, artifact- és replay-verdict külön marad.
+
+A mintavételen kívüli production FAULT eredeti előállapota továbbra is hiányozhat
+az 5 Hz-es capture-ből. Ilyen futás teljes replayjét nem követeljük és nem állítjuk
+MATCH-nek; szükség esetén külön célzott capture-scope kell. Támogatott történeti
+olvasót vagy hibarögzítést emiatt nem távolítunk el.

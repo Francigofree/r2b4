@@ -4,7 +4,7 @@
 
 A fájlnév egy korábbi fejlesztési fázisból maradt; ez a mai felvételi út leírása.
 A capture passzív fogyasztó, nem control/safety/mission authority.
-A szabályokat a [V3 observation/replay contract](../STRUKTURALIS_RETEGEK_V3.md)
+A szabályokat a [robotalkotmány](../ROBOT_ALKOTMANY.md)
 tartalmazza.
 
 ## Production felvétel

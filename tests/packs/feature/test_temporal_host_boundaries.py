@@ -100,7 +100,7 @@ def _check_host_readiness_and_active_preflight_reject_stale_status(tmp_path, mon
     controller._wait_ready(timeout=0.1)
 
 
-def _check_host_shutdown_waits_for_allowed_capture_finalization(tmp_path, monkeypatch):
+def _check_host_shutdown_uses_verified_release_before_capture_finalization(tmp_path, monkeypatch):
     from v3 import operator_controller, process_sidecars
     clock = [0.0]
     fake_time = SimpleNamespace(monotonic=lambda: clock[0], sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds))
@@ -113,8 +113,9 @@ def _check_host_shutdown_waits_for_allowed_capture_finalization(tmp_path, monkey
     monkeypatch.setattr(controller, "_pid_matches", lambda *a: clock[0] < finish_at)
     monkeypatch.setattr(controller, "current_capture_mode", lambda: "full")
     monkeypatch.setattr(controller, "current_capture_path", lambda: None)
+    monkeypatch.setattr(controller, "_runtime_owns_resources", lambda pid: clock[0] < .1)
     controller.runtime_stop()
-    assert clock[0] >= finish_at
+    assert .1 <= clock[0] < finish_at
 
 
 def _check_finite_navigation_preparation_obeys_total_budget(tmp_path, boundary):
@@ -295,7 +296,7 @@ def test_turn_revocation_and_fresh_host_admission(tmp_path, monkeypatch):
 
 def test_host_operation_budgets_cover_connect_io_lock_and_finish(tmp_path, monkeypatch):
     with monkeypatch.context() as patch:
-        _check_host_shutdown_waits_for_allowed_capture_finalization(tmp_path, patch)
+        _check_host_shutdown_uses_verified_release_before_capture_finalization(tmp_path, patch)
     for phase in ("connect", "media", "send"):
         with monkeypatch.context() as patch:
             _check_er2_duration_covers_initial_blocking_phases(patch, phase)

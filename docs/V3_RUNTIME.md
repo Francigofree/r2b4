@@ -1,10 +1,9 @@
 # V3 runtime és alrendszerek
 
 [Dokumentációs térkép](README.md). Pico/lokalizáció: 2026-12-09-i
-source/config állapot. A [rétegcontract](../STRUKTURALIS_RETEGEK_V3.md) és az
-[async contract](../ASZINKRON_RUNTIME_CONTRACT_V3.md) a
-[robotalkotmánynak](../ROBOT_ALKOTMANY.md) alárendelt V3 részletspecifikáció;
-ez a lap nem rögzít új algoritmust vagy processz-topológiát.
+source/config állapot. A tartós végrehajtási és safety-garanciákat a
+[robotalkotmány](../ROBOT_ALKOTMANY.md) rögzíti; ez a lap a jelenlegi
+implementációt írja le.
 
 ## Production út
 
@@ -93,4 +92,4 @@ A közvetlen LiDAR-safety a fizikai testkörvonaltól mért clearance-t használ
 nem az optikai origótól mért sugártávolságot. A konfigurált küszöb és a frissességi
 kapu nem bizonyít minden akadályra teljes érzékelést vagy fizikai megállási távolságot.
 Replay-egyezéshez az adott módhoz tartozó lezárt input/state/config kell;
-[a bizonyítási határokat](DEVELOPMENT.md) külön kell értelmezni.
+[a bizonyítási határokat](../ROBOT_ALKOTMANY.md#validáció-és-bizonyítási-határok) külön kell értelmezni.

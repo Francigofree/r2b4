@@ -128,8 +128,8 @@ A helyi védelem az L12 engedélyét csak szűkítheti. Nem választhat missiont
 
 ## 4 Szükséges V3 contractmódosítás
 
-A [rétegcontract](../../STRUKTURALIS_RETEGEK_V3.md) és az
-[async contract](../../ASZINKRON_RUNTIME_CONTRACT_V3.md) a 23.7–23.8. pont source-változásával
+A [rétegcontract](../../ROBOT_ALKOTMANY.md) és az
+[async contract](../../ROBOT_ALKOTMANY.md) a 23.7–23.8. pont source-változásával
 együtt már tartalmazza az önálló MCU-hurok célzott kivételét és a typed
 aktuátorhatárt. Az alábbi 1–7. pont offline megvalósult, a production
 input/output bekötéssel együtt. A 8. pont irányonkénti safety-határa is

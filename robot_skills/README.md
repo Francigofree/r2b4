@@ -32,6 +32,16 @@ A könyvtár nem automatikusan jóváhagyott vagy bizonyított viselkedések lis
 | [camera_dark_test](camera_dark_test.py), [camera_motion_30cm](camera_motion_30cm.py) | Kamera/média kísérletek; a második fizikai mozgást is kér. |
 | [lce_coop_probe_261011](lce_coop_probe_261011.py), [live_probe_261010](live_probe_261010.py), [sim_probe_20261013_215123](sim_probe_20261013_215123.py) | Konkrét fejlesztési probe-ok; dátumuk és forrásuk szerint értelmezendők. |
 
+A [system_validation](system_validation.py) a `validate_sensors`, `validate_drive`,
+`validate_localization`, `validate_navigation`, `validate_perception`,
+`validate_lifecycle`, `validate_behaviors` részskilleket ugyanabban az invokációban
+hívja. Minden rész külön futtatható. Az első verzióban az önálló mérési
+megfigyelés és a kiválasztott szimulációs navigáció/behavior végrehajtása aktív;
+a még nem implementált vagy nem futtatott hibaeset explicit INCONCLUSIVE.
+Részhalmaz kiválasztása sem teszi a teljes rendszereredményt PASS-szá.
+A sim motion-esetekhez a simulator `validation.context` adaptere kell;
+a `environment`/`exercise_motion` paraméter nem fizikai mozgásengedély.
+
 A `monitor_region` a readiness után méri az intervallumot, coverage-réseket és
 cliperedményeket követ. Az output media ownerben/assetként marad; a default
 egyedi `/tmp` cél helyett `output_dir` megadható. Nyolcórás működés, éjszakai

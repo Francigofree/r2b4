@@ -20,7 +20,7 @@ def plant(tmp_path, *, pico=True, observe=lambda *args: None, rolling=False):
     cfg=resolved.runtime.composition.live_control.control
     # These pure plant tests do not start ROS. The separate full simulator
     # integration exercises the active external robot_localization provider.
-    cfg=replace(cfg,estimation=replace(cfg.estimation,local_provider='native'))
+    cfg=replace(cfg,estimation=replace(cfg.estimation,local_provider='native',global_provider='native'))
     if pico:
         from v3.adapters.pico_drive import CLOCK_MAXIMUM_UNCERTAINTY_NS, DEADLINE_REACTION_GUARD_US
         cfg=replace(cfg,servo_control=WheelServoConfig(cfg.operational_constraints.wheel_limits,

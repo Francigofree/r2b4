@@ -389,7 +389,8 @@ def test_local_pose_history_keeps_generations_and_rejects_rewrites():
     assert history(250).generation == 2
 
 
-def test_production_resident_attaches_independent_inputs_without_tick_sensor_feed(service, monkeypatch):
+@pytest.mark.parametrize("runtime_failure", [False, True])
+def test_production_resident_attaches_independent_inputs_without_tick_sensor_feed(service, monkeypatch, runtime_failure):
     from types import SimpleNamespace
     from rig import resolved_config
     import r2b4_hardware.peripheral_client as edge
@@ -413,6 +414,8 @@ def test_production_resident_attaches_independent_inputs_without_tick_sensor_fee
         eventually(lambda: inputs._latest.get("LOCAL_ODOMETRY"))
         kwargs["tick_observer"](expected_report)
         assert len(pipe.lidar_port.poses) > 0
+        if runtime_failure:
+            raise RuntimeError("CONTROL_FAILURE_WITH_CLEAN_RELEASE")
         return expected_report
     class Navigation:
         def __init__(self, _config, *, odometry_source_identity):
@@ -423,11 +426,18 @@ def test_production_resident_attaches_independent_inputs_without_tick_sensor_fee
     monkeypatch.setattr(hardware, "NativeHardwareSensorOwner", forbidden)
     monkeypatch.setattr(hardware, "run_owned_resident_physical_control", run_owned)
     monkeypatch.setattr(hardware, "Nav2NavigationClient", Navigation)
-    result = hardware.run_native_hardware_resident_control(None, forbidden, forbidden,
-        SimpleNamespace(snapshot=lambda: None), None, resolved.runtime,
-        approval=hardware.RESIDENT_PHYSICAL_RUN_APPROVAL, stop_requested=lambda: False,
-        runtime_edges=resolved.edges, peripheral_config_id=resolved.snapshot_id,
-        tick_observer=observed.append)
-    assert result is expected_report and observed == [expected_report]
+    released = []
+    def run():
+        return hardware.run_native_hardware_resident_control(None, forbidden, forbidden,
+            SimpleNamespace(snapshot=lambda: None), None, resolved.runtime,
+            approval=hardware.RESIDENT_PHYSICAL_RUN_APPROVAL, stop_requested=lambda: False,
+            runtime_edges=resolved.edges, peripheral_config_id=resolved.snapshot_id,
+            tick_observer=observed.append, resource_release_observer=lambda: released.append(True))
+    if runtime_failure:
+        with pytest.raises(RuntimeError, match="CONTROL_FAILURE_WITH_CLEAN_RELEASE"):
+            run()
+    else:
+        assert run() is expected_report
+    assert observed == [expected_report] and released == [True]
     assert attached[0].closed and not pipe.closed and not pipe.localization.closed
     eventually(lambda: server.motion_client is None)

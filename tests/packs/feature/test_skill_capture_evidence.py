@@ -87,6 +87,8 @@ def test_real_observer_socket_worker_and_goal_outcome_are_equal_in_direct_proces
                 host.brain.step()
                 assert host.brain.goal(pending["goal_id"])["lifecycle"] == "FAILED"
                 host._flush_evidence()
+                if host._evidence_thread is not None:
+                    assert host._evidence_idle.wait(2)
                 completed = stopped_record()
                 for session in sessions:
                     session.observe(completed)
@@ -148,6 +150,8 @@ def test_large_skill_outcome_declares_hash_reference_scope_without_fabricating_t
                      "started_ns": 5, "finished_ns": 7, "result": returned}
             host._skill_terminal(state)
             host._flush_evidence()
+            if host._evidence_thread is not None:
+                assert host._evidence_idle.wait(2)
             captured = [item for batch in follower.finish() for item in batch]
             losses = [value for topic, value in captured if topic == "v3.capture_transport"]
             assert not losses
@@ -191,12 +195,25 @@ def test_delivered_observation_evidence_overflow_is_bounded_and_fails_capture_in
                 project_root=tmp_path, config=McapCaptureConfig(mode="append_only", tick_sample_hz=10))
             capture.start()
             try:
+                import threading
+                entered, release = threading.Event(), threading.Event()
+                original = host._evidence
+                def blocked(record):
+                    entered.set()
+                    assert release.wait(3)
+                    original(record)
+                host._evidence = blocked
+                host._queue_evidence("writer_block", {})
+                assert entered.wait(1)
                 capacity = host._evidence_queue.maxlen
                 for sequence in range(capacity + 3):
                     host._skill_observation_event("observe.events", {"handle": "observer", "events": [],
                         "latest_sequence": sequence, "owner_generation": "camera-generation", "lost_events": 0})
                 assert len(host._evidence_queue) == capacity and host._evidence_dropped == 3
+                release.set()
                 host._flush_evidence()
+                if host._evidence_thread is not None:
+                    assert host._evidence_idle.wait(2)
                 capture.observe(stopped_record())
             finally:
                 output = capture.finalize(SimpleNamespace(status=0))

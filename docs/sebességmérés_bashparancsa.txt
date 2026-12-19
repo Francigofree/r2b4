@@ -3,4 +3,4 @@ history/legacy_distance_measurement.txt
 
 Aktuális forráshoz kötött mérési eszközök: TOOLS.md
 Sebesség/PWM és kalibrátor: SPEED_PATH_AND_RP1_PWM.md
-Evidence és becslés korlátai: DEVELOPMENT.md
+Evidence és becslés korlátai: ../ROBOT_ALKOTMANY.md

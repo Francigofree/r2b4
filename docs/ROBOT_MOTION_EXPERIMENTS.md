@@ -56,4 +56,4 @@ eredeti fizikai capture kell. Részletek: [skillfejlesztés](SKILL_DEVELOPMENT.m
 Korábbi bizonyítás: [2026-10-14](history/20261014_motion_experiments.md).
 Aktuális eszközhasználat előtt `./r help tune` és a konkrét parser/source
 ellenőrzendő. A kísérlet sikere nem változtatja meg a
-[validáció és mozgásengedély](DEVELOPMENT.md) meglévő határait.
+[validáció és mozgásengedély](../ROBOT_ALKOTMANY.md#validáció-és-bizonyítási-határok) meglévő határait.

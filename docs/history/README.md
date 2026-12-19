@@ -1,6 +1,6 @@
 # Korábbi fejlesztési eredmények
 
-[Dokumentációs térkép](../README.md) · [Bizonyítási határok](../DEVELOPMENT.md)
+[Dokumentációs térkép](../README.md) · [Bizonyítási határok](../../ROBOT_ALKOTMANY.md#validáció-és-bizonyítási-határok)
 
 A korábbi vegyes terv/implementáció lapok konkrét eredményei és korabeli megjegyzései.
 A source/config/tuning, tesztszám, parancs és következő lépés az akkori

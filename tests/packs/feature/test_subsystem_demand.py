@@ -20,13 +20,13 @@ def service(request, tmp_path, monkeypatch):
         state.update(running=True, state="RUNNING", ready=True)
         return dict(state)
 
-    def stop(root):
+    def stop(root, **kwargs):
         stops.append((state["pid"], state["process_start"]))
         state.update(running=False, state="STOPPED", ready=False)
         return dict(state)
 
-    monkeypatch.setattr(module, "_paths", lambda root: paths)
-    monkeypatch.setattr(module, "status", lambda root: dict(state))
+    monkeypatch.setattr(module, "_paths", lambda root, service="navigation", **kwargs: paths)
+    monkeypatch.setattr(module, "status", lambda root, **kwargs: dict(state))
     monkeypatch.setattr(module, "_start_locked", start)
     monkeypatch.setattr(module, "_stop_locked", stop)
     return SimpleNamespace(module=module, root=tmp_path, state=state, stops=stops)
@@ -96,7 +96,7 @@ def test_last_consumer_can_retry_a_failed_shutdown(service, monkeypatch):
     owner, root = service.module, service.root
     lease = owner.acquire(root)
     stop = owner._stop_locked
-    def failed(root):
+    def failed(root, **kwargs):
         raise OSError("transient shutdown failure")
     monkeypatch.setattr(owner, "_stop_locked", failed)
     with pytest.raises(OSError, match="transient"):
@@ -110,10 +110,10 @@ def test_navigation_demand_is_retained_once_for_a_resident_and_released_by_incar
     # The mock ROS owner still uses real demand storage and the service lock.
     state = {"running": True, "state": "RUNNING", "pid": 404, "process_start": "native"}
     stops = []
-    monkeypatch.setattr(nav2_planner, "_paths", lambda root: {"work": tmp_path})
-    monkeypatch.setattr(nav2_planner, "status", lambda root: dict(state))
-    monkeypatch.setattr(nav2_planner, "_start_locked", lambda root: dict(state))
-    monkeypatch.setattr(nav2_planner, "_stop_locked", lambda root: stops.append(True) or dict(state))
+    monkeypatch.setattr(nav2_planner, "_paths", lambda root, service="navigation", **kwargs: {"work": tmp_path})
+    monkeypatch.setattr(nav2_planner, "status", lambda root, **kwargs: dict(state))
+    monkeypatch.setattr(nav2_planner, "_start_locked", lambda root, **kwargs: dict(state))
+    monkeypatch.setattr(nav2_planner, "_stop_locked", lambda root, **kwargs: stops.append(True) or dict(state))
     # Unknown pre-existing services are borrowed and stay alive.
     first = nav2_planner.acquire(tmp_path, consumer_pid=os.getpid())
     second = nav2_planner.acquire(tmp_path, consumer_pid=os.getpid())
@@ -123,3 +123,31 @@ def test_navigation_demand_is_retained_once_for_a_resident_and_released_by_incar
     nav2_planner.release_consumer(tmp_path, os.getpid(), ros_service_demand._process_start(os.getpid()))
     assert not json.loads((tmp_path / "demand.json").read_text())["consumers"]
     assert not stops
+
+
+def test_navigation_and_following_have_independent_demands(tmp_path, monkeypatch):
+    states = {name: {"running": False, "state": "STOPPED", "pid": index,
+                     "process_start": name, "ready": False}
+              for index, name in enumerate(("navigation", "following"), 100)}
+    stopped = []
+    def paths(root, service="navigation"):
+        work = tmp_path / service
+        work.mkdir(exist_ok=True)
+        return {"work": work}
+    def start(root, service="navigation", **kwargs):
+        states[service].update(running=True, state="RUNNING", ready=True)
+        return dict(states[service])
+    def stop(root, service="navigation"):
+        stopped.append(service)
+        states[service].update(running=False, state="STOPPED", ready=False)
+        return dict(states[service])
+    monkeypatch.setattr(nav2_planner, "_paths", paths)
+    monkeypatch.setattr(nav2_planner, "status", lambda root, service="navigation": dict(states[service]))
+    monkeypatch.setattr(nav2_planner, "_start_locked", start)
+    monkeypatch.setattr(nav2_planner, "_stop_locked", stop)
+    navigation = nav2_planner.acquire(tmp_path)
+    following = nav2_planner.acquire(tmp_path, service="following")
+    nav2_planner.release(tmp_path, navigation)
+    assert stopped == ["navigation"] and states["following"]["running"]
+    nav2_planner.release(tmp_path, following, service="following")
+    assert stopped == ["navigation", "following"]

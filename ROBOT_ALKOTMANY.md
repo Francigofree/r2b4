@@ -1,6 +1,6 @@
 # R2B4 robotalkotmány
 
-**Authority:** `R2B4_ROBOT_CONSTITUTION_V1`, 2026-12-07.
+**Authority:** `R2B4_ROBOT_CONSTITUTION_V1`, 2026-12-19.
 
 A cél minimális infrastruktúrával működő, moduláris, erőforrás-hatékony embodied
 AI robot. Az intelligencia önálló képességekből építhet viselkedést. A V3
@@ -44,8 +44,21 @@ futtatási modellje.
 - A folyamatos encoder/count mérés külön felelősség a motorengedélytől.
   STOP, CLEAR, ARM vagy ACK nem hoz létre mérési időpontot és önmagában nem
   törölhet érvényes count-adatot. Mérési evidence önmagában nem motorjog.
+- Tiltó final döntés logikai kimenete nulla; a hardvernek inaktív állapotba kell
+  jutnia. Writerhiba után nincs második normál pozitív írás vagy automatikus
+  mozgás-újrapróbálás. A helyi célátvétel nem fizikai alkalmazás vagy STOP-ACK.
+- A kerékcél, mozgásérvényesség és lease eredeti abszolút lejárata a teljes
+  láncon csak szűkíthető. Ugyanarra a kerékre nem fut második host PI/FF.
+  Valódi MCU hardver-/időzítési vagy owner-/transporthiba után nincs automatikus
+  reconnect/rearm; ehhez új, igazolt session szükséges.
+- A közvetlen LiDAR-safety saját érvényes mérésből működik, nem függ térképezési
+  vagy lokalizációs sikertől. A clearance a fizikai testkörvonaltól értendő;
+  irányfedettség, eredeti sugáridő és időbizonytalanság része az ellenőrzésnek.
+  Konfigurált időráhagyás mérnöki policy, nem mért fizikai időgarancia.
 - Fizikai mozgáshoz az aktuális feladatban adott felhasználói engedély kell.
-  
+  Technikai approval és skillparaméter ezt nem helyettesíti. Váratlan fizikai
+  hiba után új próbát az ok vizsgálata előzzön meg.
+
 
 ## Adatok, idő és erőforrás
 
@@ -54,6 +67,13 @@ futtatási modellje.
   és cache-olvasás nem fiatalíthatja meg a mérést vagy engedélyt.
 - Az új, egyszer feldolgozható mérési esemény és a még friss legutóbbi állapot
   eltérő nézet. Duplicate nem új integráció, de nem önálló szenzorhiba.
+- A device/stream health, a mérés integritása/frissessége és egy feldolgozási
+  ág minősége külön tény. Egy ág hibája csak közös ok esetén terjedhet másikra.
+  Közös időablakot igénylő fúzióhoz minősített mérési időillesztés kell;
+  azonos receipt vagy control tick ezt nem igazolja.
+- A kamera képe az eredeti frame/generation, kalibráció és rectification
+  azonosságát őrzi. Hiányos kalibráció vagy stale/hibás frame nem ad raw fallbacket.
+  Nagy kép/scan közvetlenül a kérőhöz vagy passzív fogyasztóhoz jut.
 - A határok konkrét typed, immutable értékek; a technológia wire-formája az
   adapterben marad. Nincs kötelező univerzális envelope vagy schema-registry.
 - I/O, nagy/változó Python compute és nagy raw payload nem kerül a safety/motor
@@ -72,17 +92,91 @@ futtatási modellje.
 - Hatékonyságot azonos feltételű CPU/RSS, folyamat/szál, tick/IO késés,
   adatméret és aktív képesség mérése igazol. Konfigurált szám nem mérési eredmény.
 
-## V3 kompatibilitási tartomány
+## Döntés, recovery és konfiguráció
 
-Az [L0–L12 contract](STRUKTURALIS_RETEGEK_V3.md) és az
-[async contract](ASZINKRON_RUNTIME_CONTRACT_V3.md) a jelenlegi V3 végrehajtó
-kötelező részletspecifikációi, ennek az alkotmánynak alárendelve. Az egyetlen
-TickEngine, input closure és rétegsorrend a V3 tartományán belüli garancia.
-Nem tiltja a többi alrendszer saját állapotát, közvetlen adatcseréjét vagy V3
-nélküli működését. A V3 komponensei és architekturális határai indokolt esetben átalakíthatók vagy kiválthatók. Az átállást az érintett működés célzott ellenőrzésével kell igazolni. Replay akkor szükséges, ha a változtatás az ellenőrzött döntési vagy replay-határt érinti.
+- A kritikus döntés csak előtte lezárt immutable inputot lát. Már elkészült
+  eredmény, hiány, stale állapot és hiba explicit bemenet; késő completion
+  nem változtathatja meg a már futó döntést. Nincs rejtett I/O vagy falióra
+  a determinisztikus döntésben. Azonos input, config, szükséges induló state
+  és kód azonos eredményt ad.
+- Átmeneti capability-hiány explicit HOLD/STOP lehet azonos mission mellett.
+  Recovery ideje és terhelése bounded; csak friss, újra validált evidence
+  enged resume-ot. Régi generation, superseded request vagy lejárt guidance
+  nem fogadható el. Pending nem hosszabbítja a korábbi eredmény élettartamát.
+  Hard contract-, motor- vagy nem helyreállítható safety-hiba nem maszkolható.
+- A számítás completion-deadline-ja, a szállítás watchdogja és a mérés
+  frissessége külön korlát. Supersede nem nullázza a futó munka watchdogját.
+  Állapotfeldolgozásnál egy futó és legfeljebb egy latest replacement elég.
+- A külső planner/controller saját algoritmusállapotot birtokolhat. Javaslata
+  explicit mission/command, frame, source-idő és generation alapján fogadható
+  el, motorjogot nem kap. Ugyanarra a felelősségre nem épül második térkép,
+  planner vagy controller. Tartós szemantikus memória nem friss motion-evidence.
+- Minden configfogalomnak egy tulajdonosa van. A composition validált configot
+  injektál; a döntés nem olvas fájlt vagy globális configmanagert. Actuationt
+  érintő config csak biztonságos lifecycle-határon, inaktív motor mellett cserélhető.
+  A kért envelope nem emelhető meg a fizikai realizálhatóság kedvéért.
 
-Kiváltáskor egy lépésben át kell vezetni a produkciós bekötést, CLI/SDK
-fogyasztókat és bizonyítási utat. Átállás nélküli átnevezés nem decentralizáció.
-A replay a lezárt komponenshatárokra vonatkozik; külső algoritmus újrafuttatása
-és fizikai elfogadás külön bizonyíték. A [fázisterv](docs/DECENTRALIZACIO.md)
-nem változtat önmagában production authorityt.
+## SDK, skillek és lifecycle
+
+- Egyszerre egy fizikai mission és egy aktív skillinvokáció van. A részskill
+  ugyanazt az invokációt és SDK-t használja; normál fázisváltás a saját behavior
+  cancelje, nem az egész invokációt visszavonó globális STOP.
+- A helyi skill külön interpreterben fut, a felügyelet azon kívül marad.
+  Ez hiba-/GIL-izoláció, nem sandbox. Discovery nem futtat skillkódot;
+  a futás az induláskor betöltött forrást használja. Restart nem folytat
+  automatikusan korábbi aktív célt vagy fizikai műveletet.
+- STOP/workerhiba után a host a task együttműködésétől függetlenül revokál,
+  canonical STOP-ot kér, saját observer/media demandjeit elengedi, majd bounded
+  terminate/kill-lel lezárhatja a workert. Késői kérés nem éleszt revokált futást.
+- A host a production readiness/ALLOW/FAULT tényét fogyasztja, nem gyárt
+  második authorityt. Egy command heartbeat/revision/TTL mechanizmusának egy
+  ownere van. Az orchestration nem válik a kritikus döntés függőségévé.
+- A hardver/motion-owner felszabadítása és az artifact véglegesítése külön
+  készültség. Új pozitív owner csak az előző hardver-release után indulhat;
+  a journal/capture drain nem késleltetheti ezt, a skill terminális állapotát
+  vagy a következő sessiont. Publikáció csak bounded enqueue/bookkeeping;
+  consumer-I/O és serializáció külön passzív végrehajtáson történik.
+
+## Validáció és bizonyítási határok
+
+- A source és az aktív config írja le az implementációt; egy konkrét futás
+  tényeit a hozzá kötött eredeti evidence igazolja. Történeti terv vagy
+  tesztnév nem bizonyít aktív útvonalat. A forrást, bekötést, fogyasztókat,
+  teszteket és érintett szerződést együtt kell átvezetni.
+- A funkcionális eredmény, safety-eset, capture-integrity, replay és
+  diagnosztikai bizonyosság külön verdict. Hiányzó kötelező vizsgálat vagy
+  evidence INCONCLUSIVE, nem PASS. Python SUCCEEDED nem rendszerelfogadás.
+- Az eredeti MCAP marad a mérési forrás. Partial és final artifact különül;
+  kért evidence elvesztése explicit integrity-hiány, nem automatikus robotikai
+  hiba. Nem kért raw adat hiánya nem loss. Régi evidence automatikusan nem törölhető.
+- Replay a deklarált lezárt komponenshatáron, a tényleges inputból, configból
+  és szükséges előállapotból a canonical implementációt futtatja. A megőrzött
+  kimenet összehasonlítás, nem input. Async láthatóság és delayed feedback
+  rögzített input, nem újraidőzített workerből kikövetkeztetett tény.
+- Kért replayhez ellenőrzött scope és tényleges MATCH kell. Hiányzó evidence
+  nem software divergence; eltérésnél az első tick/komponens/mező legyen látható.
+  Mintavett replay nem rekonstruál köztes tickeket vagy külső ROS-algoritmust.
+- Pytest szoftveres garanciát, sim modellezett integrációt igazol; egyik sem
+  fizikai elfogadás vagy független ground truth. Okság csak kauzális evidence
+  mellett bizonyított; korreláció és konfigurált érték önmagában nem mérés.
+- Érdemi kód/config után célzott ellenőrzés és `./r test`; közös command,
+  safety vagy composition határnál `./r test release` kell. Replay/sim/live az
+  érintett kockázat és elfogadási scope szerint; a változatlan sikeres ellenőrzés
+  konkrét ok nélkül nem ismétlendő. A teszt a fontos megfigyelhető garanciát
+  védje, ne privát implementációt vagy tuningot. Részletek: [pytest policy](docs/PYTEST_POLICY.md).
+
+## Architektúra fejlődése
+
+A V3 jelenlegi TickEngine-je és input closure-ja egy végrehajtási megoldás.
+A rögzített L0–L12 sorrend, rétegimport-tilalom és V3-only csomagszabály nem
+robotszintű követelmény. Az önálló ownerek közvetlen adatcseréje és saját
+életciklusa megengedett; a fenti mozgás-, idő-, ownership- és evidence-garanciák
+maradnak kötelezők. A pillanatnyi határokat a [Motion Core](docs/MOTION_CORE.md),
+[runtime](docs/V3_RUNTIME.md) és typed source írja le.
+
+A legkisebb teljes megoldás az alap; indokolt architektúra/API/csomagváltás
+megengedett, spekulatív framework nem kell. Kiváltáskor a production bekötést,
+SDK/CLI fogyasztókat és validációt együtt kell rendezni, kettős owner nélkül.
+A [decentralizáció állapota](docs/DECENTRALIZACIO.md) nem változtat önmagában
+production authorityt. A korábbi réteg-, async- és fejlesztési dokumentumok
+2026-12-19-én kivezetve; tartós garanciáiknak ez az alkotmány az ownere.

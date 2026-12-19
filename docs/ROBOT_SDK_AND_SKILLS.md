@@ -39,6 +39,39 @@ Kézi megtartás, illetve fogyasztói igény külön él: aktív fogyasztó mell
 stop nem bontja le az ownert. Az elhalt fogyasztók takarítása a következő
 lifecycle-műveletben történik, nincs új felügyelő daemon.
 
+## Önálló mérési megfigyelés
+
+```python
+async with robot.measurements() as measurements:
+    snapshot = await measurements.snapshot()
+```
+
+A [mérési adapter](../r2b4_orchestration/measurements.py) a meglévő native producer
+`motion=False` kliense. Nem indít Motion Core-t, és nem ad final/motor capabilityt
+vagy raw képet/scanadatot. Saját igényt tart; close, terminális skill vagy workerhiba
+elengedi azt. Más mérési/személyfogyasztó és a producer odom-generationje megmarad.
+A snapshot külön ad observation/publication/eredeti measurement időt, sequence-t,
+producer-generationt, configazonosságot, explicit NO_DATA/FRESH/STALE/DEGRADED/FAILED
+állapotot és a producer eredeti lokális odometriáját. Ez nem a Core globális
+localization-admission/quality terméke. Az open szenzorownert aktiválhat; a
+validációs skill csak az explicit kiválasztott környezet adapterét használja.
+
+## Passzív journal és release
+
+A host journalját külön bounded queue és passzív writer szolgálja ki. A
+terminális esemény létrejötte megelőzi a saját runtime-release-t; lemezre írása
+nem előfeltétele a cleanupnak, a pollernek vagy a következő skillnek.
+`hri.report` visszatérése `QUEUED`, `delivered_to=null`, `event_sequence` értékkel;
+ez enqueue-átvétel, nem tartós kézbesítés. Az `evidence.status` adja a queued,
+inflight, dropped, written_sequence és integrity/error tényeket.
+
+A resident a lezárt hardver/input/command út és a leállított régi status-writer
+után külön release-jelet ad. Supervisora saját ROS-demandjeit elengedi, majd
+boot/PID/process-start azonosságú release-t igazol. Az operator ekkor továbbhaladhat;
+a régi capture külön véglegesedhet. E jel nélkül a process-exit fallback marad,
+régi hardverowner mellé nem indul új pozitív owner. Capture állapota külön
+`capture.status` olvasással ellenőrizhető.
+
 ## Felület
 
 | API | Használat |
@@ -48,6 +81,7 @@ lifecycle-műveletben történik, nincs új felügyelő daemon.
 | `await robot.query(...)`, `spatial_query(...)` | Bounded szemantikus/térbeli lekérdezés |
 | `await robot.call(action, **parameters)` | Publikált action; `execute` alias |
 | `await robot.stop()` | Host preemption és canonical STOP |
+| `robot.measurements()` | Owning, nem mozgási szenzor/lokális-pose session |
 | `robot.observe(region=..., object_kind="person", ...)` | Owning async observer context manager |
 | `robot.events.wait(source, timeout_s=..., kinds=...)` | Observer- vagy hostesemény-várás |
 | `robot.skill.list/create/update/run/invoke/test/status/stop` | Skillkönyvtár és futtatás |

@@ -51,7 +51,9 @@ def source_snapshot(root):
                   "conf/nav2_navigate.xml", "deploy/build_nav2_following.sh",
                   "deploy/nav2-following-completed-pose.patch",
                   "conf/frontier_exploration.yaml", "conf/nav2_fastdds.xml"))
-    paths.update(("robot_skills/room_cruise.py", "r2b4_orchestration/robot_sdk.py",
+    paths.update(str(path.relative_to(root)) for path in (root / "robot_skills").glob("*.py"))
+    paths.update(("r2b4_orchestration/system_validation.py", "r2b4_orchestration/measurements.py",
+                  "robot_skills/room_cruise.py", "r2b4_orchestration/robot_sdk.py",
                   "r2b4_orchestration/robot_runtime.py", "r2b4_orchestration/robot_protocol.py",
                   "r2b4_orchestration/skill_runtime.py", "r2b4_orchestration/skill_worker.py",
                   "r2b4_orchestration/skill_library.py", "r2b4_orchestration/behavior_system.py",

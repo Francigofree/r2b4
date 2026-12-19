@@ -18,11 +18,13 @@ from v3.adapters.motion_interface import MotionInterfaceAdapter
 def build_adapters(controller: object, root: Path) -> tuple[object, ...]:
     """Build the live RobotInterface adapter set from the canonical adapters."""
     from r2b4_orchestration.subsystems import SubsystemInterfaceAdapter
+    from r2b4_orchestration.measurements import MeasurementInterfaceAdapter
     from tools import slam_toolbox, nav2_planner, following_server
 
     return (
         V3ControlInterfaceAdapter(controller),
         MotionInterfaceAdapter(controller),
+        MeasurementInterfaceAdapter(root),
         OperatorInterfaceAdapter(controller),
         CameraInterfaceAdapter(controller),
         SystemInterfaceAdapter(root),

@@ -4,7 +4,7 @@
 
 Az [aktív konfiguráció](../conf/vezerles.json) globális LiDAR-backendje
 `slam_toolbox`. A kiválasztás és a numerikus budgetek implementációs adatok;
-a layer/state authority a [V3 contractban](../STRUKTURALIS_RETEGEK_V3.md) marad.
+az ownership és safety authority a [robotalkotmányban](../ROBOT_ALKOTMANY.md) marad.
 
 2026-12-09-i source/config: a C1 SLAMTEC SDK-driver, a külön raw safety-ág és
 az egyszeri SE(2) deskew már be van kötve. A lokális odometriát a külön ROS

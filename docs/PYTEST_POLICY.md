@@ -1,7 +1,7 @@
 # R2B4 pytest policy
 
 [Documentation map](README.md) · [Test tree](../tests/README.md) ·
-[Canonical runner](../v3/test_runner.py) · [Validation scope](DEVELOPMENT.md)
+[Canonical runner](../v3/test_runner.py) · [Validation scope](../ROBOT_ALKOTMANY.md#validáció-és-bizonyítási-határok)
 
 ## Purpose
 

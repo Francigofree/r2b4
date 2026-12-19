@@ -70,7 +70,7 @@ _SOURCE_FIRST_ROOTS = (
     "r2b4_hardware/slam_toolbox_bridge.py",
 )
 _SOURCE_FIRST_STATIC_PATHS = (
-    "STRUKTURALIS_RETEGEK_V3.md",
+    "ROBOT_ALKOTMANY.md",
     "conf/hardver.json",
     "conf/fizika.json",
     "conf/speed_map.json",

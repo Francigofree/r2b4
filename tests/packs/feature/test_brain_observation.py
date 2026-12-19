@@ -181,6 +181,8 @@ def test_observation_or_journal_failure_cannot_change_goal_execution(failure, mo
     monkeypatch.setattr(runtime, "_evidence", unavailable_journal)
     goal = start(runtime)
     runtime._flush_evidence()
+    if runtime._evidence_thread is not None:
+        assert runtime._evidence_idle.wait(2)
     assert runtime.brain.goal(goal["goal_id"])["lifecycle"] == "ACTIVE"
     complete(clock, robot, runtime)
     assert runtime.brain.goal(goal["goal_id"])["lifecycle"] == "COMPLETED"
@@ -208,6 +210,8 @@ def test_brain_behavior_command_lineage_survives_real_passive_capture_edge(tmp_p
     try:
         goal = start(runtime)
         runtime._flush_evidence()
+        if runtime._evidence_thread is not None:
+            assert runtime._evidence_idle.wait(2)
         composition = NativeControlComposition(OfflineMotorSink(), resolved_config().runtime.composition.live_control.control)
         context = TickContext(0, time.monotonic_ns())
         inputs = composition.close_inputs(TickInputs(

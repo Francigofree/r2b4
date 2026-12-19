@@ -28,8 +28,8 @@ meg attól, hogy a meglévő regressziók sikeresek.
 
 A dokumentáció tájékozódási térkép volt. A következtetések útja: owning symbol →
 hívó → production composition/facade → feloldott config → célzott offline teszt.
-A két authority: [V3 rétegcontract](../../STRUKTURALIS_RETEGEK_V3.md) és
-[async contract](../../ASZINKRON_RUNTIME_CONTRACT_V3.md).
+A két authority: [V3 rétegcontract](../../ROBOT_ALKOTMANY.md) és
+[async contract](../../ROBOT_ALKOTMANY.md).
 
 Részletesen vizsgáltam a launchert, tesztválasztást, agent source/config/evidence
 adaptereket, a beszélgetési bekötést, capture-sidecart, két MCAP-olvasási szerepet,
@@ -110,7 +110,7 @@ friss CPU/jitter-mérés nélkül nem állítható teljesítményjavulás.
 
 A [capture_rate.py](../../v3/capture_rate.py) alapértéke **5 Hz**;
 1/5/10 Hz behavior-mintavétel és explicit 50 Hz sensor-debug külön scope.
-A [contract 11.1–11.2](../../STRUKTURALIS_RETEGEK_V3.md#L414-L440)
+A [contract 11.1–11.2](../../ROBOT_ALKOTMANY.md)
 helyesen nem engedi a mintavett log hiányzó inputjainak replay-adattá feltételezését.
 A capture integritása a kért scope teljessége, nem robotikai feladatsiker.
 
@@ -198,7 +198,7 @@ A ráfordítás becsült nagyságrend, nem implementációs vállalás.
 
 ### F1 — P1: a normatív contract és a publikus evidence-facade ütközik
 
-A [rétegcontract:442–448](../../STRUKTURALIS_RETEGEK_V3.md#L442-L448)
+A [rétegcontract:442–448](../../ROBOT_ALKOTMANY.md)
 kimondja: „Nincs automatikus evidence-feldolgozás, supervisor vagy RobotInterface
 evidence capability.” Ezzel szemben a default
 [RobotInterface:181–183](../../v3/robot_interface.py#L181-L183)

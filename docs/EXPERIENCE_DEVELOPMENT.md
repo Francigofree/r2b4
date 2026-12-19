@@ -44,4 +44,4 @@ nem felcserélhető; a pontos opciókat a saját help mutatja.
 
 Nagy eredmény méretkorlátos agent-projekciója omission/pointer/hash mezőket ad;
 a teljes artifact marad az authority. Szimulációs javulás nem bizonyít fizikai
-javulást vagy élő jitter-csökkenést. További [bizonyítási határok](DEVELOPMENT.md).
+javulást vagy élő jitter-csökkenést. További [bizonyítási határok](../ROBOT_ALKOTMANY.md#validáció-és-bizonyítási-határok).

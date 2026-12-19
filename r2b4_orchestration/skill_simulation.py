@@ -688,7 +688,8 @@ class MotorlessSkillSimulator:
                 self.runtime._flush_evidence()
                 goal = self.runtime.brain.goal(goal["goal_id"])
                 run_id = goal.get("skill_run_id") or run_id
-                if run_id is not None and not self.runtime.skills.active:
+                if (run_id is not None and not self.runtime.skills.active
+                        and not self.runtime.skills.status(run_id).get("finalizing")):
                     break
                 if goal.get("lifecycle") in {"FAILED", "CANCELLED", "COMPLETED", "INTERRUPTED"} and run_id is None:
                     break
@@ -720,6 +721,16 @@ class MotorlessSkillSimulator:
                     physics.stop()
             finally:
                 composition.close()
+                # Explicit offline artifact acceptance may wait after all virtual
+                # actuation is closed. This never becomes a production lifecycle
+                # prerequisite; a stuck journal produces incomplete evidence.
+                self.runtime._flush_evidence()
+                drained = self.runtime._evidence_idle.wait(1.)
+                evidence = self.runtime.evidence_status()
+                if not drained or evidence["dropped"] or evidence["error"]:
+                    session.hub.publish({"event_type": "public_runtime_evidence_loss",
+                        "integrity_reason": "PUBLIC_RUNTIME_FINAL_DRAIN_INCOMPLETE", "drop_count": 1,
+                        "monotonic_ns": time.monotonic_ns()}, topic="v3.capture_transport")
                 try:
                     capture = session.finalize(SimpleNamespace(status=0))
                 finally:

@@ -25,8 +25,7 @@ bekötésének ellenőrzése: **2026-12-09**.
 Az ember, agent és skill a közös RobotInterface/canonical CommandGateway útján
 kérhet V3 műveletet. A ROS navigáció időbélyegzett guidance-ot ad; a végső
 hostengedély L12-é, a Pico helyben tovább korlátoz. Az egész-robot authority a
-[robotalkotmány](ROBOT_ALKOTMANY.md); a [réteg-](STRUKTURALIS_RETEGEK_V3.md) és
-[async contract](ASZINKRON_RUNTIME_CONTRACT_V3.md) a V3 részletszabálya.
+[robotalkotmány](ROBOT_ALKOTMANY.md), amely a végrehajtás, ownership, safety és validáció alapelveit is rögzíti.
 Az aktív refaktorterv a [decentralizálás](docs/DECENTRALIZACIO.md).
 
 ## Belépés

@@ -16,8 +16,8 @@ le, nem friss live elfogadást. A konkrét plugin, algoritmus, tuning, processzs
 | Mi ez a robot? | [README](../README.hu.md) | [konfiguráció/hardver](CONFIGURATION.md) |
 | Mi a Motion Core határa? | [Motion Core](MOTION_CORE.md) | [core](../r2b4_motion/core.py), [production adapter](../v3/composition/native_control.py) |
 | Hogyan fut az L0–L12? | [V3 runtime](V3_RUNTIME.md) | [resident belépő](../v3_process_runtime.py), [composition](../v3/composition/native_control.py) |
-| Mit jelentenek a réteghatárok? | [Rétegcontract](../STRUKTURALIS_RETEGEK_V3.md) | [typed contracts](../v3/contracts/) |
-| Mi kerülhet async/process edge-re? | [Async contract](../ASZINKRON_RUNTIME_CONTRACT_V3.md) | Az érintett adapter és [runtime config](../conf/vezerles.json) |
+| Mit jelentenek a réteghatárok? | [Robotalkotmány](../ROBOT_ALKOTMANY.md) | [typed contracts](../v3/contracts/) |
+| Mi kerülhet async/process edge-re? | [Végrehajtási alapelvek](../ROBOT_ALKOTMANY.md#döntés-recovery-és-konfiguráció) | Az érintett adapter és [runtime config](../conf/vezerles.json) |
 | Mi az aktív config és hogyan települ? | [Konfiguráció](CONFIGURATION.md) | [ConfigResolver](../r2b4_orchestration/config.py), [deploy](../deploy/) |
 | Mely ROS-komponensek futtathatók? | [ROS 2 leltár](ROS2_COMPONENTS.md) | [Nav2 launcher](../tools/nav2_planner.py), [SLAM launcher](../tools/slam_toolbox.py) |
 | Hogyan térképez/lokalizál? | [SLAM Toolbox](SLAM_TOOLBOX_INTEGRACIO.md) | [SLAM bridge](../r2b4_hardware/slam_toolbox_bridge.py) |
@@ -34,7 +34,7 @@ le, nem friss live elfogadást. A konkrét plugin, algoritmus, tuning, processzs
 | Hogyan dolgozom fel / replayelem? | [MCAP és replay](MCAP_EVIDENCE.md) | [olvasó](../tools/mcap/reader.py), [Replayer](../v3/replay.py) |
 | Miért állt meg / hol az első hiba? | [DIAG](DIAG.md), [experience út](EXPERIENCE_DEVELOPMENT.md) | [analyzerek](../tools/diag/analyzers/) |
 | Hogyan szimulálok/hangolok? | [ROS simulator](LOCAL_NAVIGATION_SIMULATOR.md), [natív kísérletek](ROBOT_MOTION_EXPERIMENTS.md) | [sim runtime](../tools/navigation_simulator/runtime.py), [tunerek](../tools/tuners/) |
-| Melyik teszt kell, mi bizonyított? | [pytest policy](PYTEST_POLICY.md), [validáció/korlátok](DEVELOPMENT.md), [tesztfa](../tests/README.md) | [test runner](../v3/test_runner.py), manifestek |
+| Melyik teszt kell, mi bizonyított? | [pytest policy](PYTEST_POLICY.md), [validáció/korlátok](../ROBOT_ALKOTMANY.md#validáció-és-bizonyítási-határok), [tesztfa](../tests/README.md) | [test runner](../v3/test_runner.py), manifestek |
 | Mi történt korábban? | [Dátumozott elemzések](analysis/README.md), [korábbi fejlesztési eredmények](history/README.md) | A jelentéshez kötött eredeti artifact, ha rendelkezésre áll |
 
 Konkrét feladathoz a megfelelő sort és az owning forrást érdemes megnyitni,
@@ -45,11 +45,10 @@ Markdownot is megtalálhatja: a lap eleji státuszt mindig együtt kell olvasni 
 ## Működés, szabály, bizonyíték, terv
 
 - **Egész-robot authority:** a [robotalkotmány](../ROBOT_ALKOTMANY.md).
-  A két gyökérbeli V3 contract az aktuális végrehajtó alárendelt részletszabálya;
-  nem az önálló alrendszerek általános futtatási modellje.
+  Ez rögzíti a végrehajtás, idő, lifecycle és bizonyítás tartós garanciáit is.
 - **Jelenlegi implementáció:** a fenti célzott lapok, forrás/config hivatkozásokkal.
 - **Bizonyítási korlát:** a mérés/replay/test scope-ja; összefoglaló a
-  [validációs lapon](DEVELOPMENT.md). A beállított érték nem mért teljesítménygarancia.
+  [validációs lapon](../ROBOT_ALKOTMANY.md#validáció-és-bizonyítási-határok). A beállított érték nem mért teljesítménygarancia.
 - **Történeti eredmény/korabeli terv:** `analysis/` és `history/`, saját dátummal.
   Az ottani command, config, tesztszám és „következő lépés” nem aktuális utasítás.
 
@@ -60,4 +59,4 @@ egyetlen Pico 2 W → LiDAR-adatút → közös AMR-elfogadás sorrendet tervez;
 RP1-fejlesztési ág nincs. A tervben külön szerepelnek az elkészült offline
 mérföldkövek és a nyitott fizikai/idő/fedettség kapuk. A P3 szoftveres integráció
 és a P4 SDK-driver eredménye a terv 23.8–23.9. pontjában van. A typed servo-határ
-aktuális authorityja a két gyökércontract; offline működése nem fizikai elfogadás.
+aktuális authorityja a robotalkotmány; offline működése nem fizikai elfogadás.

@@ -30,8 +30,8 @@ formális bizonyítás és minden elképzelhető hibamód lefedése nem alapköv
   fenntartási költségben. Indokolt szerkezeti javítást ne helyettesíts adapterek
   halmozásával; kapcsolódás nélküli refaktort és feltételezett igényre frameworköt ne építs.
 - A [robotalkotmány](ROBOT_ALKOTMANY.md) az aktuális robotszintű szerződés.
-  A [rétegcontract](STRUKTURALIS_RETEGEK_V3.md) és az
-  [async contract](ASZINKRON_RUNTIME_CONTRACT_V3.md) az érintett V3 végrehajtóra
+  A [rétegcontract](../../ROBOT_ALKOTMANY.md) és az
+  [async contract](../../ROBOT_ALKOTMANY.md) az érintett V3 végrehajtóra
   érvényes. Indokolt szabályváltáskor az érintett contractot a source, bekötés,
   fogyasztók és tesztek átvezetésével együtt módosítsd. A jelenlegi réteg-,
   processz- és csomaghatárok fejleszthetők.
@@ -70,7 +70,7 @@ formális bizonyítás és minden elképzelhető hibamód lefedése nem alapköv
 - A teszt a fontos garanciát és megfigyelhető eredményt védje. Elavult fixture,
   privát implementációt befagyasztó assert és kiváltott teszt átvezethető vagy
   eltávolítható; szükséges garancia az aktív úton maradjon ellenőrzött.
-  Részletek: [pytest policy](docs/PYTEST_POLICY.md), [validáció](docs/DEVELOPMENT.md).
+  Részletek: [pytest policy](docs/PYTEST_POLICY.md), [validáció](../../ROBOT_ALKOTMANY.md#validáció-és-bizonyítási-határok).
 - Csak tartós működési/API/architekturális változásnál frissítsd az érintett rövid
   leírást. Az elavult részt cseréld. Külön terv, audit, jelentés vagy checklist
   nem kell minden feladathoz; értékes részletes mérés a `docs/analysis/` alá kerülhet.
@@ -101,7 +101,7 @@ navigáció vagy el nem engedett owner továbbra is javítandó működési hiba
 Az új `AGENTS.md` önmagában nem törli a többi dokumentum eltérő előírását.
 A belépő cseréjével együtt két kis pontosítás indokolt:
 
-- [docs/DEVELOPMENT.md](../DEVELOPMENT.md): az adapter/runtime-edge elsőbbségét
+- [docs/DEVELOPMENT.md](../../ROBOT_ALKOTMANY.md#validáció-és-bizonyítási-határok): az adapter/runtime-edge elsőbbségét
   váltsa a legkisebb teljes, indokolt megoldás; a validációs táblázat különítse el
   a dokumentációs módosítást, és a replayt az érintett lezárt döntési/persistált
   határhoz kösse (jelenleg 16–18. és 24–27. sor).
