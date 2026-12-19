@@ -336,7 +336,8 @@ def test_slam_odom_twist_uses_measurement_delta_and_same_generation():
         assert odometry_twist(previous, replace(current, **changes)) is None
 
 
-def test_following_to_cruise_routes_cancel_and_ignores_late_other_owner(tmp_path):
+@pytest.mark.parametrize("via_stop", [False, True])
+def test_following_to_cruise_routes_cancel_and_ignores_late_other_owner(tmp_path, via_stop):
     nav, following = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM), socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     nav.settimeout(.2)
     following.settimeout(.2)
@@ -350,11 +351,16 @@ def test_following_to_cruise_routes_cancel_and_ignores_late_other_owner(tmp_path
             target_measurement_ns=990_000_000, target_valid_until_ns=1_300_000_000)
         addr = send_reply(client, following, fp, generation=200)
         assert client.poll(TickContext(11, 1_020_000_000)).guidance.worker_generation == 200
+        if via_stop:
+            client.submit(None)
+            cancel, _ = following.recvfrom(4096)
+            assert decode_packet(cancel) == dict(operation='CANCEL', mission_id=fp.mission_id, goal_id=fp.goal_id)
         rc = request(now=1_040_000_000, context=TickContext(12, 1_040_000_000),
             mode=CommandMode.EXPLORE, mission_id='cruise', goal=None)
         client.submit(rc)
-        cancel, _ = following.recvfrom(4096)
-        assert decode_packet(cancel) == dict(operation='CANCEL', mission_id=fp.mission_id, goal_id=fp.goal_id)
+        if not via_stop:
+            cancel, _ = following.recvfrom(4096)
+            assert decode_packet(cancel) == dict(operation='CANCEL', mission_id=fp.mission_id, goal_id=fp.goal_id)
         data, address = nav.recvfrom(4096)
         assert decode_packet(data) == request_packet(rc)
         nav.sendto(encode_packet(reply_for(rc, generation=100)), address)

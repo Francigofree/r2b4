@@ -89,7 +89,9 @@ class Nav2NavigationClient:
         self._deferred = None
         self._error = None
         self._closed = False
-        self._highwater = (-1, -1)
+        # Navigation and Following are independent producers. Their generation
+        # numbers are ordered only within an endpoint, including across STOP.
+        self._highwater = {}
 
     def submit(self, request: Nav2NavigationRequest | None):
         previous, self._request = self._request, request
@@ -108,8 +110,6 @@ class Nav2NavigationClient:
         if changed:
             self._guidance = None
             self._deferred = None
-            if previous is not None and request is not None and self._endpoint(previous) != self._endpoint(request):
-                self._highwater = (-1, -1)
         if self._closed:
             return
         if previous is not None and (request is None or self._endpoint(previous) != self._endpoint(request)):
@@ -158,7 +158,8 @@ class Nav2NavigationClient:
                 self._error = f"NAV2_TRANSPORT:{type(exc).__name__}"
                 break
             try:
-                if self._request is None or address != self._endpoint(self._request):
+                endpoint = self._endpoint(self._request)
+                if self._request is None or address != endpoint:
                     # A late reply from the other owner cannot revoke this one.
                     continue
                 guidance = decode_guidance(decode_packet(data))
@@ -171,7 +172,7 @@ class Nav2NavigationClient:
                         or guidance.source_context.monotonic_ns > request.context.monotonic_ns
                         or guidance.transform_revision > request.transform_revision):
                     raise ValueError("Nav2 future lineage")
-                if (guidance.worker_generation, guidance.command_sequence) <= self._highwater:
+                if (guidance.worker_generation, guidance.command_sequence) <= self._highwater.get(endpoint, (-1, -1)):
                     continue
                 # recvfrom happens after the tick clock was closed. A valid
                 # command produced in that interval belongs to a later tick,
@@ -182,7 +183,7 @@ class Nav2NavigationClient:
                 else:
                     self._deferred = guidance
                 self._error = None
-                self._highwater = (guidance.worker_generation, guidance.command_sequence)
+                self._highwater[endpoint] = (guidance.worker_generation, guidance.command_sequence)
             except (ValueError, KeyError, TypeError, OverflowError):
                 self._guidance = None
                 self._deferred = None

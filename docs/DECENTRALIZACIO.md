@@ -150,3 +150,25 @@ Nyitott: drive/safety részskill, kalibrált pixellekérés, célzott target-/ep
 és observer-hibamátrix teljes részskill-integrációja; az R5 motormentes
 consumer-release és a hiányzó, külön engedélyezendő live esetek. A teljes
 System Validation ezért továbbra is **INCONCLUSIVE**.
+
+## Megosztott objektum-perception és folytonos Following — 2026-12-20
+
+A vision owner egy inference-ből általános, osztálycímkézett detekciókat ad.
+Az önálló `ObjectPerception` demand/epoch/receive-ownere és `ObjectLocalizer`
+külön kezeli a képi identitást és az eredeti idejű LiDAR-range-et.
+A Following erre épülő mozgáskötés; a rövid range-hiány revokálja a guidance-ot,
+miközben a natív FollowObject action megmaradhat. A natív controller végzi
+a követési szabályozást és a célsimítást. Predikció és ismételt publikáció
+nem fiatalít mérést. Hosszú ID-vesztés explicit FAILED, másik személyre nincs
+automatikus átkötés. Az SDK observer más modellosztályokat is fogyaszthat.
+
+A közös Nav2 transport végpontonként kezeli a producer-generáció sorrendjét;
+FP → STOP → RC váltásban a Following későbbi generációja nem nyomhatja el
+a navigation-owner friss javaslatait. A végleges FACE → FP → RC SDK/worker
+ROS/Pico-szimuláció mindhárom phase-t, a független observer fennmaradását,
+a canonical phase STOP-okat és a final megállást igazolta; 146 mintavett
+Core-döntés MATCH. Rövid/hosszú target-vesztés és önálló RC külön modellezett
+esetben ellenőrizve. Gate 24 PASS, release 34 PASS. Fizikai mozgás nem indult;
+a teljes System Validation és az élő természetes követés elfogadása továbbra
+is nyitott. Források, kutatás, eredeti fizikai capture és pontos scope:
+[Follow Person elemzés](analysis/20261220_follow_person_capture.md).

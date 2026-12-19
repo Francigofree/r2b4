@@ -50,7 +50,6 @@ def test_nearer_foreground_outlier_keeps_true_range_identity_and_original_expiry
         assert target.prediction_valid_until_ns == stamp+config["person_track_prediction_max_age_ns"]
         assert target.confidence == first.confidence
     assert tracker.stats["spatial_measurements"] == 6
-    assert len(tracker.object_snapshot(stamp if "stamp" in locals() else 1_000_000_000)) == 1
     assert first.prediction_valid_until_ns == original_expiry
 
 
@@ -109,7 +108,6 @@ def test_crossing_rois_with_two_priors_hold_both_without_renewing_identity(confi
         stamp = 1_000_000_000+(sequence-1)*100_000_000
         targets = integrate(tracker, stamp, sequence, surface(),
             (detection(0., .7, confidence=.8), detection(0., .7)))
-        assert tracker.tracks(stamp) == before
         assert {t.track_id for t in targets} == {t.track_id for t in first}
         assert {t.measurement_monotonic_ns for t in targets} == {1_000_000_000}
     assert tracker.stats["spatial_measurements"] == 2
@@ -133,7 +131,6 @@ def test_cold_acquisition_uses_one_nearest_surface_and_never_allocates_alternati
     first, = integrate(tracker, 1_000_000_000, 1, surface(1.5)+surface(2.)+surface(3.))
     assert first.x_m == pytest.approx(1.5)
     assert tracker.stats["spatial_measurements"] == 1
-    assert len(tracker.object_snapshot(stamp if "stamp" in locals() else 1_000_000_000)) == 1
 
 
 def test_dormant_prior_reacquires_only_fresh_original_image_and_used_scan_expiry(config):

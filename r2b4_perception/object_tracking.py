@@ -7,9 +7,18 @@ only: callers must separately qualify any physical range/motion measurement.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 import math
 
 import numpy as np
+
+
+@lru_cache(maxsize=1)
+def prepare_tracking():
+    """Load native providers before the service advertises command readiness."""
+    import cv2
+    from scipy.optimize import linear_sum_assignment
+    return cv2, linear_sum_assignment
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,9 +69,10 @@ class ObjectTracker:
     """One bounded identity owner, independent of LiDAR and behavior lifecycle."""
     def __init__(self, *, generation, retention_ns, max_objects=16):
         # Imports stay on this non-critical owner, never the Motion Core path.
-        import cv2
-        from scipy.optimize import linear_sum_assignment
-        self._cv2, self._assign = cv2, linear_sum_assignment
+        self._cv2, self._assign = prepare_tracking()
+        if (type(retention_ns) is not int or retention_ns <= 0
+                or type(max_objects) is not int or not 1 <= max_objects <= 16):
+            raise ValueError("invalid object tracking bounds")
         self.generation, self.retention_ns = generation, retention_ns
         self.max_objects = max_objects
         self._states = {}
@@ -115,6 +125,13 @@ class ObjectTracker:
             if len(ranked)>1 and ranked[0] < 1e6 and ranked[1]-ranked[0] < .05:
                 ambiguous.add(j)
                 cost[:,j] = 1e6
+        for i in range(len(states)):
+            ranked = sorted(cost[i,:])
+            if len(ranked)>1 and ranked[0] < 1e6 and ranked[1]-ranked[0] < .05:
+                ambiguous.update(j for j in range(len(observations))
+                    if cost[i,j]-ranked[0] < .05)
+        for j in ambiguous:
+            cost[:,j] = 1e6
         matched, updated = set(), []
         if states and observations:
             rows, columns = self._assign(cost)

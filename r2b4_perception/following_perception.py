@@ -90,7 +90,8 @@ class FollowingPerception(ObjectPerception):
             target = next((t for t in tracks if t.track_id == self.bound_track_id), None)
             bound = next((t for t in all_tracks if t.track_id == self.bound_track_id), None)
             self.hold_reason = ("ACQUIRING_PERSON" if self.bound_track_id is None else
-                "TARGET_NOT_OBSERVED" if bound is None else
+                ("TARGET_RANGE_UNAVAILABLE" if self.bound_identity_valid(now_ns)
+                    else "TARGET_IDENTITY_EXPIRED") if bound is None else
                 "TARGET_MEASUREMENT_EXPIRED" if not bound.usable_at(now_ns) else
                 "TARGET_CONFIDENCE" if target is None else "TARGET_TOO_CLOSE")
             self.target_observation = None if bound is None else dict(

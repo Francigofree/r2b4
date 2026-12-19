@@ -16,7 +16,10 @@ class ObjectClient:
     """All-class observations over the shared owner's bounded endpoint."""
     operation_prefix = "OBJECT"
     response_key = "objects"
-    def __init__(self, root: Path, *, endpoint=None, manage_service=True):
+    def __init__(self, root: Path, *, endpoint=None, manage_service=True, label=None):
+        if label is not None and (not isinstance(label, str) or not 0 < len(label) <= 64):
+            raise ValueError("invalid object label filter")
+        self.label = label
         self.root = Path(root)
         self.endpoint = str(endpoint or self.root/"runtime/following_server.sock")
         self.manage_service = manage_service
@@ -34,6 +37,8 @@ class ObjectClient:
             self._channel.bind("\0r2b4-person-"+str(os.getpid())+"-"+secrets.token_hex(8))
         self._request_id += 1
         request = dict(operation=operation, consumer=self.consumer, request_id=self._request_id)
+        if self.label is not None:
+            request["label"] = self.label
         self._channel.sendto(json.dumps(request, separators=(",", ":")).encode(), self.endpoint)
         deadline = time.monotonic()+.3
         while time.monotonic() < deadline:

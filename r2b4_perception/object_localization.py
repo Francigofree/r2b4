@@ -321,5 +321,7 @@ class ObjectLocalizer:
             image_measurement_ns=t.measurement_ns, identity_until_ns=t.identity_until_ns,
             range_measurement_ns=self._ranges[t.object_id][1] if t.object_id in self._ranges else None,
             range_valid_until_ns=self._ranges[t.object_id][2] if t.object_id in self._ranges else None,
+            range_status=("NO_DATA" if t.object_id not in self._ranges else
+                "FRESH" if now_ns < self._ranges[t.object_id][2] else "STALE"),
             position_odom_m=([self._ranges[t.object_id][0].x_m,self._ranges[t.object_id][0].y_m]
                 if t.object_id in self._ranges else None)) for t in self.objects.tracks(now_ns)]

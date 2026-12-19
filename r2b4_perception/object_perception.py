@@ -9,6 +9,7 @@ from r2b4_orchestration.vision_client import VisionClient
 from .object_localization import (ObjectLocalizer, TrackingPose, TrackingPoseHistory,
     TrackingScan, image_observation_from_vision)
 from .odometry_protocol import PersonOdometry, decode_person_odometry
+from .object_tracking import prepare_tracking
 
 
 class ObjectPerception:
@@ -18,6 +19,7 @@ class ObjectPerception:
     clients hold their own revocable demand; releasing one preserves the rest.
     """
     def __init__(self, config, *, vision_client=None):
+        prepare_tracking()
         self.config = dict(config)
         self.client = vision_client or VisionClient()
         self.tracker = self.poses = None
@@ -251,8 +253,10 @@ class ObjectPerception:
         def image_summary(image):
             return None if image is None else dict(sequence=image.sequence,
                 measurement_ns=image.measurement_ns, completed_ns=image.completed_ns,
-                person_count=len(image.detections),
-                maximum_confidence=max((d.confidence for d in image.detections), default=None))
+                object_count=len(image.detections),
+                person_count=sum(d.label == "person" for d in image.detections),
+                maximum_confidence=max((d.confidence for d in image.detections
+                    if d.label == "person"), default=None))
         return dict(running=True, receiver_connected=self._session is not None,
             consumers=sorted(self.consumers), objects=self.tracker.object_snapshot(self._last_poll_ns),
             frame_id="R2B4_ODOM_LOCAL", observed_monotonic_ns=(None if self._latest_odometry is None

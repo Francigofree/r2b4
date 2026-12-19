@@ -50,6 +50,19 @@ class NativeVelocityOrder:
         return True
 
 
+@dataclass
+class FollowingEvidenceFence:
+    """A held measurement cannot regain authority when a newer target returns."""
+    invalidated_through_ns: int = -1
+
+    def hold(self, measurement_ns):
+        if measurement_ns is not None:
+            self.invalidated_through_ns = max(self.invalidated_through_ns, measurement_ns)
+
+    def permits(self, measurement_ns):
+        return measurement_ns > self.invalidated_through_ns
+
+
 def same_navigation_session(left, right):
     following = left["mode"] == right["mode"] and left["mode"] in {"FOLLOW_PERSON", "FACE_PERSON"}
     return (all(left[key] == right[key] for key in _REQUEST_IDENTITY
@@ -353,6 +366,7 @@ def run(args):
     target_history = deque(maxlen=64)
     last_published_target = None
     last_target_publication_ns = 0
+    following_evidence = FollowingEvidenceFence()
 
     def edge_call(name, function, *values, **options):
         # Fixed call sites in this ROS edge only. Separate CPU work, middleware
@@ -536,7 +550,7 @@ def run(args):
         if following_command:
             target = next((target for published, target in reversed(target_history)
                 if published <= produced and target.measurement_ns == target_measurement_ns), None)
-            if binding is None or target is None:
+            if binding is None or target is None or not following_evidence.permits(target.measurement_ns):
                 binding = None
             else:
                 packet, address = binding
@@ -925,6 +939,10 @@ def run(args):
                     reply("FAILED")
                     begin_cancel(now)
                 elif target is None:
+                    if last_published_target is not None:
+                        following_evidence.hold(last_published_target.measurement_ns)
+                    if perception.target_observation is not None:
+                        following_evidence.hold(perception.target_observation["measurement_ns"])
                     if sending is not None or handle is not None:
                         if last_active_until_ns:
                             state["last_follow_hold"] = dict(measurement_ns=now,

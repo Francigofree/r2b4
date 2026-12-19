@@ -49,6 +49,7 @@ def source_snapshot(root):
                   "r2b4_orchestration/motion_simulation.py", "tools/tuners/r2b4_navigation_autotuner.py",
                   "tools/tuners/r2b4_motion_tuner.py", "conf/nav2_planner.yaml", "conf/slam_toolbox.yaml",
                   "conf/nav2_navigate.xml", "deploy/build_nav2_following.sh",
+                  "deploy/following-requirements.txt",
                   "deploy/nav2-following-completed-pose.patch",
                   "conf/frontier_exploration.yaml", "conf/nav2_fastdds.xml"))
     paths.update(str(path.relative_to(root)) for path in (root / "robot_skills").glob("*.py"))
