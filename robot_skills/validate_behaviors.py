@@ -21,6 +21,7 @@ async def _composed(robot, plan, environment):
         for index, phase in enumerate(phases):
             result = await _run_timed_behavior(robot, phase["behavior"], phase["duration_s"],
                                               None, None, None, None, capture=False)
+            stopped_after_ns = time.monotonic_ns()
             if result.get("status") != "COMPLETED" or result.get("behavior_id") in identities:
                 cases.append(case("behaviors.composed_transition", "FAIL", "PHASE_EXECUTION_NOT_PROVEN"))
                 return await report(robot, "behaviors", cases, environment=environment)
@@ -30,7 +31,9 @@ async def _composed(robot, plan, environment):
             deadline = asyncio.get_running_loop().time() + 3
             while True:
                 status = await robot.read("v3.status")
-                if (status.get("monotonic_ns", 0) > result.get("measurement_time_ns", 0)
+                if (status.get("monotonic_ns", 0) > stopped_after_ns
+                        and status.get("mission", {}).get("mode") == "STOP"
+                        and status.get("safety_decision") == "STOP"
                         and status.get("enabled") is False
                         and status.get("left_output") == status.get("right_output") == 0):
                     break

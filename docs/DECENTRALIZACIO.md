@@ -70,17 +70,18 @@ megszakíthatóság és funkcionális előrehaladás az elfogadási scope.
 | Slice | Mostani eredmény / nyitott feltétel |
 | --- | --- |
 | Dokumentumkivezetés | A réteg-, async- és DEVELOPMENT-dokumentum törölve; tartós garanciáik a robotalkotmányban, hivatkozások átvezetve. |
-| R0 | Mentett `system_validation` + hét önálló részskill; közös invokáció, kicsi strukturált eredmény, explicit hiány. A még nem végrehajtott kötelező eset INCONCLUSIVE. |
+| R0 | Mentett `system_validation` + hét önálló részskill; közös invokáció, kicsi strukturált eredmény, explicit hiány. A perception és lifecycle már tényleges observer-/measurement-izolációt vizsgál. A még nem végrehajtott kötelező eset INCONCLUSIVE. |
 | R1 | Passzív journal-writer; terminal/poll/report nem vár tartósításra. Resident resource-release külön a capture finalizálásától, ellenőrzött supervisor-demand release után. Blokkolt writer mellett cleanup és következő skill tesztelt. |
 | R2 | Önálló `robot.measurements()` szenzor/lokális-pose SDK, saját demanddel és eredeti lineage-dzsel. Navigation/following fixture és izoláció rendezve. Simulator a szükséges SDK/validációs belépőket támogatja; nem támogatott hardveres eset nem kap live fallbacket. |
 | R3 | Aktív dokumentum- és source-manifest hivatkozások rendezve. DIAG lokalizációhoz L1–L3 kötelező, legacy L4 opcionális; világmodell-adatot nem szintetizálunk. Történeti replayhez használt alias/legacy kód megmarad; nem azonosítottunk szükséges általános kódtörlést. |
-| R4 | Hat kiválasztott ROS/Pico/SDK-scenario funkcionális PASS, 449 független Core-minta replay MATCH ugyanazon forráslenyomaton. Native producer lifecycle külön SDK/socket integrációval tesztelt. Teljes hibamátrix és összetett transition még nincs elfogadva. |
-| R5 | Motormentes élő readiness/consumer-release és a külön engedélyezett rövid mozgáspróbák még nem elfogadottak. Fizikai mozgásengedély ebben a feladatban nincs. |
+| R4 | Hat korábbi ROS/Pico/SDK-scenario mellett az egy invokációs FACE → FP → RC váltás külön aktuális forráson tesztelt, megmaradó observerrel és fázisonként canonical STOP-pal. Native producer lifecycle külön SDK/socket integrációval tesztelt. A teljes hibamátrix még nyitott. |
+| R5 | A beküldött két 60 s-os élő RC végrehajtása igazolt; az FP megszakadt, motorengedély nem látható. Önálló motormentes readiness/consumer-release és a teljes live elfogadás még nincs igazolva. Új fizikai mozgásengedély nincs. |
 
 A System Validation jelenlegi első változata **nem teljes rendszerelfogadás**.
 A drive/STOP/cancel/ownerhalál/lease, stale/identity, capture OFF/overflow/crash és
 perception consumer-isolation célzott tesztjei külön szoftveres evidence-ek;
-nem pótolják az önálló részskillek még hiányzó integrációját vagy a live eseteket.
+nem pótolják a drive/safety részskill még hiányzó integrációját, a teljes
+hibamátrixot vagy a hiányzó live eseteket.
 A safety-, funkció-, artifact- és replay-verdict külön marad.
 
 A mintavételen kívüli production FAULT eredeti előállapota továbbra is hiányozhat
@@ -106,7 +107,46 @@ olvasót vagy hibarögzítést emiatt nem távolítunk el.
   érhetők el. Ez a kiválasztott funkcionális scope elfogadása; a koordinátor
   teljes rendszerszintű verdictje továbbra is **INCONCLUSIVE**.
 
-Fizikai robotmozgás és motormentes hardver-readiness próba ebben az iterációban
-nem indult. A következő fejlesztési szelet a drive/perception/lifecycle részskillek
-hiányzó integrációja, az összetett transition és a kötelező hibaeset-mátrix
-lezárása; utána következhet R5 motormentes, majd külön engedélyezett mozgásos elfogadása.
+Az előző fejlesztési iteráció nem indított fizikai robotmozgást vagy motormentes
+hardver-readiness próbát. A folytatás az alábbi beküldött élő artifactokat
+elemzi; új fizikai mozgást ez sem indít.
+
+## Folytatás: perception, lifecycle és összetett skill
+
+Az observer SDK-státusza az eredeti detektor- és frame-sequence-et, a mérési
+és completion-időt, az owner-generációt és a geometria állapotát közli.
+Az adat FRESH/STALE/NO_DATA/FAILED minősítése külön áll az observer READY
+életciklusától. A `validate_perception` üres, friss detektorméréssel is
+ellenőrzi a forrás előrehaladását és a másik observer fennmaradását saját
+close után. A `validate_lifecycle` két mérési fogyasztóval ellenőrzi a saját
+release-t és az újracsatlakozás producer-/odom-generációs folytonosságát.
+Valódi SDK/socket/worker tesztben blokkolt journal és overflow mellett is
+lefut a cleanup és a következő skill; a rögzítési hiány explicit marad.
+
+A `composed` ROS/Pico-szimuláció egy invokációból FACE, FP és RC fázist futtat.
+Minden fázis után a STOP visszatérésénél későbbi, STOP missionű és nulla
+kimenetű Core-minta kell. A független observer ugyanabban a generációban
+folytatja az eredeti frame-ek fogadását. A szimulátor virtuális vision-socketje
+nem indíthat fizikai ownert, ha a virtuális szolgáltatás hiányzik.
+A végleges forráson ez a funkcionális scope **PASS**, final STOP és virtuális
+megállás teljesült; a kért capture-scope teljes, **127 Core-minta MATCH**.
+Forrás/config/invokáció és eredeti MCAP: [szimulációs eredmény](../tmp/decentralizacio_live_h43yg8h1/cmp4/run/result.json).
+Ellenőrzés: `./r test` **24 PASS**, `./r test release` **34 PASS**, a kapcsolódó
+célzott ellenőrzések **75 PASS**. A forráslenyomat és a logok az
+[iterációs összesítésben](../tmp/decentralizacio_live_h43yg8h1/summary.json) szerepelnek.
+
+A három beküldött élő MCAP kért 5 Hz-es capture-scope-ja teljes; **921 független
+Core-minta MATCH** a jelenlegi Core implementációval. A `212329` és `230252`
+RC skill elérte a kért 60 s-ot, a megőrzött utolsó safety-kimenetük nulla.
+A `212901` FP operátori megszakítással zárult, és a mintákban nem volt ALLOW;
+ez nem sikeres követési elfogadás. Localization holdok, stale guidance
+és elvesztett kötött target megfigyelhető; ezekből nem választunk önkényesen
+egyetlen gyökérokot. A teljes eredeti source-lenyomat hiányzik; a mentett
+RC-skill hash-e egyezik az aktuális fájléval. Az 5 Hz-es minták nem bizonyítanak
+folytonos kimenetet, fizikai stop-latenciát vagy capture utáni resource-release-t.
+Az eredeti MCAP-ekhez kötött tömör eredmény: [élő összesítés](../tmp/decentralizacio_live_h43yg8h1/live_summary.json).
+
+Nyitott: drive/safety részskill, kalibrált pixellekérés, célzott target-/epoch-
+és observer-hibamátrix teljes részskill-integrációja; az R5 motormentes
+consumer-release és a hiányzó, külön engedélyezendő live esetek. A teljes
+System Validation ezért továbbra is **INCONCLUSIVE**.
