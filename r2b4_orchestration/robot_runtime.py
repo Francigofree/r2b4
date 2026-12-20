@@ -853,6 +853,10 @@ class PublicRobotRuntime:
             if object_state is not None:
                 self.projector.completed_object_state(object_state)
                 self.spatial.completed_object_state(object_state)
+                if isinstance(object_state.get("tracks"), (list, tuple)):
+                    observed_people = dict(object_state, schema="R2B4_PERSON_STATE_V1")
+                    self.projector.completed_person_state(observed_people)
+                    self.spatial.completed_person_state(observed_people)
                 self.spatial.sync_world()
             if person_state is not None:
                 self.projector.completed_person_state(person_state)

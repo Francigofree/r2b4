@@ -16,7 +16,7 @@ from .object_detection import ImageBox as PersonBox, ObjectDetection as PersonDe
 
 @dataclass(frozen=True, slots=True)
 class LiteRtPersonDetectorConfig:
-    model_path: str = "models/efficientdet_lite0.tflite"
+    model_path: str = "models/efficientdet_lite1.tflite"
     person_class_id: int = 0
     score_threshold: float = 0.45
     max_detections: int = 5
@@ -69,7 +69,7 @@ def litert_person_detector_config_from_mapping(value: Mapping[str, object]) -> L
     if provider != "litert_ssd":
         raise ValueError("person_detection.provider must be litert_ssd")
     return LiteRtPersonDetectorConfig(
-        model_path=str(value.get("model_path", "models/efficientdet_lite0.tflite")),
+        model_path=str(value.get("model_path", "models/efficientdet_lite1.tflite")),
         person_class_id=int(value.get("person_class_id", 0)),
         score_threshold=float(value.get("score_threshold", 0.45)),
         max_detections=int(value.get("max_detections", 5)),
@@ -244,7 +244,7 @@ class LiteRtSsdPersonDetector:
                     label=("person" if class_id == self._config.person_class_id else
                         self._labels[class_id].strip() if 0 <= class_id < len(self._labels)
                         and 0 < len(self._labels[class_id].strip()) <= 64
-                        and self._labels[class_id].strip() != "???" else f"coco-{class_id}"),
+                        and self._labels[class_id].strip() not in {"???", "n/a"} else f"coco-{class_id}"),
                 )
             )
         detections.sort(key=lambda item: item.confidence, reverse=True)

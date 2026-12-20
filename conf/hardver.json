@@ -101,7 +101,7 @@
   "person_detection": {
     "enabled": true,
     "provider": "litert_ssd",
-    "model_path": "models/efficientdet_lite0.tflite",
+    "model_path": "models/efficientdet_lite1.tflite",
     "person_class_id": 0,
     "score_threshold": 0.45,
     "tracking_score_threshold": 0.2,
