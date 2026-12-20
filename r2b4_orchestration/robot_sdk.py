@@ -16,6 +16,12 @@ from pathlib import Path
 from .robot_protocol import MAX_REPLY_BYTES, MAX_REQUEST_BYTES, SCHEMA, socket_path_for
 
 
+# Runtime: <=35 s before PID +20 s readiness; Nav2: <=30 s startup
+# +5 s cleanup. Leave transport headroom beyond these sequential owner bounds.
+# This is preparation, never a motion duration or evidence lifetime.
+MOTION_PREPARE_TIMEOUT_S = 100.0
+
+
 class RobotEvent(dict):
     def __getattr__(self, name):
         try:
@@ -25,11 +31,16 @@ class RobotEvent(dict):
 
 
 class AsyncRobotSDK:
-    def __init__(self, socket_path=None, *, invocation_id=None, root=None, timeout_s=35.0):
+    def __init__(self, socket_path=None, *, invocation_id=None, root=None, timeout_s=35.0,
+                 prepare_timeout_s=MOTION_PREPARE_TIMEOUT_S):
         self.root = Path(root or Path.cwd()).resolve()
         self.socket_path = Path(socket_path or socket_path_for(self.root))
         self.invocation_id = invocation_id
         self.timeout_s = timeout_s
+        if (type(prepare_timeout_s) not in (int, float) or not math.isfinite(prepare_timeout_s)
+                or prepare_timeout_s <= 0):
+            raise ValueError("prepare_timeout_s must be finite and positive")
+        self.prepare_timeout_s = prepare_timeout_s
         self._sessions = set()
         self.skill = SkillClient(self)
         self.events = EventClient(self)
@@ -76,6 +87,12 @@ class AsyncRobotSDK:
         return await self.request("spatial_query", query=value)
 
     async def call(self, action, **parameters):
+        if action == "motion.prepare":
+            try:
+                return await self.request("call", action=action, parameters=parameters,
+                    timeout_s=self.prepare_timeout_s)
+            except asyncio.TimeoutError as exc:
+                raise TimeoutError(f"motion.prepare exceeded its {self.prepare_timeout_s:g}s preparation budget") from exc
         if action == "vision.observe":
             # Calibrated image bytes go directly producer -> requesting skill,
             # independently of the compact host socket/control interpreter.

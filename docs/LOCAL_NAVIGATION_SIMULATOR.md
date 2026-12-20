@@ -142,6 +142,11 @@ kontaktmechanika vagy bizonyított talajmodell.
 
 A `followperson` behavior explicit `person` leírása `x_m`, `y_m`, `vx_mps`,
 `vy_mps`, `radius_m` és rendezett `occlusion_s: [[kezdés, vég], ...]` mezőket kér.
+A választható `confidence_s: [[kezdés, vég, confidence], ...]` legfeljebb nyolc,
+rendezett és diszjunkt intervallumban módosítja a virtuális detektor score-ját;
+egyébként 0,95. A tracking-jelöltek és a normál jelenlét-detekciók az aktív
+vision-config külön küszöbei szerint készülnek. Ez a gyenge detekciók
+end-to-end illesztését ellenőrzi, a fizikai detektor felismerési arányát nem méri.
 A személy egyaránt raycast- és collision-geometria. A 10 Hz-es ideális kamera
 csak bearinget ad; a távolságot a production L4 társítja a LiDAR-hoz. Köztes
 tick nem fiatalítja meg a detekciót. Takaráskor friss üres detekció érkezik,

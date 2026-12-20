@@ -81,6 +81,20 @@ koordinátákban. A LiDAR-fúzió külön ad eredeti idejű, odom-frame távols�
 Bizonytalan vagy hiányzó range nem törli a friss képi identitást; a predikció
 nem ad új mozgásjogot. Képi appearance-alapú személy-újraazonosítás nincs.
 
+A detektor külön tartja a normál, legalább 0,45 confidence-ű detekciókat és
+a legalább 0,20 confidence-ű, legfeljebb 16 elemű tracking-jelöltkészletet.
+Egy inference és egy geometriai projekció készül. A jelenlét/photo fogyasztók
+a normál detekciókat látják. Az objektumtracker a
+[BYTE kétlépcsős társítási elvét](https://arxiv.org/abs/2110.06864)
+alkalmazza a meglévő OpenCV/SciPy komponensekkel: először a normál detekciók,
+utána a még párosítatlan, legfeljebb 350 ms óta nem látott pályák gyenge
+jelöltjei kerülnek illesztésre, legalább 0,5 IoU-val. Gyenge jelölt új ID-t
+nem indít, erős jelöltek közötti bizonytalanságot nem old fel. A Following
+új célt továbbra is 0,60 confidence-től köt; meglévőt 0,20-tól tarthat meg,
+kizárólag friss, ténylegesen társított LiDAR-méréssel. A snapshot eredeti
+confidence-t és időbélyeget közöl; a statisztika külön számolja az erős/gyenge
+illesztéseket és a párosítatlan gyenge jelölteket.
+
 A szemantikus SDK `robot.observe(object_kind="person")` és
 `robot.observe(object_kind="coco-56")` hívása ugyanazt az inference-t fogyasztja.
 Az [ObjectClient](../r2b4_orchestration/person_client.py) közvetlen, motormentes
@@ -101,6 +115,10 @@ publikálása nem módosít mérési időt vagy lejáratot. Visszavont mérés k
 proposalja új célmérés után sem fogadható el. Hosszú identitásvesztés explicit
 FAILED; másik ID-ra nincs automatikus átkötés. A követési szabályozást,
 stand-offot és célsimítást a Nav2 Following Server végzi.
+A Following bridge dinamikus TF-fogyasztója csak a legfrissebb bejövő DDS
+üzenetet tartja; a tf2-buffer interpolációs múltja és a statikus TF-fogyasztó
+megmarad. Így régi, még feldolgozatlan TF-ek sora nem késlelteti a friss
+robotpóz használatát. A navigációs/RC bridge QoS-a változatlan.
 
 A ROS Python 3.12 edge külön [pinnelt numerikus függőségeket](../deploy/following-requirements.txt)
 használ; a Following [buildje](../deploy/build_nav2_following.sh) telepíti őket.
@@ -108,6 +126,8 @@ Betöltésük a service readiness előtt történik. Új processz vagy második
 neurális inference nincs. A történeti L4 trackerét az FP nem fogyasztja;
 az aktív Following config nem veszi át annak alfa/béta gainjeit.
 Mérés és elfogadási scope: [2026-12-20-i elemzés](analysis/20261220_follow_person_capture.md).
+Az első visszamérő futás és a jelöltkészlet/TF-javítás:
+[00:53-as fizikai próba](analysis/20261220_follow_person_005312.md).
 
 ## Voice és modellkapcsolat
 

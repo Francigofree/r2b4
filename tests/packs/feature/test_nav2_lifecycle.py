@@ -166,13 +166,16 @@ def test_supervisor_spawns_one_manager_with_exact_managed_servers(full):
         assert json.loads(bridge[bridge.index("--controller-limits")+1]) == list(limits)
 
 
-def test_status_readiness_requires_own_bridge_and_fresh_manager_response(monkeypatch, tmp_path):
+def test_status_readiness_uses_live_probe_independently_of_passive_snapshot(monkeypatch, tmp_path):
     import tools.nav2_planner as host
     state = {"state": "RUNNING", "pid": 10, "bridge_pid": 11, "root": str(tmp_path),
              "children": [11], "child_process_starts": {"11": "bridge-start"}}
     bridge = {"state": "RUNNING", "pid": 11, "observed_monotonic_ns": 9_900_000_000,
               "lifecycle_status": {"active": True, "last_response_checked_ns": 9_000_000_000}}
-    paths = {"state": tmp_path/"supervisor.json", "status": tmp_path/"bridge.json"}
+    paths = {"state": tmp_path/"supervisor.json", "status": tmp_path/"bridge.json",
+             "socket": tmp_path/"nav.sock"}
+    probe = {"ready": True, "reason": "READY"}
+    monkeypatch.setattr(host, "probe_service", lambda endpoint, **kwargs: dict(probe))
     monkeypatch.setattr(host, "_paths", lambda *args: paths)
     monkeypatch.setattr(host, "_read_json", lambda path: state if path == paths["state"] else bridge)
     monkeypatch.setattr(host, "_owned", lambda *_: True)
@@ -187,11 +190,16 @@ def test_status_readiness_requires_own_bridge_and_fresh_manager_response(monkeyp
     assert snapshot["lifecycle_response_age_ns"] == 1_000_000_000
     assert snapshot["lifecycle_response_fresh"]
     bridge["pid"] = 12
-    assert not host.status(tmp_path)["ready"]
+    assert host.status(tmp_path)["ready"]
+    assert host.status(tmp_path)["bridge_snapshot_status"]["kind"] == "HISTORICAL"
     bridge["pid"] = 11
     bridge["lifecycle_status"]["last_response_checked_ns"] = 8_000_000_000
-    assert not host.status(tmp_path)["ready"]
+    assert host.status(tmp_path)["ready"]
     bridge["lifecycle_status"]["last_response_checked_ns"] = 11_000_000_000
+    assert host.status(tmp_path)["ready"]
+    bridge.clear()
+    assert host.status(tmp_path)["ready"]
+    probe.update(ready=False, reason="LIFECYCLE_STALE")
     assert not host.status(tmp_path)["ready"]
 
 

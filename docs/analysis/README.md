@@ -10,6 +10,8 @@ minősíti át az eredeti mérési állítást újonnan ellenőrzött bizonyít�
 
 | Idő / fájl | Téma |
 | --- | --- |
+| [20261220_follow_person_startup](20261220_follow_person_startup.md) | Két FP-skill előkészítési timeoutja, CPU/startup scope, passzív fájltól független readiness és külön SDK-előkészítési keret |
+| [20261220_follow_person_005312](20261220_follow_person_005312.md) | Visszamérő fizikai futás: fokozódó detektálási rések, eredeti target-lejárat, TF callback-sor; kétlépcsős társítás és motormentes ellenőrzés |
 | [20261220_follow_person_capture](20261220_follow_person_capture.md) | Teljes MCAP-feldolgozás, identitás/range/action gyökérokok, külső komponensek összevetése és általános objektum-perception refaktor; külön offline és fizikai elfogadási scope |
 | [20261219_decentralizacio_szakmai_ertekeles](20261219_decentralizacio_szakmai_ertekeles.md) | Source-first kritikai audit, reprodukált journal/lifecycle csatolás, moduláris System Validation és szűk lezárási roadmapjavaslat; nem jóváhagyott roadmap |
 | [20261218_motion_core_owner_flight_recorder](20261218_motion_core_owner_flight_recorder.md) | L4 nélküli production Core, önálló mérési adatút, megosztott személy-owner, 5 Hz-es döntés-replay, öt ROS/Pico-szimuláció és álló fizikai lifecycle-próba |

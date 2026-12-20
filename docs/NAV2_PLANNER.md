@@ -208,6 +208,16 @@ reconnectionje kikapcsolt. A supervisor teljes Nav2-csoportot cserélhet, miköz
 a SLAM map/session megmarad; a friss provider-generation elfogadása és zero-motion
 hold a V3 transport/acceptance feladata.
 
+A startup/readiness a meglévő Unix datagram service socketen kér közvetlen,
+csak olvasó választ az élő bridge-től. A
+[readiness protokoll](../r2b4_navigation/service_readiness.py) kérésazonosítót,
+aktuális processz-PID-t, kernelből kapott küldő-PID-t és friss lifecycle-választ
+ellenőriz. Nem nyit fogyasztói igényt és nem módosít missiont. A passzív
+`bridge_status.json` fájl hiánya vagy késése nem akadályozza az indulást;
+a publikus státusz külön mutatja a `readiness_probe` és a diagnosztikai snapshot
+frissességét. Sikertelen indulásnál a supervisor megőrzi a rövid
+`readiness_failure` okot és az utolsó probe-ot a gyermekfolyamatok leállítása előtt.
+
 A Following külön `following` service: saját processzcsoport, demand,
 `lifecycle_manager_following`, bridge és `following_server.sock` tartozik hozzá.
 Az RC-csoport nem indít Following Servert; az FP-csoport nem indít

@@ -19,17 +19,10 @@ import time
 from tools.slam_toolbox import (_read_json, _write_json, _process_start, _ros_environment,
                                _terminate_with_parent, _apply_ros_affinity)
 from r2b4_navigation.lifecycle import Nav2LifecycleMonitor
+from r2b4_navigation.service_readiness import probe_service
 
 
 _RECOVERY_STABLE_S = 60.0
-
-def _bridge_ready(bridge, now_ns, *, pid):
-    lifecycle = bridge.get("lifecycle_status", {})
-    checked = lifecycle.get("last_response_checked_ns")
-    return (type(pid) is int and pid > 1 and bridge.get("pid") == pid and bridge.get("state") == "RUNNING"
-            and lifecycle.get("active") is True and type(checked) is int
-            and 0 < checked <= now_ns and now_ns-checked < Nav2LifecycleMonitor.FRESHNESS_NS)
-
 
 def _socket_identity(path):
     try:
@@ -275,12 +268,13 @@ def _lock(paths):
         yield
 
 
-def status(root, *, service="navigation"):
+def status(root, *, service="navigation", include_observation=True):
     paths = _paths(root, service)
     state = _read_json(paths["state"])
     running = _owned(state, root)
     result = {**state, "running": running, "motor_authority": False,
-              "state": state.get("state", "STOPPED"), "bridge": _read_json(paths["status"])}
+              "state": state.get("state", "STOPPED"),
+              "bridge": _read_json(paths["status"]) if include_observation else {}}
     if not running and result["state"] in ("RUNNING", "STARTING", "RESTARTING"):
         result["state"] = "PROCESS_LOST"
     now = time.monotonic_ns()
@@ -304,29 +298,34 @@ def status(root, *, service="navigation"):
         "lifecycle_response_age_ns": query_age,
         "lifecycle_response_fresh": (live and query_age is not None
                                      and query_age < Nav2LifecycleMonitor.FRESHNESS_NS)}
-    result["ready"] = (running and result["state"] == "RUNNING"
-                       and identity_verified and _bridge_ready(bridge, now, pid=expected))
+    owner_live = (running and result["state"] in ("STARTING", "RUNNING")
+        and children.get(str(expected), {}).get("running") is True)
+    probe = (probe_service(paths["socket"], pid=expected, service=service) if owner_live
+        else dict(ready=False, reason="READINESS_OWNER_UNAVAILABLE", checked_monotonic_ns=now))
+    result["readiness_probe"] = probe
+    result["ready"] = owner_live and result["state"] == "RUNNING" and probe["ready"]
     return result
 
 
 def _wait_ready(root, pid, child=None, *, service="navigation"):
     deadline = time.monotonic()+30
+    current = {}
     while time.monotonic() < deadline:
-        current = status(root, service=service)
+        # Passive diagnostics may be missing, stale or blocked on disk. Only
+        # the live owner and its current ROS lifecycle can satisfy startup.
+        current = status(root, service=service, include_observation=False)
         if current.get("pid") == pid:
             if current["ready"]:
                 return current
             if not current["running"] or current["state"] == "FAILED":
                 raise RuntimeError(f"Nav2 startup failed: {current.get('error', current['state'])}")
-            bridge = current["bridge"]
-            if bridge.get("pid") == current.get("bridge_pid") and bridge.get("state") == "FAILED":
-                raise RuntimeError(f"Nav2 bridge failed: {bridge.get('error')}")
         elif child is None:
             raise RuntimeError("Nav2 supervisor identity changed while waiting for readiness")
         if child is not None and child.poll() is not None:
             raise RuntimeError(f"Nav2 startup failed; see {_paths(root, service)['work']}")
         time.sleep(.1)
-    raise RuntimeError(f"Nav2 readiness timeout; see {_paths(root, service)['work']}")
+    reason = current.get("readiness_probe", {}).get("reason", "READINESS_UNAVAILABLE")
+    raise RuntimeError(f"Nav2 readiness timeout ({reason}); see {_paths(root, service)['work']}")
 
 
 def start(root, *, ros_domain_id=74, service="navigation"):
@@ -338,7 +337,7 @@ def start(root, *, ros_domain_id=74, service="navigation"):
 def acquire(root, *, consumer_pid=None, consumer_process_start=None, service="navigation"):
     paths = _paths(root, service)
     with _lock(paths):
-        return demand.acquire(paths, lambda: status(root, service=service), lambda: _start_locked(root, service=service),
+        return demand.acquire(paths, lambda: status(root, service=service, include_observation=False), lambda: _start_locked(root, service=service),
                               lambda: _stop_locked(root, service=service), consumer_pid=consumer_pid,
                               consumer_process_start=consumer_process_start)
 
@@ -346,13 +345,13 @@ def acquire(root, *, consumer_pid=None, consumer_process_start=None, service="na
 def release(root, lease, *, service="navigation"):
     paths = _paths(root, service)
     with _lock(paths):
-        return demand.release(paths, lease, lambda: status(root, service=service), lambda: _stop_locked(root, service=service))
+        return demand.release(paths, lease, lambda: status(root, service=service, include_observation=False), lambda: _stop_locked(root, service=service))
 
 
 def release_consumer(root, pid, process_start, *, service="navigation"):
     paths = _paths(root, service)
     with _lock(paths):
-        return demand.release_consumer(paths, pid, process_start, lambda: status(root, service=service), lambda: _stop_locked(root, service=service))
+        return demand.release_consumer(paths, pid, process_start, lambda: status(root, service=service, include_observation=False), lambda: _stop_locked(root, service=service))
 
 
 def _start_locked(root, *, ros_domain_id=74, service="navigation"):
@@ -450,7 +449,7 @@ def _stop_owned(paths, state, root):
 def stop(root, *, service="navigation"):
     paths = _paths(root, service)
     with _lock(paths):
-        return demand.manual_stop(paths, lambda: status(root, service=service), lambda: _stop_locked(root, service=service))
+        return demand.manual_stop(paths, lambda: status(root, service=service, include_observation=False), lambda: _stop_locked(root, service=service))
 
 
 def _stop_locked(root, *, service="navigation"):
@@ -462,7 +461,7 @@ def _stop_locked(root, *, service="navigation"):
         raise RuntimeError("Nav2 process identity lost; refusing to signal unverified process")
     else:
         _remove_owned_socket(paths, state, root)
-    return status(root, service=service)
+    return status(root, service=service, include_observation=False)
 
 def _stop_children(children):
     """One grace period for the whole group, then one bounded reap period."""
@@ -503,6 +502,16 @@ def _supervise(root, ros_domain_id, *, service="navigation"):
              "lifecycle_owner": "nav2_lifecycle_manager", "children": [], "child_process_starts": {}}
     _write_json(paths["state"], state)
     children, logs = [], []
+    last_probe = dict(ready=False, reason="READINESS_NOT_PROBED")
+
+    def preserve_readiness_failure(reason):
+        # Keep the last bounded startup evidence before stopping the group.
+        # Never read passive diagnostics on startup, recovery or cleanup.
+        state["readiness_failure"] = dict(reason=reason,
+            observed_monotonic_ns=time.monotonic_ns(), probe=last_probe,
+            passive_snapshot="NOT_REQUIRED_FOR_READINESS")
+        _write_json(paths["state"], state)
+
     try:
         os.nice(10)
         state["cpus"] = _apply_ros_affinity(root, "planner")
@@ -553,7 +562,8 @@ def _supervise(root, ros_domain_id, *, service="navigation"):
                 if "socket_identity" not in state and paths["socket"].exists():
                     state["socket_identity"] = _socket_identity(paths["socket"])
                     _write_json(paths["state"], state)
-                if _bridge_ready(_read_json(paths["status"]), time.monotonic_ns(), pid=state["bridge_pid"]):
+                last_probe = probe_service(paths["socket"], pid=state["bridge_pid"], service=service)
+                if last_probe["ready"]:
                     stable_since = time.monotonic() if stable_since is None else stable_since
                     if time.monotonic() - stable_since >= _RECOVERY_STABLE_S:
                         attempts = 0
@@ -567,7 +577,10 @@ def _supervise(root, ros_domain_id, *, service="navigation"):
                         break
                 time.sleep(.1)
             if stopped:
+                if state["state"] != "RUNNING":
+                    preserve_readiness_failure("STARTUP_STOPPED_BEFORE_READY")
                 break
+            preserve_readiness_failure(reason)
             # One technical lifecycle owner reaps every old server and bridge
             # before rebuilding the group. SLAM/map authority remains alive.
             pending = _stop_children(children)

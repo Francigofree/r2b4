@@ -35,7 +35,7 @@ def test_group_restart_reaps_old_children_and_requires_fresh_bridge(monkeypatch,
         now[0] += seconds
         if not exhaust and any(s['state'] == 'RUNNING' for s in published):
             signals[signal.SIGTERM](signal.SIGTERM, None)
-    monkeypatch.setattr(host, '_paths', lambda _: paths)
+    monkeypatch.setattr(host, '_paths', lambda *args: paths)
     monkeypatch.setattr(host, '_resolved_config', lambda _: resolved_config())
     monkeypatch.setattr(host, '_write_geometry', lambda *a: .3)
     monkeypatch.setattr(host, '_navigation_environment', lambda *a: {})
@@ -44,6 +44,9 @@ def test_group_restart_reaps_old_children_and_requires_fresh_bridge(monkeypatch,
     monkeypatch.setattr(host, '_process_start', lambda pid: str(pid))
     monkeypatch.setattr(host, '_write_json', write_json)
     monkeypatch.setattr(host, '_read_json', read_json)
+    monkeypatch.setattr(host, 'probe_service', lambda endpoint, *, pid, service:
+        dict(ready=bool(children and children[-1].alive and children[-1].pid == pid),
+            reason='READY' if children and children[-1].alive else 'READINESS_TIMEOUT'))
     monkeypatch.setattr(host.os, 'nice', lambda *a: None)
     monkeypatch.setattr(host.signal, 'signal', lambda signum, handler: signals.__setitem__(signum, handler))
     monkeypatch.setattr(host.subprocess, 'Popen', lambda *a, **kw: Child())

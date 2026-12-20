@@ -12,6 +12,8 @@ import time
 
 from r2b4_navigation.transport import MAX_PACKET_BYTES, decode_packet, encode_packet
 from r2b4_navigation.lifecycle import Nav2LifecycleMonitor
+from r2b4_navigation.service_readiness import READINESS_OPERATION, send_readiness
+from r2b4_orchestration.status_writer import Nav2StatusWriter
 from r2b4_motion.contracts import GLOBAL_FRAME_ID, LOCAL_FRAME_ID, Pose2D
 
 
@@ -136,6 +138,7 @@ def run(args):
 
     executor = rclpy.get_global_executor()
     executor.add_node(node)
+    status_writer = Nav2StatusWriter(status_path)
     try:
         while not stopped and rclpy.ok():
             executor.spin_once(timeout_sec=.002)
@@ -196,6 +199,11 @@ def run(args):
                     break
                 try:
                     packet = decode_packet(data)
+                    now = time.monotonic_ns()
+                    if packet.get("operation") == READINESS_OPERATION:
+                        send_readiness(ingress, packet, address, service="navigation",
+                            state=state["state"], lifecycle=lifecycle.snapshot(now), now_ns=now)
+                        continue
                     validate_request(packet, now)
                 except (ValueError, KeyError, TypeError, OverflowError):
                     state["rejected"] += 1
@@ -219,9 +227,7 @@ def run(args):
                 state["lifecycle_status"] = lifecycle.snapshot(now)
                 last_status_ns = now
                 state["map_stamp_ns"], state["pending"] = map_stamp_ns, pending is not None
-                temporary = status_path.with_suffix(".tmp")
-                temporary.write_text(json.dumps(state, sort_keys=True)+"\n")
-                temporary.replace(status_path)
+                status_writer.publish(json.dumps(state, sort_keys=True)+"\n")
     except BaseException as exc:
         state.update(state="FAILED", error=f"{type(exc).__name__}:{exc}"[:256])
         state["lifecycle_status"] = lifecycle.snapshot(time.monotonic_ns())
@@ -233,7 +239,8 @@ def run(args):
         path.unlink(missing_ok=True)
         if state["state"] != "FAILED":
             state["state"] = "STOPPED"
-        status_path.write_text(json.dumps(state, sort_keys=True)+"\n")
+        status_writer.publish(json.dumps(state, sort_keys=True)+"\n")
+        status_writer.close()
         executor.remove_node(node)
         node.destroy_node()
         rclpy.shutdown()

@@ -197,9 +197,8 @@ class Stack:
         return {"owned_rss_mb": rss_kb/1024, "owned_cpu_s": cpu_ticks/os.sysconf("SC_CLK_TCK")}
 
     def ready(self):
-        from tools.nav2_planner import _bridge_ready
+        from r2b4_navigation.service_readiness import probe_service
         nav = read_status(self.output/"nav_status.json")
-        following = read_status(self.output/"follow_status.json")
         slam = read_status(self.output/"slam_status.json")
         now=time.monotonic_ns()
         window=nav.get("nav2_observation",{}).get("global_costmap_window")
@@ -212,8 +211,10 @@ class Stack:
                 free_start=0<=window["cells"][y*window["width"]+x]<99
         fresh=all(type(nav.get(key)) is int and 0<=now-nav[key]<=250_000_000
                   for key in ("scan_measurement_ns","odom_measurement_ns","tf_measurement_ns"))
-        return (_bridge_ready(nav,now,pid=self.children["bridge"].pid)
-                and _bridge_ready(following,now,pid=self.children["following_bridge"].pid) and fresh and free_start
+        return (probe_service(self.output/"nav.sock", pid=self.children["bridge"].pid,
+                    service="navigation")["ready"]
+                and probe_service(self.output/"follow.sock", pid=self.children["following_bridge"].pid,
+                    service="following")["ready"] and fresh and free_start
                 and slam.get("state") == "ACTIVE" and slam.get("poses_returned", 0) > 0)
 
     def fault(self, fault, active):

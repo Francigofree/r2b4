@@ -19,6 +19,11 @@ skillek továbbra is használhatják ezeket.
 `motion.session` csak az alrendszer futását és a recording-beállítást adja,
 szenzorfrissességet vagy mozgásengedélyt nem állít. `motion.prepare` előkészíti
 a mozgási sessiont; `navigation=True` kéri külön a Nav2-ownert, `following=True` a külön Following-ownert.
+Az SDK ehhez külön, alapból 100 s-os előkészítési RPC-keretet használ
+(`AsyncRobotSDK(prepare_timeout_s=...)`), hogy a soros runtime- és ROS-indulás
+owneri határideje, hibaválasza és cleanupja beleférjen. A többi kérés 35 s-os
+alapkerete és a STOP 5 s-os kerete megmarad. Az előkészítés nem fogyasztja az
+időzített skill végrehajtási idejét, és önmagában nem kér pozitív mozgást.
 `motion.navigate`, `motion.move_relative`, `motion.turn_by`,
 `motion.face_person` és `motion.follow_person` a meglévő provider műveletei.
 A `behavior.start(name="face_person", ...)` a folyamatos FACE kérést is a közös

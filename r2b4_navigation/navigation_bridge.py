@@ -21,6 +21,7 @@ from r2b4_navigation.recovery import spin_velocity
 from r2b4_navigation.diagnostics import NAV2_SAMPLE_PERIOD_NS, Nav2Diagnostics, Nav2StatusWriter
 from r2b4_orchestration.following_protocol import decode_following_command
 from r2b4_perception.following_perception import FollowingPerception
+from r2b4_navigation.service_readiness import READINESS_OPERATION, send_readiness
 from r2b4_perception.face_person import FacePersonPolicy
 from r2b4_perception.person_protocol import PersonConsumers, PERSON_OPERATIONS
 from r2b4_perception.odometry_protocol import PERSON_ODOMETRY_TOPIC
@@ -846,6 +847,10 @@ def run(args):
                     # TF/ROS work above may have yielded the CPU since the
                     # loop timestamp. Validate against actual receipt time.
                     now = time.monotonic_ns()
+                    if packet.get("operation") == READINESS_OPERATION:
+                        send_readiness(ingress, packet, address, service=service,
+                            state=state["state"], lifecycle=lifecycle.snapshot(now), now_ns=now)
+                        continue
                     if packet.get("operation") in PERSON_OPERATIONS:
                         if person_consumers is None:
                             raise ValueError("person state belongs to Following service")
