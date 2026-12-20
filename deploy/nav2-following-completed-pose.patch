@@ -93,7 +93,7 @@ index bab2c49..058e367 100644
    <depend>nav2_util</depend>
    <depend>opennav_docking</depend>
 diff --git a/nav2_following/opennav_following/src/following_server.cpp b/nav2_following/opennav_following/src/following_server.cpp
-index 6ccd7ea..87b9ad2 100644
+index 6ccd7ea..7162505 100644
 --- a/nav2_following/opennav_following/src/following_server.cpp
 +++ b/nav2_following/opennav_following/src/following_server.cpp
 @@ -13,6 +13,10 @@
@@ -205,7 +205,41 @@ index 6ccd7ea..87b9ad2 100644
  
      publishFollowingFeedback(FollowObject::Feedback::CONTROLLING);
  
-@@ -373,6 +404,8 @@ bool FollowingServer::approachObject(
+@@ -361,18 +392,37 @@ bool FollowingServer::approachObject(
+     // Get the tracking pose from topic or frame
+     getTrackingPose(object_pose, target_frame);
+ 
+-    // Get the pose at the distance we want to maintain from the object
+-    // Stop and report success if goal is reached
+-    auto target_pose = getPoseAtDistance(object_pose, params_->desired_distance);
+-    if (isGoalReached(target_pose)) {
+-      return true;
++    // Inside stand-off, a projected approach goal would lie behind the robot.
++    // Do not chase that goal or turn away from the visible person. Retain the
++    // same action and original detection, holding translation while the native
++    // heading controller keeps the person in the camera's field of view.
++    const double dx = object_pose.pose.position.x - robot_transform.transform.translation.x;
++    const double dy = object_pose.pose.position.y - robot_transform.transform.translation.y;
++    if (std::hypot(dx, dy) <= params_->desired_distance + params_->linear_tolerance) {
++      const double heading_error = angles::shortest_angular_distance(
++        tf2::getYaw(robot_transform.transform.rotation), std::atan2(dy, dx));
++      if (std::abs(heading_error) <= params_->angular_tolerance) {
++        return true;
++      }
++      auto command = std::make_unique<geometry_msgs::msg::TwistStamped>();
++      command->header.frame_id = params_->base_frame;
++      command->header.stamp = now();
++      command->twist = controller_->computeRotateToHeadingCommand(
++        heading_error, odom_sub_->getTwist(), 1.0 / params_->controller_frequency);
++      publishVelocityProposal(*command, object_pose.header.stamp, false);
++      vel_publisher_->publish(std::move(command));
++      loop_rate.sleep();
++      continue;
+     }
++    auto target_pose = getPoseAtDistance(object_pose, params_->desired_distance);
+ 
+     // The control law can get jittery when close to the end when atan2's can explode.
+     const double backward_projection = 0.25;
      const double effective_distance = params_->desired_distance - backward_projection;
      target_pose = getPoseAtDistance(object_pose, effective_distance);
  
@@ -214,7 +248,7 @@ index 6ccd7ea..87b9ad2 100644
      // ... and transform the target_pose into base_frame
      try {
        tf2_buffer_->transform(
-@@ -389,6 +422,7 @@ bool FollowingServer::approachObject(
+@@ -389,6 +439,7 @@ bool FollowingServer::approachObject(
      if (!controller_->computeVelocityCommand(target_pose.pose, command->twist, true, false)) {
        throw opennav_docking_core::FailedToControl("Failed to get control");
      }
@@ -222,7 +256,7 @@ index 6ccd7ea..87b9ad2 100644
      vel_publisher_->publish(std::move(command));
  
      loop_rate.sleep();
-@@ -484,6 +518,7 @@ bool FollowingServer::rotateToObject(
+@@ -484,6 +535,7 @@ bool FollowingServer::rotateToObject(
        command->twist = controller_->computeRotateToHeadingCommand(
          angular_distance_to_heading, current_vel, dt);
  
@@ -230,7 +264,7 @@ index 6ccd7ea..87b9ad2 100644
        vel_publisher_->publish(std::move(command));
  
        if (this->now() - start > timeout) {
-@@ -498,11 +533,41 @@ bool FollowingServer::rotateToObject(
+@@ -498,11 +550,41 @@ bool FollowingServer::rotateToObject(
    throw opennav_docking_core::FailedToControl("Failed to rotate to object");
  }
  
@@ -272,7 +306,7 @@ index 6ccd7ea..87b9ad2 100644
    vel_publisher_->publish(std::move(cmd_vel));
  }
  
-@@ -518,7 +583,11 @@ void FollowingServer::publishFollowingFeedback(uint16_t state)
+@@ -518,7 +600,11 @@ void FollowingServer::publishFollowingFeedback(uint16_t state)
  bool FollowingServer::getRefinedPose(geometry_msgs::msg::PoseStamped & pose)
  {
    // Get current detections and transform to frame
@@ -285,7 +319,7 @@ index 6ccd7ea..87b9ad2 100644
  
    // If we haven't received any detection yet, wait up to detection_timeout_ for one to arrive.
    if (detected.header.stamp == builtin_interfaces::msg::Time{}) {
-@@ -527,8 +596,8 @@ bool FollowingServer::getRefinedPose(geometry_msgs::msg::PoseStamped & pose)
+@@ -527,8 +613,8 @@ bool FollowingServer::getRefinedPose(geometry_msgs::msg::PoseStamped & pose)
      rclcpp::Rate wait_rate(params_->controller_frequency);
      while (this->now() - start < timeout) {
        // Check if a new detection arrived
@@ -296,7 +330,7 @@ index 6ccd7ea..87b9ad2 100644
          break;
        }
        wait_rate.sleep();
-@@ -575,8 +644,20 @@ bool FollowingServer::getRefinedPose(geometry_msgs::msg::PoseStamped & pose)
+@@ -575,8 +661,20 @@ bool FollowingServer::getRefinedPose(geometry_msgs::msg::PoseStamped & pose)
      detected.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(angle_to_target);
    }
  
@@ -319,7 +353,7 @@ index 6ccd7ea..87b9ad2 100644
    filtered_dynamic_pose_pub_->publish(pose_filtered);
  
    pose = pose_filtered;
-@@ -648,6 +729,9 @@ geometry_msgs::msg::PoseStamped FollowingServer::getPoseAtDistance(
+@@ -648,6 +746,9 @@ geometry_msgs::msg::PoseStamped FollowingServer::getPoseAtDistance(
    double dx = pose.pose.position.x - robot_pose.pose.position.x;
    double dy = pose.pose.position.y - robot_pose.pose.position.y;
    const double dist = std::hypot(dx, dy);

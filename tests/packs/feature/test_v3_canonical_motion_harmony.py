@@ -317,6 +317,12 @@ def test_roomcruise_follow_canonical_motion_harmony_survives_background_replans(
                 estimate = replace(estimate, x_m=x, y_m=y, yaw_rad=yaw,
                                    v_mps=v, omega_rad_s=omega)
             world = replace(world, obstacle_tracks=())
+        else:
+            # Test accepted moving guidance outside the configured stand-off;
+            # changing the desired following distance must not turn this into
+            # a near-goal geometry-hold test.
+            world = replace(world, obstacle_tracks=(replace(world.obstacle_tracks[0],
+                x_m=config.navigation.follow_person_stand_off_m+.75),))
         mission = manager.evaluate(
             CommandRequest(
                 estimate.context,

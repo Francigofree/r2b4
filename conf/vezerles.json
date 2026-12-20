@@ -383,7 +383,7 @@
       "follow_person_min_confidence": 0.6,
       "follow_person_align_tolerance_rad": 0.22,
       "follow_person_release_tolerance_rad": 0.3,
-      "follow_person_stand_off_m": 1.05,
+      "follow_person_stand_off_m": 1.6,
       "follow_person_distance_deadband_m": 0.15,
       "follow_person_min_safe_distance_m": 0.75,
       "follow_person_lost_hold_ns": 400000000,

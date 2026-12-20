@@ -208,4 +208,7 @@ following_server:
     angular_tolerance: 0.15
     controller.use_collision_detection: false
     controller.v_linear_min: 0.0
+    # Keep angular response at high curvature: lambda=2 makes it tend to zero,
+    # allowing a lateral person to leave the camera despite a valid target.
+    controller.lambda: 1.0
     controller.slowdown_radius: 0.4
