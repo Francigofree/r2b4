@@ -28,10 +28,15 @@ class PersonFusionConfig:
     person_lidar_angular_margin_rad: float
     person_lidar_cluster_depth_m: float
     person_lidar_min_points: int
+    scan_height_m: float | None = None
 
     def __post_init__(self):
         require_finite(self.person_lidar_angular_margin_rad, "person angular margin")
         require_finite(self.person_lidar_cluster_depth_m, "person cluster depth")
+        if self.scan_height_m is not None:
+            require_finite(self.scan_height_m, "LiDAR scan height")
+            if self.scan_height_m < 0:
+                raise ValueError("negative LiDAR scan height")
         if (type(self.person_lidar_min_points) is not int or self.person_lidar_min_points < 1
                 or not math.isfinite(self.person_lidar_angular_margin_rad)
                 or not 0 <= self.person_lidar_angular_margin_rad < math.pi/2
@@ -52,6 +57,8 @@ class PersonImageDetection:
     label: str = "person"
     camera_x_m: float = 0.0
     camera_y_m: float = 0.0
+    camera_z_m: float = 0.0
+    box_planes_base: tuple[tuple[float, float, float], ...] | None = None
 
     def __post_init__(self):
         require_unit_interval(self.confidence, "person confidence")
@@ -59,6 +66,12 @@ class PersonImageDetection:
             raise ValueError("invalid object label")
         require_finite(self.camera_x_m, "camera origin x")
         require_finite(self.camera_y_m, "camera origin y")
+        require_finite(self.camera_z_m, "camera origin z")
+        if self.box_planes_base is not None:
+            if len(self.box_planes_base) != 4 or any(len(n) != 3 or
+                    any(not math.isfinite(v) for v in n) or
+                    abs(sum(v*v for v in n)-1) > 1e-6 for n in self.box_planes_base):
+                raise ValueError("invalid camera box planes")
         require_unit_interval(self.xmin, "person xmin")
         require_unit_interval(self.xmax, "person xmax")
         if self.xmin >= self.xmax or (self.ymin is None) != (self.ymax is None):
@@ -96,6 +109,7 @@ class PersonDetectionCandidates:
     image_region: PersonImageRegion | None
     # Ordered by original range, nearest first. Alternatives are not people.
     candidates: tuple[PersonRangeCandidate, ...]
+    contested_points: int = 0
 
 
 def localize_person_candidates(detections: tuple[PersonImageDetection, ...],
@@ -121,7 +135,7 @@ def localize_person_candidates(detections: tuple[PersonImageDetection, ...],
             continue
         lidar_points.append((index, world_x, world_y, range_m, dx, dy))
 
-    result: list[PersonDetectionCandidates] = []
+    regions, supports, cores = [], [], []
     for detection in detections:
         # A camera ray starts at the calibrated optical center. Translating
         # it to the base origin is range-dependent, especially for near objects.
@@ -139,19 +153,55 @@ def localize_person_candidates(detections: tuple[PersonImageDetection, ...],
             right = detection.right_bearing_rad
         lower = min(left, right) - config.person_lidar_angular_margin_rad
         upper = max(left, right) + config.person_lidar_angular_margin_rad
-        candidates = [
-            point
-            for point in lidar_points
-            if lower <= _wrapped_angle(math.atan2(point[5]-camera_y,
-                point[4]-camera_x)-detection_pose.yaw_rad) <= upper
-        ]
-        candidates.sort(key=lambda item: (item[3], item[1], item[2], item[0]))
+        candidates, core = [], set()
+        if detection.box_planes_base is not None and config.scan_height_m is None:
+            raise ValueError("camera/LiDAR projection requires a measured scan height")
+        cy, sy = math.cos(detection_pose.yaw_rad), math.sin(detection_pose.yaw_rad)
+        for point in lidar_points:
+            bearing = _wrapped_angle(math.atan2(point[5]-camera_y,
+                point[4]-camera_x)-detection_pose.yaw_rad)
+            if not lower <= bearing <= upper:
+                continue
+            inside = min(left, right) <= bearing <= max(left, right)
+            if detection.box_planes_base is not None:
+                # The scan has already been moved from its own original pose
+                # into the image-time base frame. Include the measured Z plane.
+                ray = (cy*point[4]+sy*point[5]-detection.camera_x_m,
+                    -sy*point[4]+cy*point[5]-detection.camera_y_m,
+                    config.scan_height_m-detection.camera_z_m)
+                tolerance = math.sqrt(sum(v*v for v in ray))*math.sin(
+                    config.person_lidar_angular_margin_rad)
+                distances = [sum(a*b for a,b in zip(n,ray)) for n in detection.box_planes_base]
+                if min(distances) < -tolerance:
+                    continue
+                inside = min(distances) >= 0
+            candidates.append(point)
+            if inside:
+                core.add(point[0])
         region = None
         if detection.ymin is not None and detection.ymax is not None:
             region = PersonImageRegion(
                 _wrapped_angle(detection_pose.yaw_rad + (left + right) / 2),
                 abs(left - right), detection.ymin, detection.ymax,
             )
+        regions.append(region)
+        supports.append(candidates)
+        cores.append(core)
+    # Assign only unambiguous returns. A margin cannot steal another box's
+    # interior. With genuine overlap discard the contested points, preserving
+    # each object's independent support instead of discarding both surfaces.
+    owners: dict[int, list[int]] = {}
+    core_owners: dict[int, list[int]] = {}
+    for i, support in enumerate(supports):
+        for point in support:
+            owners.setdefault(point[0], []).append(i)
+            if point[0] in cores[i]:
+                core_owners.setdefault(point[0], []).append(i)
+    result: list[PersonDetectionCandidates] = []
+    for i, (detection, region, support) in enumerate(zip(detections, regions, supports)):
+        candidates = [p for p in support if (core_owners.get(p[0]) or owners[p[0]]) == [i]]
+        contested = len(support)-len(candidates)
+        candidates.sort(key=lambda item: (item[3], item[1], item[2], item[0]))
         surfaces = []
         start = 0
         while start < len(candidates):
@@ -169,7 +219,7 @@ def localize_person_candidates(detections: tuple[PersonImageDetection, ...],
                     max(math.hypot(point[1]-measurement.x_m, point[2]-measurement.y_m)
                         for point in cluster)))
             start = end
-        result.append(PersonDetectionCandidates(region, tuple(surfaces)))
+        result.append(PersonDetectionCandidates(region, tuple(surfaces), contested))
     return tuple(result)
 
 

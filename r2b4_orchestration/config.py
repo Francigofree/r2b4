@@ -399,7 +399,7 @@ class ConfigResolver:
         _keys(h["imu"], {"provider", "bno055"}, "hardver.imu")
         _keys(h["imu"]["bno055"], {"bus", "address", "use_external_crystal"}, "hardver.imu.bno055")
         calibration_names = {"imu_heading_clockwise_positive", "imu_yaw_rate_axis", "imu_yaw_rate_clockwise_positive", "imu_yaw_offset_rad"}
-        _keys(p, {"nyomtav_szelesseg_m", "encoder_impulzus_per_fordulat", "lepes_hossz_m", "lepes_hossz_bal_szorzo", "lepes_hossz_jobb_szorzo", "footprint_length_m", "footprint_width_m", "footprint_center_x_m", "lidar_x_offset_m", "lidar_y_offset_m", "encoder_forward_b_level", "imu_axis_order", "imu_axis_sign"} | calibration_names, "fizika")
+        _keys(p, {"nyomtav_szelesseg_m", "encoder_impulzus_per_fordulat", "lepes_hossz_m", "lepes_hossz_bal_szorzo", "lepes_hossz_jobb_szorzo", "footprint_length_m", "footprint_width_m", "footprint_center_x_m", "lidar_x_offset_m", "lidar_y_offset_m", "encoder_forward_b_level", "imu_axis_order", "imu_axis_sign"} | calibration_names | ({"lidar_z_offset_m"} if "lidar_z_offset_m" in p else set()), "fizika")
         _keys(c, {"behavior", "layers", "local_perception", "sensor_policy", "motor", "encoder", "imu", "lidar_driver", "lidar_pose", "lidar_runtime", "runtime_affinity", "runtime"} | ({"drive"} if "drive" in c else set()), "vezerles")
         if ("drive" in h) != ("drive" in c):
             raise ValueError('Pico hardware and drive policy must be selected together')
@@ -557,6 +557,8 @@ class ConfigResolver:
             raise ValueError("motor and encoder GPIO pins must be unique")
         sensors = _sensor_hardware_config(h, encoder, policy, navigation, p, imu_policy, resolved_control.lidar_safety.minimum_clearance_m, vision=vision)
         lidar_extrinsics = {name: p[name] for name in ("lidar_x_offset_m", "lidar_y_offset_m")}
+        # Older planar captures do not claim a measured scan-plane height.
+        lidar_extrinsics["lidar_z_offset_m"] = p.get("lidar_z_offset_m")
         _keys(c["lidar_pose"], {f.name for f in fields(LidarMatcherConfig)} - lidar_extrinsics.keys(), "lidar_pose")
         pose = _typed(LidarMatcherConfig, {**c["lidar_pose"], **lidar_extrinsics}, "lidar_pose")
         # Historical four-file configurations selected the Python driver before

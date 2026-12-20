@@ -20,6 +20,7 @@ class SemanticProjector:
         self._last_status_identity = None
         self._last_behavior_revision = None
         self._last_geometry_identity = None
+        self._object_map_context = None
 
     def completed_status(self, status: Mapping[str, object], *, runtime_pid: object = None,
                          vision_status: Mapping[str, object] | None = None,
@@ -33,6 +34,22 @@ class SemanticProjector:
         if identity == self._last_status_identity:
             return
         self._last_status_identity = identity
+        self._object_map_context = None
+        estimate = status.get("estimate")
+        if (bound := runtime_pid if type(runtime_pid) is int and runtime_pid > 0 else None):
+            if isinstance(estimate, Mapping) and 0 <= now-stamp < 500_000_000:
+                quality, transform = estimate.get("localization_quality"), estimate.get("map_to_odom")
+                if (isinstance(quality, Mapping) and isinstance(transform, Mapping)
+                        and quality.get("global_position") == "GOOD"
+                        and quality.get("local_translation") == "GOOD" and quality.get("heading") == "GOOD"
+                        and quality.get("local_pose_continuous") is True
+                        and quality.get("pose_discontinuity") is False
+                        and persistent_map and persistent_map.get("localized") is True
+                        and transform.get("frame_id") == "R2B4_BOOT_ROBOT_MAP"
+                        and all(type(transform.get(k)) in (int, float) and math.isfinite(transform[k])
+                            for k in ("x_m", "y_m", "yaw_rad"))):
+                    self._object_map_context = (stamp, bound, quality.get("generation"),
+                        dict(transform), dict(persistent_map), estimate.get("transform_revision"))
         source = f"v3:{runtime_pid}"
         lineage = (f"runtime:{runtime_pid}", f"tick:{tick}")
         common = dict(measurement_time_ns=stamp, observation_time_ns=now,
@@ -113,6 +130,74 @@ class SemanticProjector:
                 confidence=track["confidence"], source=f"person_tracker:{context[0]}", sequence=sequence,
                 lineage=(f"tracker:{context[0]}", f"vision:{context[1]}",
                     f"odometry:{context[2:6]}", f"track:{track['track_id']}"))
+
+    def completed_object_state(self, state):
+        """Remember actual object measurements; the camera demand stays upstream.
+
+        An instance id is scoped to its tracker epoch, never a claim of physical
+        re-identification after reboot. Missing detections do not mean removal.
+        """
+        now = self.clock_ns()
+        if (not isinstance(state, Mapping) or state.get("running") is not True or state.get("error")
+                or state.get("frame_id") != "R2B4_ODOM_LOCAL"):
+            return
+        generation, vision, epoch = (state.get(k) for k in (
+            "tracker_generation", "vision_generation", "odometry_epoch"))
+        observed, objects = state.get("observed_monotonic_ns"), state.get("objects")
+        if (any(not isinstance(v, str) or not 0 < len(v) <= 64 for v in (generation, vision))
+                or type(observed) is not int or not 0 <= now-observed < 500_000_000
+                or not isinstance(epoch, Mapping)
+                or any(type(epoch.get(k)) is not int or epoch[k] < 0 for k in (
+                    "bridge_generation", "source_session_id", "source_pid", "odom_generation"))
+                or not isinstance(objects, (tuple, list)) or len(objects) > 16):
+            return
+        for obj in objects:
+            if not isinstance(obj, Mapping):
+                continue
+            identifier, label = obj.get("object_id"), obj.get("label")
+            image_ns, range_ns, scan_ns, until = (obj.get(k) for k in (
+                "image_measurement_ns", "range_measurement_ns", "range_scan_ns", "range_valid_until_ns"))
+            position, confidence = obj.get("position_odom_m"), obj.get("confidence")
+            if (not isinstance(identifier, str) or not identifier.endswith(":"+generation)
+                    or len(identifier) > 160 or not isinstance(label, str) or not 0 < len(label) <= 64
+                    or any(type(v) is not int for v in (image_ns, range_ns, scan_ns, until))
+                    or not 0 <= min(range_ns, scan_ns) <= max(range_ns, scan_ns) <= observed <= now < until
+                    or image_ns < range_ns or now-min(range_ns, scan_ns) > 500_000_000
+                    or obj.get("range_status") != "FRESH"
+                    or not isinstance(position, (tuple, list)) or len(position) != 2
+                    or any(type(v) not in (int, float) or not math.isfinite(v) for v in position)
+                    or type(confidence) not in (int, float) or not .45 <= confidence <= 1):
+                continue
+            entity = "object:"+identifier
+            previous = self.world.read(entity, "location").observation
+            # One scan remains one piece of range evidence even if several
+            # camera frames used it. Polling cannot relocalize an old sample.
+            if (previous is not None and previous.clock_epoch == self.world.clock_epoch
+                    and previous.value.get("range_scan_ns", -1) >= scan_ns):
+                continue
+            frame, x, y = "R2B4_ODOM_LOCAL", *position
+            scope = ValidityScope(frame_id=frame)
+            context = self._object_map_context
+            map_values = {}
+            if (context is not None and 0 <= now-context[0] < 500_000_000
+                    and epoch["source_pid"] == context[1] and epoch["odom_generation"] == context[2]):
+                _, pid, _, transform, persistent, revision = context
+                c, s = math.cos(transform["yaw_rad"]), math.sin(transform["yaw_rad"])
+                x, y = transform["x_m"]+c*x-s*y, transform["y_m"]+s*x+c*y
+                frame = "R2B4_BOOT_ROBOT_MAP"
+                scope = ValidityScope(frame_id=frame, runtime_pid=pid,
+                    map_id=persistent["map_id"], map_revision=persistent.get("map_revision"))
+                map_values = dict(map_id=persistent["map_id"], transform_revision=revision,
+                    transform_reference_ns=context[0])
+            value = dict(label=label, track_id=identifier, tracker_generation=generation,
+                vision_generation=vision, odometry_epoch=dict(epoch), frame_id=frame,
+                x_m=x, y_m=y, range_scan_ns=scan_ns, image_measurement_ns=range_ns,
+                expires_ns=until, motion_authority=False, **map_values)
+            self.world.observe(entity, "location", value, domain="object_position",
+                measurement_time_ns=min(range_ns, scan_ns), observation_time_ns=now,
+                confidence=confidence, source="object_tracker:"+generation, sequence=scan_ns,
+                validity_scope=scope, lineage=("tracker:"+generation, "vision:"+vision,
+                    f"scan:{scan_ns}", f"image:{range_ns}", f"odometry:{dict(epoch)}"))
 
     def _geometric_area(self, estimate, local, runtime_pid, stamp, tick, now):
         """Remember a sampled area, without inferring a room or free space.

@@ -3,13 +3,13 @@ from __future__ import annotations
 
 from collections import Counter
 from bisect import bisect_left
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 import math
 
 from r2b4_orchestration.value_contracts import require_finite, require_nonnegative, require_token
 from .contracts import TrackEstimateStatus, MAX_FOLLOW_TARGET_AGE_NS
 from .person_fusion import PersonFusionConfig, PersonImageDetection, localize_person_candidates
-from .object_tracking import ObjectObservation, ObjectTracker
+from .object_tracking import ObjectObservation, ObjectTracker, box_iou
 from .contracts import ObstacleTrack
 
 
@@ -131,7 +131,9 @@ def image_observation_from_vision(state):
             parsed.append(PersonImageDetection(detection["confidence"], box["xmin"], box["xmax"],
                 box["ymin"], box["ymax"], projection["left_bearing_rad"], projection["right_bearing_rad"],
                 detection.get("label", "person"), projection.get("camera_x_m", 0.),
-                projection.get("camera_y_m", 0.)))
+                projection.get("camera_y_m", 0.), projection.get("camera_z_m", 0.),
+                None if projection.get("box_planes_base") is None else
+                    tuple(tuple(n) for n in projection["box_planes_base"])))
     return ObjectImageObservation(generation, raw["sequence"], raw["source_frame_sequence"],
         raw["measurement_monotonic_ns"], raw["completed_monotonic_ns"], tuple(parsed))
 
@@ -167,13 +169,15 @@ class ObjectLocalizer:
         validate_tracker_config(config)
         self.config = dict(config)
         self.fusion = PersonFusionConfig(**{k: config[k] for k in (
-            "person_lidar_angular_margin_rad", "person_lidar_cluster_depth_m", "person_lidar_min_points")})
+            "person_lidar_angular_margin_rad", "person_lidar_cluster_depth_m", "person_lidar_min_points")},
+            scan_height_m=config.get("scan_height_m"))
         self.objects = ObjectTracker(generation=generation,
             retention_ns=config["person_track_reacquire_max_age_ns"],
             high_confidence=config.get("object_high_confidence", .45),
             low_confidence=config.get("object_low_confidence", .2),
             recovery_age_ns=config["person_track_prediction_max_age_ns"])
         self._ranges = {}
+        self._range_scans = {}
         self._visual_image = None
         self._visual_updates = ()
         self._yaw = self._unwrapped_yaw = None
@@ -181,6 +185,7 @@ class ObjectLocalizer:
         self.vision_generation = None
         self.last_image = None
         self.stats = Counter()
+        self._fusion_sample = None
 
     def add_scan(self, scan: TrackingScan):
         if scan.pose.odom_generation != self.odom_generation:
@@ -252,11 +257,26 @@ class ObjectLocalizer:
         self.stats["images"] += 1
         if not image.detections:
             self.stats["empty_images"] += 1
-        groups = localize_person_candidates(image.detections, scan.points,
+        visuals = self._visual_updates
+        people = [v for v in visuals if v.observation.label == "person" and
+            (v.object_id in self._ranges or v.observation.confidence >=
+                self.config.get("acquisition_min_confidence", .6))]
+        # A same-frame alternate class over an observed person's silhouette
+        # does not establish a second physical surface. It remains image-only
+        # until observed separately. No person detection means no such priority.
+        visuals = tuple(v for v in visuals if not (v.observation.label != "person" and
+            any(box_iou(v.observation.box, p.observation.box) >= .65 for p in people)))
+        self.stats["semantic_alternatives"] += len(self._visual_updates)-len(visuals)
+        detections = tuple(image.detections[v.observation_index] for v in visuals)
+        groups = localize_person_candidates(detections, scan.points,
             scan.pose, pose, self.fusion) if scan else ()
+        # Immutable references only on ingestion. Encoding belongs to the
+        # non-critical snapshot consumer; evidence never opens another sensor.
+        self._fusion_sample = (replace(image, detections=detections), pose, scan, groups) if scan else None
+        self.stats["range_contested_points"] += sum(g.contested_points for g in groups)
         proposals = []
-        for visual in self._visual_updates:
-            group = groups[visual.observation_index] if groups else None
+        for index, visual in enumerate(visuals):
+            group = groups[index] if groups else None
             if group is None or not group.candidates:
                 self.stats["range_unavailable"] += 1
                 continue
@@ -304,11 +324,13 @@ class ObjectLocalizer:
             self._ranges[visual.object_id] = (ObstacleTrack(visual.object_id,
                 m.x_m, m.y_m, self.config["person_track_radius_m"], vx, vy, m.confidence),
                 image.measurement_ns, until)
+            self._range_scans[visual.object_id] = scan.pose.monotonic_ns
             self.stats["spatial_measurements"] += 1
             self.stats["last_fused_scan_ns"] = scan.pose.monotonic_ns
             self.stats["last_spatial_image_ns"] = image.measurement_ns
         live = {t.object_id for t in self.objects.tracks(now_ns)}
         self._ranges = {key:value for key,value in self._ranges.items() if key in live}
+        self._range_scans = {key:value for key,value in self._range_scans.items() if key in live}
         return True
 
     def tracks(self, now_ns):
@@ -327,8 +349,22 @@ class ObjectLocalizer:
             confidence=t.observation.confidence, box=t.observation.box,
             image_measurement_ns=t.measurement_ns, identity_until_ns=t.identity_until_ns,
             range_measurement_ns=self._ranges[t.object_id][1] if t.object_id in self._ranges else None,
+            range_scan_ns=self._range_scans.get(t.object_id),
             range_valid_until_ns=self._ranges[t.object_id][2] if t.object_id in self._ranges else None,
             range_status=("NO_DATA" if t.object_id not in self._ranges else
                 "FRESH" if now_ns < self._ranges[t.object_id][2] else "STALE"),
             position_odom_m=([self._ranges[t.object_id][0].x_m,self._ranges[t.object_id][0].y_m]
                 if t.object_id in self._ranges else None)) for t in self.objects.tracks(now_ns)]
+
+    def fusion_sample(self):
+        """One closed, stateless camera/LiDAR boundary, for sampled replay."""
+        if self._fusion_sample is None:
+            return None
+        image, pose, scan, groups = self._fusion_sample
+        return dict(schema="R2B4_CAMERA_LIDAR_FUSION_SAMPLE_V1",
+            image_sequence=image.sequence, measurement_ns=image.measurement_ns,
+            vision_generation=image.vision_generation,
+            inputs=dict(detections=[asdict(d) for d in image.detections],
+                points=scan.points, scan_pose=asdict(scan.pose), detection_pose=asdict(pose),
+                config=asdict(self.fusion)),
+            expected=[asdict(g) for g in groups])

@@ -176,6 +176,7 @@ def _person_config(resolved):
     return {**{key: getattr(world, key) for key in keys},
         "maximum_result_age_ns": source.maximum_result_age_ns,
         "maximum_scan_age_ns": SENSOR_MAX_AGE_NS,
+        "scan_height_m": resolved.lidar.matcher.lidar_z_offset_m,
         "object_high_confidence": detector.score_threshold,
         "object_low_confidence": detector.tracking_score_threshold,
         "acquisition_min_confidence": nav.follow_person_min_confidence,

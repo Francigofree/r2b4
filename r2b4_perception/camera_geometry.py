@@ -338,6 +338,20 @@ class CameraEffectiveGeometry:
     def pixel_to_base_ray(self, u_px: float, v_px: float) -> tuple[float, float, float]:
         return self.camera_ray_to_base(self.pixel_to_camera_ray(u_px, v_px))
 
+    def box_planes(self, xmin: float, ymin: float, xmax: float, ymax: float):
+        """Four inward unit normals of a rectified image box's viewing cone."""
+        corners = tuple(self.pixel_to_base_ray(x*self.output_width_px, y*self.output_height_px)
+            for x, y in ((xmin, ymin), (xmax, ymin), (xmax, ymax), (xmin, ymax)))
+        center = self.pixel_to_base_ray((xmin+xmax)*self.output_width_px/2,
+            (ymin+ymax)*self.output_height_px/2)
+        planes = []
+        for a, b in zip(corners, (*corners[1:], corners[0])):
+            normal = _normalize(_cross(a, b))
+            if sum(n*c for n, c in zip(normal, center)) < 0:
+                normal = tuple(-n for n in normal)
+            planes.append(normal)
+        return tuple(planes)
+
     @property
     def camera_origin_base_m(self) -> tuple[float, float, float]:
         return (

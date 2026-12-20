@@ -36,17 +36,25 @@ class PersonDetectionProjection:
     geometry_quality: str
     camera_x_m: float = 0.0
     camera_y_m: float = 0.0
+    camera_z_m: float = 0.0
+    box_planes_base: tuple[tuple[float, float, float], ...] | None = None
 
     def __post_init__(self) -> None:
         for value, name in (
             (self.left_bearing_rad, "left_bearing_rad"),
             (self.right_bearing_rad, "right_bearing_rad"),
             (self.camera_x_m, "camera_x_m"), (self.camera_y_m, "camera_y_m"),
+            (self.camera_z_m, "camera_z_m"),
         ):
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 raise ValueError(f"{name} must be finite")
         if self.geometry_quality not in {"factory_nominal", "empirical", "degraded"}:
             raise ValueError("geometry_quality is invalid")
+        if self.box_planes_base is not None:
+            if len(self.box_planes_base) != 4 or any(len(n) != 3 or
+                    any(not math.isfinite(v) for v in n) or
+                    abs(sum(v*v for v in n)-1) > 1e-6 for n in self.box_planes_base):
+                raise ValueError("invalid camera box planes")
 
 
 @dataclass(frozen=True, slots=True)
@@ -375,6 +383,9 @@ class NativePersonDetector:
                         geometry_quality=projection_quality,
                         camera_x_m=geometry.camera_origin_base_m[0],
                         camera_y_m=geometry.camera_origin_base_m[1],
+                        camera_z_m=geometry.camera_origin_base_m[2],
+                        box_planes_base=geometry.box_planes(detection.box.xmin, detection.box.ymin,
+                            detection.box.xmax, detection.box.ymax),
                     )
                 )
             return state, reason, tuple(projections)

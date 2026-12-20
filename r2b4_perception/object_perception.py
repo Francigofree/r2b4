@@ -261,6 +261,7 @@ class ObjectPerception:
                 maximum_confidence=max((d.confidence for d in image.detections
                     if d.label == "person"), default=None))
         return dict(running=True, receiver_connected=self._session is not None,
+            fusion_sample=self.tracker.fusion_sample(),
             consumers=sorted(self.consumers), objects=self.tracker.object_snapshot(self._last_poll_ns),
             frame_id="R2B4_ODOM_LOCAL", observed_monotonic_ns=(None if self._latest_odometry is None
                 else self._latest_odometry.measurement_ns),

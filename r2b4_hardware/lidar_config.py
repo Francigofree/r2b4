@@ -103,10 +103,16 @@ class LidarMatcherConfig:
     integrity_min_observability: float
     lidar_x_offset_m: float = 0.0
     lidar_y_offset_m: float = 0.0
+    lidar_z_offset_m: float | None = None
 
     def __post_init__(self) -> None:
         for field in fields(self):
             value = getattr(self, field.name)
+            if field.name == "lidar_z_offset_m":
+                if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))
+                        or not math.isfinite(value) or value < 0):
+                    raise ValueError("lidar_z_offset_m must be a nonnegative measured height")
+                continue
             if field.name in ("lidar_x_offset_m", "lidar_y_offset_m"):
                 if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                     raise ValueError(f"{field.name} must be finite numeric")

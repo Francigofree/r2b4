@@ -155,12 +155,56 @@ def test_legacy_wrapper_and_temporal_consumer_share_candidates_without_point_reu
     people = (detection(), detection())
     groups = localize_person_candidates(people, surface(), pose, pose, fusion)
     assert len(groups) == 2
-    assert groups[0].candidates[0].point_indices == groups[1].candidates[0].point_indices
-    assert len(localize_people(people, surface(), pose, pose, fusion)) == 1
+    assert all(not group.candidates for group in groups)
+    assert not localize_people(people, surface(), pose, pose, fusion)
     tracker = PersonTracker(generation="worker1", odom_generation=2, config=config)
     assert not integrate(tracker, 1_000_000_000, 1, surface(), people)
     assert tracker.stats["spatial_measurements"] == 0
     assert all(o["range_measurement_ns"] is None for o in tracker.object_snapshot(1_000_000_000))
+
+
+def test_partial_roi_overlap_keeps_each_objects_exclusive_support(config):
+    fusion = PersonFusionConfig(**{k: config[k] for k in (
+        "person_lidar_angular_margin_rad", "person_lidar_cluster_depth_m", "person_lidar_min_points")})
+    pose = TrackingPose(1_000_000_000, 0., 0., 0., 2)
+    points = tuple((2*math.cos(a), 2*math.sin(a)) for a in (-.15, -.1, 0., .1, .15))
+    groups = localize_person_candidates((detection(-.1, .3), detection(.1, .3)),
+        points, pose, pose, fusion)
+    assert groups[0].candidates[0].point_indices == (0, 1)
+    assert groups[1].candidates[0].point_indices == (3, 4)
+    assert all(g.contested_points > 0 for g in groups)
+
+
+def test_observed_person_is_not_blocked_by_a_new_alternate_class(config):
+    tracker = PersonTracker(generation="worker1", odom_generation=2, config=config)
+    first, = integrate(tracker, 1_000_000_000, 1, surface())
+    person = detection(confidence=.35)
+    chair = replace(person, label="chair", confidence=.8)
+    fresh, = integrate(tracker, 1_100_000_000, 2, surface(), (chair, person))
+    assert fresh.track_id == first.track_id
+    assert fresh.measurement_monotonic_ns == 1_100_000_000
+    assert next(o for o in tracker.object_snapshot(1_100_000_000)
+        if o["label"] == "chair")["range_measurement_ns"] is None
+    # A chair on its own cannot renew the person's evidence.
+    integrate(tracker, 1_200_000_000, 3, surface(), (chair,))
+    assert tracker.tracks(1_200_000_000)[0].measurement_monotonic_ns == 1_100_000_000
+
+
+def test_calibrated_box_rejects_lidar_surface_outside_vertical_image_extent(config):
+    from r2b4_perception.camera_geometry import (CameraEffectiveGeometry, CameraMountPose, SensorCrop)
+    geometry = CameraEffectiveGeometry(640, 360, SensorCrop(0, 0, 640, 360),
+        320., 320., 320., 180., CameraMountPose(0., 0., .19, 0., 15., 0.).base_from_camera,
+        "empirical", "opencv_pinhole", (0.,)*5)
+    fusion = PersonFusionConfig(.01, .3, 1, scan_height_m=.26)
+    pose = TrackingPose(1_000_000_000, 0., 0., 0., 2)
+    def projected(ymin, ymax):
+        return replace(detection(), ymin=ymin, ymax=ymax, camera_z_m=.19,
+            box_planes_base=geometry.box_planes(.3, ymin, .7, ymax))
+    # With a camera pitched up, the horizontal laser plane projects below
+    # image centre. An object in the top of the image cannot own that return.
+    upper, lower = localize_person_candidates((projected(.05, .3), projected(.5, .95)),
+        surface(), pose, pose, fusion)
+    assert not upper.candidates and lower.candidates
 
 
 def test_radial_depth_bound_cannot_chain_adjacent_returns_into_background(config):

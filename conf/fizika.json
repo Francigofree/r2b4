@@ -9,6 +9,7 @@
   "footprint_center_x_m": 0.08,
   "lidar_x_offset_m": -0.005,
   "lidar_y_offset_m": 0.0,
+  "lidar_z_offset_m": 0.26,
   "encoder_forward_b_level": 1,
   "imu_axis_order": [
     0,

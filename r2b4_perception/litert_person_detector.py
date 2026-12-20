@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import zipfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -153,6 +154,7 @@ class LiteRtSsdPersonDetector:
         "_input_width",
         "_interpreter",
         "_output_details",
+        "_labels",
     )
 
     def __init__(
@@ -168,6 +170,16 @@ class LiteRtSsdPersonDetector:
         model_path = _repo_relative_path(config.model_path)
         if model_path.is_symlink() or not model_path.is_file():
             raise RuntimeError(f"person detector model is missing: {model_path}")
+        # TFLite Task models append their own class-indexed label map as a ZIP
+        # associated file. Use that vocabulary instead of inventing COCO ids.
+        self._labels = ()
+        if zipfile.is_zipfile(model_path):
+            with zipfile.ZipFile(model_path) as archive:
+                if "labelmap.txt" in archive.namelist():
+                    info = archive.getinfo("labelmap.txt")
+                    if info.file_size > 65536:
+                        raise ValueError("model label map exceeds bound")
+                    self._labels = tuple(archive.read(info).decode("utf-8").splitlines())
         interpreter = interpreter_factory(model_path=str(model_path), num_threads=config.num_threads)
         interpreter.allocate_tensors()
         input_details = tuple(interpreter.get_input_details())
@@ -229,7 +241,10 @@ class LiteRtSsdPersonDetector:
                     confidence=confidence,
                     box=PersonBox(ymin=ymin, xmin=xmin, ymax=ymax, xmax=xmax),
                     class_id=class_id,
-                    label="person" if class_id == self._config.person_class_id else f"coco-{class_id}",
+                    label=("person" if class_id == self._config.person_class_id else
+                        self._labels[class_id].strip() if 0 <= class_id < len(self._labels)
+                        and 0 < len(self._labels[class_id].strip()) <= 64
+                        and self._labels[class_id].strip() != "???" else f"coco-{class_id}"),
                 )
             )
         detections.sort(key=lambda item: item.confidence, reverse=True)
