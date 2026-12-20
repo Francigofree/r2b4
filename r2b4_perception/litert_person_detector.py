@@ -98,20 +98,19 @@ def _repo_relative_path(path_value: str) -> Path:
     return path.resolve()
 
 
-def _bilinear_resize_rgb(image: np.ndarray, out_height: int, out_width: int) -> np.ndarray:
+def _fit_rgb(image: np.ndarray, out_height: int, out_width: int):
     if image.ndim != 3 or image.shape[2] != 3:
         raise ValueError("person detector expects HxWx3 RGB input")
     in_height, in_width, _ = image.shape
-    if in_height == out_height and in_width == out_width:
-        return np.ascontiguousarray(image)
-    # Match the TFLite Task ObjectDetector preprocessing: bilinear resize to
-    # the tensor dimensions without preserving the input aspect ratio.
-    # OpenCV is already required by the calibrated production camera path.
+    # EfficientDet/Coral's reference input preserves aspect ratio, anchors the
+    # image at top-left and pads right/bottom with zero. Return the inverse box
+    # scale as well: downstream geometry always uses the original camera image.
     import cv2  # type: ignore[import-not-found]
-
-    return np.ascontiguousarray(
-        cv2.resize(image, (out_width, out_height), interpolation=cv2.INTER_LINEAR)
-    )
+    scale = min(out_width/in_width, out_height/in_height)
+    width, height = max(1, int(in_width*scale)), max(1, int(in_height*scale))
+    result = np.zeros((out_height, out_width, 3), dtype=image.dtype)
+    result[:height, :width] = cv2.resize(image, (width, height), interpolation=cv2.INTER_LINEAR)
+    return result, (out_height/height, out_width/width)
 
 
 def _frame_rgb(frame: object) -> np.ndarray:
@@ -213,7 +212,7 @@ class LiteRtSsdPersonDetector:
     def detect_candidates(self, frame: object) -> tuple[PersonDetection, ...]:
         """Bounded full candidate pool for temporal association, from one inference."""
         image = _frame_rgb(frame)
-        resized = _bilinear_resize_rgb(image, self._input_height, self._input_width)
+        resized, (scale_y, scale_x) = _fit_rgb(image, self._input_height, self._input_width)
         tensor = self._prepare_input(resized)
         self._interpreter.set_tensor(int(self._input_detail["index"]), tensor)
         self._interpreter.invoke()
@@ -230,6 +229,8 @@ class LiteRtSsdPersonDetector:
             if confidence < self._config.tracking_score_threshold:
                 continue
             ymin, xmin, ymax, xmax = (float(item) for item in boxes[index])
+            ymin, ymax = ymin*scale_y, ymax*scale_y
+            xmin, xmax = xmin*scale_x, xmax*scale_x
             ymin = min(1.0, max(0.0, ymin))
             xmin = min(1.0, max(0.0, xmin))
             ymax = min(1.0, max(0.0, ymax))

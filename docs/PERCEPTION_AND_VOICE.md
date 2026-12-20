@@ -29,23 +29,33 @@ engedi el. A maintenance raw út azonos
 | Observer/recorder hostfelület | [skill_observation](../r2b4_orchestration/skill_observation.py), [SDK](../r2b4_orchestration/robot_sdk.py) |
 
 Az aktív hardverconfig Picamera2/IMX708-at és LiteRT SSD-kompatibilis
-objektumdetektort választ, `models/efficientdet_lite0.tflite` modellel. A vision
+objektumdetektort választ, `models/efficientdet_lite1.tflite` modellel. A kamera
+és vele a rectification/inference 5 Hz-en fut; a szimulátor ugyanebből a
+feloldott kamera-configból veszi a képi megfigyelések ütemét. A modell és a
+90 osztályú szótár hash-ellenőrzött telepítője: `python deploy/fetch_vision_model.py`.
+A [Google Coral CPU-modellje](https://github.com/google-coral/test_data/blob/master/efficientdet_lite1_384_ptq.tflite)
+nem Edge TPU bináris, ugyanaz a LiteRT-backend futtatja, egy szállal. A vision
 owner egy inference-ből legfeljebb 16, osztálycímkével ellátott detekciót ad;
 a person fogyasztók csak a `person` címkét látják. A további modellosztályok
-címkéje `coco-N`, ahol N a modell eredeti osztályindexe. A forrásban
+címkéjét a modellhez csatolt szótár adja (`chair`, `dining table`); hiányzó
+szótári elemnél `coco-N`, ahol N az eredeti osztályindex. Az emberi címke és a
+szóköz nélküli technikai track-ID külön adat. A forrásban
 konfigurált modellút nem bizonyít telepített, működő modellt. A production képen
 frame sequence, eredeti measurement time, calibration identity, rectified K és
 owner generation szükséges; a JPEG elkészültének ideje nem a fizikai expozíció ideje.
 
-A detektor a 640×360 RGB képet bilineárisan méretezi a 320×320 modellinputra,
-a képarány megőrzése nélkül, a [TFLite Task ObjectDetector előfeldolgozásával](https://github.com/tensorflow/tflite-support/blob/master/tensorflow_lite_support/cc/task/vision/object_detector.h)
-egyezően. Az aktív uint8 modell nyers RGB bájtokat kap; a Picamera2 `BGR888`
+A detektor a 640×360 RGB képet képarányt tartva, bilineárisan 384×216-ra
+méretezi, a 384×384 tensor alját nullával tölti. A top-left elhelyezés és
+kitöltés a [Coral referencia](https://github.com/google-coral/pycoral/blob/master/pycoral/adapters/common.py)
+`set_resized_input` útját követi. A modell boxai visszaskálázódnak az eredeti
+képre; csak a kitöltésbe eső box kiesik. Az aktív uint8 modell nyers RGB
+bájtokat kap; a Picamera2 `BGR888`
 formátumának memóriabeli RGB sorrendjét a [natív implementáció](https://github.com/raspberrypi/picamera2/blob/main/picamera2/request.py)
 határozza meg. A `StatefulPartitionedCall:*` kimenetneveknél is az egyetlen
 skalár Detection_PostProcess darabszám korlátozza az eredményt; nulla darab üres
-észlelés. A bilineáris interpoláció a korábbi nearest-neighbor mintavételezést
-váltja ki; a küszöböket és a képarány kezelését nem változtatja. Ennek élő
-követési minőségre gyakorolt hatását külön mérés igazolhatja.
+észlelés. A négyzetre nyújtott előfeldolgozás kivezetve; nincs párhuzamos
+előfeldolgozó út. A pontszámok helyszíni javulása és az élő követési minőség
+külön mérési kérdés.
 
 ```bash
 ./r cam status
@@ -78,8 +88,15 @@ epochot és egyetlen `ObjectLocalizer`-t birtokol a meglévő Following service
 folyamatában. A képi identitás OpenCV Kalman-szűrőt és SciPy globális
 hozzárendelést használ, eredeti mérési időlépéssel, yaw-val stabilizált szög–kép
 koordinátákban. A LiDAR-fúzió külön ad eredeti idejű, odom-frame távolságot.
-Bizonytalan vagy hiányzó range nem törli a friss képi identitást; a predikció
-nem ad új mozgásjogot. Képi appearance-alapú személy-újraazonosítás nincs.
+Bizonytalan vagy hiányzó range nem törli a friss képi identitást; becslés nem
+újít mérési bizonyítékot. Képi appearance-alapú személy-újraazonosítás nincs.
+
+A fúzió az eredeti kép és scan idejéhez tartozó odometriát használja. Az aktív
+kalibrált képi box teljes térbeli látókúpja a LiDAR 26 cm-es mérési síkjára
+vetül; a kamera 19 cm-es magassága és pitch-e része a transzformációnak.
+Átfedő ROI-k közül egy scanpontnak legfeljebb egy ownere lehet. A bizonytalan
+közös pontok elmaradnak, az egyértelmű saját támaszok megmaradnak. A boxba esés
+nem bizonyítja önmagában, hogy a felület emberhez, nem például székhez tartozik.
 
 A detektor külön tartja a normál, legalább 0,45 confidence-ű detekciókat és
 a legalább 0,20 confidence-ű, legfeljebb 16 elemű tracking-jelöltkészletet.
@@ -87,16 +104,17 @@ Egy inference és egy geometriai projekció készül. A jelenlét/photo fogyaszt
 a normál detekciókat látják. Az objektumtracker a
 [BYTE kétlépcsős társítási elvét](https://arxiv.org/abs/2110.06864)
 alkalmazza a meglévő OpenCV/SciPy komponensekkel: először a normál detekciók,
-utána a még párosítatlan, legfeljebb 350 ms óta nem látott pályák gyenge
+utána a még párosítatlan, legfeljebb a képeredmény maximális koráig (500 ms)
+nem látott pályák gyenge
 jelöltjei kerülnek illesztésre, legalább 0,5 IoU-val. Gyenge jelölt új ID-t
 nem indít, erős jelöltek közötti bizonytalanságot nem old fel. A Following
 új célt továbbra is 0,60 confidence-től köt; meglévőt 0,20-tól tarthat meg,
-kizárólag friss, ténylegesen társított LiDAR-méréssel. A snapshot eredeti
+új kötéshez friss, ténylegesen társított LiDAR-méréssel. A snapshot eredeti
 confidence-t és időbélyeget közöl; a statisztika külön számolja az erős/gyenge
 illesztéseket és a párosítatlan gyenge jelölteket.
 
 A szemantikus SDK `robot.observe(object_kind="person")` és
-`robot.observe(object_kind="coco-56")` hívása ugyanazt az inference-t fogyasztja.
+`robot.observe(object_kind="chair")` hívása ugyanazt az inference-t fogyasztja.
 Az [ObjectClient](../r2b4_orchestration/person_client.py) közvetlen, motormentes
 `OBJECT_ACQUIRE/SNAPSHOT/RELEASE` nézetet is ad a meglévő socketen. A `label`
 szűrés megelőzi a négyelemű publikus limitet; a további elem explicit
@@ -106,15 +124,27 @@ vízszintesen odom-beli irányszög radiánban, függőlegesen normalizált kép
 nem nyers pixelbox. A motormentesség nem jelenti azt, hogy nincs
 kamera-/LiDAR-/odometria-erőforrásigény.
 
-A `FollowingPerception` csak személyt választ és köt a mozgásigényhez. Friss
-range hiányában azonnal visszavonja a guidance-ot; a Nav2 action rövid
-kieséskor megmarad. A natív `detection_timeout` az identitásmegtartási időből
-származik, míg a pozitív parancsot továbbra is az eredeti kép/range lejárata,
-a command TTL és a heartbeat korlátozza. Ugyanannak a targetnek az ismételt
-publikálása nem módosít mérési időt vagy lejáratot. Visszavont mérés késői
-proposalja új célmérés után sem fogadható el. Hosszú identitásvesztés explicit
-FAILED; másik ID-ra nincs automatikus átkötés. A követési szabályozást,
-stand-offot és célsimítást a Nav2 Following Server végzi.
+A `FollowingPerception` személyt választ és köt a mozgásigényhez. A már kötött
+cél rövid kiesését legfeljebb 2 másodperces, nulla sebességű becslés hidalja át:
+az utolsó mért pozíció marad, sebesség-extrapoláció nincs. A mérés 500 ms után
+`PREDICTED`, lejáratkor `DEGRADED`; a generikus range-nézet külön közli a
+valódi mérés és a becslés lejáratát. Új cél nem szerezhető predikcióból. A
+szemantikus személymemória/névadás legfeljebb 350 ms-os tényleges mérést fogad,
+a becslés nem ír új helymegfigyelést. A natív simítás csak új, eredeti mérési
+időn korrigál; azonos mérés ismételt publikálása nem módosít időt vagy lejáratot.
+A pozitív parancsot a kép/scan közül a korábbi időből számított becslési
+lejárat, a friss biztonsági scan/odometria, a command TTL és heartbeat korlátozza.
+Visszavont mérés késői proposalja új célmérés után sem fogadható el. Hosszú
+identitásvesztés explicit FAILED; másik ID-ra nincs automatikus átkötés. A
+követési szabályozást, stand-offot és célsimítást a Nav2 Following Server végzi.
+
+Az `objects.state` ugyanazon igényvezérelt ownert olvassa. A host passzívan
+átveszi a már elkészült Following snapshot valódi objektumméréseit a meglévő
+`PublicWorldModel` tartós memóriájába; nem indít saját szenzorfogyasztót.
+Mentett SLAM-térképhez csak kvalifikált, azonos odometriai epochú transzformáció
+rögzíthet objektumot. Egyébként az utolsó észlelés sessionhöz kötött odom-adat.
+Újraindítás után történet marad, friss mérés nem keletkezik. A track-ID
+session-azonosság; fizikai tárgy újraazonosítását vagy eltűnését nem bizonyítja.
 A Following bridge dinamikus TF-fogyasztója csak a legfrissebb bejövő DDS
 üzenetet tartja; a tf2-buffer interpolációs múltja és a statikus TF-fogyasztó
 megmarad. Így régi, még feldolgozatlan TF-ek sora nem késlelteti a friss

@@ -29,7 +29,16 @@ control jittert külön futás méri, a queue típusa önmagában nem időzíté
 ./r diag full CAPTURE.mcap --json
 ./r diag motion_performance CAPTURE.mcap --json --no-save
 python3 -m tools.mcap --help
+python3 -m tools.replay_object_fusion CAPTURE.mcap --output tmp/egyedi-fusion-replay.json
 ```
+
+A kamera–LiDAR replay a `v3.following_observation` eseményekben megőrzött
+`R2B4_CAMERA_LIDAR_FUSION_SAMPLE_V1` bemeneteken a production fúziót futtatja.
+ROI-geometriát és kizárólagos scanpont-hozzárendelést ellenőriz, eredeti
+kép-/scan-pózzal és configgal. Nem rekonstruál képi identitást, range-előéletet,
+natív szabályozót vagy nem rögzített képeket. Hiányzó boundary esetén
+INCONCLUSIVE. A geometriai float-összevetés 1e-12 toleranciája a Python
+3.11/3.12 összegzési eltérését kezeli; a pont-hozzárendelés pontos egyezést vár.
 
 A forrás elhagyásakor vagy `latest` esetén a CLI és a DIAG a
 `runtime/captures/*.mcap` legutóbb módosított valódi, nem symlink fájlját választja;

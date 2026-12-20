@@ -7,7 +7,7 @@ import numpy as np
 from r2b4_perception.litert_person_detector import (
     LiteRtPersonDetectorConfig,
     LiteRtSsdPersonDetector,
-    _bilinear_resize_rgb,
+    _fit_rgb,
 )
 from r2b4_perception.person_detection import NativePersonDetector, PersonBox, PersonDetection
 
@@ -162,7 +162,7 @@ def _check_picamera2_rgb888_memory_is_reordered_to_model_rgb(tmp_path: Path):
     assert created[0].input[0, 1, 0].tolist() == [70, 80, 90]
 
 
-def test_person_resize_uses_bilinear_interpolation_without_letterboxing():
+def test_person_resize_preserves_aspect_and_original_box_coordinates():
     # At the midpoint of each 2x2 input cell, bilinear interpolation is its
     # arithmetic mean. Nearest-neighbor would select the all-zero top-left.
     image = np.array(
@@ -172,17 +172,42 @@ def test_person_resize_uses_bilinear_interpolation_without_letterboxing():
         ],
         dtype=np.uint8,
     )
-    resized = _bilinear_resize_rgb(image, out_height=1, out_width=2)
+    resized, scale = _fit_rgb(image, out_height=1, out_width=2)
     assert resized.shape == (1, 2, 3)
     assert resized.dtype == np.uint8
     assert resized.flags.c_contiguous
     assert resized.tolist() == [[[100, 80, 100], [100, 80, 100]]]
-    # A non-square input fills the square tensor, as the reference detector
-    # does; constant RGB values expose any accidental letterbox pixels.
+    # A wide input occupies the top half; padded rows are not image evidence.
     constant = np.full((2, 4, 3), [10, 20, 30], dtype=np.uint8)
-    assert _bilinear_resize_rgb(constant, 4, 4).tolist() == [
-        [[10, 20, 30]] * 4
-    ] * 4
+    fitted, scale = _fit_rgb(constant, 4, 4)
+    assert fitted.tolist() == [[[10, 20, 30]] * 4] * 2 + [[[0, 0, 0]] * 4] * 2
+    assert scale == (2., 1.)
+
+
+def test_padded_model_boxes_map_back_to_camera_and_padding_only_is_discarded(tmp_path):
+    from dataclasses import replace
+    model = tmp_path / 'model.tflite'
+    model.write_bytes(b'fake')
+    class PaddedInterpreter(_FakeInterpreter):
+        def get_tensor(self, index):
+            if index == 2:
+                return np.array([[[.1, .2, .4, .8], [.6, .2, .9, .8], [.4, .1, .6, .7]]], dtype=np.float32)
+            if index == 3:
+                return np.array([[0, 0, 0]], dtype=np.float32)
+            if index == 4:
+                return np.array([[.9, .8, .7]], dtype=np.float32)
+            return np.array([3], dtype=np.float32)
+    backend = LiteRtSsdPersonDetector(LiteRtPersonDetectorConfig(model_path=str(model)),
+        interpreter_factory=PaddedInterpreter)
+    frame = replace(_Frame(1, 10), width=4, height=2, stride_bytes=12, image_bytes=bytes(24))
+    actual = backend.detect(frame)
+    assert len(actual) == 2
+    assert actual[0].box.ymin == pytest.approx(.2)
+    assert actual[0].box.ymax == pytest.approx(.8)
+    assert actual[0].box.xmin == pytest.approx(.2)
+    assert actual[0].box.xmax == pytest.approx(.8)
+    assert actual[1].box.ymin == pytest.approx(.8)
+    assert actual[1].box.ymax == 1.
 
 
 @pytest.mark.parametrize('count', [0, 1])

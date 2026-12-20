@@ -10,6 +10,7 @@ minősíti át az eredeti mérési állítást újonnan ellenőrzött bizonyít�
 
 | Idő / fájl | Téma |
 | --- | --- |
+| [20261220_semantic_follow_fusion](20261220_semantic_follow_fusion.md) | Külső komponensek rögzített forrású döntése, teljes ROI-fúzió, tartós objektummemória, Lite1 és 5 Hz, mérés/predikció szétválasztása, fizikai visszamérések |
 | [20261220_follow_person_startup](20261220_follow_person_startup.md) | Két FP-skill előkészítési timeoutja, CPU/startup scope, passzív fájltól független readiness és külön SDK-előkészítési keret |
 | [20261220_follow_person_005312](20261220_follow_person_005312.md) | Visszamérő fizikai futás: fokozódó detektálási rések, eredeti target-lejárat, TF callback-sor; kétlépcsős társítás és motormentes ellenőrzés |
 | [20261220_follow_person_capture](20261220_follow_person_capture.md) | Teljes MCAP-feldolgozás, identitás/range/action gyökérokok, külső komponensek összevetése és általános objektum-perception refaktor; külön offline és fizikai elfogadási scope |

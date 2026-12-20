@@ -111,6 +111,11 @@ futtatási modellje.
   explicit mission/command, frame, source-idő és generation alapján fogadható
   el, motorjogot nem kap. Ugyanarra a felelősségre nem épül második térkép,
   planner vagy controller. Tartós szemantikus memória nem friss motion-evidence.
+- Követésnél rövid mérési kiesést bounded becslés hidalhat át a már kötött
+  célhoz. Eredeti mérési idő, becslési állapot és rögzített lejárat szükséges;
+  a predikció nem új észlelés, nem szerezhet új célt, nem újíthat identitást
+  vagy tartós megfigyelést. A lejárat után új valódi mérés kell. A friss
+  akadály-/odometria-evidence, command TTL és végső motorengedély ekkor is kötelező.
 - Minden configfogalomnak egy tulajdonosa van. A composition validált configot
   injektál; a döntés nem olvas fájlt vagy globális configmanagert. Actuationt
   érintő config csak biztonságos lifecycle-határon, inaktív motor mellett cserélhető.
