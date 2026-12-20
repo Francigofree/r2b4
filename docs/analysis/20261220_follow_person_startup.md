@@ -82,7 +82,8 @@ nem módosít missiont, és nem ad mozgásjogot. A full navigation-, Following-
 útja nem olvassa a passzív diagnosztikai fájlt. A publikus státusz külön mutatja
 az üzemi `readiness_probe` és a diagnosztikai snapshot frissességét.
 Sikertelen indulásnál a supervisor megőrzi a rövid `readiness_failure` okot és
-az utolsó probe-ot a gyermekfolyamatok leállítása előtt.
+az utolsó probe-ot memóriában, majd a gyermekfolyamatok leállítása után írja ki.
+Az opcionális hibadiagnosztika háttértárra írása így nem előzi meg a cleanupot.
 
 **A kliens határideje rövidebb volt a támogatott előkészítési láncnál.** Az
 [SDK](../../r2b4_orchestration/robot_sdk.py) most külön, alapból 100 s-os
@@ -103,6 +104,34 @@ import vagy CPU mint a két történeti timeout bizonyított elsődleges oka nem
 állítható. A két javítás konkrét, reprodukálható szerkezeti hibát szüntet meg;
 a következő fizikai indulás eredménye továbbra is szükséges.
 
+## Az összetett offline próbában reprodukált DDS-elakadás
+
+Az első összetett ROS-szimuláció a localization owner 10 s-os indulási
+határidejénél megállt, Core-minták és mozgás előtt. Ez **FAIL**, nem követési
+eredmény. Ugyanazon elkülönített, 86-os ROS-domainben a tényleges
+`robot_localization_bridge` önmagában 0,383 s alatt létrehozta a socketjét;
+a teljes szimulátoros ROS-stack után viszont 13 s alatt sem.
+
+A Python faulthandler a `rclpy.create_node()` belsejét mutatta. A natív GDB-stack
+pontosította: Fast DDS 2.14.7 `SharedMemTransport::CreateInputChannelResource`
+→ `SharedMemGlobal::open_port_internal` → Boost interprocess
+`priv_open_or_create` → `nanosleep`. Ez a konkrét reprodukció megosztott memóriás
+portnyitáson vár, még az EKF-gyermek indítása előtt. Artifactok:
+[`localization_stack_probe`](../../tmp/follow_live_1432/localization_stack_probe/),
+[`natív stack`](../../tmp/follow_live_1432/localization_native_probe/native_stack.txt).
+A SHM-szegmens hibás állapotának keletkezése, illetve a két eredeti fizikai
+timeouttal való azonossága nincs bizonyítva.
+
+A közös [ROS-környezet](../../tools/slam_toolbox.py) ezért a telepített middleware
+natív `FASTDDS_BUILTIN_TRANSPORTS=UDPv4` választását használja minden ROS-ownernél.
+A localhost-korlátozás és a Nav2 service-várakozás külön korlátja megmarad;
+nincs globális SHM-törlés, új middleware-függőség vagy saját transport.
+Az [adott Fast DDS-verzió hivatalos leírása](https://fast-dds.docs.eprosima.com/en/2.14.x/fastdds/rtps_layer/rtps_layer.html)
+szerint a DEFAULT UDPv4 + SHM transportot indít SHM-preferenciával, a UDPv4
+pedig csak UDPv4-et. Ez a kis módosítás közvetlenül elkerüli a reprodukált
+blokkoló ágat; a helyi adatmásolás többletköltségét a teljes fizikai terhelésben
+még vissza kell mérni.
+
 ## Ellenőrzési artifactok
 
 A reprodukáló szkriptek, készlet/provenance, CPU-projekció és teszteredmények:
@@ -115,3 +144,9 @@ blokkolt státuszíróval is **READY 2,009 s alatt**: a `bridge_status.tmp` FIFO
 várt az író, a JSON-fájl hiányzott, négy snapshotban mégis friss, hitelesített
 readiness-válasz érkezett. Minden owned gyermekfolyamat leállt. Ez a diagnosztika
 és readiness szétválasztásának funkcionális bizonyítéka, hardver nélkül.
+
+A végső célzott SDK-, időzített skill-, readiness-, lifecycle-, recovery-,
+státuszíró- és szimulátor-tesztek: **102 PASS**. A tényleges Unix socketes
+SDK-regresszió ellenőrzi, hogy az előkészítés túlélheti a normál RPC-keretet,
+a szerver eredeti hibája megérkezik, és a külön előkészítési keret is véges.
+`./r test`: **24 PASS**; `./r test release`: **34 PASS**.

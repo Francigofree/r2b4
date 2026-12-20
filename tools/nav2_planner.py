@@ -510,7 +510,8 @@ def _supervise(root, ros_domain_id, *, service="navigation"):
         state["readiness_failure"] = dict(reason=reason,
             observed_monotonic_ns=time.monotonic_ns(), probe=last_probe,
             passive_snapshot="NOT_REQUIRED_FOR_READINESS")
-        _write_json(paths["state"], state)
+        # Publish with the existing state update after children are reaped.
+        # Optional failure evidence must never delay shutdown on SD fsync.
 
     try:
         os.nice(10)

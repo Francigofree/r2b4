@@ -29,7 +29,7 @@ implementáció, nem architekturális előírás.
 | `v3.nav2_navigation_bridge` | ROS action/cmd_vel → kompakt V3 guidance; frontier/coverage/recovery és passzív diagnosztika | [bridge](../v3/nav2_navigation_bridge.py), [coverage](../v3/adapters/room_cruise.py) |
 | rclpy, tf2, lifecycle/action/message interfészek | ROS kliens, idő/frame korreláció, szolgáltatás/action/status | [SLAM env](../deploy/slam_toolbox-environment.yml), [Nav2 env](../deploy/nav2-planner-environment.yml) |
 | diagnostic_updater / diagnostics, rosout | Manager health, bridge health publikálása és ROS-logok passzív megfigyelése | [launcher](../tools/nav2_planner.py), [diagnosztikai adapter](../v3/nav2_diagnostics.py) |
-| Fast DDS / RMW | Izolált ROS kommunikáció; Nav2 service response writer várakozási profil | [környezet](../tools/slam_toolbox.py), [Nav2 profil](../conf/nav2_fastdds.xml) |
+| Fast DDS / RMW | Lokális UDPv4 ROS kommunikáció; Nav2 service response writer várakozási profil | [környezet](../tools/slam_toolbox.py), [Nav2 profil](../conf/nav2_fastdds.xml) |
 
 A BT hibakód szerint egyszer próbál natív global/local costmap-törlést. A bridge
 friss local costmap alapján választhat további manővert, és ugyanazon canonical
@@ -38,6 +38,13 @@ A szokásos Nav2 bringup csomagok teljes készlete nem következik a telepített
 függőségekből: az indított executable-lista a launcher `_commands` függvénye.
 AMCL, külön map_server, velocity_smoother és collision_monitor nem szerepel
 ebben a production launch-listában.
+
+A közös ROS-környezet `FASTDDS_BUILTIN_TRANSPORTS=UDPv4` beállítást ad minden
+SLAM-, localization-, Nav2- és Following-gyermeknek. A localhost-korlátozás
+megmarad. A telepített Fast DDS natív transportválasztása kihagyja az offline
+reprodukált, node-létrehozást blokkoló SHM-portnyitást; a service writer külön
+várakozási profilja továbbra is csak a Nav2 edge-re vonatkozik. A bizonyíték és
+a fizikai visszamérés határa az [indulási elemzésben](analysis/20261220_follow_person_startup.md).
 
 A bridge-ek közvetlen ROS interfészcsomagjai: `sensor_msgs` (LaserScan/Imu),
 `nav_msgs` (Odometry/OccupancyGrid/Path), `geometry_msgs` (pose/TF/stamped twist és kovariancia),

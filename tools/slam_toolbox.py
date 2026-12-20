@@ -228,11 +228,14 @@ def _ros_environment(root: Path, prefix: Path) -> dict[str, str]:
     env = json.loads(result.stdout)
     overlay = root / "runtime" / "deps" / "slam-toolbox-solver"
     env["AMENT_PREFIX_PATH"] = str(overlay) + os.pathsep + env.get("AMENT_PREFIX_PATH", "")
+    # Fast DDS 2.14 can wait indefinitely while opening an abandoned SHM port.
+    # Local UDP keeps every ROS owner independent of those shared segments.
     env.update({"PYTHONPATH": str(root) + os.pathsep + env.get("PYTHONPATH", ""),
                 "ROS_LOCALHOST_ONLY": "1", "ROS_AUTOMATIC_DISCOVERY_RANGE": "LOCALHOST",
                 "ROS_DOMAIN_ID": "74", "ROS_LOG_DIR": str(root / "runtime" / "slam_toolbox" / "ros_logs"),
                 "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
-                "NUMEXPR_NUM_THREADS": "1", "PYTHONUNBUFFERED": "1"})
+                "NUMEXPR_NUM_THREADS": "1", "PYTHONUNBUFFERED": "1",
+                "FASTDDS_BUILTIN_TRANSPORTS": "UDPv4"})
     return env
 
 
