@@ -20,6 +20,7 @@ class LiteRtPersonDetectorConfig:
     score_threshold: float = 0.45
     max_detections: int = 5
     num_threads: int = 2
+    tracking_score_threshold: float = 0.20
 
     def __post_init__(self) -> None:
         if not isinstance(self.model_path, str) or not self.model_path.strip():
@@ -33,9 +34,18 @@ class LiteRtPersonDetectorConfig:
             or not 0.0 <= float(self.score_threshold) <= 1.0
         ):
             raise ValueError("score_threshold must be finite and in [0, 1]")
+        if (
+            isinstance(self.tracking_score_threshold, bool)
+            or not isinstance(self.tracking_score_threshold, (int, float))
+            or not math.isfinite(self.tracking_score_threshold)
+            or not 0.0 <= float(self.tracking_score_threshold) <= self.score_threshold
+        ):
+            raise ValueError("tracking_score_threshold must be finite and in [0, score_threshold]")
         for value, name in ((self.max_detections, "max_detections"), (self.num_threads, "num_threads")):
             if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
                 raise ValueError(f"{name} must be a positive integer")
+        if self.max_detections > 16:
+            raise ValueError("max_detections must not exceed the 16-object tracking bound")
 
 
 def litert_person_detector_config_from_mapping(value: Mapping[str, object]) -> LiteRtPersonDetectorConfig:
@@ -47,6 +57,7 @@ def litert_person_detector_config_from_mapping(value: Mapping[str, object]) -> L
         "model_path",
         "person_class_id",
         "score_threshold",
+        "tracking_score_threshold",
         "max_detections",
         "num_threads",
     }
@@ -62,6 +73,7 @@ def litert_person_detector_config_from_mapping(value: Mapping[str, object]) -> L
         score_threshold=float(value.get("score_threshold", 0.45)),
         max_detections=int(value.get("max_detections", 5)),
         num_threads=int(value.get("num_threads", 2)),
+        tracking_score_threshold=float(value.get("tracking_score_threshold", 0.20)),
     )
 
 
@@ -182,7 +194,12 @@ class LiteRtSsdPersonDetector:
         return tuple(d for d in self.detect_objects(frame) if d.class_id == self._config.person_class_id)
 
     def detect_objects(self, frame: object) -> tuple[PersonDetection, ...]:
-        """All model classes, without a second inference or neural tracker."""
+        """Qualified detections for presence/photo consumers, from one inference."""
+        return tuple(d for d in self.detect_candidates(frame)
+            if d.confidence >= self._config.score_threshold)
+
+    def detect_candidates(self, frame: object) -> tuple[PersonDetection, ...]:
+        """Bounded full candidate pool for temporal association, from one inference."""
         image = _frame_rgb(frame)
         resized = _bilinear_resize_rgb(image, self._input_height, self._input_width)
         tensor = self._prepare_input(resized)
@@ -198,7 +215,7 @@ class LiteRtSsdPersonDetector:
         for index in range(limit):
             class_id = int(round(float(classes[index])))
             confidence = float(scores[index])
-            if confidence < self._config.score_threshold:
+            if confidence < self._config.tracking_score_threshold:
                 continue
             ymin, xmin, ymax, xmax = (float(item) for item in boxes[index])
             ymin = min(1.0, max(0.0, ymin))

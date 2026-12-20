@@ -185,6 +185,13 @@ class ProcessVisionPort:
             raw["detections"] = tuple(PersonDetection(x["confidence"], PersonBox(**x["box"]),
                 x.get("class_id", 0), x.get("label", "person")) for x in raw["detections"])
             raw["projections"] = tuple(PersonDetectionProjection(**x) for x in raw["projections"])
+            if raw.get("tracking_candidates") is not None:
+                if len(raw["tracking_candidates"]) > 16:
+                    raise ValueError("VISION_TRACKING_CANDIDATES_EXCEEDED_BOUND")
+                raw["tracking_candidates"] = tuple(PersonDetection(x["confidence"], PersonBox(**x["box"]),
+                    x.get("class_id", 0), x.get("label", "person")) for x in raw["tracking_candidates"])
+                raw["tracking_projections"] = tuple(PersonDetectionProjection(**x)
+                    for x in raw["tracking_projections"])
             detection = PersonDetectionSnapshot(**raw)
             if detection.owner_generation != generation:
                 raise ValueError("VISION_GENERATION_MISMATCH")

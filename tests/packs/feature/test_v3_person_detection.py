@@ -234,3 +234,60 @@ def test_person_detector_lineage_failure_filtering_and_camera_color_contract(tmp
     _check_person_detector_preserves_frame_lineage_and_isolates_invalid_or_failed_evidence()
     _check_litert_backend_filters_person_class_and_threshold(tmp_path)
     _check_picamera2_rgb888_memory_is_reordered_to_model_rgb(tmp_path)
+
+
+def test_tracking_candidates_share_one_inference_without_changing_qualified_detections(tmp_path):
+    from dataclasses import replace
+    from r2b4_perception.camera_geometry import camera_geometry_config_from_mapping
+
+    model = tmp_path / 'model.tflite'
+    model.write_bytes(b'fake')
+    instances = []
+
+    class CountingInterpreter(_FakeInterpreter):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.invocations = 0
+            instances.append(self)
+
+        def invoke(self):
+            self.invocations += 1
+
+    backend = LiteRtSsdPersonDetector(LiteRtPersonDetectorConfig(model_path=str(model)),
+        interpreter_factory=CountingInterpreter)
+    camera = _Camera()
+    geometry = camera_geometry_config_from_mapping({
+        'factory_profile': 'imx708_wide_noir',
+        'mount': {'x_m': .05, 'y_m': 0., 'z_m': .19},
+        'intrinsic': {'source': 'factory_nominal'},
+    })
+    detector = NativePersonDetector(camera, backend, all_objects=True,
+        camera_geometry_config=geometry)
+    detector.start()
+    try:
+        camera.publish(_Frame(17, 1000))
+        result = detector.wait_for_new_detection(0, timeout_s=1.)
+    finally:
+        detector.stop()
+    assert result is not None, detector.get_detection_status().last_error
+    assert instances[0].invocations == 1
+    assert [d.confidence for d in result.detections] == pytest.approx([.99, .91])
+    assert [d.confidence for d in result.tracking_candidates] == pytest.approx([.99, .91, .2])
+    assert result.primary.confidence == pytest.approx(.91)
+    assert result.geometry_state == 'DEGRADED'
+    assert len(result.tracking_projections) == 3
+    assert result.projections == result.tracking_projections[:2]
+    assert result.measurement_monotonic_ns == 1000
+    # A missing projection or qualified detection cannot silently shift the
+    # candidate/geometry correspondence on the process boundary.
+    with pytest.raises(ValueError, match='preserve candidate ordering'):
+        replace(result, tracking_projections=result.tracking_projections[:2])
+    with pytest.raises(ValueError, match='include qualified detections'):
+        replace(result, tracking_candidates=result.tracking_candidates[1:],
+            tracking_projections=result.tracking_projections[1:])
+
+
+@pytest.mark.parametrize('threshold', [-.1, .46, float('nan'), True])
+def test_tracking_candidate_threshold_must_preserve_qualified_detection_pool(threshold):
+    with pytest.raises(ValueError, match='tracking_score_threshold'):
+        LiteRtPersonDetectorConfig(tracking_score_threshold=threshold)

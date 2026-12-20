@@ -255,6 +255,9 @@ class ObjectPerception:
                 measurement_ns=image.measurement_ns, completed_ns=image.completed_ns,
                 object_count=len(image.detections),
                 person_count=sum(d.label == "person" for d in image.detections),
+                high_confidence_person_count=sum(d.label == "person" and
+                    d.confidence >= self.config.get("object_high_confidence", .45)
+                    for d in image.detections),
                 maximum_confidence=max((d.confidence for d in image.detections
                     if d.label == "person"), default=None))
         return dict(running=True, receiver_connected=self._session is not None,

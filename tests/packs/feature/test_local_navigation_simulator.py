@@ -160,7 +160,8 @@ def test_person_occlusion_preserves_physical_obstacle_and_camera_measurement_tim
     plant = Plant.__new__(Plant)
     plant.scenario = scene
     plant.world = World(scene, (-.1, .26, -.18, .18))
-    plant.config = resolve_config(PROJECT_ROOT).runtime.composition.live_control.control
+    plant.resolved = resolve_config(PROJECT_ROOT)
+    plant.config = plant.resolved.runtime.composition.live_control.control
     plant.environment_started_ns = plant.now_ns = 1_000_000_000
     plant.tick = 0
     plant.x = plant.y = plant.yaw = 0.
@@ -508,3 +509,29 @@ def test_face_scenario_uses_external_person_and_default_5hz_capture():
     assert validate(face) == face
     args = parser().parse_args(["simulate", "--scenario", "face_person"])
     assert args.capture_hz == 5
+
+
+def test_virtual_low_score_proposals_remain_separate_from_presence():
+    from tools.navigation_simulator.runtime import SyntheticVision
+    scene = builtin("follow_person")
+    scene["person"]["confidence_s"] = [[.2, 1., .3]]
+    scene = validate(scene)
+    plant = Plant.__new__(Plant)
+    plant.scenario = scene
+    plant.world = World(scene, (-.1, .26, -.18, .18))
+    plant.resolved = resolve_config(PROJECT_ROOT)
+    plant.config = plant.resolved.runtime.composition.live_control.control
+    plant.environment_started_ns = 1_000_000_000
+    plant.now_ns = 1_500_000_000
+    plant.tick = 25
+    plant.x = plant.y = plant.yaw = 0.
+    plant.vision_owner = SyntheticVision()
+    plant._additional_samples(None)
+    snapshot = plant.vision_owner.latest
+    assert not snapshot["detections"] and not snapshot["projections"]
+    assert snapshot["tracking_candidates"][0]["confidence"] == .3
+    assert len(snapshot["tracking_projections"]) == 1
+    assert snapshot["measurement_monotonic_ns"] == plant.now_ns
+    scene["person"]["confidence_s"] = [[.1, .5, .3], [.4, .6, .3]]
+    with pytest.raises(ValueError, match="ordered and disjoint"):
+        validate(scene)

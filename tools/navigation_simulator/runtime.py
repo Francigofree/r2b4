@@ -420,13 +420,21 @@ class Plant(DifferentialDriveExperiment):
             detections, projections = [], []
             if visible:
                 half = math.asin(min(1., person["radius_m"]/max(person["radius_m"], distance)))
-                detections = [dict(confidence=.95, box=dict(xmin=.3, xmax=.7, ymin=.15, ymax=.95))]
+                confidence = next((score for start,end,score in person.get("confidence_s", [])
+                    if start <= elapsed < end), .95)
+                detections = [dict(confidence=confidence, box=dict(xmin=.3, xmax=.7, ymin=.15, ymax=.95))]
                 projections = [dict(left_bearing_rad=bearing+half, right_bearing_rad=bearing-half,
                     geometry_quality="factory_nominal")]
+            detector = self.resolved.runtime.sensor_inputs.person_detection_backend
+            candidates = [(d,p) for d,p in zip(detections, projections)
+                if d["confidence"] >= detector.tracking_score_threshold]
+            qualified = [(d,p) for d,p in candidates if d["confidence"] >= detector.score_threshold]
             self.vision_owner.latest = dict(owner_generation=self.vision_owner.generation,
                 sequence=self.tick//5+1, source_frame_sequence=self.tick//5+1,
                 measurement_monotonic_ns=self.now_ns, completed_monotonic_ns=self.now_ns,
-                detections=detections, projections=projections, geometry_state="VALID")
+                detections=[d for d,p in qualified], projections=[p for d,p in qualified],
+                tracking_candidates=[d for d,p in candidates], tracking_projections=[p for d,p in candidates],
+                geometry_state="VALID")
         return ()
 
     def _ray_ranges(self):

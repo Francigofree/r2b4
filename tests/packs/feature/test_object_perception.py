@@ -109,3 +109,83 @@ def test_turning_through_pi_preserves_world_direction_identity(config):
         assert tracker.process(image,p,now_ns=stamp)
         ids.append(tracker.object_snapshot(stamp)[0]["object_id"])
     assert len(set(ids)) == 1
+
+
+def test_weak_detections_only_continue_recent_matching_identity():
+    from dataclasses import replace
+    t = ObjectTracker(generation="scene", retention_ns=2_500_000_000)
+    strong = ObjectObservation("person", .8, (0., 0., .3, 1.))
+    weak = replace(strong, confidence=.3)
+    # A weak detection, including one above the motion retention threshold,
+    # cannot create a subject for motion to acquire.
+    assert t.update((weak,), measurement_ns=1_000_000_000) == ()
+    original, = t.update((strong,), measurement_ns=1_100_000_000)
+    for i in range(1, 41):
+        stamp = 1_100_000_000+i*100_000_000
+        recovered, = t.update((weak,), measurement_ns=stamp)
+        assert recovered.object_id == original.object_id
+        assert recovered.measurement_ns == stamp and recovered.observation.confidence == .3
+    assert t.stats["low_confidence_matches"] == 40
+    # A distant/class-mismatched weak detection cannot refresh the bound ID.
+    assert t.update((replace(weak, box=(.5, 0., .8, 1.)),
+        replace(weak, label="coco-56")), measurement_ns=stamp+100_000_000) == ()
+    # Weak proposals cannot resurrect an identity after a long observation gap.
+    assert t.update((weak,), measurement_ns=stamp+500_000_000) == ()
+    assert t.tracks(stamp+500_000_000)[0].measurement_ns == stamp
+    assert not t.tracks(stamp+2_600_000_000)
+
+
+def test_high_confidence_association_precedes_closer_weak_proposal():
+    t = ObjectTracker(generation="scene", retention_ns=2_500_000_000)
+    original = ObjectObservation("person", .9, (0., 0., .3, 1.))
+    strong = ObjectObservation("person", .8, (.05, 0., .35, 1.))
+    weak = ObjectObservation("person", .3, (0., 0., .3, 1.))
+    first, = t.update((original,), measurement_ns=1_000_000_000)
+    updated, = t.update((weak, strong), measurement_ns=1_100_000_000)
+    assert updated.object_id == first.object_id and updated.observation_index == 1
+    assert updated.observation == strong
+
+
+def test_candidate_pool_reaches_following_without_changing_presence_or_evidence_age(config):
+    from copy import deepcopy
+    owner = FollowingPerception(config)
+    owner.bind_motion()
+    owner.tracker = ObjectLocalizer(generation="objects", odom_generation=2, config=config)
+    owner.poses = TrackingPoseHistory(2)
+    start = 1_000_000_000
+    for i in range(41):
+        stamp = start+i*100_000_000
+        state = wire(stamp, sequence=i+1)
+        state["detection"]["tracking_candidates"] = deepcopy(state["detection"]["detections"])
+        state["detection"]["tracking_projections"] = deepcopy(state["detection"]["projections"])
+        if i:
+            state["detection"]["detections"] = []
+            state["detection"]["projections"] = []
+            state["detection"]["tracking_candidates"][0]["confidence"] = .3
+        owner.add_pose(pose(stamp))
+        owner.add_scan(stamp, surface())
+        owner._wire.append(state)
+        target = owner.poll(stamp+20_000_000)
+        assert target is not None
+        if not i:
+            bound = target.track_id
+        assert target.track_id == bound
+        assert target.measurement_ns == stamp
+        assert target.valid_until_ns == stamp+config["person_track_prediction_max_age_ns"]
+    # Reading fresh sensors cannot renew the last image or keep motion alive.
+    owner.add_pose(pose(stamp+400_000_000))
+    owner.add_scan(stamp+400_000_000, surface())
+    assert owner.poll(stamp+400_000_000) is None
+    assert owner.bound_identity_valid(stamp+400_000_000)
+    assert owner.snapshot()["counters"]["low_confidence_matches"] == 40
+
+
+def test_weak_box_cannot_resolve_ambiguous_strong_subjects():
+    t = ObjectTracker(generation="scene", retention_ns=2_500_000_000)
+    t.update((ObjectObservation("person", .9, (0., 0., .3, 1.)),),
+        measurement_ns=1_000_000_000)
+    assert t.update((ObjectObservation("person", .9, (.05, 0., .35, 1.)),
+        ObjectObservation("person", .8, (.06, 0., .36, 1.)),
+        ObjectObservation("person", .3, (0., 0., .3, 1.))),
+        measurement_ns=1_100_000_000) == ()
+    assert t.tracks(1_100_000_000)[0].measurement_ns == 1_000_000_000

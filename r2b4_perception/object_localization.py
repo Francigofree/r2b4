@@ -114,7 +114,9 @@ def image_observation_from_vision(state):
         return None
     if raw.get("owner_generation") != generation:
         raise ValueError("vision detection generation mismatch")
-    detections, projections = raw["detections"], raw.get("projections", [])
+    candidates = raw.get("tracking_candidates")
+    detections = raw["detections"] if candidates is None else candidates
+    projections = raw.get("projections", []) if candidates is None else raw["tracking_projections"]
     if not isinstance(detections, (list, tuple)) or len(detections) > 64:
         raise ValueError("vision detections exceed bound")
     geometry = raw.get("geometry_state")
@@ -167,7 +169,10 @@ class ObjectLocalizer:
         self.fusion = PersonFusionConfig(**{k: config[k] for k in (
             "person_lidar_angular_margin_rad", "person_lidar_cluster_depth_m", "person_lidar_min_points")})
         self.objects = ObjectTracker(generation=generation,
-            retention_ns=config["person_track_reacquire_max_age_ns"])
+            retention_ns=config["person_track_reacquire_max_age_ns"],
+            high_confidence=config.get("object_high_confidence", .45),
+            low_confidence=config.get("object_low_confidence", .2),
+            recovery_age_ns=config["person_track_prediction_max_age_ns"])
         self._ranges = {}
         self._visual_image = None
         self._visual_updates = ()
@@ -229,6 +234,8 @@ class ObjectLocalizer:
                 d.ymax if d.ymax is not None else 1.)) for d in image.detections)
             self._visual_updates = self.objects.update(observations,
                 measurement_ns=image.measurement_ns)
+            for key, value in self.objects.stats.items():
+                self.stats[key] = value
             self._visual_image = image
             self.stats["visual_images"] += 1
         elif image.sequence < self._visual_image.sequence:

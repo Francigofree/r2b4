@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
+from collections import Counter
 import math
 
 import numpy as np
@@ -67,14 +68,20 @@ def box_iou(a, b):
 
 class ObjectTracker:
     """One bounded identity owner, independent of LiDAR and behavior lifecycle."""
-    def __init__(self, *, generation, retention_ns, max_objects=16):
+    def __init__(self, *, generation, retention_ns, max_objects=16,
+                 high_confidence=.45, low_confidence=.2, recovery_age_ns=350_000_000):
         # Imports stay on this non-critical owner, never the Motion Core path.
         self._cv2, self._assign = prepare_tracking()
         if (type(retention_ns) is not int or retention_ns <= 0
-                or type(max_objects) is not int or not 1 <= max_objects <= 16):
+                or type(max_objects) is not int or not 1 <= max_objects <= 16
+                or not 0 <= low_confidence <= high_confidence <= 1
+                or type(recovery_age_ns) is not int or not 0 < recovery_age_ns <= retention_ns):
             raise ValueError("invalid object tracking bounds")
         self.generation, self.retention_ns = generation, retention_ns
         self.max_objects = max_objects
+        self.high_confidence, self.low_confidence = high_confidence, low_confidence
+        self.recovery_age_ns = recovery_age_ns
+        self.stats = Counter()
         self._states = {}
         self._next_id = 1
         self._last_ns = None
@@ -110,29 +117,78 @@ class ObjectTracker:
             predicted.append(_box(k.predict()))
         # Indistinguishable duplicate/crossing boxes do not choose an identity
         # by detector order. They are observation gaps, not new objects.
+        high = {j for j,o in enumerate(observations) if o.confidence >= self.high_confidence}
+        low = {j for j,o in enumerate(observations)
+            if self.low_confidence <= o.confidence < self.high_confidence}
         ambiguous = {i for i,a in enumerate(observations) for j,b in enumerate(observations)
-            if i != j and a.label == b.label and box_iou(a.box,b.box) > .8}
+            if i != j and a.label == b.label and (i in high) == (j in high)
+            and box_iou(a.box,b.box) > .8}
+        low = {j for j in low if not any(observations[j].label == observations[h].label
+            and box_iou(observations[j].box, observations[h].box) > .8 for h in high)}
         cost = np.full((len(states), len(observations)), 1e6)
         for i, ((track, _), box) in enumerate(zip(states,predicted)):
             for j, observed in enumerate(observations):
-                if j not in ambiguous and track.observation.label == observed.label:
+                if j in high and j not in ambiguous and track.observation.label == observed.label:
                     overlap = box_iou(box, observed.box)
                     if overlap >= .1:
                         cost[i,j] = 1-overlap
+        matched, updated = set(), []
+        matched_tracks = {i for i,((track,_),box) in enumerate(zip(states,predicted))
+            if any(observations[j].label == track.observation.label
+                and box_iou(box, observations[j].box) >= .1 for j in ambiguous & high)}
+        self._match(cost, ambiguous, states, observations, measurement_ns,
+            matched, matched_tracks, updated, "high_confidence_matches")
+        # BYTE second association: only unmatched, recently observed tracks
+        # may consume weak detections, with stricter overlap. Weak proposals
+        # never start an identity or resurrect a long-lost track. High-score
+        # ambiguity also cannot be resolved by a weak box.
+        low_cost = np.full(cost.shape, 1e6)
+        for i, ((track, _), box) in enumerate(zip(states,predicted)):
+            if (i in matched_tracks or np.any(cost[i,:] < 1e6)
+                    or measurement_ns-track.measurement_ns > self.recovery_age_ns):
+                continue
+            for j in low-ambiguous:
+                observed = observations[j]
+                if track.observation.label == observed.label:
+                    overlap = box_iou(box, observed.box)
+                    if overlap >= .5:
+                        low_cost[i,j] = 1-overlap
+        self._match(low_cost, ambiguous, states, observations, measurement_ns,
+            matched, matched_tracks, updated, "low_confidence_matches")
+        self.stats["unmatched_low_confidence"] += len(low-matched)
+        for j, observed in enumerate(observations):
+            if j not in high or j in matched or j in ambiguous or len(self._states) >= self.max_objects:
+                continue
+            identifier = f"{observed.label}-{self._next_id}:{self.generation}"
+            self._next_id += 1
+            track = ObjectTrack(identifier, observed, measurement_ns,
+                measurement_ns+self.retention_ns, j)
+            self._states[identifier] = (track,self._new_filter(observed))
+            self.stats["created"] += 1
+            updated.append(track)
+        return tuple(updated)
+
+    def _match(self, cost, ambiguous, states, observations, measurement_ns,
+               matched, matched_tracks, updated, counter):
         # Exact ties are not evidence of which subject was seen.
+        blocked_rows = set()
         for j in range(len(observations)):
             ranked = sorted(cost[:,j])
             if len(ranked)>1 and ranked[0] < 1e6 and ranked[1]-ranked[0] < .05:
+                blocked_rows.update(i for i in range(len(states)) if cost[i,j] < 1e6)
                 ambiguous.add(j)
                 cost[:,j] = 1e6
         for i in range(len(states)):
             ranked = sorted(cost[i,:])
             if len(ranked)>1 and ranked[0] < 1e6 and ranked[1]-ranked[0] < .05:
+                blocked_rows.add(i)
                 ambiguous.update(j for j in range(len(observations))
                     if cost[i,j]-ranked[0] < .05)
         for j in ambiguous:
             cost[:,j] = 1e6
-        matched, updated = set(), []
+        # Keep ambiguous rows ineligible for weak recovery in this update.
+        for i in blocked_rows:
+            matched_tracks.add(i)
         if states and observations:
             rows, columns = self._assign(cost)
             for i,j in zip(rows, columns):
@@ -145,17 +201,9 @@ class ObjectTracker:
                     measurement_ns+self.retention_ns, int(j))
                 self._states[track.object_id] = (track,k)
                 matched.add(j)
+                matched_tracks.add(int(i))
+                self.stats[counter] += 1
                 updated.append(track)
-        for j, observed in enumerate(observations):
-            if j in matched or j in ambiguous or len(self._states) >= self.max_objects:
-                continue
-            identifier = f"{observed.label}-{self._next_id}:{self.generation}"
-            self._next_id += 1
-            track = ObjectTrack(identifier, observed, measurement_ns,
-                measurement_ns+self.retention_ns, j)
-            self._states[identifier] = (track,self._new_filter(observed))
-            updated.append(track)
-        return tuple(updated)
 
     def tracks(self, now_ns):
         # Reading a snapshot neither advances the Kalman filter nor renews IDs.

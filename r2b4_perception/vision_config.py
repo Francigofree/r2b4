@@ -93,6 +93,7 @@ def vision_config_from_mapping(hardware: Mapping[str, object], *, maximum_frame_
             "model_path",
             "person_class_id",
             "score_threshold",
+            "tracking_score_threshold",
             "max_detections",
             "num_threads",
             "maximum_result_age_ns",
@@ -115,6 +116,7 @@ def vision_config_from_mapping(hardware: Mapping[str, object], *, maximum_frame_
                 "model_path",
                 "person_class_id",
                 "score_threshold",
+                "tracking_score_threshold",
                 "max_detections",
                 "num_threads",
             }

@@ -30,7 +30,7 @@ def validate(value):
         person = value.get("person")
         fields = {"x_m", "y_m", "vx_mps", "vy_mps", "radius_m"}
         if (not isinstance(person, dict) or not fields | {"occlusion_s"} <= set(person)
-                or set(person) - fields - {"occlusion_s", "stop_s"}):
+                or set(person) - fields - {"occlusion_s", "stop_s", "confidence_s"}):
             raise ValueError("followperson requires person x_m,y_m,vx_mps,vy_mps,radius_m,occlusion_s")
         result["person"] = {key: _number(person[key], "person."+key,
             .05 if key == "radius_m" else -20., .5 if key == "radius_m" else 20.) for key in sorted(fields)}
@@ -43,6 +43,16 @@ def validate(value):
                 raise ValueError("person occlusions must be ordered, disjoint positive intervals")
             spans.append([start, end])
         result["person"]["occlusion_s"] = spans
+        confidence_spans = []
+        for span in _rows(person.get("confidence_s", []), "person.confidence_s", 8):
+            if not isinstance(span, list) or len(span) != 3:
+                raise ValueError("person confidence requires [start_s,end_s,confidence] intervals")
+            start, end = [_number(v, "person.confidence_s", 0., plant["duration_s"]) for v in span[:2]]
+            confidence = _number(span[2], "person.confidence", 0., 1.)
+            if start >= end or confidence_spans and start < confidence_spans[-1][1]:
+                raise ValueError("person confidence intervals must be ordered and disjoint")
+            confidence_spans.append([start, end, confidence])
+        result["person"]["confidence_s"] = confidence_spans
         if "stop_s" in person:
             result["person"]["stop_s"] = _number(person["stop_s"], "person.stop_s", 0., plant["duration_s"])
     elif "person" in value:

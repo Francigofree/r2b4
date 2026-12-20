@@ -177,11 +177,14 @@ def _person_config(resolved):
         "person_track_max_age_ns")
     from r2b4_navigation.transport import SENSOR_MAX_AGE_NS
     source = resolved.runtime.sensor_inputs.inputs.person_detection_source
+    detector = resolved.runtime.sensor_inputs.person_detection_backend
     if source is None:
         raise ValueError("Following requires a configured person detector")
     return {**{key: getattr(world, key) for key in keys},
         "maximum_result_age_ns": source.maximum_result_age_ns,
         "maximum_scan_age_ns": SENSOR_MAX_AGE_NS,
+        "object_high_confidence": detector.score_threshold,
+        "object_low_confidence": detector.tracking_score_threshold,
         "acquisition_min_confidence": nav.follow_person_min_confidence,
         "retention_min_confidence": (nav.follow_person_retention_min_confidence
             if nav.follow_person_retention_min_confidence is not None else nav.follow_person_min_confidence),

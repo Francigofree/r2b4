@@ -328,7 +328,9 @@ def run(args):
     following_parameters = node.create_client(SetParametersAtomically, "/following_server/set_parameters_atomically")
     parameter_future, parameter_values, applied_tolerances, parameter_started_ns = None, None, None, 0
     tf_buffer = Buffer()
-    tf_listener = TransformListener(tf_buffer, node)
+    # Following needs the latest completed pose. Drop unread old DDS snapshots;
+    # tf2's transform history cache and the static subscription remain intact.
+    tf_listener = TransformListener(tf_buffer, node, qos=1 if service == "following" else None)
     diagnostics = Nav2Diagnostics(node, generation, ros_offset_ns,
         body_bounds_m=geometry["body_bounds_m"], lidar_xy_m=geometry["lidar_xy_m"])
     lifecycle = Nav2LifecycleMonitor(node, generation, manager=service)

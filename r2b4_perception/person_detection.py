@@ -63,6 +63,10 @@ class PersonDetectionSnapshot:
     geometry_reason: str | None = None
     projections: tuple[PersonDetectionProjection, ...] = ()
     owner_generation: str = ""
+    # Separate low-score association evidence from qualified detections used by
+    # presence/photo clients. None preserves legacy backend/snapshot semantics.
+    tracking_candidates: tuple[PersonDetection, ...] | None = None
+    tracking_projections: tuple[PersonDetectionProjection, ...] | None = None
 
     def __post_init__(self) -> None:
         _positive_int(self.sequence, "sequence")
@@ -78,8 +82,26 @@ class PersonDetectionSnapshot:
             raise TypeError("detections must be tuple[PersonDetection, ...]")
         if tuple(sorted(self.detections, key=lambda item: item.confidence, reverse=True)) != self.detections:
             raise ValueError("detections must be sorted by descending confidence")
+        if len(self.detections) > 64:
+            raise ValueError("detections exceed snapshot bound")
+        if (self.tracking_candidates is None) != (self.tracking_projections is None):
+            raise ValueError("tracking candidates and projections must be supplied together")
+        if self.tracking_candidates is not None:
+            if (not isinstance(self.tracking_candidates, tuple)
+                    or len(self.tracking_candidates) > 16
+                    or any(not isinstance(item, PersonDetection) for item in self.tracking_candidates)):
+                raise ValueError("tracking candidates require a bounded detection tuple")
+            if tuple(sorted(self.tracking_candidates, key=lambda item: item.confidence,
+                    reverse=True)) != self.tracking_candidates:
+                raise ValueError("tracking candidates must be sorted by descending confidence")
+            if any(item not in self.tracking_candidates for item in self.detections):
+                raise ValueError("tracking candidates must include qualified detections")
+            if (not isinstance(self.tracking_projections, tuple)
+                    or any(not isinstance(item, PersonDetectionProjection)
+                        for item in self.tracking_projections)):
+                raise TypeError("tracking projections must be a projection tuple")
         if self.geometry_state is None:
-            if self.geometry_reason is not None or self.projections:
+            if self.geometry_reason is not None or self.projections or self.tracking_projections:
                 raise ValueError("legacy detection snapshots cannot carry geometry projection data")
         else:
             if self.geometry_state not in {"VALID", "DEGRADED", "INVALID"}:
@@ -91,10 +113,13 @@ class PersonDetectionSnapshot:
             ):
                 raise TypeError("projections must be tuple[PersonDetectionProjection, ...]")
             if self.geometry_state == "INVALID":
-                if self.projections:
+                if self.projections or self.tracking_projections:
                     raise ValueError("invalid geometry must not publish projected bearings")
             elif len(self.projections) != len(self.detections):
                 raise ValueError("geometry projections must preserve detection ordering")
+            elif (self.tracking_candidates is not None
+                    and len(self.tracking_projections) != len(self.tracking_candidates)):
+                raise ValueError("tracking projections must preserve candidate ordering")
 
     @property
     def primary(self) -> PersonDetection | None:
@@ -379,17 +404,29 @@ class NativePersonDetector:
                     continue
                 last_frame_sequence = frame.sequence
                 started_ns = self._monotonic_ns()
-                detections = (self._backend.detect_objects(frame) if self._all_objects
+                candidate_getter = getattr(self._backend, "detect_candidates", None)
+                use_candidates = self._all_objects and callable(candidate_getter)
+                detections = (candidate_getter(frame) if use_candidates else
+                    self._backend.detect_objects(frame) if self._all_objects
                     else self._backend.detect(frame))
                 completed_ns = self._monotonic_ns()
                 if not isinstance(detections, tuple) or not all(
                     isinstance(item, PersonDetection) for item in detections
-                ):
+                ) or len(detections) > (16 if use_candidates else 64):
                     raise TypeError("person detector backend returned an invalid result")
                 ordered = tuple(sorted(detections, key=lambda item: item.confidence, reverse=True))
                 geometry_state, geometry_reason, projections = self._project_detections(
                     frame, ordered
                 )
+                candidates = candidate_projections = None
+                if use_candidates:
+                    candidates, candidate_projections = ordered, projections
+                    threshold = self._backend.config.score_threshold
+                    _unit(threshold, "qualified detection threshold")
+                    qualified = [i for i, item in enumerate(ordered)
+                        if item.confidence >= threshold]
+                    ordered = tuple(ordered[i] for i in qualified)
+                    projections = tuple(projections[i] for i in qualified) if projections else ()
                 with self._condition:
                     self._result_sequence += 1
                     self._latest = PersonDetectionSnapshot(
@@ -403,6 +440,8 @@ class NativePersonDetector:
                         geometry_reason=geometry_reason,
                         projections=projections,
                         owner_generation=getattr(frame, "owner_generation", ""),
+                        tracking_candidates=candidates,
+                        tracking_projections=candidate_projections,
                     )
                     self._condition.notify_all()
         except Exception as exc:

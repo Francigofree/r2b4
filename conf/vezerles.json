@@ -396,7 +396,7 @@
       "follow_person_slowdown_distance_m": 0.18,
       "follow_person_minimum_follow_speed_mps": 0.1,
       "follow_person_heading_min_factor": 0.75,
-      "follow_person_retention_min_confidence": 0.45,
+      "follow_person_retention_min_confidence": 0.2,
       "follow_person_search_max_duration_ns": 10000000000,
       "planning_bucket_size_m": 0.3,
       "local_escape_trigger_clearance_m": 0.12,
