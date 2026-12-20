@@ -139,6 +139,30 @@ def test_fastdds_service_wait_is_bounded_only_in_navigation_environment(monkeypa
     assert "RMW_FASTRTPS_USE_QOS_FROM_XML" not in env
 
 
+def test_shared_ros_environment_uses_explicit_loopback_profile_without_rmw_shm(monkeypatch, tmp_path):
+    import tools.slam_toolbox as host
+    import xml.etree.ElementTree as ET
+    root = Path(__file__).resolve().parents[3]
+    monkeypatch.setattr(host.subprocess, "run", lambda *args, **kwargs:
+        SimpleNamespace(stdout=json.dumps({"UNCHANGED": "kept"})))
+    env = host._ros_environment(root, tmp_path)
+    assert env["UNCHANGED"] == "kept"
+    # LOCALHOST in rmw_fastrtps injects its own SHM transport, overriding XML.
+    assert env["ROS_LOCALHOST_ONLY"] == "0"
+    assert env["ROS_AUTOMATIC_DISCOVERY_RANGE"] == "SYSTEM_DEFAULT"
+    assert Path(env["FASTRTPS_DEFAULT_PROFILES_FILE"]) == root/"conf/ros_fastdds.xml"
+    ns = {"dds": "http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles"}
+    for profile in (root/"conf/ros_fastdds.xml", root/"conf/nav2_fastdds.xml"):
+        document = ET.parse(profile)
+        descriptor = document.find("dds:transport_descriptors/dds:transport_descriptor", ns)
+        assert descriptor.findtext("dds:type", namespaces=ns) == "UDPv4"
+        assert [x.text for x in descriptor.findall("dds:interfaceWhiteList/dds:address", ns)] == ["127.0.0.1"]
+        rtps = document.find("dds:participant[@is_default_profile='true']/dds:rtps", ns)
+        assert rtps.findtext("dds:useBuiltinTransports", namespaces=ns) == "false"
+        peers = rtps.findall("dds:builtin/dds:initialPeersList/dds:locator/dds:udpv4/dds:address", ns)
+        assert [x.text for x in peers] == ["127.0.0.1"]
+
+
 @pytest.mark.parametrize("full", [False, True])
 def test_supervisor_spawns_one_manager_with_exact_managed_servers(full):
     paths = {key: Path("/isolated") / key for key in

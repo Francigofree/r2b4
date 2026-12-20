@@ -14,9 +14,6 @@
     <rtps>
       <userTransports><transport_id>r2b4_loopback_udp</transport_id></userTransports>
       <useBuiltinTransports>false</useBuiltinTransports>
-      <defaultUnicastLocatorList>
-        <locator><udpv4><address>127.0.0.1</address></udpv4></locator>
-      </defaultUnicastLocatorList>
       <builtin>
         <metatrafficUnicastLocatorList>
           <locator><udpv4><address>127.0.0.1</address></udpv4></locator>
