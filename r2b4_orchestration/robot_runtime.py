@@ -273,6 +273,8 @@ class PublicRobotRuntime:
         self.person_identity = PersonIdentity(self.world, clock_ns=clock_ns)
         self._person_client = None
         self._object_client = None
+        from r2b4_navigation.diagnostics import Nav2ObservationSampler
+        self._object_sampler = None if root is None else Nav2ObservationSampler(root, service="following")
         self._person_state = None
         self.learner = OutcomeLearner(self.world, clock_ns=clock_ns)
         self.projector = SemanticProjector(self.world, clock_ns=clock_ns, person_identity=self.person_identity)
@@ -839,13 +841,12 @@ class PublicRobotRuntime:
                 object_state = self._object_client.snapshot()
             except (RuntimeError, OSError, ValueError, KeyError):
                 pass
-        elif self.root is not None:
+        elif self._object_sampler is not None:
             # Consume an already completed owner snapshot. This passive memory
             # consumer neither starts vision nor keeps another user's demand.
-            from tools.following_server import status as read_following_status
-            following = read_following_status(self.root)
-            if following.get("running"):
-                object_state = following.get("bridge", {}).get("person_tracking")
+            following = self._object_sampler.sample(self.clock_ns())
+            if following and following.get("available"):
+                object_state = following.get("following", {}).get("perception")
         with self._state_lock:
             if isinstance(status, Mapping):
                 self.ingest_status(status, runtime_pid=runtime_pid, slam_status=slam_status)

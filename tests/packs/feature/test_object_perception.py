@@ -74,6 +74,17 @@ def test_object_assignment_uses_original_time_class_and_global_matching():
     assert all(x.measurement_ns == 1_317_000_000 for x in t.tracks(1_900_000_000))
 
 
+def test_model_labels_with_spaces_are_preserved_without_invalid_track_ids(config):
+    from dataclasses import replace
+    from r2b4_orchestration.value_contracts import require_token
+    tracker = ObjectLocalizer(generation="objects", odom_generation=2, config=config)
+    integrate(tracker, 1_000_000_000, 1, surface(), (replace(detection(), label="dining table"),))
+    obj, = tracker.object_snapshot(1_000_000_000)
+    require_token(obj["object_id"], "object identity")
+    assert obj["label"] == "dining table"
+    assert obj["range_measurement_ns"] == 1_000_000_000
+
+
 def test_range_hold_cannot_reauthorize_a_queued_older_proposal():
     fence = FollowingEvidenceFence()
     assert fence.permits(1_000_000_000)

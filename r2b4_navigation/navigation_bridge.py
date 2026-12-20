@@ -1313,7 +1313,7 @@ def run(args):
                         target_measurement_ns=perception.target.measurement_ns,
                         target_valid_until_ns=perception.target.valid_until_ns))
                 if perception is not None:
-                    state["person_tracking"] = perception.snapshot()
+                    state["person_tracking"] = perception.snapshot(include_fusion_sample=True)
                 state["frontier_startup"] = frontier.startup_timing
                 state["bridge_execution"] = dict(navigation_executor=dict(spin_timing),
                     edge_calls=edge_timing, status_writer=status_writer.snapshot())

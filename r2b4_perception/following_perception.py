@@ -109,7 +109,7 @@ class FollowingPerception(ObjectPerception):
             self.error = f"PERSON_CAPABILITY_FAILED:{type(exc).__name__}:{exc}"[:256]
             return None
 
-    def snapshot(self):
-        return dict(super().snapshot(), motion_active=self.motion_active,
+    def snapshot(self, *, include_fusion_sample=False):
+        return dict(super().snapshot(include_fusion_sample=include_fusion_sample), motion_active=self.motion_active,
             bound_track_id=self.bound_track_id, hold_reason=self.hold_reason,
             target_observation=self.target_observation)

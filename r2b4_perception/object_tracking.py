@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from collections import Counter
 import math
+import re
 
 import numpy as np
 
@@ -159,7 +160,10 @@ class ObjectTracker:
         for j, observed in enumerate(observations):
             if j not in high or j in matched or j in ambiguous or len(self._states) >= self.max_objects:
                 continue
-            identifier = f"{observed.label}-{self._next_id}:{self.generation}"
+            # Model vocabulary is human text (e.g. "dining table"); the
+            # physical track's wire identity must still be a bounded token.
+            token = re.sub(r"[^A-Za-z0-9_.-]+", "-", observed.label).strip("-.") or "object"
+            identifier = f"{token}-{self._next_id}:{self.generation}"
             self._next_id += 1
             track = ObjectTrack(identifier, observed, measurement_ns,
                 measurement_ns+self.retention_ns, j)

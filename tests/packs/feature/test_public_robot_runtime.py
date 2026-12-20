@@ -154,32 +154,32 @@ def test_independent_public_facades_share_behavior_mission_and_world():
 def test_person_knowledge_retains_physical_measurement_time_across_prediction():
     clock, backend, runtime = setup_runtime()
     measured = clock.now - 100_000_000
-    observed = {"track_id": "person-7", "x_m": 1.0, "y_m": 2.0, "confidence": 0.9,
-                "measurement_monotonic_ns": measured, "estimate_status": "OBSERVED"}
-    status = backend.snapshot(tracks=(observed,))
-    runtime.ingest_status(status, runtime_pid=123)
-    fact = runtime.world.read("person:123:person-7", "location").to_jsonable()
+    observed = {"track_id": "person-7:tracker", "x_m": 1.0, "y_m": 2.0, "confidence": 0.9,
+                "measurement_monotonic_ns": measured, "estimate_status": "OBSERVED",
+                "prediction_valid_until_ns": measured + 350_000_000}
+    state = {"schema": "R2B4_PERSON_STATE_V1", "running": True, "error": None,
+        "observed_monotonic_ns": clock.now, "tracker_generation": "tracker",
+        "vision_generation": "camera", "frame_id": "R2B4_ODOM_LOCAL",
+        "odometry_epoch": {"bridge_generation": 1, "source_session_id": 2,
+            "source_pid": 123, "odom_generation": 3}, "tracks": [observed]}
+    runtime.projector.completed_person_state(state)
+    entity = "person:tracker:person-7:tracker"
+    fact = runtime.world.read(entity, "location").to_jsonable()
     assert fact["measurement_time_ns"] == measured
     assert fact["observation_time_ns"] == clock.now
-    assert fact["sequence"] == status["tick_id"]  # The producer is completed V3 status.
-    assert fact["lineage"] == ["runtime:123", "tick:1"]
     assert fact["value"]["frame_id"] == "R2B4_ODOM_LOCAL"
     clock.now += 1_000_000_000
     predicted = {**observed, "x_m": 4.0, "estimate_status": "PREDICTED"}
-    status = backend.snapshot(tracks=(predicted,))
-    status["tick_id"] = 2
-    runtime.ingest_status(status, runtime_pid=123)
-    later = runtime.world.read("person:123:person-7", "location").to_jsonable()
+    runtime.projector.completed_person_state({**state, "observed_monotonic_ns": clock.now,
+        "tracks": [predicted]})
+    later = runtime.world.read(entity, "location").to_jsonable()
     assert later["measurement_time_ns"] == measured
     assert later["observation_time_ns"] == fact["observation_time_ns"]
     assert later["value"]["x_m"] == 1.0
     assert later["age_ns"] == clock.now - measured
-    # A track from another runtime is a separate identity, not a current person.
-    status["world"]["person_tracks"] = [observed]
-    runtime.ingest_status(status, runtime_pid=456)
-    other = runtime.world.read("person:456:person-7", "location").to_jsonable()
-    assert other["value"]["runtime_pid"] == 456
-    assert other["measurement_time_ns"] == measured
+    # Old V3 world tracks are no longer an independent measurement producer.
+    runtime.ingest_status(backend.snapshot(tracks=(predicted,)), runtime_pid=456)
+    assert runtime.world.read("person:456:person-7", "location").observation is None
 
 
 def test_unavailable_public_world_does_not_block_local_action_or_stop():
