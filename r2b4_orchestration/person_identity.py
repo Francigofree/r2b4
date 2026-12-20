@@ -12,6 +12,7 @@ import uuid
 from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass
+from r2b4_perception.contracts import MAX_FOLLOW_TARGET_AGE_NS
 
 from .world_model import KnowledgeState, PublicWorldModel, ValidityScope, WorldQuery
 
@@ -23,6 +24,7 @@ _ODOMETRY_FIELDS = ("odometry_bridge_generation", "odometry_source_session_id", 
 _BINDING_FIELDS = ("binding_session_id", "tracker_generation", "vision_generation", *_ODOMETRY_FIELDS,
                    "target_track_id")
 PERSON_STATE_MAX_AGE_NS = 1_000_000_000
+PERSON_OBSERVATION_MAX_AGE_NS = 350_000_000
 
 
 def _text(value, field, limit=256):
@@ -98,7 +100,8 @@ def _fresh_tracks(tracks, stamp, now, age_limit, tracker_generation):
                 or not track_id.endswith(":"+tracker_generation) or track.get("estimate_status") != "OBSERVED"
                 or type(measured) is not int or not 0 <= measured <= stamp
                 or type(until) is not int or not stamp <= now < until
-                or now-measured > age_limit or until-measured > 350_000_000
+                or now-measured >= min(age_limit, PERSON_OBSERVATION_MAX_AGE_NS)
+                or until-measured > MAX_FOLLOW_TARGET_AGE_NS
                 or isinstance(confidence, bool) or not isinstance(confidence, (int, float))
                 or not math.isfinite(confidence) or not .5 <= confidence <= 1
                 or any(isinstance(track.get(key), bool) or not isinstance(track.get(key), (int, float))
@@ -157,7 +160,8 @@ def qualified_person_target(location, binding, *, person_state, now):
             or not value.get("binding_session_id")
             or any(value.get(field) != association.get(field) for field in _BINDING_FIELDS)
             or type(association.get("expires_ns")) is not int or now >= association["expires_ns"]
-            or association["expires_ns"] != track["prediction_valid_until_ns"]
+            or association["expires_ns"] != min(track["prediction_valid_until_ns"],
+                track["measurement_monotonic_ns"]+PERSON_OBSERVATION_MAX_AGE_NS)
             or location.observation.measurement_time_ns != track["measurement_monotonic_ns"]
             or binding.observation.measurement_time_ns != location.observation.measurement_time_ns
             or location.observation.source != "person_identity:HUMAN"
@@ -297,7 +301,8 @@ class PersonIdentity:
             raise ValueError("PERSON_TEACHING_NOT_ACCEPTED:" + taught.reason)
         binding = {"context": context, "target_track_id": selected, "request_id": request.request_id,
                    "measured": track["measurement_monotonic_ns"], "expires_ns": min(
-                       track["prediction_valid_until_ns"], track["measurement_monotonic_ns"] + age),
+                       track["prediction_valid_until_ns"], track["measurement_monotonic_ns"] +
+                       min(age, PERSON_OBSERVATION_MAX_AGE_NS)),
                    "last_tick": tick, "teaching_world_revision": taught.world_revision}
         if repeated_measurement:
             binding = live
@@ -398,7 +403,8 @@ class PersonIdentity:
                         self.world.read(entity, "person_binding"), person_state=person_state, now=now) is None:
                     self._invalidate_one(entity, "PERSON_BINDING_PUBLICATION_LOST_OR_CHANGED")
                 continue
-            binding.update(measured=measured, expires_ns=track["prediction_valid_until_ns"], last_tick=sequence)
+            binding.update(measured=measured, expires_ns=min(track["prediction_valid_until_ns"],
+                measured+PERSON_OBSERVATION_MAX_AGE_NS), last_tick=sequence)
             try:
                 self._publish(entity, binding, track, sequence, now)
             except ValueError:

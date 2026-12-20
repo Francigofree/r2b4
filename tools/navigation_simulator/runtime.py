@@ -330,6 +330,8 @@ class Plant(DifferentialDriveExperiment):
         self.world, self.resolved, self.sender, self.receiver = world, resolved, sender, receiver
         self.local_source = local_source
         self.vision_owner = vision_owner
+        self._next_camera_ns = 0
+        self._camera_sequence = 0
         self.pending_local_odometry = deque(maxlen=32)
         self.local_odometry_sequence = None
         self.relative_odometry = RelativeLidarOdometry(resolved.lidar.matcher)
@@ -405,7 +407,9 @@ class Plant(DifferentialDriveExperiment):
         position = self.world.person_position(elapsed)
         if position is None or self.vision_owner is None:
             return ()
-        if self.tick % 5 == 0:
+        if self.now_ns >= self._next_camera_ns:
+            self._next_camera_ns = self.now_ns + round(1e9/self.resolved.runtime.sensor_inputs.camera_device.fps)
+            self._camera_sequence += 1
             person = self.scenario["person"]
             dx, dy = position[0]-self.x, position[1]-self.y
             distance = math.hypot(dx, dy)
@@ -431,7 +435,7 @@ class Plant(DifferentialDriveExperiment):
                 if d["confidence"] >= detector.tracking_score_threshold]
             qualified = [(d,p) for d,p in candidates if d["confidence"] >= detector.score_threshold]
             self.vision_owner.latest = dict(owner_generation=self.vision_owner.generation,
-                sequence=self.tick//5+1, source_frame_sequence=self.tick//5+1,
+                sequence=self._camera_sequence, source_frame_sequence=self._camera_sequence,
                 measurement_monotonic_ns=self.now_ns, completed_monotonic_ns=self.now_ns,
                 detections=[d for d,p in qualified], projections=[p for d,p in qualified],
                 tracking_candidates=[d for d,p in candidates], tracking_projections=[p for d,p in candidates],

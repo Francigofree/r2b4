@@ -45,7 +45,7 @@
     "main_width": 1280,
     "main_height": 720,
     "main_pixel_format": "YUV420",
-    "fps": 16.0,
+    "fps": 5.0,
     "buffer_count": 6,
     "queue": false,
     "continuous_autofocus": false,

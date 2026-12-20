@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict
 import json
+import math
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,6 +16,19 @@ from r2b4_perception.person_fusion import (
     PersonFusionConfig, PersonImageDetection, localize_person_candidates,
 )
 from v3.mcap_reader import McapReader
+
+
+def equivalent(expected, actual):
+    # CPython 3.12 introduced compensated float summation; the ROS edge uses
+    # 3.12 while the native host uses 3.11. Geometry may differ by a few ULPs.
+    # Point ownership, candidate counts, keys and sequence remain exact.
+    if isinstance(expected, dict) and isinstance(actual, dict):
+        return expected.keys() == actual.keys() and all(equivalent(expected[k], actual[k]) for k in expected)
+    if isinstance(expected, list) and isinstance(actual, list):
+        return len(expected) == len(actual) and all(equivalent(a, b) for a, b in zip(expected, actual))
+    if isinstance(expected, float) and isinstance(actual, float):
+        return math.isclose(expected, actual, abs_tol=1e-12, rel_tol=1e-12)
+    return expected == actual
 
 
 def replay_sample(sample):
@@ -51,7 +65,7 @@ def replay(source):
             continue
         seen.add(identity)
         actual = replay_sample(sample)
-        if actual == sample["expected"]:
+        if equivalent(sample["expected"], actual):
             matched += 1
         elif mismatch is None:
             mismatch = dict(message_sequence=message.sequence, image_sequence=sample["image_sequence"],
@@ -61,6 +75,7 @@ def replay(source):
         scope="sampled_stateless_camera_lidar_geometry_and_return_ownership",
         source=str(Path(source).resolve()), source_sha256=reader.sha256(),
         samples=len(seen), matched=matched, first_mismatch=mismatch,
+        comparison=dict(float_abs_tolerance=1e-12, float_rel_tolerance=1e-12, ownership="exact"),
         continuous_tracking_replay=False)
 
 

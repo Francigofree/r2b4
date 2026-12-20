@@ -291,3 +291,15 @@ def test_tracking_candidates_share_one_inference_without_changing_qualified_dete
 def test_tracking_candidate_threshold_must_preserve_qualified_detection_pool(threshold):
     with pytest.raises(ValueError, match='tracking_score_threshold'):
         LiteRtPersonDetectorConfig(tracking_score_threshold=threshold)
+
+
+def test_model_vocabulary_labels_reach_shared_object_detections(tmp_path):
+    import zipfile
+    model = tmp_path / 'model.tflite'
+    model.write_bytes(b'fake')
+    with zipfile.ZipFile(model, 'a') as archive:
+        archive.writestr('labelmap.txt', 'person\nbicycle\ncar\ndining table\n')
+    detector = LiteRtSsdPersonDetector(LiteRtPersonDetectorConfig(model_path=str(model)),
+        interpreter_factory=_FakeInterpreter)
+    detections = detector.detect_objects(_Frame(1, 10))
+    assert {d.label for d in detections} == {'person', 'dining table'}

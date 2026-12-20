@@ -15,7 +15,9 @@ from r2b4_perception.person_tracker import (
 
 @pytest.fixture
 def config():
-    return _person_config(_resolved_config(ROOT))
+    # Geometry/association regressions also exercise a deliberately short lease.
+    return {**_person_config(_resolved_config(ROOT)),
+        "person_track_prediction_max_age_ns": 350_000_000, "person_track_max_age_ns": 500_000_000}
 
 
 def detection(center=0., width=.2, confidence=.95):
@@ -142,8 +144,8 @@ def test_dormant_prior_reacquires_only_fresh_original_image_and_used_scan_expiry
         scan_stamp=1_600_000_000)
     assert target.track_id == first.track_id and target.x_m == pytest.approx(2.03)
     assert target.measurement_monotonic_ns == 1_700_000_000
-    assert target.prediction_valid_until_ns == 1_800_000_000
-    assert first.prediction_valid_until_ns == 1_200_000_000
+    assert target.prediction_valid_until_ns == 1_600_000_000+config["person_track_prediction_max_age_ns"]
+    assert first.prediction_valid_until_ns == 1_000_000_000+config["person_track_prediction_max_age_ns"]
     assert tracker.stats["last_fused_scan_ns"] == 1_600_000_000
     assert tracker.stats["last_spatial_image_ns"] == 1_700_000_000
 

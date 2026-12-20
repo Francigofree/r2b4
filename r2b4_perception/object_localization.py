@@ -147,6 +147,8 @@ def validate_tracker_config(config):
             raise ValueError("person tracker age out of bounds: "+key)
     if config["person_track_prediction_max_age_ns"] > MAX_FOLLOW_TARGET_AGE_NS:
         raise ValueError("person prediction exceeds following evidence lifetime")
+    if config["person_track_prediction_max_age_ns"] > config["person_track_max_age_ns"]:
+        raise ValueError("person prediction exceeds retained range history")
     if config["person_track_reacquire_max_age_ns"] <= config["person_track_max_age_ns"]:
         raise ValueError("person dormant age must exceed active age")
     for key in ("person_track_max_speed_mps", "person_track_radius_m", "person_track_max_association_distance_m"):
@@ -175,7 +177,7 @@ class ObjectLocalizer:
             retention_ns=config["person_track_reacquire_max_age_ns"],
             high_confidence=config.get("object_high_confidence", .45),
             low_confidence=config.get("object_low_confidence", .2),
-            recovery_age_ns=config["person_track_prediction_max_age_ns"])
+            recovery_age_ns=config["maximum_result_age_ns"])
         self._ranges = {}
         self._range_scans = {}
         self._visual_image = None
@@ -319,8 +321,8 @@ class ObjectLocalizer:
                 old, stamp, _ = previous
                 dt = (image.measurement_ns-stamp)/1e9
                 vx, vy = (m.x_m-old.x_m)/dt, (m.y_m-old.y_m)/dt
-            until = min(image.measurement_ns+self.config["person_track_prediction_max_age_ns"],
-                scan.pose.monotonic_ns+self.config["maximum_scan_age_ns"])
+            until = min(image.measurement_ns, scan.pose.monotonic_ns) + self.config[
+                "person_track_prediction_max_age_ns"]
             self._ranges[visual.object_id] = (ObstacleTrack(visual.object_id,
                 m.x_m, m.y_m, self.config["person_track_radius_m"], vx, vy, m.confidence),
                 image.measurement_ns, until)
@@ -334,13 +336,19 @@ class ObjectLocalizer:
         return True
 
     def tracks(self, now_ns):
-        """Person compatibility view; no predictive pose or synthetic timestamp."""
+        """Measured positions with bounded zero-order prediction during a gap.
+
+        The native Following controller owns pose smoothing. We retain the last
+        physical observation unchanged, explicitly marking its age; polling is
+        neither a range update nor a new visual identity observation.
+        """
         live = {t.object_id for t in self.objects.tracks(now_ns)
             if t.observation.label == "person"}
         return tuple(replace(track, measurement_monotonic_ns=stamp,
             prediction_valid_until_ns=until,
-            estimate_status=TrackEstimateStatus.OBSERVED if now_ns < until
-                else TrackEstimateStatus.DEGRADED)
+            estimate_status=(TrackEstimateStatus.DEGRADED if now_ns >= until else
+                TrackEstimateStatus.OBSERVED if now_ns < self._observed_until(key, stamp, until)
+                else TrackEstimateStatus.PREDICTED))
             for key,(track,stamp,until) in sorted(self._ranges.items())
             if key in live and now_ns-stamp <= self.config["person_track_max_age_ns"])
 
@@ -350,11 +358,18 @@ class ObjectLocalizer:
             image_measurement_ns=t.measurement_ns, identity_until_ns=t.identity_until_ns,
             range_measurement_ns=self._ranges[t.object_id][1] if t.object_id in self._ranges else None,
             range_scan_ns=self._range_scans.get(t.object_id),
-            range_valid_until_ns=self._ranges[t.object_id][2] if t.object_id in self._ranges else None,
+            range_valid_until_ns=self._observed_until(t.object_id, self._ranges[t.object_id][1],
+                self._ranges[t.object_id][2]) if t.object_id in self._ranges else None,
+            prediction_valid_until_ns=self._ranges[t.object_id][2] if t.object_id in self._ranges else None,
             range_status=("NO_DATA" if t.object_id not in self._ranges else
-                "FRESH" if now_ns < self._ranges[t.object_id][2] else "STALE"),
+                "FRESH" if now_ns < self._observed_until(t.object_id, self._ranges[t.object_id][1],
+                    self._ranges[t.object_id][2]) else
+                "PREDICTED" if now_ns < self._ranges[t.object_id][2] else "STALE"),
             position_odom_m=([self._ranges[t.object_id][0].x_m,self._ranges[t.object_id][0].y_m]
                 if t.object_id in self._ranges else None)) for t in self.objects.tracks(now_ns)]
+
+    def _observed_until(self, key, stamp, until):
+        return min(until, min(stamp, self._range_scans[key])+self.config["maximum_result_age_ns"])
 
     def fusion_sample(self):
         """One closed, stateless camera/LiDAR boundary, for sampled replay."""

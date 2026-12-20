@@ -43,7 +43,7 @@ index 10b2efd..9a8d57f 100644
    nav2_util
    opennav_docking
 diff --git a/nav2_following/opennav_following/include/opennav_following/following_server.hpp b/nav2_following/opennav_following/include/opennav_following/following_server.hpp
-index c70db64..0df9890 100644
+index c70db64..a0564fb 100644
 --- a/nav2_following/opennav_following/include/opennav_following/following_server.hpp
 +++ b/nav2_following/opennav_following/include/opennav_following/following_server.hpp
 @@ -23,6 +23,7 @@
@@ -65,7 +65,7 @@ index c70db64..0df9890 100644
  
  protected:
    /**
-@@ -235,10 +240,13 @@ protected:
+@@ -235,10 +240,14 @@ protected:
  
    // Latest message
    geometry_msgs::msg::PoseStamped detected_dynamic_pose_;
@@ -74,6 +74,7 @@ index c70db64..0df9890 100644
  
    // Filtering of detected poses
    std::unique_ptr<opennav_docking::PoseFilter> filter_;
++  geometry_msgs::msg::PoseStamped last_filtered_dynamic_pose_;
  
 +  rclcpp_lifecycle::LifecyclePublisher<std_msgs::msg::String>::SharedPtr proposal_publisher_;
    std::unique_ptr<nav2_util::TwistPublisher> vel_publisher_;
@@ -92,7 +93,7 @@ index bab2c49..058e367 100644
    <depend>nav2_util</depend>
    <depend>opennav_docking</depend>
 diff --git a/nav2_following/opennav_following/src/following_server.cpp b/nav2_following/opennav_following/src/following_server.cpp
-index 6ccd7ea..90222d4 100644
+index 6ccd7ea..87b9ad2 100644
 --- a/nav2_following/opennav_following/src/following_server.cpp
 +++ b/nav2_following/opennav_following/src/following_server.cpp
 @@ -13,6 +13,10 @@
@@ -106,7 +107,13 @@ index 6ccd7ea..90222d4 100644
  #include "angles/angles.h"
  #include "opennav_docking_core/docking_exceptions.hpp"
  #include "opennav_following/following_server.hpp"
-@@ -86,6 +90,8 @@ FollowingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
+@@ -81,11 +85,14 @@ FollowingServer::on_configure(const rclcpp_lifecycle::State & /*state*/)
+   // Setup filter
+   filter_ = std::make_unique<opennav_docking::PoseFilter>(params_->filter_coef,
+     params_->detection_timeout);
++  last_filtered_dynamic_pose_ = geometry_msgs::msg::PoseStamped{};
+ 
+   // And publish the filtered pose
    filtered_dynamic_pose_pub_ =
      create_publisher<geometry_msgs::msg::PoseStamped>("filtered_dynamic_pose", 1);
  
@@ -115,7 +122,7 @@ index 6ccd7ea..90222d4 100644
    // Initialize static object detection variables
    static_timer_initialized_ = false;
    static_object_start_time_ = rclcpp::Time(0);
-@@ -100,6 +106,7 @@ FollowingServer::on_activate(const rclcpp_lifecycle::State & /*state*/)
+@@ -100,6 +107,7 @@ FollowingServer::on_activate(const rclcpp_lifecycle::State & /*state*/)
  
    tf2_listener_ = std::make_unique<tf2_ros::TransformListener>(*tf2_buffer_, this, true);
    vel_publisher_->on_activate();
@@ -123,7 +130,7 @@ index 6ccd7ea..90222d4 100644
    filtered_dynamic_pose_pub_->on_activate();
    following_action_server_->activate();
    param_handler_->activate();
-@@ -117,6 +124,7 @@ FollowingServer::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
+@@ -117,6 +125,7 @@ FollowingServer::on_deactivate(const rclcpp_lifecycle::State & /*state*/)
  
    following_action_server_->deactivate();
    vel_publisher_->on_deactivate();
@@ -131,7 +138,7 @@ index 6ccd7ea..90222d4 100644
    filtered_dynamic_pose_pub_->on_deactivate();
    param_handler_->deactivate();
  
-@@ -136,6 +144,7 @@ FollowingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
+@@ -136,6 +145,7 @@ FollowingServer::on_cleanup(const rclcpp_lifecycle::State & /*state*/)
    following_action_server_.reset();
    controller_.reset();
    vel_publisher_.reset();
@@ -139,7 +146,7 @@ index 6ccd7ea..90222d4 100644
    filtered_dynamic_pose_pub_.reset();
    odom_sub_.reset();
    return nav2_util::CallbackReturn::SUCCESS;
-@@ -206,7 +215,14 @@ void FollowingServer::followObject()
+@@ -206,7 +216,15 @@ void FollowingServer::followObject()
    static_timer_initialized_ = false;
  
    // Reset the last detected dynamic pose timestamp so we start fresh for this action
@@ -152,10 +159,11 @@ index 6ccd7ea..90222d4 100644
 +  }
 +  filter_ = std::make_unique<opennav_docking::PoseFilter>(params_->filter_coef,
 +    params_->detection_timeout);
++  last_filtered_dynamic_pose_ = geometry_msgs::msg::PoseStamped{};
  
    try {
      auto pose_topic = goal->pose_topic;
-@@ -225,7 +241,11 @@ void FollowingServer::followObject()
+@@ -225,7 +243,11 @@ void FollowingServer::followObject()
          RCLCPP_INFO(get_logger(), "Subscribing to pose topic: %s", pose_topic.c_str());
          dynamic_pose_sub_ = create_subscription<geometry_msgs::msg::PoseStamped>(
            pose_topic, rclcpp::QoS(1),
@@ -168,7 +176,7 @@ index 6ccd7ea..90222d4 100644
              detected_dynamic_pose_ = *pose;
            });
          param_handler_->getMutex().lock();
-@@ -263,7 +283,7 @@ void FollowingServer::followObject()
+@@ -263,7 +285,7 @@ void FollowingServer::followObject()
              get_logger(), *get_clock(), 1000,
              "Reached object. Stopping until goal is moved again.");
            publishFollowingFeedback(FollowObject::Feedback::STOPPING);
@@ -177,7 +185,7 @@ index 6ccd7ea..90222d4 100644
  
            // Stop if the object has been static for some time
            if (params_->static_object_timeout > 0.0) {
-@@ -346,8 +366,17 @@ bool FollowingServer::approachObject(
+@@ -346,8 +368,17 @@ bool FollowingServer::approachObject(
  {
    rclcpp::Rate loop_rate(params_->controller_frequency);
    while (rclcpp::ok()) {
@@ -197,7 +205,7 @@ index 6ccd7ea..90222d4 100644
  
      publishFollowingFeedback(FollowObject::Feedback::CONTROLLING);
  
-@@ -373,6 +402,8 @@ bool FollowingServer::approachObject(
+@@ -373,6 +404,8 @@ bool FollowingServer::approachObject(
      const double effective_distance = params_->desired_distance - backward_projection;
      target_pose = getPoseAtDistance(object_pose, effective_distance);
  
@@ -206,7 +214,7 @@ index 6ccd7ea..90222d4 100644
      // ... and transform the target_pose into base_frame
      try {
        tf2_buffer_->transform(
-@@ -389,6 +420,7 @@ bool FollowingServer::approachObject(
+@@ -389,6 +422,7 @@ bool FollowingServer::approachObject(
      if (!controller_->computeVelocityCommand(target_pose.pose, command->twist, true, false)) {
        throw opennav_docking_core::FailedToControl("Failed to get control");
      }
@@ -214,7 +222,7 @@ index 6ccd7ea..90222d4 100644
      vel_publisher_->publish(std::move(command));
  
      loop_rate.sleep();
-@@ -484,6 +516,7 @@ bool FollowingServer::rotateToObject(
+@@ -484,6 +518,7 @@ bool FollowingServer::rotateToObject(
        command->twist = controller_->computeRotateToHeadingCommand(
          angular_distance_to_heading, current_vel, dt);
  
@@ -222,7 +230,7 @@ index 6ccd7ea..90222d4 100644
        vel_publisher_->publish(std::move(command));
  
        if (this->now() - start > timeout) {
-@@ -498,11 +531,41 @@ bool FollowingServer::rotateToObject(
+@@ -498,11 +533,41 @@ bool FollowingServer::rotateToObject(
    throw opennav_docking_core::FailedToControl("Failed to rotate to object");
  }
  
@@ -264,7 +272,7 @@ index 6ccd7ea..90222d4 100644
    vel_publisher_->publish(std::move(cmd_vel));
  }
  
-@@ -518,7 +581,11 @@ void FollowingServer::publishFollowingFeedback(uint16_t state)
+@@ -518,7 +583,11 @@ void FollowingServer::publishFollowingFeedback(uint16_t state)
  bool FollowingServer::getRefinedPose(geometry_msgs::msg::PoseStamped & pose)
  {
    // Get current detections and transform to frame
@@ -277,7 +285,7 @@ index 6ccd7ea..90222d4 100644
  
    // If we haven't received any detection yet, wait up to detection_timeout_ for one to arrive.
    if (detected.header.stamp == builtin_interfaces::msg::Time{}) {
-@@ -527,8 +594,8 @@ bool FollowingServer::getRefinedPose(geometry_msgs::msg::PoseStamped & pose)
+@@ -527,8 +596,8 @@ bool FollowingServer::getRefinedPose(geometry_msgs::msg::PoseStamped & pose)
      rclcpp::Rate wait_rate(params_->controller_frequency);
      while (this->now() - start < timeout) {
        // Check if a new detection arrived
@@ -288,7 +296,30 @@ index 6ccd7ea..90222d4 100644
          break;
        }
        wait_rate.sleep();
-@@ -648,6 +715,9 @@ geometry_msgs::msg::PoseStamped FollowingServer::getPoseAtDistance(
+@@ -575,8 +644,20 @@ bool FollowingServer::getRefinedPose(geometry_msgs::msg::PoseStamped & pose)
+     detected.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(angle_to_target);
+   }
+ 
+-  // Filter the detected pose
+-  auto pose_filtered = filter_->update(detected);
++  // Correct once per physical measurement, not once per control callback.
++  // Between observations use a zero-velocity prediction of the filtered pose.
++  // Its stamp stays the original measurement: neither smoothing nor repeated
++  // transport creates another observation or extends the prediction horizon.
++  if (rclcpp::Time(detected.header.stamp) < last_filtered_dynamic_pose_.header.stamp) {
++    return false;
++  }
++  if (detected.header.stamp != last_filtered_dynamic_pose_.header.stamp) {
++    last_filtered_dynamic_pose_ = filter_->update(detected);
++  }
++  auto pose_filtered = last_filtered_dynamic_pose_;
++  if (params_->skip_orientation) {
++    pose_filtered.pose.orientation = detected.pose.orientation;
++  }
+   filtered_dynamic_pose_pub_->publish(pose_filtered);
+ 
+   pose = pose_filtered;
+@@ -648,6 +729,9 @@ geometry_msgs::msg::PoseStamped FollowingServer::getPoseAtDistance(
    double dx = pose.pose.position.x - robot_pose.pose.position.x;
    double dy = pose.pose.position.y - robot_pose.pose.position.y;
    const double dist = std::hypot(dx, dy);

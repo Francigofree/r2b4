@@ -16,7 +16,8 @@ from r2b4_perception.following_perception import FollowingPerception
 
 @pytest.fixture
 def config():
-    return _person_config(_resolved_config(ROOT))
+    return {**_person_config(_resolved_config(ROOT)),
+        "person_track_prediction_max_age_ns": 350_000_000, "person_track_max_age_ns": 500_000_000}
 
 
 def pose(stamp=1_000_000_000, **kw):
@@ -171,10 +172,10 @@ def test_original_fused_scan_expiry_survives_newer_physical_scans(config):
     tracker.add_scan(scan(900_000_000))
     assert tracker.process(image(), pose(), now_ns=1_010_000_000)
     target, = tracker.tracks(1_010_000_000)
-    assert target.prediction_valid_until_ns == 1_100_000_000
+    assert target.prediction_valid_until_ns == 900_000_000+config["person_track_prediction_max_age_ns"]
     tracker.add_scan(scan(1_080_000_000))
     assert tracker.tracks(1_090_000_000)[0].prediction_valid_until_ns == target.prediction_valid_until_ns
-    assert not tracker.tracks(1_100_000_000)[0].usable_at(1_100_000_000)
+    assert not tracker.tracks(target.prediction_valid_until_ns)[0].usable_at(target.prediction_valid_until_ns)
 
 
 def test_person_session_holds_and_releases_existing_vision_demand(tmp_path):

@@ -200,3 +200,41 @@ def test_weak_box_cannot_resolve_ambiguous_strong_subjects():
         ObjectObservation("person", .3, (0., 0., .3, 1.))),
         measurement_ns=1_100_000_000) == ()
     assert t.tracks(1_100_000_000)[0].measurement_ns == 1_000_000_000
+
+
+def test_five_hz_observation_gap_is_prediction_without_measurement_renewal():
+    from tools.nav2_planner import _person_config, _resolved_config
+    from rig import ROOT
+    from r2b4_perception.contracts import TrackEstimateStatus
+    resolved = _resolved_config(ROOT)
+    assert resolved.runtime.sensor_inputs.camera_device.fps == 5
+    config = _person_config(resolved)
+    owner = FollowingPerception(config)
+    owner.bind_motion()
+    owner.tracker = ObjectLocalizer(generation="objects", odom_generation=2, config=config)
+    owner.poses = TrackingPoseHistory(2)
+    stamp = 1_000_000_000
+    owner.add_pose(pose(stamp))
+    owner.add_scan(stamp, surface())
+    owner._wire.append(wire(stamp))
+    original = owner.poll(stamp+100_000_000)
+    assert original is not None
+    measurements = owner.tracker.stats["spatial_measurements"]
+    for age in (200_000_000, 400_000_000, 800_000_000, 1_500_000_000):
+        owner.add_pose(pose(stamp+age))
+        assert owner.poll(stamp+age) == original
+        assert owner.tracker.stats["spatial_measurements"] == measurements
+        assert owner.tracker.object_snapshot(stamp+age)[0]["image_measurement_ns"] == stamp
+    target, = owner.tracker.tracks(stamp+1_500_000_000)
+    assert target.estimate_status is TrackEstimateStatus.PREDICTED
+    assert target.measurement_monotonic_ns == stamp
+    obj, = owner.tracker.object_snapshot(stamp+1_500_000_000)
+    assert obj["range_status"] == "PREDICTED"
+    assert obj["range_valid_until_ns"] < stamp+1_500_000_000
+    assert owner.target_observation["estimate_status"] == "PREDICTED"
+    # Starting another motion cannot acquire a target from prediction alone.
+    owner.bind_motion()
+    assert owner.poll(stamp+1_600_000_000) is None
+    assert owner.bound_track_id is None
+    assert owner.poll(original.valid_until_ns) is None
+    assert owner.poll(original.valid_until_ns+1) is None

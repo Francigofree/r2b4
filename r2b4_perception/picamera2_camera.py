@@ -136,7 +136,7 @@ class Picamera2CameraConfig:
     main_width: int = 1280
     main_height: int = 720
     main_pixel_format: str = "YUV420"
-    fps: float = 20.0
+    fps: float = 5.0
     buffer_count: int = 6
     queue: bool = False
     continuous_autofocus: bool = True
@@ -239,7 +239,7 @@ def picamera2_camera_config_from_mapping(
         main_pixel_format=_nonempty_string(
             value.get("main_pixel_format", "YUV420"), "camera.main_pixel_format"
         ),
-        fps=_positive_float(value.get("fps", 20.0), "camera.fps"),
+        fps=_positive_float(value.get("fps", 5.0), "camera.fps"),
         buffer_count=_positive_int(value.get("buffer_count", 6), "camera.buffer_count"),
         queue=bool_value("queue", False),
         continuous_autofocus=bool_value("continuous_autofocus", True),

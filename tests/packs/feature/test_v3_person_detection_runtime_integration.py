@@ -214,7 +214,9 @@ def _check_canonical_runtime_config_closes_noncritical_person_capability():
     runtime = load_resident_runtime_config(PROJECT_ROOT)
     sensors = runtime.sensor_inputs
     assert sensors.person_detection_backend is not None
-    assert sensors.person_detection_backend.model_path == 'models/efficientdet_lite0.tflite'
+    import json
+    configured = json.loads((PROJECT_ROOT / 'conf/hardver.json').read_text())
+    assert sensors.person_detection_backend.model_path == configured['person_detection']['model_path']
     assert sensors.inputs.person_detection_source is not None
     assert sensors.inputs.person_detection_source.device_id == 'PERSON_DETECTOR_FRONT'
     assert sensors.person_photo_evidence is not None

@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import math
 from .object_perception import ObjectPerception
+from .contracts import TrackEstimateStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +80,7 @@ class FollowingPerception(ObjectPerception):
             tracks = tuple(t for t in all_tracks
                 if t.measurement_monotonic_ns is not None and t.usable_at(now_ns)
                 and now_ns < t.prediction_valid_until_ns
+                and (t.track_id == self.bound_track_id or t.estimate_status is TrackEstimateStatus.OBSERVED)
                 and t.confidence >= (self.config["face_min_confidence"] if self.motion_mode == "FACE_PERSON"
                     else self.config["retention_min_confidence" if
                     t.track_id == self.bound_track_id else "acquisition_min_confidence"])
@@ -97,7 +99,8 @@ class FollowingPerception(ObjectPerception):
             self.target_observation = None if bound is None else dict(
                 target_id=bound.track_id, measurement_ns=bound.measurement_monotonic_ns,
                 valid_until_ns=bound.prediction_valid_until_ns, confidence=bound.confidence,
-                x_m=bound.x_m, y_m=bound.y_m)
+                x_m=bound.x_m, y_m=bound.y_m, estimate_status=bound.estimate_status.value,
+                measurement_age_ns=now_ns-bound.measurement_monotonic_ns)
             if (self.motion_active and target is not None and pose is not None and
                     math.hypot(target.x_m-pose.x_m, target.y_m-pose.y_m) > (
                         1e-9 if self.motion_mode == "FACE_PERSON" else self.config["minimum_safe_distance_m"])):
