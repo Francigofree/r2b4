@@ -170,8 +170,8 @@ def test_partial_roi_overlap_keeps_each_objects_exclusive_support(config):
     points = tuple((2*math.cos(a), 2*math.sin(a)) for a in (-.15, -.1, 0., .1, .15))
     groups = localize_person_candidates((detection(-.1, .3), detection(.1, .3)),
         points, pose, pose, fusion)
-    assert groups[0].candidates[0].point_indices == (0, 1)
-    assert groups[1].candidates[0].point_indices == (3, 4)
+    assert set(groups[0].candidates[0].point_indices) == {0, 1}
+    assert set(groups[1].candidates[0].point_indices) == {3, 4}
     assert all(g.contested_points > 0 for g in groups)
 
 

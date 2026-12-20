@@ -37,7 +37,7 @@ from r2b4_orchestration.outcome_learning import OutcomeLearner
 from .robot_protocol import SCHEMA, MAX_REQUEST_BYTES, MAX_REPLY_BYTES, socket_path_for
 MAX_SKILL_SEMANTIC_EVIDENCE_BYTES = 32_768
 READS = frozenset({"robot.state", "world.snapshot", "world.history", "behavior.state", "behavior.history",
-                   "brain.state", "brain.history", "spatial.snapshot", "person.state", "evidence.status"})
+                   "brain.state", "brain.history", "spatial.snapshot", "person.state", "objects.state", "evidence.status"})
 QUERIES = frozenset({"world.query", "spatial.query"})
 ACTIONS = frozenset({"world.observe", "behavior.room_cruise", "behavior.follow_person",
                      "behavior.search_person", "behavior.search_any_person", "behavior.start", "behavior.cancel",
@@ -272,6 +272,7 @@ class PublicRobotRuntime:
         self.world.set_event_sink(self._world_event)
         self.person_identity = PersonIdentity(self.world, clock_ns=clock_ns)
         self._person_client = None
+        self._object_client = None
         self._person_state = None
         self.learner = OutcomeLearner(self.world, clock_ns=clock_ns)
         self.projector = SemanticProjector(self.world, clock_ns=clock_ns, person_identity=self.person_identity)
@@ -589,6 +590,8 @@ class PublicRobotRuntime:
         self.preempt("HOST_CLOSED")
         if self._person_client is not None:
             self._person_client.close()
+        if self._object_client is not None:
+            self._object_client.close()
         self.spatial.close()
         if self.skills is not None:
             self.skills.close()
@@ -830,9 +833,26 @@ class PublicRobotRuntime:
         if self.root is not None and isinstance(status, Mapping):
             from tools.slam_toolbox import status as read_slam_status
             slam_status = read_slam_status(self.root)
+        object_state = None
+        if self._object_client is not None:
+            try:
+                object_state = self._object_client.snapshot()
+            except (RuntimeError, OSError, ValueError, KeyError):
+                pass
+        elif self.root is not None:
+            # Consume an already completed owner snapshot. This passive memory
+            # consumer neither starts vision nor keeps another user's demand.
+            from tools.following_server import status as read_following_status
+            following = read_following_status(self.root)
+            if following.get("running"):
+                object_state = following.get("bridge", {}).get("person_tracking")
         with self._state_lock:
             if isinstance(status, Mapping):
                 self.ingest_status(status, runtime_pid=runtime_pid, slam_status=slam_status)
+            if object_state is not None:
+                self.projector.completed_object_state(object_state)
+                self.spatial.completed_object_state(object_state)
+                self.spatial.sync_world()
             if person_state is not None:
                 self.projector.completed_person_state(person_state)
                 self.spatial.completed_person_state(person_state)
@@ -940,6 +960,21 @@ class PublicRobotRuntime:
             return self.evidence_status()
         if resource == "person.state":
             return self._person_context()
+        if resource == "objects.state":
+            if self._object_client is None:
+                if self.root is None:
+                    state = self.interface.read("objects.state")
+                else:
+                    from .person_client import ObjectClient
+                    self._object_client = ObjectClient(self.root)
+                    state = self._object_client.snapshot()
+            else:
+                state = self._object_client.snapshot()
+            with self._state_lock:
+                self.projector.completed_object_state(state)
+                self.spatial.completed_object_state(state)
+                self.spatial.sync_world()
+            return state
         if resource == "skill.list":
             return self.skill_library.list() if self.skill_library is not None else []
         with self._state_lock:

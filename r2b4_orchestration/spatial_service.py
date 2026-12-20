@@ -145,6 +145,7 @@ class SpatialService:
         self._source_revision = -1
         self._context = None
         self._person_state = None
+        self._object_state = None
         self._continuity = 0
         self._context_boundary_ns = None
         self._global_context_boundary_ns = None
@@ -425,6 +426,10 @@ class SpatialService:
         with self._lock:
             self._person_state = person_state
 
+    def completed_object_state(self, object_state):
+        with self._lock:
+            self._object_state = object_state
+
     def _qualified(self, entry, now):
         fact, generation, continuity, validated = entry
         observation = fact.observation
@@ -459,6 +464,18 @@ class SpatialService:
             return replace(fact, state=KnowledgeState.UNKNOWN, freshness="NOT_YET_OBSERVED", age_ns=age)
         if policy.max_age_ns is not None and age > policy.max_age_ns:
             return replace(fact, state=KnowledgeState.STALE, freshness="STALE", age_ns=age)
+        if fact.domain == "object_position" and isinstance(fact.value, Mapping) and fact.value.get("tracker_generation"):
+            value, state = fact.value, self._object_state
+            measured = state.get("observed_monotonic_ns") if isinstance(state, Mapping) else None
+            valid = (isinstance(state, Mapping) and state.get("running") is True and not state.get("error")
+                and type(measured) is int and 0 <= now-measured < _CONTEXT_MAX_AGE_NS
+                and state.get("tracker_generation") == value.get("tracker_generation")
+                and state.get("vision_generation") == value.get("vision_generation")
+                and state.get("odometry_epoch") == value.get("odometry_epoch")
+                and type(value.get("expires_ns")) is int and now < value["expires_ns"])
+            if not valid:
+                return replace(fact, state=KnowledgeState.STALE, freshness="OBJECT_SOURCE_UNAVAILABLE", age_ns=age)
+            return replace(fact, age_ns=age)
         if fact.domain == "person_position" and isinstance(fact.value, Mapping) and fact.value.get("tracker_generation"):
             from .person_identity import _context, _fresh_tracks, _source_values
             try:

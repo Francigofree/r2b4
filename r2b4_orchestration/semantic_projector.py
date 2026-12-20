@@ -155,6 +155,10 @@ class SemanticProjector:
             if not isinstance(obj, Mapping):
                 continue
             identifier, label = obj.get("object_id"), obj.get("label")
+            if label == "person":
+                # Person naming/binding already has its own projection over
+                # this same tracker; don't create a second anonymous entity.
+                continue
             image_ns, range_ns, scan_ns, until = (obj.get(k) for k in (
                 "image_measurement_ns", "range_measurement_ns", "range_scan_ns", "range_valid_until_ns"))
             position, confidence = obj.get("position_odom_m"), obj.get("confidence")
