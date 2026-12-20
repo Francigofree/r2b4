@@ -122,15 +122,21 @@ portnyitáson vár, még az EKF-gyermek indítása előtt. Artifactok:
 A SHM-szegmens hibás állapotának keletkezése, illetve a két eredeti fizikai
 timeouttal való azonossága nincs bizonyítva.
 
-A közös [ROS-környezet](../../tools/slam_toolbox.py) ezért a telepített middleware
-natív `FASTDDS_BUILTIN_TRANSPORTS=UDPv4` választását használja minden ROS-ownernél.
-A localhost-korlátozás és a Nav2 service-várakozás külön korlátja megmarad;
-nincs globális SHM-törlés, új middleware-függőség vagy saját transport.
-Az [adott Fast DDS-verzió hivatalos leírása](https://fast-dds.docs.eprosima.com/en/2.14.x/fastdds/rtps_layer/rtps_layer.html)
-szerint a DEFAULT UDPv4 + SHM transportot indít SHM-preferenciával, a UDPv4
-pedig csak UDPv4-et. Ez a kis módosítás közvetlenül elkerüli a reprodukált
-blokkoló ágat; a helyi adatmásolás többletköltségét a teljes fizikai terhelésben
-még vissza kell mérni.
+A `FASTDDS_BUILTIN_TRANSPORTS=UDPv4` változó önmagában nem oldotta meg: az
+[RMW 8.4.4 forrása](https://github.com/ros2/rmw_fastrtps/blob/8.4.4/rmw_fastrtps_shared_cpp/src/participant.cpp)
+LOCALHOST módban kikapcsolja a builtin transportokat, és külön hozzáad SHM-et
+és UDP-t. A második natív stack ugyanott várt.
+
+A közös [ROS-környezet](../../tools/slam_toolbox.py) ezért explicit XML-profilt
+ad minden ROS-ownernek: UDPv4, kizárólag `127.0.0.1` interfésszel és helyi
+discoveryval, builtin transport nélkül. Az RMW `SYSTEM_DEFAULT` discovery-módja
+megtartja ezt a profilt. A Nav2 profil ugyanezt a transportot és az eredeti,
+csak Nav2-re vonatkozó service-várakozási korlátot tartalmazza. A natív
+[interface whitelist](https://fast-dds.docs.eprosima.com/en/2.14.x/fastdds/transport/whitelist.html)
+és [initial peers](https://fast-dds.docs.eprosima.com/en/2.14.x/fastdds/discovery/simple.html)
+beállítás megtartja a helyi kommunikációt; nincs globális SHM-törlés, új
+middleware-függőség vagy saját transport. A helyi adatmásolás többletköltségét
+a teljes fizikai terhelésben még vissza kell mérni.
 
 ## Ellenőrzési artifactok
 

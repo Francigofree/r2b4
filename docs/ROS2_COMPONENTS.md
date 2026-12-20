@@ -39,9 +39,10 @@ függőségekből: az indított executable-lista a launcher `_commands` függvé
 AMCL, külön map_server, velocity_smoother és collision_monitor nem szerepel
 ebben a production launch-listában.
 
-A közös ROS-környezet `FASTDDS_BUILTIN_TRANSPORTS=UDPv4` beállítást ad minden
-SLAM-, localization-, Nav2- és Following-gyermeknek. A localhost-korlátozás
-megmarad. A telepített Fast DDS natív transportválasztása kihagyja az offline
+A közös ROS-környezet explicit XML-profilt ad minden SLAM-, localization-,
+Nav2- és Following-gyermeknek: UDPv4, kizárólag loopback interfésszel és helyi
+discoveryval. Az RMW `SYSTEM_DEFAULT` módja megtartja ezt a transportválasztást;
+a LOCALHOST mód saját SHM-transportot is hozzáadna. A profil kihagyja az offline
 reprodukált, node-létrehozást blokkoló SHM-portnyitást; a service writer külön
 várakozási profilja továbbra is csak a Nav2 edge-re vonatkozik. A bizonyíték és
 a fizikai visszamérés határa az [indulási elemzésben](analysis/20261220_follow_person_startup.md).
