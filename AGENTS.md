@@ -5,11 +5,11 @@ kevés fejlesztési kvótával és karbantartási teherrel. Ipari minőségbizto
 formális bizonyítás és minden elképzelhető hibamód lefedése nem alapkövetelmény.
 
 **Aktív fejlesztési irány (2026-12-21): agentikus robotikai képességek.**
-A jelenlegi RC/FP elfogadott funkcionális alapállapot. Első feladat az M1,
-egy valódi összetett skill; a [roadmap és session-kezdőpont](docs/AGENTIKUS_KEPESSEGEK.md)
-rögzíti a célt, a forrásbelépőket és az elfogadást. A 240 s / 30 s példa javaslat,
-indokolt eltérés megengedett. Architektúra-, decentralizációs, mozgásoptimalizálási
-és infrastruktúra-fejlesztés felfüggesztve, eredményeik megőrzendők.
+A jelenlegi RC/FP elfogadott funkcionális alapállapot. Az M1 `patrol_greet`
+összetett skill 30 s / 5 s fizikai demonstrációval teljesült; a következő mérföldkő M2.
+A [roadmap és session-kezdőpont](docs/AGENTIKUS_KEPESSEGEK.md) rögzíti a célt,
+a forrásbelépőket és az elfogadás mérési korlátait. Architektúra-, decentralizációs,
+mozgásoptimalizálási és infrastruktúra-fejlesztés felfüggesztve, eredményeik megőrzendők.
 Csak konkrét új képesség vagy bizonyított működési/biztonsági probléma miatt
 nyisd újra az érintett részt; a korábbi lezárási listák nem M1-előfeltételek.
 

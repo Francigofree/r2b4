@@ -10,7 +10,7 @@ futtatási modellje.
 ## Fejlesztési cél és alapállapot
 
 Az aktív irány az [agentikus robotikai képességek](docs/AGENTIKUS_KEPESSEGEK.md)
-bővítése; első feladat egy valódi összetett skill (M1). A jelenlegi RC/FP
+bővítése; az M1 összetett skill fizikailag demonstrált, a következő M2. A jelenlegi RC/FP
 elfogadott funkcionális alapállapot. A korábbi architektúra-, decentralizációs,
 mozgásoptimalizálási és infrastruktúra-program felfüggesztve, eredményei megmaradnak.
 Csak konkrét új képesség vagy bizonyított működési/biztonsági probléma indokol

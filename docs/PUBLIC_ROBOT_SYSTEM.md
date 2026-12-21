@@ -3,9 +3,9 @@
 [Dokumentációs térkép](README.md) · [SDK és skillek](ROBOT_SDK_AND_SKILLS.md) ·
 [Perception/voice](PERCEPTION_AND_VOICE.md)
 
-Az [aktív képesség-roadmap](AGENTIKUS_KEPESSEGEK.md) első feladata M1, egy valódi
-összetett skill. Az alábbi meglévő komponensek kiindulópontok; létezésük nem
-jelenti az M1–M5 demonstrációk elfogadását. Az agent feladatot/skillt javasol,
+Az [aktív képesség-roadmap](AGENTIKUS_KEPESSEGEK.md) M1 összetett skillje
+fizikailag demonstrált; a következő mérföldkő M2. Az alábbi meglévő komponensek
+kiindulópontok; létezésük nem jelenti az M2–M5 demonstrációk elfogadását. Az agent feladatot/skillt javasol,
 a világmodell megfigyelést és tudást ad, a robotikai végrehajtás önálló marad.
 A geometriai térképet továbbra is a SLAM Toolbox birtokolja.
 

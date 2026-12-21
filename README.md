@@ -5,11 +5,12 @@ V3 controller, ROS 2 mapping/navigation, a local cognitive executive (LCE), Pyth
 skills and optional language/vision model interaction.
 
 [Magyar áttekintés](README.hu.md) · [Documentation map](docs/README.md) ·
-[Active roadmap and M1 handoff (Hungarian)](docs/AGENTIKUS_KEPESSEGEK.md)
+[Active roadmap, M1 acceptance and M2 handoff (Hungarian)](docs/AGENTIKUS_KEPESSEGEK.md)
 
 **As of 21 December 2026, development focuses on agentic robot capabilities.**
-Current RC/FP behavior is the accepted functional baseline. The first task is one
-real composite skill. Architecture, decentralization, motion optimization and
+Current RC/FP behavior is the accepted functional baseline. M1's `patrol_greet`
+composite skill has been physically demonstrated; M2 is next.
+Architecture, decentralization, motion optimization and
 infrastructure programs are suspended with their results preserved. Structural
 changes require a concrete new capability or a demonstrated functional/safety issue.
 

@@ -5,11 +5,12 @@ vezérléshez ROS 2 térképezés/navigáció, helyi kognitív végrehajtó (LCE
 skillek és opcionális nyelvi/képi modellkapcsolat tartozik.
 
 [English overview](README.md) · [Dokumentációs térkép](docs/README.md) ·
-[Aktív roadmap és M1-kezdőpont](docs/AGENTIKUS_KEPESSEGEK.md)
+[Aktív roadmap, M1-elfogadás és M2-kezdőpont](docs/AGENTIKUS_KEPESSEGEK.md)
 
 **2026-12-21-től a fejlesztés középpontja az agentikus robotikai képességek
-bővítése.** A jelenlegi RC/FP elfogadott funkcionális alapállapot; az első feladat
-egy valódi összetett skill. A korábbi architektúra-, decentralizációs,
+bővítése.** A jelenlegi RC/FP elfogadott funkcionális alapállapot; az M1
+`patrol_greet` összetett skill fizikailag demonstrált. A következő mérföldkő M2.
+A korábbi architektúra-, decentralizációs,
 mozgásoptimalizálási és infrastruktúra-fejlesztések felfüggesztve, eredményeik
 megmaradnak. Szerkezeti változást konkrét új képesség vagy bizonyított
 működési/biztonsági probléma indokolhat.

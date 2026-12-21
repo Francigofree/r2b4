@@ -66,20 +66,20 @@ egészíti ki. A funkcionális igény alakíthatja az architektúrát, öncélú
 
 | Mérföldkő | Eredmény és demonstráció | Elfogadási feltétel |
 | --- | --- | --- |
-| **M1 — összetett skillek** | RC, FP, FACE és érzékelés kombinálása; feltétel, megszakítás, feladatfolytatás. Példa: bejárás → ember észlelése → megközelítés → üdvözlés → bejárás folytatása. | Egyetlen valódi összetett skill sikeres fizikai végrehajtása. |
+| **M1 — összetett skillek, teljesült 2026-12-21** | `patrol_greet`: bejárás → ember észlelése → kötött megközelítés → hallható üdvözlés → bejárás folytatása. | Egyetlen valódi összetett skill sikeres fizikai végrehajtása; a 30 s / 5 s próba teljesítette. |
 | **M2 — tartós térbeli memória** | SLAM-mentés/visszatöltés, újrapozicionálás, elnevezett helyek. Újraindítás után helyzetfelismerés és korábban tanított cél elérése. | Kikapcsolásálló térképi ismeretek és működő célpontnavigáció. |
 | **M3 — szemantikus világmodell** | Felismert objektumok térképi elhelyezése, tartós/mozgó objektumok és változások kezelése. Példa: televízió, kanapé, étkezőasztal helyének ismerete és megközelítése. | A skillek lekérdezik és használják a megbízható objektumpozíciókat. |
 | **M4 — agentikus feladatvégrehajtás** | Az AI a skillekből, környezetből és utasításból állít össze műveletsort. Példa: „Menj a nappaliba, keresd meg az ott tartózkodó embert, üdvözöld, majd gyere vissza!” | Előre nem programozott műveletsor összeállítása és biztonságos végrehajtása. |
 | **M5 — kommunikáció és adaptáció** | Hangutasítás, párbeszéd, feladatmódosítás, hibakezelés, önálló újratervezés. Új utasítás biztonságos kezelése végrehajtás közben. | Interaktív, környezetfüggő és megszakítható agentikus működés. |
 
-Az első feladat **M1**. Az összetett skillek és a világmodell párhuzamosan
+Az **M1 teljesült**; a következő mérföldkő **M2**. Az összetett skillek és a világmodell párhuzamosan
 fejleszthetők; egyszerű agentikus feladat már részleges világmodellel is működhet.
 M2/M3 nem általános előfeltétele M1-nek vagy az első M4-kísérletnek. Tartós
 hely-/objektumcélhoz viszont a megfelelő map-scope, friss lokalizáció és
 megbízható célpozíció szükséges. A meglévő memória-, helytanító és SLAM API-kból
 kell indulni, nem automatikusan új tárolóból vagy második térképből.
 
-## M1 — következő session kezdőpontja
+## M1 — megvalósítás és fizikai elfogadás
 
 **Implementáció, 2026-12-21:** a [patrol_greet](../robot_skills/patrol_greet.md)
 feltételes RC → kötött FP → hangos üdvözlés → hátralévő RC viselkedést valósít
@@ -88,19 +88,24 @@ megközelítés/beszéd ezen felül értendő; legfeljebb egy találkozás tört
 Az FP közelségi és irányfeltétellel fejeződik be, friss, epochhoz kötött
 megfigyelésből, majd STOP utáni új méréssel. A folytatás új RC-mission.
 Külön FACE-fázis helyett az FP irányba állása és az irányhiba végfeltétele szolgál.
-A fizikai végrehajtás és hallhatóság elfogadása még nyitott.
-Az első engedélyezett fizikai próba **sikertelen**, a felhasználó szaggatott,
-rossz mozgásminőséget jelzett. A [mérési tények és az M1-re szűkített javítás](analysis/20261221_m1_patrol_greet.md)
-rögzítve. A második fizikai próbán a felhasználó folyamatos RC-mozgást jelzett,
-de egy régi kameraowner-API miatt a találkozás kimaradt. Az idle owner frissítése,
-a mozgás előtti API-ellenőrzés és a bounded frisskép-várakozás után a teljes
-megközelítés–hallható üdvözlés–folytatás fizikai ellenőrzése még szükséges.
+**Fizikai elfogadás, 2026-12-21:** a harmadik, külön engedélyezett próba sikeres:
+5,1 s RC → REACHED (STOP után 1,56 m / −0,028 rad) → hallható üdvözlés →
+24,9 s RC → STOP, nulla kimenet és saját igények elengedése. Run:
+`113fc419e66a44f2aba411147b901653`. A felhasználó hallotta a beszédet,
+sokkal jobbnak látta a mozgást; a szüneteket főleg a fázisváltásoknál észlelte.
+A rövidített 30 s / 5 s keretben a teljes feltételes viselkedés megfigyelhető;
+a 240 s / 30 s alapérték külön fizikai mérést nem kapott.
+A fázisváltások 12,7 s és beszéddel együtt 33,5 s állással jártak; az aktív
+mozgásban rövid lokalizációs HOLD-ok is maradtak. Ezek minőségi korlátok,
+nem teljes mozgásoptimalizálási program indítása.
+Az első két próba hibái, a célzott javítások és az eredeti MCAP-ok a
+[mérési jegyzetben](analysis/20261221_m1_patrol_greet.md) vannak.
 
 Motormentes demonstráció: `./r sim simulate --scenario patrol_greet --drive-model pico --skill patrol_greet`.
 Ez rövidített 15 s / 2 s konfiguráció, explicit szimulált audióval; nem fizikai próba.
 Az SDK-, source- és korábbi validációs belépők alább továbbra is használhatók.
 
-**Javasolt első feladat:** 240 s önálló bejárás, 30 s-onként emberellenőrzéssel.
+**Az M1 eredeti feladatjavaslata:** 240 s önálló bejárás, 30 s-onként emberellenőrzéssel.
 Észleléskor RC megszakítása, megközelítés, üdvözlés, majd az eredeti feladat
 folytatása. A számok és a konkrét viselkedés javaslatok: a fejlesztő agent
 indokolt esetben önállóan eltérhet. Egy valódi, végig működő összetett skill
@@ -164,12 +169,13 @@ feladatban kapott kifejezett mozgásengedéllyel indulhat; a jelen előkészít�
 ilyet nem tartalmaz. Enélkül az implementáció és motormentes ellenőrzés
 elkészíthető, a fizikai elfogadás nyitott marad.
 
-### Másolható session-indítás
+### Következő session: M2
 
-> Olvasd az AGENTS.md-t és a docs/AGENTIKUS_KEPESSEGEK.md M1-kezdőpontját.
-> Valósítsd meg az első valódi összetett robotikai skillt a meglévő SDK és
-> RC/FP/FACE/érzékelés felhasználásával. A 240 s bejárás / 30 s emberellenőrzés /
-> megközelítés / üdvözlés / folytatás javaslat; indokolt eltérést rögzíts.
+> Olvasd az AGENTS.md-t és ezt a roadmapet. Az M1 fizikailag teljesült;
+> a következő mérföldkő M2: kikapcsolásálló térképi ismeretek és célpontnavigáció.
+> A meglévő SLAM-mentés/visszatöltés, lokalizáció és helytanító API-k aktív
+> bekötéséből indulj, source-first és replay/simulator-first módon.
+> Új fizikai mozgáshoz új, az adott próbára szóló engedély szükséges.
 > Az RC/FP elfogadott alapállapot, a korábbi infrastruktúra-program felfüggesztve.
 > Válaszd meg önállóan a legkisebb teljes megoldást és a célzott motormentes
 > validációt; fizikai mozgást külön, erre a feladatra szóló engedély nélkül ne indíts.

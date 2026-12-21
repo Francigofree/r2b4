@@ -1,5 +1,11 @@
 # M1 — fizikai próbák és célzott javítás, 2026-12-21
 
+**M1 teljesült a harmadik próbán:** a teljes feltételes bejárás → megközelítés →
+hallható üdvözlés → hátralévő bejárás → STOP fizikailag végigment.
+A felhasználó hallotta a beszédet, sokkal jobbnak látta a mozgást, a szüneteket
+főleg a fázisváltásoknál észlelte. Az alábbi korábbi hibák megmaradnak a
+javítások mérési előzményeként; az elfogadás scope-ja a harmadik próba.
+
 A `patrol_greet` első, külön engedélyezett fizikai próbája nem teljesítette az
 M1-et. A felhasználó végig rossz, szaggatott mozgásminőséget tapasztalt;
 üdvözlés nem történt. A robot és a runtime a végén leállt. Újabb fizikai
@@ -47,7 +53,7 @@ eredeti mérések fedik le; ismételt poll/predikció nem növeli a bizonyíték
 A frissességi, watchdog- és motorengedélyezési küszöbök változatlanok.
 
 A szoftveres és 4 Hz kamerás szimulációs ellenőrzés külön eredmény;
-a javítás utáni fizikai mozgásminőség és hallható üdvözlés még nyitott.
+az első javítás után a teljes fizikai demonstráció még nem volt igazolt.
 
 ## Második próba: folyamatos RC, kimaradt találkozás
 
@@ -80,3 +86,46 @@ Az új őr és várakozás célzott tesztjeivel 23 skillteszt, a normál kapuban
 azóta csak a skill és a dokumentáció változott.
 Az utolsó kamerajavítással a teljes 4 Hz-es szimuláció is **PASS**, replaye
 **MATCH**: `tmp/m1_patrol_greet_camera_guard/run/`. Az audió szimulált.
+
+## Harmadik próba: teljes fizikai demonstráció
+
+Új, külön engedélyezett próba 30 s RC-idővel, 5 s-os ellenőrzéssel,
+legfeljebb 30 s megközelítéssel, azonos 0,20 m/s és 0,70 rad/s korlátokkal.
+A rövidítés csökkentette a megismételt próbák költségét; a teljes feltételes
+fázissor és a hátralévő feladat folytatása megmaradt.
+Run: `113fc419e66a44f2aba411147b901653`, source:
+`b4ec1b363a479a459a2bfe93d23d5b65b98978e9ebe09b8dd22b347b00dce5d9`.
+Eredeti mérés: `runtime/captures/v3_20261221_195516_14711_capture.mcap`;
+véglegesített, sample-complete, 491 mintás capture. A canonical replay
+**MATCH** mind a 491 eredeti lezárt Core-mintán, eltérés nélkül. Ez a mintavett
+Core-döntésekre vonatkozik. A helyi részletek: `tmp/m1_live3_analysis/`,
+workereredmény: `tmp/m1_live3_status.json`.
+
+A worker **SUCCEEDED**, hibamentes eredménnyel:
+
+- PATROL: 5,1027 s, egy friss PERSON ellenőrzés.
+- APPROACH: ugyanahhoz az epochhoz kötött `person-1` cél, REACHED; a STOP
+  utáni új mérés 1,5586 m és −0,0280 rad, 163 ms-mal újabb a STOP-bizonyítéknál.
+- GREET: PLAYED; a felhasználó megerősítette a hallhatóságot.
+- RESUME: új RC-mission, hátralévő 24,8973 s; összesen 30 s RC-idő.
+- Végül STOP, tiltott motorengedély és két nulla kimenet; a resident lezárult.
+  Following/Nav2/SLAM saját fogyasztólistája üres, manual demand nincs;
+  a kamera OFF, fogyasztószáma nulla.
+
+| Aktív fázis | Megőrzött Core-minta | Engedélyezett kimenet | Megállási ok a többi mintában |
+| --- | ---: | ---: | --- |
+| Első RC | 25 | 25 | — |
+| Kötött FP | 30 | 28 | 2 LOCALIZATION_HOLD |
+| Folytatott RC | 126 | 108 | 17 LOCALIZATION_HOLD, 1 PENDING |
+
+Ez 5 Hz-es mintavétel, nem minden tick vagy teljes mozgásminőségi mérés.
+A behavior-időbélyegekből a PATROL vége és az FP execution-kezdete között
+12,673 s, az FP vége és a folytatott RC kezdete között 33,505 s telt el.
+Ezek a STOP/cleanup, a fázisonkénti ROS-előkészítés és a második váltásban a
+beszéd idejét is tartalmazzák. A felhasználó szerint a mozgás sokkal jobb lett
+az első futáshoz képest, a szünetek főleg a fázisváltásoknál voltak.
+
+Az M1 elfogadási feltétele a rövidített fizikai próbán teljesült. A váltási
+késleltetés és a rövid aktív lokalizációs HOLD-ok megmaradó minőségi korlátok;
+a 240 s / 30 s alapérték fizikailag nincs külön bizonyítva. Ebből nem indul
+általános mozgásoptimalizálási vagy infrastruktúra-program.
