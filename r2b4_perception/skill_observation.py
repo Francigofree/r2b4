@@ -165,6 +165,7 @@ class PersonObserver:
                     else "FINISHED" if self._finished else "READY",
                 "owner_generation": self.generation, "monotonic_ns": observed_ns,
                 "measurement_state": measurement_state, "source_sequence": self._source_sequence,
+                "person_present": self._present, "measurement_max_age_ns": self.owner.maximum_age_ns,
                 "source_frame_sequence": self._source_frame_sequence,
                 "completed_monotonic_ns": self._completed_ns, "geometry_state": self._geometry_state,
                 "clock_domain": "host_monotonic",

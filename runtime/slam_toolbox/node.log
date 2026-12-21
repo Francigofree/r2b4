@@ -7161,3 +7161,15 @@ Unregistering sensor: Custom Described Lidar
 Registering sensor: [Custom Described Lidar]
 [INFO] [1797801937.408834143] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 Unregistering sensor: Custom Described Lidar
+[WARN] [1797877598.146635591] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797877598.146772332] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1797877598.164834000] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1797877598.531008100] [slam_toolbox]: Configuring
+[INFO] [1797877598.552584939] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1797877598.552868126] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1797877598.552924922] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1797877598.568428926] [slam_toolbox]: Activating
+[WARN] [1797877605.778573091] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[ERROR] [1797878359.075171856] [slam_toolbox]: Transform from base_link to odom failed: Lookup would require extrapolation into the past.  Requested time 1797878348.601351 but the earliest data is at time 1797878353.986745, when looking up transform from frame [base_link] to frame [R2B4_ODOM_LOCAL]
+[ERROR] [1797878408.278934595] [slam_toolbox]: Transform from base_link to odom failed: Lookup would require extrapolation into the past.  Requested time 1797878402.947922 but the earliest data is at time 1797878403.189626, when looking up transform from frame [base_link] to frame [R2B4_ODOM_LOCAL]

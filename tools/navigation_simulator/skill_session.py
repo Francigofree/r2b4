@@ -21,7 +21,7 @@ class SkillSession:
     name = "virtual_motion"
     reads = frozenset({"v3.status", "operator.status", "motion.session", "validation.context"})
     capability_names = reads | {"v3.command.stop", "v3.command.explore", "v3.command.follow_person",
-        "v3.command.face_person", "motion.navigate", "motion.prepare"}
+        "v3.command.face_person", "motion.navigate", "motion.prepare", "motion.release"}
 
     def __init__(self, root, directory, plant, profile, *, validation_context=None, vision_socket=None,
                  cruise_profile=None):
@@ -56,6 +56,7 @@ class SkillSession:
             from r2b4_orchestration.vision_client import VisionClient
             self.runtime.skill_observation = SkillObservationAdapter(directory,
                 client=VisionClient(vision_socket, root=directory, allow_launch=False), environment="sim",
+                person_factory=lambda: PersonClient(directory, endpoint=directory / "follow.sock", manage_service=False),
                 event_sink=self.runtime._skill_observation_event)
         self._thread = threading.Thread(target=self._serve, name="simulator-sdk-host", daemon=True)
         self._error = None
@@ -103,6 +104,12 @@ class SkillSession:
         raise KeyError(resource)
 
     def execute(self, action, **parameters):
+        if action == "motion.release":
+            if set(parameters) - {"navigation", "following"}:
+                raise ValueError("unsupported virtual release parameters")
+            if self._intent is not None:
+                raise RuntimeError("virtual release requires STOP")
+            return self.read("motion.session")
         if action == "motion.prepare":
             if set(parameters) - {"navigation", "following", "capture_mode", "capture_hz"}:
                 raise ValueError("unsupported virtual preparation parameters")

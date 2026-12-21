@@ -17,7 +17,7 @@ TARGETS = {"slam", "slam_bridge", "bridge", "controller_server", "planner_server
 
 def validate(value):
     value = deepcopy(value)
-    extra = {"schema", "behavior", "walls", "moving_obstacles", "person", "faults", "expect", "provenance", "map_origin", "lidar_scan_duration_s", "skill_phases"}
+    extra = {"schema", "behavior", "walls", "moving_obstacles", "person", "faults", "expect", "provenance", "map_origin", "lidar_scan_duration_s", "skill_phases", "camera_hz"}
     if not isinstance(value, dict) or value.get("schema") != SCHEMA:
         raise ValueError("expected " + SCHEMA)
     if value.get("behavior", "navigate") not in {"navigate", "roomcruise", "followperson", "faceperson"}:
@@ -26,6 +26,8 @@ def validate(value):
     if plant["v3_overrides"]:
         raise ValueError("use an explicit config overlay, not scenario v3_overrides")
     result = {**plant, "schema": SCHEMA, "behavior": value.get("behavior", "navigate")}
+    if "camera_hz" in value:
+        result["camera_hz"] = _number(value["camera_hz"], "camera_hz", 1., 30.)
     if result["behavior"] in {"followperson", "faceperson"}:
         person = value.get("person")
         fields = {"x_m", "y_m", "vx_mps", "vy_mps", "radius_m"}
@@ -149,7 +151,7 @@ def builtin(name="room"):
             person=dict(x_m=1.8, y_m=.6, vx_mps=0., vy_mps=.04, radius_m=.18, occlusion_s=[]),
             expect={"minimum_path_m": 0., "maximum_stationary_s": 8.})
     elif name == "patrol_greet":
-        value.update(behavior="followperson", duration_s=30.,
+        value.update(behavior="followperson", duration_s=30., camera_hz=4.,
             person=dict(x_m=3.2, y_m=.1, vx_mps=0., vy_mps=0., radius_m=.18, occlusion_s=[]),
             expect={"minimum_path_m": .2, "maximum_stationary_s": 15.})
     elif name == "composed":

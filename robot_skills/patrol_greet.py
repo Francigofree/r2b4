@@ -5,6 +5,7 @@ Checks are relative to each RC phase's acknowledged execution start. Resume
 starts a new RC mission, not a saved trajectory. At most one encounter is tried.
 """
 import asyncio
+import json
 import math
 import time
 
@@ -101,7 +102,7 @@ async def _phase_end(robot, name):
     raise RuntimeError("PATROL_PHASE_FAILED:" + str(state.get("reason")))
 
 
-async def _patrol(robot, remaining, interval, check, parameters, checks):
+async def _patrol(robot, observer, remaining, interval, check, parameters, checks):
     issued_ns = time.monotonic_ns()
     task = asyncio.create_task(robot.skill.invoke("room_cruise", duration_s=remaining, **parameters))
     started = None
@@ -121,17 +122,21 @@ async def _patrol(robot, remaining, interval, check, parameters, checks):
                 next_check = started + int(interval * 1e9)
             if time.monotonic_ns() < next_check:
                 continue
-            kind, person = _observation(await robot.read("person.state"))
+            camera = await observer.status()
+            measured = camera.get("last_measurement_monotonic_ns")
+            fresh = (camera.get("measurement_state") == "FRESH" and type(measured) is int
+                     and 0 <= time.monotonic_ns() - measured <= camera.get("measurement_max_age_ns", 0))
+            kind = ("PERSON" if camera.get("person_present") is True else "ABSENT") if fresh else "GAP"
             checks[kind] = checks.get(kind, 0) + 1
             next_check = time.monotonic_ns() + int(interval * 1e9)
-            if person is not None and not task.done():
+            if kind == "PERSON" and not task.done():
                 elapsed = min(remaining, max(0., (time.monotonic_ns() - started) / 1e9))
                 await _cancel(task)
                 terminal = await _phase_end(robot, "room_cruise")
                 await _stopped(robot)
                 if terminal["lifecycle"] == "COMPLETED":
                     return remaining, None, terminal
-                return elapsed, person, state
+                return elapsed, True, state
         result = await task
         return remaining, None, result
     finally:
@@ -143,7 +148,25 @@ def _near(person, distance, bearing):
             and abs(person["bearing_rad"]) <= bearing)
 
 
-async def _approach(robot, person, timeout, lost_timeout, distance, bearing, parameters):
+def _target_measurement(state, target):
+    # Liveness of an already bound target is separate from arrival evidence.
+    # Prediction can retain identity, but polling cannot renew its source time.
+    now = time.monotonic_ns()
+    try:
+        context, _, _, tracks = _context(state, now)
+    except ValueError:
+        return None
+    if any(target.get(k) != v for k, v in _source_values(context).items() if k != "frame_id"):
+        return None
+    for track in tracks:
+        stamp = track.get("measurement_monotonic_ns")
+        if (track.get("track_id") == target["target_track_id"] and type(stamp) is int
+                and 0 <= now - stamp < 2_000_000_000):
+            return stamp / 1e9
+    return None
+
+
+async def _approach(robot, observer, person, timeout, lost_timeout, distance, bearing, parameters):
     target = person["target"]
     issued_ns = time.monotonic_ns()
     task = asyncio.create_task(robot.skill.invoke("follow_person", duration_s=timeout,
@@ -151,7 +174,7 @@ async def _approach(robot, person, timeout, lost_timeout, distance, bearing, par
     deadline = time.monotonic() + timeout
     last_seen = time.monotonic()
     stable_since = None
-    first_measurement = None
+    last_measurement = None
     outcome = "TIMEOUT"
     evidence = {}
     try:
@@ -159,7 +182,8 @@ async def _approach(robot, person, timeout, lost_timeout, distance, bearing, par
             await asyncio.wait({task}, timeout=.1)
             if task.done():
                 break
-            kind, current = _observation(await robot.read("person.state"), target)
+            snapshot = await observer.person_state()
+            kind, current = _observation(snapshot, target)
             state = await robot.read("behavior.state")
             started = state.get("execution_started_ns")
             active = (state.get("name") == "follow_person" and state.get("lifecycle") == "ACTIVE"
@@ -167,16 +191,21 @@ async def _approach(robot, person, timeout, lost_timeout, distance, bearing, par
             if active:
                 evidence = {key: state.get(key) for key in ("behavior_id", "mission_id", "execution_started_ns")}
             now = time.monotonic()
-            if current is not None:
-                last_seen = now
+            measured = _target_measurement(snapshot, target)
+            if measured is not None:
+                last_seen = max(last_seen, measured)
             if (active and _near(current, distance, bearing)
                     and current["measurement_ns"] >= state["execution_started_ns"]):
-                if stable_since is None:
-                    stable_since, first_measurement = now, current["measurement_ns"]
-                if now - stable_since >= .5 and current["measurement_ns"] > first_measurement:
+                measured_ns = current["measurement_ns"]
+                if stable_since is None or measured_ns - last_measurement > 600_000_000:
+                    stable_since = measured_ns
+                last_measurement = measured_ns
+                if measured_ns - stable_since >= 500_000_000:
                     outcome = "REACHED"
                     break
-            else:
+            elif (current is not None or kind == "LOST" and measured is None
+                  or (snapshot.get("processed_image") or {}).get("person_count") == 0
+                  or last_measurement is not None and time.monotonic_ns() - last_measurement > 1_000_000_000):
                 stable_since = None
             if now - last_seen >= lost_timeout:
                 outcome = "TARGET_LOST"
@@ -191,7 +220,7 @@ async def _approach(robot, person, timeout, lost_timeout, distance, bearing, par
         # while stationary; never greet merely because FP's timer completed.
         fresh_deadline = time.monotonic() + min(1., lost_timeout)
         while True:
-            kind, current = _observation(await robot.read("person.state"), target)
+            kind, current = _observation(await observer.person_state(), target)
             if outcome != "REACHED":
                 break
             if (_near(current, distance, bearing) and current["measurement_ns"] > stopped_ns):
@@ -203,6 +232,12 @@ async def _approach(robot, person, timeout, lost_timeout, distance, bearing, par
         return outcome, current, evidence
     finally:
         await _cancel(task)
+
+
+def _record(phases, value):
+    phases.append(value)
+    # Bounded phase evidence survives a later skill failure, in worker stdout.
+    print("patrol_greet: " + json.dumps(value, separators=(",", ":")), flush=True)
 
 
 async def run(robot, duration_s=240, check_interval_s=30, approach_timeout_s=30,
@@ -222,32 +257,40 @@ async def run(robot, duration_s=240, check_interval_s=30, approach_timeout_s=30,
     phases, checks = [], {}
     attempted = False
     greeting = None
-    async with robot.observe(object_kind="person", ready_timeout_s=15):
-        # Both independent ROS owners stay prepared across the phase changes.
-        await robot.call("motion.prepare", navigation=True, following=True)
-        await robot.read("person.state")
+    async with robot.observe(object_kind="person", ready_timeout_s=15) as observer:
         while remaining > .001:
-            elapsed, person, evidence = await _patrol(robot, remaining, check_interval_s,
+            elapsed, detected, evidence = await _patrol(robot, observer, remaining, check_interval_s,
                 not attempted, {**parameters, "capture": capture}, checks)
             remaining = max(0., remaining - elapsed)
-            phases.append({"phase": "PATROL" if not attempted else "RESUME",
+            _record(phases, {"phase": "PATROL" if not attempted else "RESUME",
                 "active_s": elapsed, "behavior_id": evidence.get("behavior_id"),
                 "mission_id": evidence.get("mission_id")})
-            if person is None:
+            if not detected:
                 break
             attempted = True
-            target = person["target"]
-            print("patrol_greet: APPROACH " + target["target_track_id"], flush=True)
-            outcome, proximity, approach_evidence = await _approach(robot, person, approach_timeout_s,
-                target_lost_timeout_s, greeting_distance_m, greeting_bearing_rad, parameters)
-            phases.append({"phase": "APPROACH", "outcome": outcome, "target": target,
+            await robot.call("motion.release", navigation=True)
+            await robot.call("motion.prepare", following=True)
+            acquisition_deadline = time.monotonic() + 3
+            person = None
+            while person is None and time.monotonic() < acquisition_deadline:
+                _, person = _observation(await observer.person_state())
+                if person is None:
+                    await asyncio.sleep(.1)
+            target = None if person is None else person["target"]
+            if person is None:
+                outcome, proximity, approach_evidence = "TARGET_UNAVAILABLE", None, {}
+            else:
+                outcome, proximity, approach_evidence = await _approach(robot, observer, person, approach_timeout_s,
+                    target_lost_timeout_s, greeting_distance_m, greeting_bearing_rad, parameters)
+            _record(phases, {"phase": "APPROACH", "outcome": outcome, "target": target,
                            "proximity": proximity, **approach_evidence})
             if outcome == "REACHED":
                 greeting = await robot.skill.invoke("greet")
                 if greeting.get("status") not in {"PLAYED", "SIMULATED"}:
                     raise RuntimeError("PATROL_GREETING_FAILED")
-                phases.append({"phase": "GREET", **greeting})
-            print("patrol_greet: RESUME (" + outcome + ")", flush=True)
+                _record(phases, {"phase": "GREET", **greeting})
+            await observer.close_person_state()
+            await robot.call("motion.release", following=True)
     return {"status": "COMPLETED", "requested_patrol_s": duration_s,
         "active_patrol_s": sum(p["active_s"] for p in phases if "active_s" in p),
         "encounter_attempted": attempted, "greeting": greeting, "checks": checks, "phases": phases}

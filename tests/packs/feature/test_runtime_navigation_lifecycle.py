@@ -55,6 +55,26 @@ def test_runtime_boot_does_not_activate_navigation_but_explicit_prepare_demands_
     assert calls == [{"consumer_pid": os.getpid(), "consumer_process_start": _process_start(os.getpid())}]
 
 
+@pytest.mark.parametrize("stopped", [False, True])
+def test_phase_release_requires_stop_and_removes_only_current_resident_demand(tmp_path, monkeypatch, stopped):
+    from tools import nav2_planner, ros_service_demand
+    controller = OperatorController(tmp_path)
+    calls = []
+    state = {"mission": {"mode": "STOP" if stopped else "FOLLOW_PERSON"},
+             "enabled": not stopped, "left_output": 0, "right_output": 0}
+    monkeypatch.setattr(controller, "live_runtime_status", lambda: state)
+    monkeypatch.setattr(controller, "_runtime_pid", lambda: 123)
+    monkeypatch.setattr(ros_service_demand, "_process_start", lambda pid: "resident")
+    monkeypatch.setattr(nav2_planner, "release_consumer", lambda root, pid, start, **kw: calls.append((pid,start,kw)))
+    if stopped:
+        controller.release_navigation(following=True)
+        assert calls == [(123,"resident",{"service":"following"})]
+    else:
+        with pytest.raises(RuntimeError, match="stationary STOP"):
+            controller.release_navigation(following=True)
+        assert not calls
+
+
 def test_failed_localization_start_never_opens_the_resident(tmp_path, monkeypatch):
     import v3.operator_controller as module
     def failed(root):

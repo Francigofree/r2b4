@@ -1241,6 +1241,23 @@ class OperatorController:
         nav2_planner.acquire(self.root, consumer_pid=pid, consumer_process_start=process_start,
                             **({"service": "following"} if following else {}))
 
+    @_serialized_operator_transition
+    def release_navigation(self, *, following=False):
+        """Release this stopped resident's ROS demand, preserving other owners."""
+        from tools import nav2_planner
+        from tools.ros_service_demand import _process_start
+        status = self.live_runtime_status()
+        if (status is None or (status.get("mission") or {}).get("mode") != "STOP"
+                or status.get("enabled") is not False
+                or status.get("left_output") != 0 or status.get("right_output") != 0):
+            raise OperatorError("navigation release requires an observed stationary STOP")
+        pid = self._runtime_pid()
+        start = None if pid is None else _process_start(pid)
+        if start is None:
+            raise OperatorError("motion input owner identity unavailable")
+        return nav2_planner.release_consumer(self.root, pid, start,
+            service="following" if following else "navigation")
+
     def _start_runtime_dependency(self, name, service, started):
         lease = service.acquire(self.root)
         started.append((name, service, lease))

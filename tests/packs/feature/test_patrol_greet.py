@@ -35,18 +35,31 @@ class Robot:
         self.observers = 1  # An unrelated consumer must survive.
         self.entered = asyncio.Event()
         self.ids = 0
+        self.started = time.monotonic_ns()
+        self.frozen_stamp = None
 
     @asynccontextmanager
     async def observe(self, **parameters):
         self.observers += 1
         try:
-            yield
+            yield self
         finally:
             self.observers -= 1
 
     async def call(self, action, **parameters):
         self.calls.append((action, parameters))
         return {}
+
+    async def status(self):
+        return {"measurement_state": "STALE" if self.mode == "gap" else "FRESH",
+                "last_measurement_monotonic_ns": time.monotonic_ns(),
+                "measurement_max_age_ns": 500_000_000, "person_present": self.mode != "absent"}
+
+    async def person_state(self):
+        return await self.read("person.state")
+
+    async def close_person_state(self):
+        self.calls.append(("person.close", {}))
 
     async def read(self, resource):
         if resource == "behavior.state":
@@ -57,8 +70,21 @@ class Robot:
                     "enabled": False, "left_output": 0, "right_output": 0, "safety_decision": "STOP"}
         assert resource == "person.state"
         following = any(name == "follow_person" for name, _ in self.calls)
-        return person_state(present=self.mode != "absent", image_age_s=2 if self.mode == "gap" else 0,
+        state = person_state(present=self.mode != "absent", image_age_s=2 if self.mode == "gap" else 0,
                             generation="replacement" if following and self.mode == "epoch_loss" else "tracker")
+        if self.mode in {"low_fps", "frozen"}:
+            now = time.monotonic_ns()
+            if self.mode == "low_fps":
+                stamp = self.started + ((now-self.started)//333_333_333)*333_333_333
+                state["tracks"][0]["estimate_status"] = "OBSERVED" if now-stamp < 110_000_000 else "PREDICTED"
+            else:
+                if self.frozen_stamp is None:
+                    self.frozen_stamp = now
+                stamp = self.frozen_stamp
+            state["processed_image"]["measurement_ns"] = stamp
+            state["tracks"][0].update(measurement_monotonic_ns=stamp,
+                prediction_valid_until_ns=stamp+2_000_000_000)
+        return state
 
     async def invoke(self, name, **parameters):
         self.calls.append((name, parameters))
@@ -99,8 +125,8 @@ def test_conditional_encounter_stops_binds_greets_once_and_resumes_remaining_pat
     robot = Robot()
     result = asyncio.run(run(robot))
     names = [name for name, _ in robot.calls]
-    assert names == ["motion.prepare", "room_cruise", "cancel:room_cruise", "follow_person",
-                     "cancel:follow_person", "greet", "room_cruise"]
+    assert names == ["room_cruise", "cancel:room_cruise", "motion.release", "motion.prepare", "follow_person",
+                     "cancel:follow_person", "greet", "person.close", "motion.release", "room_cruise"]
     bound = next(params for name, params in robot.calls if name == "follow_person")
     assert bound["target_track_id"] == "person-1:tracker"
     assert [row["phase"] for row in result["phases"]] == ["PATROL", "APPROACH", "GREET", "RESUME"]
@@ -116,7 +142,7 @@ def test_empty_fresh_measurement_and_missing_data_are_distinct_and_neither_greet
     result = asyncio.run(run(robot))
     assert result["checks"] == {check: 1}
     assert not result["encounter_attempted"] and result["greeting"] is None
-    assert [name for name, _ in robot.calls] == ["motion.prepare", "room_cruise"]
+    assert [name for name, _ in robot.calls] == ["room_cruise"]
     assert robot.observers == 1
 
 
@@ -135,6 +161,20 @@ def test_host_failure_between_last_child_poll_and_cancel_never_starts_approach()
         asyncio.run(run(robot))
     assert not any(name == "follow_person" for name, _ in robot.calls)
     assert robot.observers == 1
+
+
+def test_arrival_uses_new_low_rate_measurements_despite_intermediate_prediction():
+    robot = Robot("low_fps")
+    result = asyncio.run(run(robot))
+    assert result["greeting"]["status"] == "SIMULATED"
+    assert result["phases"][1]["outcome"] == "REACHED"
+
+
+def test_repeated_original_measurement_cannot_accrue_arrival_or_renew_target_liveness():
+    robot = Robot("frozen")
+    result = asyncio.run(run(robot))
+    assert result["greeting"] is None
+    assert result["phases"][1]["outcome"] in {"TARGET_UNAVAILABLE", "TARGET_LOST"}
 
 
 @pytest.mark.parametrize("phase", ["room_cruise", "follow_person", "greet"])

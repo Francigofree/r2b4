@@ -202,6 +202,43 @@ def test_socket_and_direct_semantics_and_crash_cleanup(tmp_path):
         server.stop()
 
 
+def test_observer_owned_person_demand_validates_handle_and_releases_without_peer_loss(tmp_path):
+    owner = DetectorOwner()
+    server = VisionMediaServer(owner, tmp_path / "vision.sock")
+    server.start()
+    people = []
+    class Person:
+        closed = False
+        def snapshot(self):
+            assert not self.closed
+            return {"track": "fresh"}
+        def close(self):
+            self.closed = True
+    def factory():
+        person = Person()
+        people.append(person)
+        return person
+    adapter = SkillObservationAdapter(tmp_path, client=VisionClient(tmp_path / "vision.sock", timeout_s=1),
+                                      person_factory=factory)
+    try:
+        a = adapter.call("observe.open", {}, "a")["handle"]
+        b = adapter.call("observe.open", {}, "b")["handle"]
+        with pytest.raises(RuntimeError):
+            adapter.call("observe.person_state", {"handle": a}, "b")
+        assert not people
+        for handle, invocation in [(a,"a"),(b,"b")]:
+            assert adapter.call("observe.person_state", {"handle": handle}, invocation) == {"track":"fresh"}
+        adapter.call("observe.person_close", {"handle":a}, "a")
+        assert people[0].closed and not people[1].closed
+        assert adapter.call("observe.status", {"handle":a}, "a")["status"] == "READY"
+        adapter.close_invocation("b")
+        assert people[1].closed
+        assert adapter.call("observe.status", {"handle":a}, "a")["status"] == "READY"
+    finally:
+        adapter.close()
+        server.stop()
+
+
 def test_recorder_accepts_without_waiting_and_reports_partial_finish(monkeypatch, tmp_path):
     owner = DetectorOwner()
     observer = PersonObserver(owner)

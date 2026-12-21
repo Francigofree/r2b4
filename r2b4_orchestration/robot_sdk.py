@@ -276,6 +276,16 @@ class Observer:
             raise RuntimeError("OBSERVER_CLOSED")
         return await self.robot.call("observe.status", handle=self.handle)
 
+    async def person_state(self):
+        if self.handle is None:
+            raise RuntimeError("OBSERVER_CLOSED")
+        return await self.robot.call("observe.person_state", handle=self.handle)
+
+    async def close_person_state(self):
+        if self.handle is None:
+            raise RuntimeError("OBSERVER_CLOSED")
+        return await self.robot.call("observe.person_close", handle=self.handle)
+
     async def close(self):
         if self.handle is not None:
             handle, self.handle = self.handle, None

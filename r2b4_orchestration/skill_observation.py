@@ -12,6 +12,8 @@ from .vision_client import VisionClient, recv_json_line, send_json_line
 _OPERATIONS = {
     "observe.open": ("Open the installed person detector in an image-space region", {"region": "normalized bbox or null", "object_kind": "person", "ready_timeout_s": "seconds"}),
     "observe.status": ("Read observation readiness, source lineage and interval state", {"handle": "observer handle"}),
+    "observe.person_state": ("Read tracks from the prepared Following owner with this observer's demand", {"handle": "observer handle"}),
+    "observe.person_close": ("Release only this observer's track demand", {"handle": "observer handle"}),
     "observe.events": ("Read bounded sequenced detector events and explicit delivery loss", {"handle": "observer handle", "after_sequence": "integer", "limit": "1..32"}),
     "observe.finish": ("Drain measurements through a monotonic deadline; timeout reports a gap", {"handle": "observer handle", "until_monotonic_ns": "measurement deadline", "timeout_s": "seconds", "after_sequence": "integer"}),
     "observe.close": ("Release this observer and its recorder demands", {"handle": "observer handle"}),
@@ -24,8 +26,12 @@ _OPERATIONS = {
 
 
 class _Connection:
-    def __init__(self, client):
+    def __init__(self, client, person_factory):
         self.lock = threading.Lock()
+        self.people_lock = threading.Lock()
+        self.people = {}
+        self.closed = False
+        self.person_factory = person_factory
         self.timeout_s = client.timeout_s
         self.conn = client.connect()
         try:
@@ -37,16 +43,45 @@ class _Connection:
 
     def call(self, name, parameters):
         with self.lock:
-            wait_s = parameters.get("ready_timeout_s", parameters.get("timeout_s", 0))
-            timeout = self.timeout_s
-            if type(wait_s) in (int, float) and math.isfinite(wait_s) and 0 <= wait_s <= 30:
-                timeout = max(timeout, float(wait_s) + 1)
-            self.conn.settimeout(timeout)
-            send_json_line(self.conn, {"name": name, "parameters": parameters})
-            value = recv_json_line(self.conn)
-            if value.get("failure"):
-                raise RuntimeError(value["failure"])
-            return value["result"]
+            if name in {"observe.person_state", "observe.person_close"}:
+                if set(parameters) != {"handle"} or not isinstance(parameters["handle"], str):
+                    raise ValueError("person observation requires an observer handle")
+                handle = parameters["handle"]
+                # The vision connection validates handle ownership, including
+                # a handle from another invocation, before creating demand.
+                self._wire("observe.status", parameters)
+                with self.people_lock:
+                    if self.closed:
+                        raise RuntimeError("OBSERVATION_SESSION_REVOKED")
+                    if name == "observe.person_close":
+                        person = self.people.pop(handle, None)
+                        if person is not None:
+                            person.close()
+                        return {"status": "CLOSED", "handle": handle}
+                    if handle not in self.people:
+                        self.people[handle] = self.person_factory()
+                    # No service launch/device startup here: Following must
+                    # already be prepared. Its datagram request is <=0.3 s.
+                    return self.people[handle].snapshot()
+            result = self._wire(name, parameters)
+            if name == "observe.close":
+                with self.people_lock:
+                    person = self.people.pop(parameters.get("handle"), None)
+                    if person is not None:
+                        person.close()
+            return result
+
+    def _wire(self, name, parameters):
+        wait_s = parameters.get("ready_timeout_s", parameters.get("timeout_s", 0))
+        timeout = self.timeout_s
+        if type(wait_s) in (int, float) and math.isfinite(wait_s) and 0 <= wait_s <= 30:
+            timeout = max(timeout, float(wait_s) + 1)
+        self.conn.settimeout(timeout)
+        send_json_line(self.conn, {"name": name, "parameters": parameters})
+        value = recv_json_line(self.conn)
+        if value.get("failure"):
+            raise RuntimeError(value["failure"])
+        return value["result"]
 
     def close(self):
         # Do not wait behind an outstanding bounded finish/readiness operation.
@@ -55,13 +90,23 @@ class _Connection:
         except OSError:
             pass
         self.conn.close()
+        with self.people_lock:
+            self.closed = True
+            people, self.people = tuple(self.people.values()), {}
+            for person in people:
+                person.close()
 
 
 class SkillObservationAdapter:
     capability_names = frozenset(_OPERATIONS)
 
-    def __init__(self, root: str | Path, *, client=None, event_sink=None, environment="live"):
+    def __init__(self, root: str | Path, *, client=None, event_sink=None, environment="live",
+                 person_factory=None):
         self.client = client or VisionClient(root=root)
+        if person_factory is None:
+            from .person_client import PersonClient
+            person_factory = lambda: PersonClient(root, manage_service=False)
+        self.person_factory = person_factory
         self.event_sink = event_sink
         self.environment = environment
         self._lock = threading.Lock()
@@ -100,7 +145,7 @@ class SkillObservationAdapter:
                 raise RuntimeError("OBSERVATION_SESSION_UNAVAILABLE_OR_REVOKED")
         elif session is None:
             try:
-                new_session = _Connection(self.client)
+                new_session = _Connection(self.client, self.person_factory)
             except BaseException:
                 with self._lock:
                     if self._pending.get(key) is marker:

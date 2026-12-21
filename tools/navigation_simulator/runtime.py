@@ -408,7 +408,8 @@ class Plant(DifferentialDriveExperiment):
         if position is None or self.vision_owner is None:
             return ()
         if self.now_ns >= self._next_camera_ns:
-            self._next_camera_ns = self.now_ns + round(1e9/self.resolved.runtime.sensor_inputs.camera_device.fps)
+            self._next_camera_ns = self.now_ns + round(1e9/self.scenario.get(
+                "camera_hz", self.resolved.runtime.sensor_inputs.camera_device.fps))
             self._camera_sequence += 1
             person = self.scenario["person"]
             dx, dy = position[0]-self.x, position[1]-self.y

@@ -9,6 +9,7 @@ class MotionInterfaceAdapter:
     name = "motion"
     actions = {
         "motion.prepare": "operator.runtime.start",
+        "motion.release": "operator.runtime.start",
         "motion.navigate": "v3.command.navigate",
         "motion.move_relative": "v3.command.move_relative",
         "motion.turn_by": "v3.command.turn_by",
@@ -36,6 +37,8 @@ class MotionInterfaceAdapter:
                 result[name]["parameters"] = {"navigation": {"type": "boolean"},
                     "following": {"type": "boolean"},
                     "capture_mode": {"type": "string"}, "capture_hz": {"type": "number"}}
+            elif name == "motion.release":
+                result[name]["parameters"] = {"navigation": {"type": "boolean"}, "following": {"type": "boolean"}}
         return result
 
     def read(self, resource):
@@ -48,6 +51,14 @@ class MotionInterfaceAdapter:
                 "recording": {"mode": status.get("capture_mode"), "hz": status.get("capture_hz")}}
 
     def execute(self, action, **parameters):
+        if action == "motion.release":
+            if (not parameters or set(parameters) - {"navigation", "following"}
+                    or any(type(v) is not bool for v in parameters.values()) or not any(parameters.values())):
+                raise ValueError("motion.release requires navigation/following bool selection")
+            for name in ("navigation", "following"):
+                if parameters.get(name):
+                    self.operator.controller.release_navigation(following=name == "following")
+            return self.read("motion.session")
         navigation = parameters.pop("navigation", False) if action == "motion.prepare" else False
         following = parameters.pop("following", False) if action == "motion.prepare" else False
         if type(navigation) is not bool or type(following) is not bool:

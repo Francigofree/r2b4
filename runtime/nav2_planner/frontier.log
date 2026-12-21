@@ -5435,3 +5435,21 @@ Failed to publish log message to rosout: publisher's context is invalid, at /hom
 [INFO] [1797781268.921723406] [explore_node]: Exploration stopped.
 [INFO] [1797781268.928177509] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1797781268.928487850] [explore_node]: Exploration stopped.
+[WARN] [1797877622.515881056] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797877622.519813006] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1797877623.077161209] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1797877625.309305774] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1797877625.311669603] [explore_node]: Connected to move_base nav2 server
+[WARN] [1797877625.420004313] [explore_node]: No frontiers found, stopping.
+[INFO] [1797877625.420159036] [explore_node]: Exploration stopped.
+[INFO] [1797877625.470897314] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1797877625.472769640] [explore_node]: Exploration stopped.
+[WARN] [1797877686.014334518] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797877686.014448093] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1797877686.653519536] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1797877689.994806867] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1797877689.996923380] [explore_node]: Connected to move_base nav2 server
+[WARN] [1797877690.085549368] [explore_node]: No frontiers found, stopping.
+[INFO] [1797877690.085733869] [explore_node]: Exploration stopped.
+[INFO] [1797877690.174237727] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1797877690.174551488] [explore_node]: Exploration stopped.
