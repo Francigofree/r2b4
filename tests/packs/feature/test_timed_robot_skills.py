@@ -110,6 +110,23 @@ def test_detector_not_ready_starts_no_motion_or_runtime():
     assert not robot.calls
 
 
+def test_follow_keeps_exact_selected_track_at_canonical_behavior_boundary(monkeypatch):
+    async def no_wait(seconds):
+        pass
+    monkeypatch.setattr(room_cruise.asyncio, "sleep", no_wait)
+    robot = Robot()
+    asyncio.run(follow_person.run(robot, duration_s=2, target_track_id="person-1:epoch"))
+    assert robot.calls[-1][1]["target_track_id"] == "person-1:epoch"
+
+
+@pytest.mark.parametrize("track", [True, "person", "", "person-" + "x" * 256])
+def test_invalid_bound_follow_starts_no_observer_or_motion(track):
+    robot = Robot()
+    with pytest.raises(ValueError):
+        asyncio.run(follow_person.run(robot, target_track_id=track))
+    assert not robot.calls and robot.observer_entries == 0
+
+
 def test_timed_face_uses_owned_behavior_following_readiness_and_no_translation(monkeypatch):
     async def no_wait(seconds):
         pass

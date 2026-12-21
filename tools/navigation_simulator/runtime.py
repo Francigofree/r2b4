@@ -733,7 +733,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     from v3.process_sidecars import ProcessMcapCaptureSession
     root, directory = Path(root).resolve(), Path(directory).resolve()
     scenario, overlay = validate(scenario), overlay or {}
-    skill_behaviors = {"room_cruise": {"roomcruise"}, "validate_navigation": {"navigate"},
+    skill_behaviors = {"room_cruise": {"roomcruise"}, "patrol_greet": {"followperson"}, "validate_navigation": {"navigate"},
         "validate_behaviors": {"roomcruise", "followperson", "faceperson"},
         "system_validation": {"navigate", "roomcruise", "followperson", "faceperson"}}
     if skill is not None and scenario["behavior"] not in skill_behaviors.get(skill, set()):
@@ -1146,7 +1146,14 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     if skill is not None:
         returned = (skill_terminal or {}).get("result") or {}
         completed = returned.get("status") == "COMPLETED"
-        if skill != "room_cruise":
+        if skill == "patrol_greet":
+            phases = returned.get("phases", [])
+            completed = (completed and [p.get("phase") for p in phases] ==
+                ["PATROL", "APPROACH", "GREET", "RESUME"]
+                and phases[1].get("outcome") == "REACHED"
+                and (returned.get("greeting") or {}).get("status") == "SIMULATED"
+                and all(p.get("active_s", 0) > 0 for p in (phases[0], phases[-1])))
+        elif skill != "room_cruise":
             parts = returned.get("components", [returned])
             expected_case = ("behaviors.composed_transition" if scenario.get("skill_phases") else
                 "navigation.reachable_goal" if scenario["behavior"] == "navigate" else
@@ -1173,7 +1180,7 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     result = {"schema":"R2B4_LOCAL_NAVIGATION_RESULT_V1","status":"FAIL" if failures else "PASS",
               "physical_output":False,"backend":"production_motion_core_slam_nav2","scenario":scenario,
               "drive_model":drive_model,"skill":skill,"skill_terminal":skill_terminal,
-              "system_validation": (skill_terminal or {}).get("result") if skill not in {None, "room_cruise"} else None,
+              "system_validation": (skill_terminal or {}).get("result") if skill not in {None, "room_cruise", "patrol_greet"} else None,
               "persistent_map":{"restore_path":str(restore_map) if restore_map else None,
                                 "initial_pose_hint":initial_pose,"mode":slam_mode,
                                 "saved":saved_map,"saved_path":str(directory/"slam_map") if saved_map else None},

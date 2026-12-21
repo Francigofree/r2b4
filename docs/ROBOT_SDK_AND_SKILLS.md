@@ -3,10 +3,10 @@
 [Dokumentációs térkép](README.md) · [LCE](PUBLIC_ROBOT_SYSTEM.md) ·
 [mentett skillek](../robot_skills/README.md)
 
-Az első aktív fejlesztés az [M1 összetett skill](AGENTIKUS_KEPESSEGEK.md):
-a meglévő szemantikus műveletek kompozíciója, feltételes fázisváltás és folytatás.
-Az ottani forrásbelépők és hiányok segítik az új session indulását; az SDK
-fejlesztését konkrét képességigény vezesse.
+Az első aktív fejlesztés az [M1 összetett skill](AGENTIKUS_KEPESSEGEK.md).
+A [patrol_greet](../robot_skills/patrol_greet.md) ugyanazon SDK/invokációban
+hívja az RC, pontos trackhez kötött FP és hangos üdvözlés részskilleket.
+A fizikai elfogadás külön marad; az SDK fejlesztését konkrét képességigény vezesse.
 
 A konkrét async API a [robot_sdk.py](../r2b4_orchestration/robot_sdk.py);
 a hostprotokoll és limitek a [robot_runtime.py](../r2b4_orchestration/robot_runtime.py)
@@ -38,6 +38,8 @@ A STOP elsődleges SDK-belépője `robot.stop()`.
 `person.state` az önálló személytracker lezárt, legfeljebb négy személyt
 tartalmazó állapota. Az első olvasás a meglévő Following- és csak mérési jogú
 perifériaigényt nyitja meg; a publikus host fogyasztói élettartama tartja fenn.
+A `robot_pose` és a trackek mellett az eredeti `processed_image` mérési idő
+és személyszám is látható, így friss üres kép és adatkimaradás megkülönböztethető.
 A `person.teach` és `person.validate_target` ezt használja. A név tartós tudás,
 a mozgásban használható kötés viszont az eredeti tracker-/vision-/odometriaepoch
 és a még érvényes eredeti személymérés függvénye. V3 PID és capture mód nem

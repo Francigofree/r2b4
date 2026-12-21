@@ -3,10 +3,10 @@
 [Dokumentációs térkép](../docs/README.md) · [SDK és futtatás](../docs/ROBOT_SDK_AND_SKILLS.md) ·
 [mért fejlesztés](../docs/SKILL_DEVELOPMENT.md)
 
-**Aktív következő feladat:** [M1, az első valódi összetett robotikai skill](../docs/AGENTIKUS_KEPESSEGEK.md).
-A jelenlegi RC/FP elfogadott alapállapot. A meglévő időzített skillek és
-`validate_behaviors` fázisváltás kiindulópontok, nem a feltételes M1 kész megoldása.
-Új session a linkelt forrás- és validációs kezdőpontból induljon.
+**Aktív fejlesztés:** [M1, az első valódi összetett robotikai skill](../docs/AGENTIKUS_KEPESSEGEK.md).
+A [patrol_greet](patrol_greet.md) implementálja a feltételes bejárás–megközelítés–
+üdvözlés–folytatás viselkedést. A fizikai elfogadás külön mérföldkő marad.
+A jelenlegi RC/FP elfogadott alapállapot.
 
 A skill egy `NAME.py` modul, rendszerint `async def run(robot, **parameters)`
 belépéssel. A közös library AST-ből listáz, import nélkül; az opcionális
@@ -30,6 +30,8 @@ A könyvtár nem automatikusan jóváhagyott vagy bizonyított viselkedések lis
 | --- | --- |
 | [room_cruise](room_cruise.py) | Véges Room Cruise behavior. Az aktív időablak nem teljes szobabejárási bizonyíték. |
 | [follow_person](follow_person.py) | Véges követés, friss detektorral és kamera-demanddel; nem név szerinti felismerés. |
+| [patrol_greet](patrol_greet.md) | Feltételes RC → kötött FP → hallható üdvözlés → hátralévő RC; egy találkozás, friss közelségi végfeltétel. |
+| [greet](greet.py) | Rövid hangos üdvözlés a meglévő TTS/lejátszóval, friss STOP mellett; lejátszási siker nem hallhatósági bizonyíték. |
 | [monitor_region](monitor_region.py) | Motormentes person-presence observer/cliprögzítés, normalizált kép-regionnel; gap és cliphiba külön eredmény. |
 | [terkepesz_r2b4](terkepesz_r2b4.py) | Véges Room Cruise survey/capture, aktív FULL 50 Hz capture-rel. A tartós geometriát a SLAM Toolbox menti (`r slam save`). |
 | [navigation_validation](navigation_validation.md) | Explicit mozgásos, bounded navigációs mérés és source-binding. |

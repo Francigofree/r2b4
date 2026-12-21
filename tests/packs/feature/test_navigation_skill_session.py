@@ -21,6 +21,20 @@ def test_missing_virtual_vision_never_launches_physical_owner(tmp_path, monkeypa
     assert not launches
 
 
+def test_missing_virtual_person_owner_never_launches_physical_following(tmp_path, monkeypatch):
+    from tools import following_server
+    launches = []
+    monkeypatch.setattr(following_server, "acquire", lambda *a, **kw: launches.append(a))
+    plant = SimpleNamespace(status={}, client=SimpleNamespace(publish_stop=lambda *a, **kw: None))
+    session = SkillSession(ROOT, tmp_path, plant, ConfigResolver.for_project(ROOT).resolve().roomcruise)
+    try:
+        with pytest.raises(OSError):
+            session.runtime.read("person.state")
+        assert not launches
+    finally:
+        session.close()
+
+
 def test_virtual_skill_watchdog_stops_instead_of_refreshing_its_original_deadline(tmp_path, monkeypatch):
     import tools.navigation_simulator.skill_session as module
     calls = []

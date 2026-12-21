@@ -148,6 +148,10 @@ def builtin(name="room"):
         value.update(behavior="faceperson", duration_s=8.,
             person=dict(x_m=1.8, y_m=.6, vx_mps=0., vy_mps=.04, radius_m=.18, occlusion_s=[]),
             expect={"minimum_path_m": 0., "maximum_stationary_s": 8.})
+    elif name == "patrol_greet":
+        value.update(behavior="followperson", duration_s=30.,
+            person=dict(x_m=3.2, y_m=.1, vx_mps=0., vy_mps=0., radius_m=.18, occlusion_s=[]),
+            expect={"minimum_path_m": .2, "maximum_stationary_s": 15.})
     elif name == "composed":
         value.update(behavior="followperson", duration_s=15.,
             person=dict(x_m=1.8, y_m=.3, vx_mps=.03, vy_mps=0., radius_m=.18, occlusion_s=[]),
@@ -166,7 +170,7 @@ def builtin(name="room"):
 
 
 BUILTINS = ("room", "corridor", "dead_end", "moving_obstacle", "lidar_dropout", "explore",
-            "follow_person", "follow_person_occluded", "face_person", "composed")
+            "follow_person", "follow_person_occluded", "face_person", "composed", "patrol_greet")
 
 
 class World:

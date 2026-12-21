@@ -60,6 +60,7 @@ def source_snapshot(root):
                   "r2b4_orchestration/skill_runtime.py", "r2b4_orchestration/skill_worker.py",
                   "r2b4_orchestration/skill_library.py", "r2b4_orchestration/behavior_system.py",
                   "r2b4_orchestration/skill_observation.py",
+                  "r2b4_orchestration/person_identity.py", "r2b4_orchestration/person_client.py",
                   "tools/ros_service_demand.py", "v3/operator_controller.py",
                   "v3/robot_interface.py", "v3/interface_adapters.py", "v3/adapters/motion_interface.py",
                   "r2b4_orchestration/subsystems.py"))

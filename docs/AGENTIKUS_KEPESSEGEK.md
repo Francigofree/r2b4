@@ -81,6 +81,19 @@ kell indulni, nem automatikusan új tárolóból vagy második térképből.
 
 ## M1 — következő session kezdőpontja
 
+**Implementáció, 2026-12-21:** a [patrol_greet](../robot_skills/patrol_greet.md)
+feltételes RC → kötött FP → hangos üdvözlés → hátralévő RC viselkedést valósít
+meg a meglévő skillek `invoke` kompozíciójával. A 240 s RC execution-idő, a
+megközelítés/beszéd ezen felül értendő; legfeljebb egy találkozás történik.
+Az FP közelségi és irányfeltétellel fejeződik be, friss, epochhoz kötött
+megfigyelésből, majd STOP utáni új méréssel. A folytatás új RC-mission.
+Külön FACE-fázis helyett az FP irányba állása és az irányhiba végfeltétele szolgál.
+A fizikai végrehajtás és hallhatóság elfogadása még nyitott.
+
+Motormentes demonstráció: `./r sim simulate --scenario patrol_greet --drive-model pico --skill patrol_greet`.
+Ez rövidített 15 s / 2 s konfiguráció, explicit szimulált audióval; nem fizikai próba.
+Az SDK-, source- és korábbi validációs belépők alább továbbra is használhatók.
+
 **Javasolt első feladat:** 240 s önálló bejárás, 30 s-onként emberellenőrzéssel.
 Észleléskor RC megszakítása, megközelítés, üdvözlés, majd az eredeti feladat
 folytatása. A számok és a konkrét viselkedés javaslatok: a fejlesztő agent

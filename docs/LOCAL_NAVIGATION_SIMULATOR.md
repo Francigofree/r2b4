@@ -18,7 +18,7 @@ A `--skill` jelenlegi választéka rögzített; új összetett skillhez a
 [CLI](../tools/navigation_simulator/__main__.py) és a
 [SkillSession](../tools/navigation_simulator/skill_session.py) célzott átvezetése
 kellhet. A `composed` scenario a meglévő `validate_behaviors` fázisváltását
-vizsgálja, nem a feltételes M1-feladat kész megvalósítása.
+vizsgálja; a feltételes M1-hez a `patrol_greet` scenario és skill tartozik.
 
 ## Adatút
 
@@ -67,6 +67,15 @@ observernek ugyanabban a generációban új eredeti frame-et kell kapnia.
 Az opcionális `skill_phases` 2–4 véges fázist adhat meg személyes scenarióban.
 Ez ideális virtuális detektoradat, nem fizikai kamera- vagy recall-elfogadás.
 
+A `patrol_greet` scenario `--skill patrol_greet` útján a production összetett
+skillt futtatja: 15 s RC-végrehajtási idő, 2 s-os emberellenőrzés, legfeljebb
+15 s megközelítés, majd a maradék RC. A sikeres kapu a PATROL → APPROACH/REACHED
+→ GREET → RESUME eredményt és pozitív kezdeti/folytatott RC-időt követeli.
+A személyállapot is az izolált Following socketről jön, automatikus fizikai
+ownerindítás nélkül. Kizárólag a `greet` részskill helyettesített: `SIMULATED`
+audioeredményt ad, valódi TTS-t vagy hangszórót nem indít. A source-kötés az
+új skillt és a személyvalidáció/kliens forrását is tartalmazza.
+
 A simulator `status=PASS` az adott scenario funkcionális elvárásait jelenti.
 A `system_validation.verdict` ettől külön szerepel: kihagyott kötelező komponens,
 összetett transition vagy hibaeset mellett INCONCLUSIVE. A capture-integrity és
@@ -83,6 +92,7 @@ az itt előállított virtuális mérési lánc ezt nem helyettesíti.
 ./r sim simulate --scenario explore --drive-model pico --skill room_cruise
 ./r sim simulate --scenario room --drive-model pico --skill system_validation
 ./r sim simulate --scenario follow_person --drive-model pico --skill validate_behaviors
+./r sim simulate --scenario patrol_greet --drive-model pico --skill patrol_greet
 ./r sim simulate --scenario face_person --drive-model pico --output tmp/EGYEDI_FACE
 ./r sim simulate --scenario follow_person --drive-model pico --output tmp/EGYEDI_FP
 ./r sim simulate --scenario follow_person_occluded --drive-model pico --output tmp/EGYEDI_FP_TAKARAS

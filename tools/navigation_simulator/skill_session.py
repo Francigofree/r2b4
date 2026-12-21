@@ -38,8 +38,14 @@ class SkillSession:
         self.runtime = PublicRobotRuntime(interface, root=directory, socket_path=self.socket)
         for name in ("room_cruise", "system_validation", "validate_sensors", "validate_drive",
                      "validate_localization", "validate_navigation", "validate_perception",
-                     "validate_lifecycle", "validate_behaviors"):
+                     "validate_lifecycle", "validate_behaviors", "follow_person", "patrol_greet"):
             self.runtime.skill_library.create(name, (root / "robot_skills" / (name + ".py")).read_text())
+        # Audio is an explicit simulation boundary, never the real speaker.
+        self.runtime.skill_library.create("greet", 'async def run(robot):\n'
+            '    return {"status": "SIMULATED", "delivery": "simulated_audio"}\n')
+        from r2b4_orchestration.person_client import PersonClient
+        self.runtime._person_client = PersonClient(directory, endpoint=directory / "follow.sock",
+                                                   manage_service=False)
         # Every unsupported observation fails in this adapter. In particular a
         # saved skill must never launch a physical camera from a simulation.
         self.runtime.skill_observation.close()
@@ -70,6 +76,9 @@ class SkillSession:
             time.sleep(.01)
         if skill == "room_cruise":
             parameters = {"duration_s": duration_s, "capture": False}
+        elif skill == "patrol_greet":
+            parameters = {"duration_s": duration_s / 2, "check_interval_s": 2.,
+                          "approach_timeout_s": min(20., duration_s / 2), "capture": False}
         else:
             parameters = {"environment": "sim", "exercise_motion": True}
             if skill == "system_validation":
@@ -124,6 +133,8 @@ class SkillSession:
                 for name in ("x_m", "y_m", "yaw_rad", "frame_id", "goal_tolerance_m", "yaw_tolerance_rad"):
                     if name in parameters:
                         intent[name] = parameters.pop(name)
+            if operation == "follow_person" and "target_track_id" in parameters:
+                intent["target_track_id"] = parameters.pop("target_track_id")
             for name in ("capture", "capture_mode", "capture_hz", "session_owner_pid"):
                 parameters.pop(name, None)
             if parameters:
