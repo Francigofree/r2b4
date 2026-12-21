@@ -722,7 +722,8 @@ def slam_odometry(estimate, session_id, source_pid):
 
 
 def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, startup_s=25., memory_limit_mb=1536,
-        restore_map=None, initial_pose=None, slam_mode=None, save_map=False, drive_model='duty', skill=None, capture_hz=5):
+        restore_map=None, initial_pose=None, slam_mode=None, save_map=False, drive_model='duty', skill=None, capture_hz=5,
+        place_id=None, memory_from=None):
     from tools.tuners.r2b4_motion_tuner import resolve_config
     from v3.adapters.nav2_navigation import Nav2NavigationClient, Nav2NavigationConfig
     from v3.adapters.slam_toolbox_transport import SlamToolboxSender, SlamLocalizationReceiver
@@ -735,10 +736,18 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     root, directory = Path(root).resolve(), Path(directory).resolve()
     scenario, overlay = validate(scenario), overlay or {}
     skill_behaviors = {"room_cruise": {"roomcruise"}, "patrol_greet": {"followperson"}, "validate_navigation": {"navigate"},
+        "teach_place": {"navigate"}, "go_to_place": {"navigate"},
         "validate_behaviors": {"roomcruise", "followperson", "faceperson"},
         "system_validation": {"navigate", "roomcruise", "followperson", "faceperson"}}
     if skill is not None and scenario["behavior"] not in skill_behaviors.get(skill, set()):
         raise ValueError("saved skill does not support this simulation scenario")
+    if skill in {"teach_place", "go_to_place"}:
+        if not place_id or restore_map is None or slam_mode not in {None, "localization"}:
+            raise ValueError("place skills require --place-id and a restored localization map")
+        if skill == "go_to_place" and memory_from is None:
+            raise ValueError("go_to_place requires --memory-from from a previous teaching run")
+    elif place_id is not None or memory_from is not None:
+        raise ValueError("place memory options require teach_place/go_to_place")
     if scenario.get("skill_phases") and skill not in {"validate_behaviors", "system_validation"}:
         raise ValueError("skill_phases requires validate_behaviors or system_validation")
     if not isinstance(overlay,dict) or set(overlay)-{"vezerles","nav2","slam"}:
@@ -972,9 +981,17 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
                                   "max_v_mps": min(.25, ingress.maximum_linear_speed_mps),
                                   "max_omega_rad_s": min(1.4, ingress.maximum_angular_speed_rad_s)}}}
             profile = resolved.followperson if scenario["behavior"] == "followperson" else resolved.roomcruise
+            def mapping_status(_root):
+                # This stack owns real isolated ROS children. Never synthesize
+                # map identity, pose freshness or an accepted localization fix.
+                bridge = stack.children["slam_bridge"]
+                return {"running": all(stack.children[name].poll() is None for name in ("slam", "slam_bridge")),
+                        "children": {"bridge": bridge.pid},
+                        "bridge": read_status(directory/"slam_status.json")}
             skill_session = SkillSession(root, directory, None, profile, validation_context=context,
                 vision_socket=directory/"vision.sock" if "person" in scenario else None,
-                cruise_profile=resolved.roomcruise)
+                cruise_profile=resolved.roomcruise, slam_status_reader=mapping_status,
+                memory_from=memory_from, place_id=place_id)
         plant = Plant(scenario,config,composition,sink,directory,time.monotonic_ns(),observe,lambda *args:None,
             command_directory=Path(command_directory.name),
             world=world,resolved=resolved,sender=sender,receiver=receiver,local_source=local_source,
@@ -1154,7 +1171,9 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
                 and phases[1].get("outcome") == "REACHED"
                 and (returned.get("greeting") or {}).get("status") == "SIMULATED"
                 and all(p.get("active_s", 0) > 0 for p in (phases[0], phases[-1])))
-        elif skill != "room_cruise":
+        elif skill == "teach_place":
+            completed = returned.get("status") == "TAUGHT" and returned.get("durability") == "SAVED"
+        elif skill not in {"room_cruise", "go_to_place"}:
             parts = returned.get("components", [returned])
             expected_case = ("behaviors.composed_transition" if scenario.get("skill_phases") else
                 "navigation.reachable_goal" if scenario["behavior"] == "navigate" else
@@ -1181,7 +1200,9 @@ def run(root, directory, scenario, *, domain=75, overlay=None, replay=True, star
     result = {"schema":"R2B4_LOCAL_NAVIGATION_RESULT_V1","status":"FAIL" if failures else "PASS",
               "physical_output":False,"backend":"production_motion_core_slam_nav2","scenario":scenario,
               "drive_model":drive_model,"skill":skill,"skill_terminal":skill_terminal,
-              "system_validation": (skill_terminal or {}).get("result") if skill not in {None, "room_cruise", "patrol_greet"} else None,
+              "system_validation": (skill_terminal or {}).get("result") if skill not in {None, "room_cruise", "patrol_greet", "teach_place", "go_to_place"} else None,
+              "place_memory": {"entity_id": place_id, "restored_from": str(memory_from) if memory_from else None,
+                               "state_path": str(directory/"runtime/public_world/state.json") if place_id else None},
               "persistent_map":{"restore_path":str(restore_map) if restore_map else None,
                                 "initial_pose_hint":initial_pose,"mode":slam_mode,
                                 "saved":saved_map,"saved_path":str(directory/"slam_map") if saved_map else None},

@@ -8,6 +8,7 @@ from tools import slam_toolbox
 from r2b4_orchestration.robot_runtime import PublicRobotRuntime
 from r2b4_orchestration.spatial_service import SpatialQuery
 from r2b4_orchestration.world_model import PublicWorldModel, ValidityScope
+from v3.robot_interface import RobotInterface
 
 MAP = 'slam:' + 'a' * 32
 REVISION = 'b' * 64
@@ -148,3 +149,91 @@ def test_native_resave_preserves_map_id_but_versions_changed_graph(tmp_path):
     second = slam_toolbox.finish_map_save(continued, first['map_id'])
     assert first['map_id'] == second['map_id']
     assert first['map_revision'] != second['map_revision']
+
+
+class PlaceMotion:
+    name = 'place_test_motion'
+    capability_names = frozenset({'operator.status', 'v3.status', 'v3.command.navigate', 'v3.command.stop'})
+
+    def __init__(self):
+        self.status = {}
+        self.calls = []
+
+    def capabilities(self):
+        return {name: {'kind': 'read' if name.endswith('.status') else 'action',
+                       'supported': True, 'available': True, 'ready': True} for name in self.capability_names}
+
+    def read(self, resource):
+        if resource == 'v3.status':
+            return self.status
+        return {'runtime_running': True, 'runtime_pid': 456, 'capture_mode': 'nincs', 'capture_hz': 5}
+
+    def execute(self, action, **parameters):
+        self.calls.append((action, parameters))
+        return {'command_id': 'place-navigation'} if action.endswith('.navigate') else {'status': 'STOPPED'}
+
+
+@pytest.mark.parametrize('outcome', ['complete', 'revision', 'lost_pose', 'changed_place', 'cancel', 'timeout'])
+def test_restored_place_navigation_reaches_or_stops_without_restarting(tmp_path, outcome):
+    clock = Clock()
+    first_motion = PlaceMotion()
+    first = PublicRobotRuntime(RobotInterface(tmp_path, controller=first_motion,
+        adapters=(first_motion,), upper_runtime=False), root=tmp_path,
+        world=PublicWorldModel(clock_ns=clock, clock_epoch='boot-a'), clock_ns=clock)
+    status, slam = localized_status(clock)
+    first.ingest_status(status, runtime_pid=123, slam_status=slam)
+    first.execute('spatial.teach_place', {'entity_id': 'room:kitchen', 'name': 'Kitchen', 'request_id': 'teach-1'})
+    first.close()
+    # Only the durable file transfers into a new host, not the old context/cache.
+    motion = PlaceMotion()
+    facade = RobotInterface(tmp_path, controller=motion, adapters=(motion,), upper_runtime=False)
+    restored = PublicRobotRuntime(facade, root=tmp_path,
+        world=PublicWorldModel(clock_ns=clock, clock_epoch='boot-b'), clock_ns=clock)
+    try:
+        rejected = restored.behaviors.start('navigate_place', {'entity_id': 'room:kitchen'})
+        assert rejected.lifecycle.value == 'FAILED'
+        assert not any(action.endswith('.navigate') for action, _ in motion.calls)
+        clock.now += 20_000_000
+        status, slam = localized_status(clock, pid=456)
+        restored.ingest_status(status, runtime_pid=456, slam_status=slam)
+        started = restored.behaviors.start('navigate_place', {'entity_id': 'room:kitchen'}, max_duration_s=1)
+        assert started.lifecycle.value == 'STARTING', started.reason
+        commands = [params for action, params in motion.calls if action.endswith('.navigate')]
+        assert len(commands) == 1
+        assert (commands[0]['x_m'], commands[0]['y_m']) == (1., 2.)
+        assert commands[0]['expected_runtime_pid'] == 456 and commands[0]['capture'] is False
+        assert 'wait_for_completion' not in commands[0]
+        clock.now += 20_000_000
+        status, slam = localized_status(clock, pid=456)
+        status.update(state='RUNNING', safety_decision='ALLOW', mission={
+            'mission_id': started.mission_id, 'mode': 'NAVIGATE', 'lifecycle': 'ACTIVE'},
+            navigation={'mission_id': started.mission_id, 'status': 'ACTIVE'})
+        restored.ingest_status(status, runtime_pid=456, slam_status=slam)
+        motion.status = status
+        assert restored.behaviors.step().lifecycle.value == 'ACTIVE'
+        if outcome == 'revision':
+            slam['bridge']['map_revision'] = 'c' * 64
+        elif outcome == 'lost_pose':
+            status['estimate']['localization_quality']['global_position'] = 'LOST'
+        elif outcome == 'changed_place':
+            status['estimate']['global_pose']['x_m'] = 3.
+            restored.ingest_status(status, runtime_pid=456, slam_status=slam)
+            restored.execute('spatial.teach_place', {'entity_id': 'room:kitchen', 'name': 'Kitchen', 'request_id': 'teach-2'})
+        elif outcome == 'cancel':
+            restored.behaviors.cancel('TEST_CANCEL')
+        elif outcome == 'timeout':
+            clock.now += 2_000_000_000
+        else:
+            status['navigation']['status'] = 'COMPLETE'
+        restored.ingest_status(status, runtime_pid=456, slam_status=slam)
+        terminal = restored.behaviors.step()
+        assert terminal.lifecycle.value == ('COMPLETED' if outcome == 'complete' else 'CANCELLED' if outcome == 'cancel' else 'FAILED')
+        assert motion.calls[-1][0] == 'v3.command.stop'
+        if outcome == 'complete':
+            assert dict(terminal.result)['entity_id'] == 'room:kitchen'
+        # A late successful observation cannot revive a terminal behavior.
+        status['navigation']['status'] = 'COMPLETE'
+        assert restored.behaviors.step() == terminal
+        assert len([a for a, _ in motion.calls if a.endswith('.navigate')]) == 1
+    finally:
+        restored.close()

@@ -3,10 +3,17 @@
 [Dokumentációs térkép](README.md) · [LCE](PUBLIC_ROBOT_SYSTEM.md) ·
 [mentett skillek](../robot_skills/README.md)
 
-Az első aktív fejlesztés az [M1 összetett skill](AGENTIKUS_KEPESSEGEK.md).
+Az aktív fejlesztés az [M2 tartós térbeli memória](AGENTIKUS_KEPESSEGEK.md).
 A [patrol_greet](../robot_skills/patrol_greet.md) ugyanazon SDK/invokációban
 hívja az RC, pontos trackhez kötött FP és hangos üdvözlés részskilleket.
-A fizikai elfogadás külön marad; az SDK fejlesztését konkrét képességigény vezesse.
+Az M1 rövidített fizikai elfogadása teljesült; az SDK fejlesztését konkrét képességigény vezesse.
+
+A [teach_place](../robot_skills/teach_place.md) a meglévő helytanító API-val
+tartósítja az aktuális pozíciót. A [go_to_place](../robot_skills/go_to_place.md)
+a host `navigate_place` behaviorével éri el a tanított helyet. A feloldás és a
+folyamatos minősítés a SpatialService feladata marad; `spatial.context` a lezárt
+lokalizáció eredeti runtime-, map- és időazonosságát teszi olvashatóvá.
+Újraindítás után azonos mentett gráf és friss lokalizáció szükséges.
 
 A konkrét async API a [robot_sdk.py](../r2b4_orchestration/robot_sdk.py);
 a hostprotokoll és limitek a [robot_runtime.py](../r2b4_orchestration/robot_runtime.py)

@@ -6,6 +6,7 @@ V3, Pico, localization, Nav2, deadline proof and worker revocation remain real.
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 import tempfile
 import threading
@@ -21,24 +22,33 @@ class SkillSession:
     name = "virtual_motion"
     reads = frozenset({"v3.status", "operator.status", "motion.session", "validation.context"})
     capability_names = reads | {"v3.command.stop", "v3.command.explore", "v3.command.follow_person",
-        "v3.command.face_person", "motion.navigate", "motion.prepare", "motion.release"}
+        "v3.command.face_person", "v3.command.navigate", "motion.navigate", "motion.prepare", "motion.release"}
 
     def __init__(self, root, directory, plant, profile, *, validation_context=None, vision_socket=None,
-                 cruise_profile=None):
+                 cruise_profile=None, slam_status_reader=None, memory_from=None, place_id=None):
         self.plant, self.profile = plant, profile
         self.cruise_profile = cruise_profile or profile
         self.validation_context = validation_context or {"environment": "sim"}
+        self.place_id = place_id
         self._lock = threading.Lock()
         self._intent = None
         self._stop = threading.Event()
         # Short Unix paths also work when --output is deeply nested.
         self._transport = tempfile.TemporaryDirectory(prefix="r2b4-sim-skill-", dir="/dev/shm")
         self.socket = Path(self._transport.name) / "robot.sock"
+        if memory_from is not None:
+            target = directory / "runtime/public_world/state.json"
+            if target.exists() or Path(memory_from).stat().st_size > 1_048_576:
+                raise ValueError("invalid or already present simulation memory")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(memory_from, target)
         interface = RobotInterface(project_root=directory, controller=self, adapters=(self,), upper_runtime=False)
-        self.runtime = PublicRobotRuntime(interface, root=directory, socket_path=self.socket)
+        self.runtime = PublicRobotRuntime(interface, root=directory, socket_path=self.socket,
+                                         slam_status_reader=slam_status_reader)
         for name in ("room_cruise", "system_validation", "validate_sensors", "validate_drive",
                      "validate_localization", "validate_navigation", "validate_perception",
-                     "validate_lifecycle", "validate_behaviors", "follow_person", "patrol_greet"):
+                     "validate_lifecycle", "validate_behaviors", "follow_person", "patrol_greet",
+                     "teach_place", "go_to_place"):
             self.runtime.skill_library.create(name, (root / "robot_skills" / (name + ".py")).read_text())
         # Audio is an explicit simulation boundary, never the real speaker.
         self.runtime.skill_library.create("greet", 'async def run(robot):\n'
@@ -80,6 +90,11 @@ class SkillSession:
         elif skill == "patrol_greet":
             parameters = {"duration_s": duration_s / 2, "check_interval_s": 2.,
                           "approach_timeout_s": min(20., duration_s / 2), "capture": False}
+        elif skill == "teach_place":
+            parameters = {"entity_id": self.place_id, "name": self.place_id,
+                          "request_id": "sim-teach-" + uuid.uuid4().hex}
+        elif skill == "go_to_place":
+            parameters = {"entity_id": self.place_id, "timeout_s": duration_s}
         else:
             parameters = {"environment": "sim", "exercise_motion": True}
             if skill == "system_validation":
@@ -98,7 +113,8 @@ class SkillSession:
         if resource == "v3.status":
             return self.plant.status
         if resource == "operator.status":
-            return {"runtime_running": True, "runtime_pid": os.getpid(), "capture_mode": "full", "capture_hz": 50}
+            return {"runtime_running": True, "runtime_pid": os.getpid(), "capture_mode": "full", "capture_hz": 50,
+                    "status": self.plant.status}
         if resource == "motion.session":
             return {"schema": "R2B4_MOTION_SESSION_V1", "running": True, "recording": {"mode": "full", "hz": 50}}
         raise KeyError(resource)
@@ -115,7 +131,7 @@ class SkillSession:
                 raise ValueError("unsupported virtual preparation parameters")
             return self.read("motion.session")
         finite = action == "motion.navigate"
-        operation = {"motion.navigate": "navigate",
+        operation = {"motion.navigate": "navigate", "v3.command.navigate": "navigate",
             "v3.command.explore": "explore", "v3.command.follow_person": "follow_person",
             "v3.command.face_person": "face_person"}.get(action)
         with self._lock:
@@ -127,6 +143,10 @@ class SkillSession:
                 raise KeyError(action)
             parameters = dict(parameters)
             watchdog = parameters.pop("finite_timeout_s", 30) if finite else parameters.pop("session_watchdog_s")
+            expected_pid = parameters.pop("expected_runtime_pid", None)
+            if expected_pid is not None and (expected_pid != os.getpid() or parameters.get("capture") is not False
+                    or parameters.get("capture_mode") != "full" or parameters.get("capture_hz") != 50):
+                raise RuntimeError("world goal runtime/capture session changed before admission")
             if type(watchdog) not in (int, float) or not 0 < watchdog <= 150:
                 raise ValueError("virtual motion requires a finite bounded deadline")
             intent = {"max_omega_rad_s": parameters.pop("max_omega_rad_s", .5 if operation == "face_person" else self.profile.max_omega_rad_s)}

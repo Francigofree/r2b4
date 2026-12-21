@@ -37,7 +37,7 @@ from r2b4_orchestration.outcome_learning import OutcomeLearner
 from .robot_protocol import SCHEMA, MAX_REQUEST_BYTES, MAX_REPLY_BYTES, socket_path_for
 MAX_SKILL_SEMANTIC_EVIDENCE_BYTES = 32_768
 READS = frozenset({"robot.state", "world.snapshot", "world.history", "behavior.state", "behavior.history",
-                   "brain.state", "brain.history", "spatial.snapshot", "person.state", "objects.state", "evidence.status"})
+                   "brain.state", "brain.history", "spatial.snapshot", "spatial.context", "person.state", "objects.state", "evidence.status"})
 QUERIES = frozenset({"world.query", "spatial.query"})
 ACTIONS = frozenset({"world.observe", "behavior.room_cruise", "behavior.follow_person",
                      "behavior.search_person", "behavior.search_any_person", "behavior.start", "behavior.cancel",
@@ -231,12 +231,13 @@ class PublicRobotRuntime:
 
     def __init__(self, interface: object, *, root: Path | None = None,
                  world: PublicWorldModel | None = None, clock_ns=time.monotonic_ns,
-                 observation_hub=None, socket_path: Path | None = None):
+                 observation_hub=None, socket_path: Path | None = None, slam_status_reader=None):
         self.interface = interface
         self.measurements = next((adapter for adapter in getattr(interface, "adapters", ())
                                   if adapter.name == "measurements"), None)
         self.root = root
         self.clock_ns = clock_ns
+        self._slam_status_reader = slam_status_reader
         self.world = world or PublicWorldModel(clock_ns=clock_ns)
         self.spatial = SpatialService(self.world, clock_ns=clock_ns)
         self._state_lock = threading.RLock()
@@ -834,7 +835,7 @@ class PublicRobotRuntime:
         slam_status = None
         if self.root is not None and isinstance(status, Mapping):
             from tools.slam_toolbox import status as read_slam_status
-            slam_status = read_slam_status(self.root)
+            slam_status = (self._slam_status_reader or read_slam_status)(self.root)
         object_state = None
         if self._object_client is not None:
             try:
@@ -989,6 +990,8 @@ class PublicRobotRuntime:
                 return _jsonable(self.world.history())
             if resource == "spatial.snapshot":
                 return self.spatial.snapshot()
+            if resource == "spatial.context":
+                return self.spatial.context_snapshot()
             if resource == "behavior.state":
                 return self.behaviors.snapshot().to_jsonable()
             if resource == "behavior.history":

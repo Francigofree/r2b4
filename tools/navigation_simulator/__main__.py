@@ -42,7 +42,9 @@ def parser():
                 help="virtual duty sink or native Pico firmware servo; neither opens devices")
         if name=="simulate":
             child.add_argument("--no-replay",action="store_true")
-            child.add_argument("--skill", choices=("room_cruise", "patrol_greet", "validate_navigation", "validate_behaviors", "system_validation"), help="run the saved skill through the production SDK/socket/worker")
+            child.add_argument("--skill", choices=("room_cruise", "patrol_greet", "teach_place", "go_to_place", "validate_navigation", "validate_behaviors", "system_validation"), help="run the saved skill through the production SDK/socket/worker")
+            child.add_argument("--place-id", help="taught place entity_id for teach_place/go_to_place")
+            child.add_argument("--memory-from", type=Path, help="public_world/state.json from a previous simulation host")
             child.add_argument("--save-map",action="store_true",help="serialize the owned SLAM map after virtual STOP")
             child.add_argument("--restore-map",type=Path,help="verified saved SLAM map prefix from a previous run")
             child.add_argument("--initial-pose",nargs=3,type=float,metavar=("X","Y","YAW"))
@@ -178,6 +180,7 @@ def main(argv=None,*,project_root=None):
                            capture_hz=getattr(args,"capture_hz",5),
                            drive_model=getattr(args,"drive_model",baseline.get('drive_model','duty') if baseline else 'duty'),
                            save_map=getattr(args,"save_map",False),
+                           place_id=getattr(args,"place_id",None), memory_from=getattr(args,"memory_from",None),
                            restore_map=args.restore_map.resolve() if getattr(args,"restore_map",None) else None,
                            initial_pose=getattr(args,"initial_pose",None),slam_mode=getattr(args,"slam_mode",None))
                 if args.mode=="regression":

@@ -3,9 +3,9 @@
 [Dokumentációs térkép](../docs/README.md) · [SDK és futtatás](../docs/ROBOT_SDK_AND_SKILLS.md) ·
 [mért fejlesztés](../docs/SKILL_DEVELOPMENT.md)
 
-**Aktív fejlesztés:** [M1, az első valódi összetett robotikai skill](../docs/AGENTIKUS_KEPESSEGEK.md).
-A [patrol_greet](patrol_greet.md) implementálja a feltételes bejárás–megközelítés–
-üdvözlés–folytatás viselkedést. A fizikai elfogadás külön mérföldkő marad.
+**Aktív fejlesztés:** [M2, tartós térbeli memória](../docs/AGENTIKUS_KEPESSEGEK.md).
+Az M1 [patrol_greet](patrol_greet.md) rövidített fizikai demonstrációja teljesült.
+A helytanítást és a mentett célpontnavigációt az alábbi két skill teszi elérhetővé.
 A jelenlegi RC/FP elfogadott alapállapot.
 
 A skill egy `NAME.py` modul, rendszerint `async def run(robot, **parameters)`
@@ -32,6 +32,8 @@ A könyvtár nem automatikusan jóváhagyott vagy bizonyított viselkedések lis
 | [follow_person](follow_person.py) | Véges követés, friss detektorral és kamera-demanddel; nem név szerinti felismerés. |
 | [patrol_greet](patrol_greet.md) | Feltételes RC → kötött FP → hallható üdvözlés → hátralévő RC; egy találkozás, friss közelségi végfeltétel. |
 | [greet](greet.py) | Rövid hangos üdvözlés a meglévő TTS/lejátszóval, friss STOP mellett; lejátszási siker nem hallhatósági bizonyíték. |
+| [teach_place](teach_place.md) | Aktuális hely tartós tanítása a lokalizált mentett SLAM-gráfban; pozitív mozgás nélkül. |
+| [go_to_place](go_to_place.md) | Tanított helyazonosító feloldása és célba érés, invokációhoz kötött behaviorrel és STOP-pal. |
 | [monitor_region](monitor_region.py) | Motormentes person-presence observer/cliprögzítés, normalizált kép-regionnel; gap és cliphiba külön eredmény. |
 | [terkepesz_r2b4](terkepesz_r2b4.py) | Véges Room Cruise survey/capture, aktív FULL 50 Hz capture-rel. A tartós geometriát a SLAM Toolbox menti (`r slam save`). |
 | [navigation_validation](navigation_validation.md) | Explicit mozgásos, bounded navigációs mérés és source-binding. |

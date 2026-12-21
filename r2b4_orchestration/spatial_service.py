@@ -260,6 +260,18 @@ class SpatialService:
             value = self._context.get("persistent_map") if self._context else None
             return dict(value) if value is not None else None
 
+    def context_snapshot(self):
+        """Completed localization provenance, retaining its original status time."""
+        with self._lock:
+            if self._context is None:
+                return None
+            context = dict(self._context)
+            context["frame_ids"] = list(context["frame_ids"])
+            for name in ("global_pose", "persistent_map"):
+                if isinstance(context.get(name), Mapping):
+                    context[name] = dict(context[name])
+            return context
+
     def _retention_status(self):
         result = {group: {**limits, "fact_count": 0, "bytes_used": 0,
                           "facts_evicted": self._retention_evicted[group],
@@ -632,9 +644,7 @@ class SpatialService:
         self.sync_world()
         with self._lock:
             result = self.query(SpatialQuery(limit=64)).to_jsonable()
-            context = dict(self._context) if self._context is not None else None
-            if context is not None:
-                context["frame_ids"] = list(context["frame_ids"])
+            context = self.context_snapshot()
             result.update(active_context=context, fact_count=len(self._facts),
                           source_world_revision=self._source_revision,
                           retention=self._retention_status(),

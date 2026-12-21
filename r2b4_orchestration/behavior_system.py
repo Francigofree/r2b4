@@ -257,6 +257,67 @@ class _MissionProgram:
         return BehaviorUpdate(BehaviorLifecycle.ACTIVE, str(reason or nav_status or "MISSION_ACCEPTED"))
 
 
+class _PlaceNavigation(_MissionProgram):
+    """Navigate a taught fixed place; SpatialService owns its qualification."""
+
+    def __init__(self):
+        super().__init__("v3.command.navigate", "NAVIGATE")
+        self.entity_id = self.observation = self.runtime_pid = None
+
+    def _place(self, robot):
+        context = robot.read("spatial.context")
+        if not isinstance(context, Mapping) or context.get("runtime_pid") != self.runtime_pid:
+            raise ValueError("PLACE_LOCALIZATION_RUNTIME_MISMATCH")
+        facts = [fact for entity in robot.spatial_query(
+            SpatialQuery(entity_id=self.entity_id, require_current=True)).entities
+            for fact in entity.facts if fact.attribute == "location"
+            and fact.domain == "room_topology" and fact.observation is not None
+            and fact.observation.source == "place_teaching:HUMAN"]
+        if len(facts) != 1:
+            raise ValueError("PLACE_LOCATION_UNQUALIFIED")
+        fact = facts[0]
+        scope, location = fact.observation.validity_scope, fact.location
+        if (scope is None or scope.map_id is None or scope.map_revision is None
+                or scope.runtime_pid is not None or location is None
+                or location.frame_id != "R2B4_BOOT_ROBOT_MAP"
+                or location.x_m is None or location.y_m is None):
+            raise ValueError("PLACE_MAP_SCOPE_UNAVAILABLE")
+        return fact
+
+    def start(self, robot, parameters):
+        params = dict(parameters)
+        self.entity_id = params.pop("entity_id", None)
+        if not isinstance(self.entity_id, str) or not 0 < len(self.entity_id) <= 256:
+            raise ValueError("navigate_place requires entity_id")
+        if set(params) - {"max_v_mps", "max_omega_rad_s", "session_owner_pid", "session_watchdog_s"}:
+            raise ValueError("unknown navigate_place parameters")
+        runtime = robot.read("operator.status")
+        self.runtime_pid = runtime.get("runtime_pid")
+        if (runtime.get("runtime_running") is not True or type(self.runtime_pid) is not int
+                or self.runtime_pid <= 0):
+            raise ValueError("PLACE_RUNTIME_UNAVAILABLE")
+        fact = self._place(robot)
+        self.observation = fact.observation
+        return robot.execute(self.action, **params, x_m=fact.location.x_m, y_m=fact.location.y_m,
+            frame_id=fact.location.frame_id, expected_runtime_pid=self.runtime_pid, capture=False,
+            capture_mode=runtime.get("capture_mode"), capture_hz=runtime.get("capture_hz"))
+
+    def step(self, robot, state, status):
+        try:
+            runtime = robot.read("operator.status")
+            if (runtime.get("runtime_running") is not True or runtime.get("runtime_pid") != self.runtime_pid
+                    or self._place(robot).observation != self.observation):
+                raise ValueError("place or runtime changed")
+        except (ValueError, RuntimeError, OSError):
+            return BehaviorUpdate(BehaviorLifecycle.FAILED, "PLACE_LOCALIZATION_INVALIDATED")
+        update = super().step(robot, state, status)
+        if update is not None:
+            scope = self.observation.validity_scope
+            update = replace(update, result=tuple(sorted({"entity_id": self.entity_id,
+                "map_id": scope.map_id, "map_revision": scope.map_revision}.items())))
+        return update
+
+
 class _ProgramPort:
     """Revoked programs cannot submit a later action through their injected port."""
 
@@ -420,6 +481,7 @@ class BehaviorSystem:
             "room_cruise": lambda: _MissionProgram("v3.command.explore", "EXPLORE"),
             "follow_person": lambda: _MissionProgram("v3.command.follow_person", "FOLLOW_PERSON"),
             "face_person": lambda: _MissionProgram("v3.command.face_person", "FACE_PERSON"),
+            "navigate_place": _PlaceNavigation,
         }
 
     @property
@@ -458,6 +520,8 @@ class BehaviorSystem:
             raise ValueError("max_duration_s must be finite and in (0, 3600]")
         if type(completion_on_duration) is not bool:
             raise ValueError("completion_on_duration must be a boolean")
+        if name == "navigate_place" and completion_on_duration:
+            raise ValueError("navigate_place completes only on arrival")
         if lineage is not None and not isinstance(lineage, Mapping):
             raise ValueError("behavior lineage must be a bounded object")
         identity = dict(lineage or {})
