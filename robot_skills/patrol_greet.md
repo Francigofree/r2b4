@@ -5,15 +5,20 @@ A hideg előkészítés, megközelítés és beszéd nem fogyasztja ezt az időt
 elfogadott execution-kezdete utáni intervallum számít, a köztes HOLD-okkal együtt.
 Az ellenőrzés az első RC-fázis execution-kezdéséhez igazodik.
 
-Friss, megfigyelt személytrack esetén saját RC-cancel és visszaigazolt nulla
-Core-kimenet után ugyanazt a tracket követi. Az identity a tracker-, vision- és
-odometriaepochhoz kötött. Nem nevez el személyt és nem választ új célt az FP alatt.
+Friss képi jelenlét esetén saját RC-cancel és visszaigazolt nulla Core-kimenet
+után elengedi a resident navigációs igényét, és előkészíti a Followingot.
+Legfeljebb 3 s alatt friss térbeli személytracket választ; csak ezt követi.
+Az identity a tracker-, vision- és odometriaepochhoz kötött. Nem nevez el
+személyt és nem választ új célt az FP alatt.
 A megközelítés legfeljebb 30 s; 3 s célkimaradás után saját cancel és bejárásfolytatás
 következik. Hiányzó és friss üres mérés külön számlálódik. Runtime-/safety-hiba,
 külső STOP, invokációcancel vagy beszédhiba után nincs automatikus folytatás.
 
-Üdvözléshez az aktív FP alatt legalább két eredeti friss mérés és legalább 0,5 s
-folyamatos közelség kell: 0,8–1,85 m, legfeljebb 0,35 rad irányhiba. Az FP-cancel
+Üdvözléshez az aktív FP alatt legalább 0,5 s-ot átfogó eredeti friss méréssor
+kell: 0,8–1,85 m, legfeljebb 0,35 rad irányhiba. A jó mérések legfeljebb 0,6 s-ra
+lehetnek egymástól; 1 s friss közelségi mérés nélkül a jelölt elvész.
+A köztes predikció nem növeli a közelségi bizonyítékot és nem újít mérési időt.
+Az új üres/küszöbön kívüli mérés vagy epochváltás törli a jelöltet. Az FP-cancel
 utáni STOP-nál újabb személymérés is szükséges. A `greet` részskill a meglévő
 TTS/lejátszó úton mondja: „Szia! Én R2B4 vagyok. Folytatom a bejárást.” A `PLAYED`
 a lejátszó sikeres visszatérése; a hallhatóság fizikai ellenőrzés.
@@ -27,8 +32,10 @@ A paraméterek a source/skilldescriptor szerint állíthatók. Az eredmény kül
 adja a fázisokat, azonosságokat, közelségi mérést, ellenőrzésszámlálókat,
 aktív RC-időt és az üdvözlés deliveryjét. A `COMPLETED` azt jelenti, hogy a
 bejárási idő letelt; ember hiányában az üdvözlés jogszerűen elmarad.
-A saját observer lezárul, a meglévő `person.state` fogyasztó a publikus host
-sessionjéhez tartozik, és az FP-motioncancel mellett fennmarad.
+A saját `observer.person_state()` igény a kameraobserverhez kötött, a skill
+nem nyit host-élettartamú `person.state` fogyasztót. A találkozás után külön
+elengedi a trackigényt és STOP mellett a resident Following-igényét, majd újra
+előkészített navigációval folytat. Más személy-/ROS-fogyasztó igénye megmarad.
 
 Motormentes teljes próba:
 
@@ -36,6 +43,6 @@ Motormentes teljes próba:
 ./r sim simulate --scenario patrol_greet --drive-model pico --skill patrol_greet
 ```
 
-Ez 15 s RC-időt és 2 s-os ellenőrzést használ. Az audio explicit `SIMULATED`,
+Ez 15 s RC-időt, 2 s-os ellenőrzést és 4 Hz virtuális kamerát használ. Az audio explicit `SIMULATED`,
 a személyforrás a virtuális Following socket, fizikai fallback nélkül.
 Fizikai futtatáshoz az adott feladatra szóló külön mozgásengedély szükséges.

@@ -153,3 +153,4 @@
 [INFO] [1797877687.077199824] [following_server]: Destroying
 [WARN] [1797877688.253876697] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
 [WARN] [1797877688.253948716] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1797878465.144317260] [following_server]: Destroying

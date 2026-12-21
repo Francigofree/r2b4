@@ -121,6 +121,33 @@ def run(robot):
         approach_timeout_s=2, target_lost_timeout_s=.5, capture=False)
 
 
+def test_old_observer_api_fails_before_any_motion():
+    robot = Robot()
+    async def old_status():
+        return {"measurement_state": "FRESH", "last_measurement_monotonic_ns": time.monotonic_ns()}
+    robot.status = old_status
+    with pytest.raises(RuntimeError, match="PATROL_OBSERVER_API_MISMATCH"):
+        asyncio.run(run(robot))
+    assert robot.calls == [] and robot.observers == 1
+
+
+def test_periodic_camera_check_waits_for_fresh_result_without_accepting_stale_presence():
+    async def scenario():
+        robot = Robot()
+        pages = ["STALE", "FRESH"]
+        async def status():
+            return {"measurement_state": pages.pop(0), "person_present": True,
+                    "measurement_max_age_ns": 250_000_000,
+                    "last_measurement_monotonic_ns": time.monotonic_ns()}
+        robot.status = status
+        assert await patrol_greet._check_camera(robot, wait_s=.2) == "PERSON"
+        assert pages == []
+        assert patrol_greet._camera_presence({"measurement_state": "FRESH", "person_present": True,
+            "measurement_max_age_ns": 250_000_000,
+            "last_measurement_monotonic_ns": time.monotonic_ns()-1_000_000_000}) == "GAP"
+    asyncio.run(scenario())
+
+
 def test_conditional_encounter_stops_binds_greets_once_and_resumes_remaining_patrol():
     robot = Robot()
     result = asyncio.run(run(robot))

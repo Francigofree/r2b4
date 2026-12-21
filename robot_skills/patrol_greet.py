@@ -102,6 +102,27 @@ async def _phase_end(robot, name):
     raise RuntimeError("PATROL_PHASE_FAILED:" + str(state.get("reason")))
 
 
+def _camera_presence(camera):
+    maximum_age = camera.get("measurement_max_age_ns")
+    if type(camera.get("person_present")) is not bool or type(maximum_age) is not int or maximum_age <= 0:
+        raise RuntimeError("PATROL_OBSERVER_API_MISMATCH: restart the idle vision owner")
+    measured = camera.get("last_measurement_monotonic_ns")
+    fresh = (camera.get("measurement_state") == "FRESH" and type(measured) is int
+             and 0 <= time.monotonic_ns() - measured <= maximum_age)
+    return ("PERSON" if camera["person_present"] else "ABSENT") if fresh else "GAP"
+
+
+async def _check_camera(observer, wait_s=.75):
+    # A periodic check can land between detector results. Wait for a fresh
+    # result within a small window instead of aliasing the camera cadence.
+    deadline = time.monotonic() + wait_s
+    while True:
+        kind = _camera_presence(await observer.status())
+        if kind != "GAP" or time.monotonic() >= deadline:
+            return kind
+        await asyncio.sleep(.05)
+
+
 async def _patrol(robot, observer, remaining, interval, check, parameters, checks):
     issued_ns = time.monotonic_ns()
     task = asyncio.create_task(robot.skill.invoke("room_cruise", duration_s=remaining, **parameters))
@@ -122,11 +143,7 @@ async def _patrol(robot, observer, remaining, interval, check, parameters, check
                 next_check = started + int(interval * 1e9)
             if time.monotonic_ns() < next_check:
                 continue
-            camera = await observer.status()
-            measured = camera.get("last_measurement_monotonic_ns")
-            fresh = (camera.get("measurement_state") == "FRESH" and type(measured) is int
-                     and 0 <= time.monotonic_ns() - measured <= camera.get("measurement_max_age_ns", 0))
-            kind = ("PERSON" if camera.get("person_present") is True else "ABSENT") if fresh else "GAP"
+            kind = await _check_camera(observer)
             checks[kind] = checks.get(kind, 0) + 1
             next_check = time.monotonic_ns() + int(interval * 1e9)
             if kind == "PERSON" and not task.done():
@@ -258,6 +275,9 @@ async def run(robot, duration_s=240, check_interval_s=30, approach_timeout_s=30,
     attempted = False
     greeting = None
     async with robot.observe(object_kind="person", ready_timeout_s=15) as observer:
+        # A long-lived owner may still serve an older API after a source edit.
+        # Detect that before starting any motion rather than recording false gaps.
+        _camera_presence(await observer.status())
         while remaining > .001:
             elapsed, detected, evidence = await _patrol(robot, observer, remaining, check_interval_s,
                 not attempted, {**parameters, "capture": capture}, checks)

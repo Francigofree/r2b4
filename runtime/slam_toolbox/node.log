@@ -7173,3 +7173,18 @@ Unregistering sensor: Custom Described Lidar
 Registering sensor: [Custom Described Lidar]
 [ERROR] [1797878359.075171856] [slam_toolbox]: Transform from base_link to odom failed: Lookup would require extrapolation into the past.  Requested time 1797878348.601351 but the earliest data is at time 1797878353.986745, when looking up transform from frame [base_link] to frame [R2B4_ODOM_LOCAL]
 [ERROR] [1797878408.278934595] [slam_toolbox]: Transform from base_link to odom failed: Lookup would require extrapolation into the past.  Requested time 1797878402.947922 but the earliest data is at time 1797878403.189626, when looking up transform from frame [base_link] to frame [R2B4_ODOM_LOCAL]
+[ERROR] [1797878422.072312354] [slam_toolbox]: Transform from base_link to odom failed: Lookup would require extrapolation into the past.  Requested time 1797878415.033266 but the earliest data is at time 1797878417.006712, when looking up transform from frame [base_link] to frame [R2B4_ODOM_LOCAL]
+[INFO] [1797878450.420458861] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar
+[WARN] [1797878864.830836157] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797878864.830880454] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1797878864.848684203] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1797878865.166018224] [slam_toolbox]: Configuring
+[INFO] [1797878865.187873941] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1797878865.188088683] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1797878865.188118072] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1797878865.203642827] [slam_toolbox]: Activating
+[WARN] [1797878872.596099625] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[INFO] [1797878957.197144970] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar

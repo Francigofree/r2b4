@@ -731,7 +731,7 @@ class PublicRobotRuntime:
                         self.behaviors.revoke("SKILL_MOTION_REPLACED")
                         self.interface.stop()
                     self._skill_motion_run = run_id
-                    if action.startswith("v3.command.") or action.startswith("motion.") and action != "motion.prepare":
+                    if action.startswith("v3.command.") or action.startswith("motion.") and action not in {"motion.prepare", "motion.release"}:
                         params["session_owner_pid"] = os.getpid()
                 result = self.interface.execute(action, **params)
                 if physical and not self.skills.accepts(run_id):

@@ -89,6 +89,10 @@ Az FP közelségi és irányfeltétellel fejeződik be, friss, epochhoz kötött
 megfigyelésből, majd STOP utáni új méréssel. A folytatás új RC-mission.
 Külön FACE-fázis helyett az FP irányba állása és az irányhiba végfeltétele szolgál.
 A fizikai végrehajtás és hallhatóság elfogadása még nyitott.
+Az első engedélyezett fizikai próba **sikertelen**, a felhasználó szaggatott,
+rossz mozgásminőséget jelzett. A [mérési tények és az M1-re szűkített javítás](analysis/20261221_m1_patrol_greet.md)
+rögzítve; a fázisonkénti saját ROS-/trackigény elengedése és az új méréshez
+kötött érkezésellenőrzés utáni fizikai újramérés még szükséges.
 
 Motormentes demonstráció: `./r sim simulate --scenario patrol_greet --drive-model pico --skill patrol_greet`.
 Ez rövidített 15 s / 2 s konfiguráció, explicit szimulált audióval; nem fizikai próba.

@@ -69,12 +69,15 @@ Ez ideális virtuális detektoradat, nem fizikai kamera- vagy recall-elfogadás.
 
 A `patrol_greet` scenario `--skill patrol_greet` útján a production összetett
 skillt futtatja: 15 s RC-végrehajtási idő, 2 s-os emberellenőrzés, legfeljebb
-15 s megközelítés, majd a maradék RC. A sikeres kapu a PATROL → APPROACH/REACHED
+15 s megközelítés, 4 Hz kamera, majd a maradék RC. A sikeres kapu a PATROL → APPROACH/REACHED
 → GREET → RESUME eredményt és pozitív kezdeti/folytatott RC-időt követeli.
 A személyállapot is az izolált Following socketről jön, automatikus fizikai
 ownerindítás nélkül. Kizárólag a `greet` részskill helyettesített: `SIMULATED`
 audioeredményt ad, valódi TTS-t vagy hangszórót nem indít. A source-kötés az
 új skillt és a személyvalidáció/kliens forrását is tartalmazza.
+A virtuális adapter ellenőrzi a STOP melletti `motion.release` hívást;
+a szimulátor közös izolált ROS-stackjeit végig futtatja, így a fizikai
+fázisonkénti service-teardown terheléscsökkenését nem bizonyítja.
 
 A simulator `status=PASS` az adott scenario funkcionális elvárásait jelenti.
 A `system_validation.verdict` ettől külön szerepel: kihagyott kötelező komponens,

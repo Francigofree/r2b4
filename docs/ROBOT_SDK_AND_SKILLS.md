@@ -31,6 +31,10 @@ alapkerete és a STOP 5 s-os kerete megmarad. Az előkészítés nem fogyasztja 
 időzített skill végrehajtási idejét, és önmagában nem kér pozitív mozgást.
 `motion.navigate`, `motion.move_relative`, `motion.turn_by`,
 `motion.face_person` és `motion.follow_person` a meglévő provider műveletei.
+`motion.release(navigation=True)` / `motion.release(following=True)` kizárólag
+visszaigazolt, nulla kimenetű STOP mellett engedi el az aktuális resident saját
+ROS-igényét. A runtime, odometria, SLAM és más fogyasztók igénye megmarad;
+a következő fázis új `motion.prepare` hívást használhat.
 A `behavior.start(name="face_person", ...)` a folyamatos FACE kérést is a közös
 behavior-ownerhez köti; időzített befejezés és saját cancel használható.
 A STOP elsődleges SDK-belépője `robot.stop()`.
@@ -100,6 +104,7 @@ régi hardverowner mellé nem indul új pozitív owner. Capture állapota külö
 | `robot.measurements()` | Owning, nem mozgási szenzor/lokális-pose session |
 | `robot.observe(region=..., object_kind="person", ...)` | Owning async observer context manager |
 | `await observer.status()` | Eredeti detektor-/frame-sequence, mérési és completion-idő, owner-generáció, geometria és külön FRESH/STALE/NO_DATA/FAILED mérési állapot |
+| `await observer.person_state()`, `close_person_state()` | Saját track-demand a már előkészített Followingon; az observer/invokáció lezárása is elengedi. Nincs automatikus service-/device-indítás. |
 | `robot.events.wait(source, timeout_s=..., kinds=...)` | Observer- vagy hostesemény-várás |
 | `robot.skill.list/create/update/run/invoke/test/status/stop` | Skillkönyvtár és futtatás |
 | `robot.media.event_recorder(observer, ...)` | Owning async recorder context manager |
@@ -199,6 +204,9 @@ async def run(robot, *, timeout_s=2.0):
 
 Az observer `source_sequence`, measurement/completion idő, generation és coverage
 információt ad. A session lezárása elengedi a saját camera/detector igényt.
+A státusz `person_present` értéke csak a külön `measurement_state`, eredeti
+mérési idő és `measurement_max_age_ns` mellett értékelhető. Ez képi jelenlét,
+nem térbeli cél vagy motorengedély.
 A recorder clip-admissionje és a tényleges kész MP4 külön állapot; gap, hiányzó
 prebuffer és unfinished clip nem jelenthet sikeres megfigyelést.
 Véges intervallumhoz a `finish_events` és recorder `finish` a mérés lezárását
