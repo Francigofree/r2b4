@@ -10,8 +10,7 @@ Az R2B4-et bővíthető, agentikus robotplatformként fejlesztjük tovább.
 A középpontban a robot képességeinek bővítése áll. A jelenlegi architektúra és
 az RC (Room Cruise), FP (Follow Person) működése elfogadott funkcionális alapállapot;
 ez felhasználói fejlesztési döntés, nem új mérési eredmény vagy általános
-hibamentességi állítás. A kiinduló repository HEAD: `76fb4f5`; a bekötést mindig
-az aktuális working tree és aktív config alapján kell ellenőrizni.
+hibamentességi állítás. 
 
 Az architekturális, decentralizációs, mozgásoptimalizálási és infrastruktúra-
 fejlesztéseket felfüggesztjük. Eredményeik, forrásuk, tesztjeik és evidence-eik
@@ -67,7 +66,6 @@ egészíti ki. A funkcionális igény alakíthatja az architektúrát, öncélú
 
 | Mérföldkő | Eredmény és demonstráció | Elfogadási feltétel |
 | --- | --- | --- |
-| **M0 — alapállapot** | Jelenlegi architektúra és RC/FP megőrzése, régi fejlesztések felfüggesztése. | Az új irány és a megőrzendő működés egyértelmű rögzítése. |
 | **M1 — összetett skillek** | RC, FP, FACE és érzékelés kombinálása; feltétel, megszakítás, feladatfolytatás. Példa: bejárás → ember észlelése → megközelítés → üdvözlés → bejárás folytatása. | Egyetlen valódi összetett skill sikeres fizikai végrehajtása. |
 | **M2 — tartós térbeli memória** | SLAM-mentés/visszatöltés, újrapozicionálás, elnevezett helyek. Újraindítás után helyzetfelismerés és korábban tanított cél elérése. | Kikapcsolásálló térképi ismeretek és működő célpontnavigáció. |
 | **M3 — szemantikus világmodell** | Felismert objektumok térképi elhelyezése, tartós/mozgó objektumok és változások kezelése. Példa: televízió, kanapé, étkezőasztal helyének ismerete és megközelítése. | A skillek lekérdezik és használják a megbízható objektumpozíciókat. |
