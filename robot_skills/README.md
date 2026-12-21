@@ -3,6 +3,11 @@
 [Dokumentációs térkép](../docs/README.md) · [SDK és futtatás](../docs/ROBOT_SDK_AND_SKILLS.md) ·
 [mért fejlesztés](../docs/SKILL_DEVELOPMENT.md)
 
+**Aktív következő feladat:** [M1, az első valódi összetett robotikai skill](../docs/AGENTIKUS_KEPESSEGEK.md).
+A jelenlegi RC/FP elfogadott alapállapot. A meglévő időzített skillek és
+`validate_behaviors` fázisváltás kiindulópontok, nem a feltételes M1 kész megoldása.
+Új session a linkelt forrás- és validációs kezdőpontból induljon.
+
 A skill egy `NAME.py` modul, rendszerint `async def run(robot, **parameters)`
 belépéssel. A közös library AST-ből listáz, import nélkül; az opcionális
 `NAME.md` leírást a runtime is olvassa. Az opcionális teszt

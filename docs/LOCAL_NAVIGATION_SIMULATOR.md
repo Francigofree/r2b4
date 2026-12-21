@@ -8,13 +8,17 @@ SLAM Toolbox/Nav2 folyamatokat használ, Gazebo nélkül. Nem komponál fizikai
 motor/GPIO/szenzoradaptert. A source/config és a telepített ROS-prefix együtt
 szükséges; `doctor` ellenőrzi az előfeltételeket processzindítás nélkül.
 
-A [Pico → LiDAR → AMR refaktorterv](PICO2W_HAJTAS_INTEGRACIOS_TERV.md)
-P3/P5/P6 csomagjai ezt az infrastruktúrát használják. Az opcionális
+A szimulátor az [agentikus képességfejlesztés](AGENTIKUS_KEPESSEGEK.md) meglévő
+motormentes eszköze; a korábbi fizikai refaktor felfüggesztve. Az opcionális
 [`--drive-model pico`](../tools/navigation_simulator/pico_servo.py) sink a firmware
 közös C-magját, motor-planjét és a meglévő host session/final-permit útját használja;
 a plant és truth ettől független marad. Az alapértelmezett `duty` mód megmarad.
-A közös kapuk a terv 20. fejezetében vannak;
-a meglévő map-save/load és eltérő kezdőhelyes próbák megmaradnak.
+A meglévő map-save/load és eltérő kezdőhelyes próbák megmaradnak.
+A `--skill` jelenlegi választéka rögzített; új összetett skillhez a
+[CLI](../tools/navigation_simulator/__main__.py) és a
+[SkillSession](../tools/navigation_simulator/skill_session.py) célzott átvezetése
+kellhet. A `composed` scenario a meglévő `validate_behaviors` fázisváltását
+vizsgálja, nem a feltételes M1-feladat kész megvalósítása.
 
 ## Adatút
 

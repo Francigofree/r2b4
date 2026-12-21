@@ -49,7 +49,7 @@ FF/PI/PWM a Picón fut; nincs host kerékhurok. L2 `accepted` egyszer integrálh
 adat, `mcu_feedback` friss latest-state. A Pico `latest_measurement()` STOP/CLEAR/ARM
 mellett is mérés; motortranzakcióhoz külön permission-qualified `latest()` kell.
 Az aktív `robot_localization` külön ROS EKF-je közvetlen acquisition-adatot kap;
-L3 ezen az ágon nem futtat natív lokális EKF-et. [Bekötés és terv](DECENTRALIZACIO.md).
+L3 ezen az ágon nem futtat natív lokális EKF-et. [Megőrzött bekötési állapot](DECENTRALIZACIO.md).
 
 Teljes Nav2 módban a composition `mapping_enabled=False` értékkel építi L4-et,
 és nem engedélyezi a régi L6 rollout backendet. L4 ekkor bounded health/person

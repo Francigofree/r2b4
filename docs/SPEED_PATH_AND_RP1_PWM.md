@@ -6,7 +6,8 @@
 L12-engedélyt ad; a helyi encoder-becslés, FF/PI/PWM a Picón fut. A host final
 duty mezői `None`; az MCU `applied_sequence/output_applied_us` és output-ppm
 adata alkalmazási evidence, nem független kerékmozgás- vagy chassis-mérés.
-Az [aktív refaktorterv](DECENTRALIZACIO.md) külön kezeli a fizikai elfogadást.
+A [megőrzött decentralizációs állapot](DECENTRALIZACIO.md) külön kezeli a korábbi
+fizikai elfogadást; a program felfüggesztve, az [aktív irány M1](AGENTIKUS_KEPESSEGEK.md).
 A fájlnévben megmaradt RP1 [korábbi mérései](history/20261116_19_pwm_encoder_validation.md)
 nem a Pico kalibrációs eredményei.
 

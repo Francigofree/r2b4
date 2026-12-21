@@ -3,6 +3,11 @@
 [Dokumentációs térkép](README.md) · [LCE](PUBLIC_ROBOT_SYSTEM.md) ·
 [mentett skillek](../robot_skills/README.md)
 
+Az első aktív fejlesztés az [M1 összetett skill](AGENTIKUS_KEPESSEGEK.md):
+a meglévő szemantikus műveletek kompozíciója, feltételes fázisváltás és folytatás.
+Az ottani forrásbelépők és hiányok segítik az új session indulását; az SDK
+fejlesztését konkrét képességigény vezesse.
+
 A konkrét async API a [robot_sdk.py](../r2b4_orchestration/robot_sdk.py);
 a hostprotokoll és limitek a [robot_runtime.py](../r2b4_orchestration/robot_runtime.py)
 fájlban vannak. Az SDK hostkliens, nem control worker vagy motor-driver.

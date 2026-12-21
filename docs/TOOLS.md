@@ -6,6 +6,8 @@ Aktuális discovery: `./r tools`, `./r commands --json`,
 `./r help PARANCS`. A fájl jelenléte nem live bekötés vagy érvényes elfogadási
 kapu. Az alábbi térkép az owning entrypointokat mutatja; az argumentumokhoz a
 saját parser/source tartozik. A diagnosztikai név nem garantál motormentességet.
+Az aktív [M1-fejlesztés](AGENTIKUS_KEPESSEGEK.md) a meglévő eszközökből választ
+a funkcionális célhoz; új infrastruktúra vagy teljes új audit nem előfeltétel.
 
 ## Elsődleges eszközök
 
@@ -22,8 +24,8 @@ saját parser/source tartozik. A diagnosztikai név nem garantál motormentessé
 | Skill tanulás/próba | [learning_cli](../r2b4_orchestration/learning_cli.py) | [skillfejlesztés](SKILL_DEVELOPMENT.md) |
 | Tesztek | [test_runner](../v3/test_runner.py) | [pytest policy](PYTEST_POLICY.md) |
 | Speed Map plan/run/generate | [wheel_speed_calibration](../tools/wheel_speed_calibration.py) | [sebesség/PWM](SPEED_PATH_AND_RP1_PWM.md) |
-| Pico X4 config és offline build | [pico_drive_config](../tools/pico_drive_config.py), [CMake](../firmware/pico_drive/CMakeLists.txt), [codec/session](../v3/adapters/pico_drive.py), [teljes CONFIG](../v3/adapters/pico_drive_config.py) | [Motorletiltott mérőút, PIO és atomi CONFIG/controlmodell](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#23-bináris-pico-mérőút-és-szinkron-gray-monitor); `--drive-revision` csak offline artifactot generál |
-| Pico firmware-frissítés | [pico_drive_update](../tools/pico_drive_update.py) | [Szoftveres BOOTSEL és automatikus load/verify](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#2318-tiltott-hajtás-melletti-szoftveres-bootsel-és-automatikus-feltöltés--2026-12-03); kizárólag tiltott hajtás, STOP-bizonyíték és kizárólagos hardware guard mellett |
+| Pico X4 config és offline build | [pico_drive_config](../tools/pico_drive_config.py), [CMake](../firmware/pico_drive/CMakeLists.txt), [codec/session](../v3/adapters/pico_drive.py), [teljes CONFIG](../v3/adapters/pico_drive_config.py) | [Korabeli motorletiltott mérőút, PIO és atomi CONFIG/controlmodell](analysis/20261206_pico2w_integration_history.md#23-bináris-pico-mérőút-és-szinkron-gray-monitor); `--drive-revision` csak offline artifactot generál |
+| Pico firmware-frissítés | [pico_drive_update](../tools/pico_drive_update.py) | [Korabeli szoftveres BOOTSEL és automatikus load/verify](analysis/20261206_pico2w_integration_history.md#2318-tiltott-hajtás-melletti-szoftveres-bootsel-és-automatikus-feltöltés--2026-12-03); kizárólag tiltott hajtás, STOP-bizonyíték és kizárólagos hardware guard mellett |
 
 ## Térkép, evidence és vizuális export
 

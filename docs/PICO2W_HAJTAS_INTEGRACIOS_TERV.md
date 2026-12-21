@@ -4,5 +4,8 @@
 és mérési eredmények a [történeti naplóban](analysis/20261206_pico2w_integration_history.md)
 maradtak meg. Korabeli teendői és engedélyei nem aktuális utasítások.
 
-Az egyetlen aktív decentralizációs refaktorterv: [DECENTRALIZACIO.md](DECENTRALIZACIO.md).
+A későbbi [decentralizációs program](DECENTRALIZACIO.md) is felfüggesztve.
+Aktív irány: [agentikus képességek, elsőként M1](AGENTIKUS_KEPESSEGEK.md).
+Korábbi nyitott kapuk nem M1-előfeltételek; konkrét képesség vagy bizonyított
+működési/biztonsági hiba indokolhat célzott újranyitást.
 Jelenlegi bekötés: [V3 runtime](V3_RUNTIME.md), [konfiguráció](CONFIGURATION.md).

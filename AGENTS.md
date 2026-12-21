@@ -4,11 +4,23 @@ Egyszemélyes hobbi K+F projekt: működő, érthető, jó robotikai minőségű
 kevés fejlesztési kvótával és karbantartási teherrel. Ipari minőségbiztosítás,
 formális bizonyítás és minden elképzelhető hibamód lefedése nem alapkövetelmény.
 
+**Aktív fejlesztési irány (2026-12-21): agentikus robotikai képességek.**
+A jelenlegi RC/FP elfogadott funkcionális alapállapot. Első feladat az M1,
+egy valódi összetett skill; a [roadmap és session-kezdőpont](docs/AGENTIKUS_KEPESSEGEK.md)
+rögzíti a célt, a forrásbelépőket és az elfogadást. A 240 s / 30 s példa javaslat,
+indokolt eltérés megengedett. Architektúra-, decentralizációs, mozgásoptimalizálási
+és infrastruktúra-fejlesztés felfüggesztve, eredményeik megőrzendők.
+Csak konkrét új képesség vagy bizonyított működési/biztonsági probléma miatt
+nyisd újra az érintett részt; a korábbi lezárási listák nem M1-előfeltételek.
+
 - Dolgozz az aktuális working tree-ben; kezdéskor `git status --short`.
   Őrizd meg a meglévő felhasználói módosításokat. Commit/push csak kifejezett kérésre.
 - Source-first, az érintett működésre szűkítve: symbol → hívó → production
   bekötés → aktív config → célzott ellenőrzés. A [dokumentumtérkép](docs/README.md)
   útbaigazít; mock, régi jelentés és régi fájlnév nem bizonyít aktív működést.
+  Robot/functionality-first és replay/simulator-first: a képesség működési
+  minősége vezessen; meglévő komponensből és evidence-ből indulj. A konkrét
+  implementációs és validációs módszert önállóan, a cél és a kvóta alapján válaszd.
 - A feladathoz szükséges architektúra-, API-, csomag- és ownership-változás
   a fejlesztés része. A legkisebb teljes megoldást keresd összetettségben és
   fenntartási költségben. Indokolt szerkezeti javítást ne helyettesíts adapterek
@@ -17,12 +29,12 @@ formális bizonyítás és minden elképzelhető hibamód lefedése nem alapköv
   Indokolt szabályváltáskor az alkotmányt a source, bekötés, fogyasztók és
   tesztek átvezetésével együtt módosítsd. A jelenlegi réteg-, processz- és
   csomaghatárok fejleszthetők.
-- Fejlesztési irány a [decentralizációs értékelés](docs/analysis/20261219_decentralizacio_szakmai_ertekeles.md):
-  saját felelősségű és életciklusú alrendszerek, szemantikus publikus SDK,
-  komponálható skillek és moduláris System Validation. Egy állapottartó
-  felelősségnek egy ownere legyen; a természetes adatfüggőségek maradhatnak.
-  A kliens a saját igényét engedje el; más fogyasztó működését őrizze meg.
-  A konkrét következő lépést az aktuális feladat és a forrás alapján válaszd.
+- Az agent feladatot és skillt választ, nem motorparancsot vagy motorjogot.
+  A világmodell megfigyelést/tudást ad; a geometriai térkép ownere a SLAM Toolbox.
+  Egy állapottartó felelősségnek egy ownere legyen; a természetes adatfüggőségek
+  maradhatnak. A kliens a saját igényét engedje el; más fogyasztó működését őrizze meg.
+  A [korábbi decentralizációs eredmények](docs/DECENTRALIZACIO.md) háttéranyagok,
+  nem aktív fejlesztési program.
 - Jelentős új driver vagy algoritmus előtt célzottan ellenőrizd a karbantartott
   megoldásokat és a hardver natív képességeit, hivatalos forrásokból.
   Újrafelhasználás, adaptáció és saját kód között a teljes költség alapján válassz.

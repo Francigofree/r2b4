@@ -1,14 +1,31 @@
 # R2B4 robotalkotmány
 
-**Authority:** `R2B4_ROBOT_CONSTITUTION_V1`, 2026-12-19.
+**Authority:** `R2B4_ROBOT_CONSTITUTION_V1`, 2026-12-21.
 
 A cél minimális infrastruktúrával működő, moduláris, erőforrás-hatékony embodied
 AI robot. Az intelligencia önálló képességekből építhet viselkedést. A V3
 végrehajtó a robot egyik jelenlegi alrendszere, nem az egész robot kötelező
 futtatási modellje.
 
+## Fejlesztési cél és alapállapot
+
+Az aktív irány az [agentikus robotikai képességek](docs/AGENTIKUS_KEPESSEGEK.md)
+bővítése; első feladat egy valódi összetett skill (M1). A jelenlegi RC/FP
+elfogadott funkcionális alapállapot. A korábbi architektúra-, decentralizációs,
+mozgásoptimalizálási és infrastruktúra-program felfüggesztve, eredményei megmaradnak.
+Csak konkrét új képesség vagy bizonyított működési/biztonsági probléma indokol
+érintett szerkezeti változást vagy átmeneti újranyitást.
+Source-first, robot/functionality-first és replay/simulator-first alapján a
+fejlesztő a célhoz és meglévő evidence-hez illő módszert önállóan választja.
+Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korlátait.
+
 ## Felelősség és együttműködés
 
+- Az agent feladatot és skillt választ; a robotikai alrendszerek önállóan
+  végrehajtanak. Az agent nem kap közvetlen motorvezérlési jogosultságot.
+  A világmodell megfigyeléseket és ismereteket szolgáltat, nem közvetlen
+  mozgásparancsokat. A geometriai térkép ownere továbbra is a SLAM Toolbox;
+  a szemantikus memória nem második geometriai térkép vagy motion-authority.
 - Egy állapottartó felelősségnek egy ownere van. Az owner saját feladatának
   megfelelő esemény-, aszinkron vagy periodikus végrehajtást használhat.
 - Szenzor, hajtás, lokalizáció, navigáció, vision, hang és skill önálló
@@ -179,9 +196,11 @@ robotszintű követelmény. Az önálló ownerek közvetlen adatcseréje és saj
 maradnak kötelezők. A pillanatnyi határokat a [Motion Core](docs/MOTION_CORE.md),
 [runtime](docs/V3_RUNTIME.md) és typed source írja le.
 
-A legkisebb teljes megoldás az alap; indokolt architektúra/API/csomagváltás
-megengedett, spekulatív framework nem kell. Kiváltáskor a production bekötést,
+A legkisebb teljes megoldás az alap; konkrét képességhez vagy bizonyított
+működési/biztonsági hibához szükséges architektúra/API/csomagváltás megengedett,
+spekulatív framework nem kell. Kiváltáskor a production bekötést,
 SDK/CLI fogyasztókat és validációt együtt kell rendezni, kettős owner nélkül.
-A [decentralizáció állapota](docs/DECENTRALIZACIO.md) nem változtat önmagában
-production authorityt. A korábbi réteg-, async- és fejlesztési dokumentumok
+A [decentralizáció megőrzött állapota](docs/DECENTRALIZACIO.md) nem aktív
+fejlesztési program és nem változtat önmagában production authorityt.
+A korábbi réteg-, async- és fejlesztési dokumentumok
 2026-12-19-én kivezetve; tartós garanciáiknak ez az alkotmány az ownere.

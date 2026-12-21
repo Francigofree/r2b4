@@ -3,16 +3,21 @@
 [Magyar áttekintés](../README.hu.md) · [English overview](../README.md) ·
 [Agent belépő](../AGENTS.md)
 
-A jelenlegi működést leíró lapok a **2026-11-25-i working tree** production
-wiringjából és aktív konfigurációjából készültek. Source/config állapotot írnak
-le, nem friss live elfogadást. A konkrét plugin, algoritmus, tuning, processzszám
+**Aktív irány, 2026-12-21:** [agentikus képességek, M0–M5 és M1-kezdőpont](AGENTIKUS_KEPESSEGEK.md).
+A jelenlegi RC/FP elfogadott funkcionális alapállapot. A korábbi architektúra-,
+decentralizációs, mozgásoptimalizálási és infrastruktúra-program felfüggesztve;
+csak konkrét képesség vagy bizonyított működési/biztonsági hiba nyithatja újra.
+
+A működést leíró lapok saját dátumú production source/config állapotot írnak
+le, nem új live elfogadást. A konkrét plugin, algoritmus, tuning, processzszám
 és modellprovider változhat; a linkelt owning forrás az ellenőrzés kezdőpontja.
 
 ## Kérdés szerint
 
 | Kérdés | Első olvasás | Következő source |
 | --- | --- | --- |
-| Merre tart a decentralizálás, mi az első fázis eredménye? | [Robotalkotmány](../ROBOT_ALKOTMANY.md), [fázisterv és P0 bizonyíték](DECENTRALIZACIO.md) | [Pico owner](../v3/adapters/pico_drive_process.py), [L11 servo](../v3/layers/l11_servo_control.py) |
+| Mi a következő fejlesztés, honnan induljon az új session? | [Aktív roadmap és M1-átadás](AGENTIKUS_KEPESSEGEK.md), [agent belépő](../AGENTS.md) | [RC skill](../robot_skills/room_cruise.py), [FP skill](../robot_skills/follow_person.py), [SDK](../r2b4_orchestration/robot_sdk.py) |
+| Mi maradt meg a decentralizálásból? | [Megőrzött állapot és felfüggesztett lezárási lista](DECENTRALIZACIO.md) | [Motion Core](../r2b4_motion/core.py), [producer](../r2b4_hardware/peripheral_owner.py) |
 | Mi ez a robot? | [README](../README.hu.md) | [konfiguráció/hardver](CONFIGURATION.md) |
 | Mi a Motion Core határa? | [Motion Core](MOTION_CORE.md) | [core](../r2b4_motion/core.py), [production adapter](../v3/composition/native_control.py) |
 | Hogyan fut az L0–L12? | [V3 runtime](V3_RUNTIME.md) | [resident belépő](../v3_process_runtime.py), [composition](../v3/composition/native_control.py) |
@@ -23,7 +28,7 @@ le, nem friss live elfogadást. A konkrét plugin, algoritmus, tuning, processzs
 | Hogyan térképez/lokalizál? | [SLAM Toolbox](SLAM_TOOLBOX_INTEGRACIO.md) | [SLAM bridge](../r2b4_hardware/slam_toolbox_bridge.py) |
 | Hogyan navigál/cirkál/recoverel? | [Nav2 / Room Cruise](NAV2_PLANNER.md) | [bridge](../v3/nav2_navigation_bridge.py), [L6 acceptance](../v3/layers/_l6_nav2.py) |
 | Mi történik a kért sebességgel? | [Sebesség/PWM](SPEED_PATH_AND_RP1_PWM.md), [hangolás](MOTION_TUNING.md) | [wheel limits](../v3/wheel_motion.py), [L9](../v3/layers/l9_operational_constraints.py) |
-| Mi a fizikai vezérlés következő fejlesztési sorrendje? | [Egységes Pico → LiDAR → AMR refaktorterv](PICO2W_HAJTAS_INTEGRACIOS_TERV.md) | [P0–P6 sorrend](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#12-egységes-prioritás-függőségek-és-kilépési-feltételek), [mérhető kapuk](PICO2W_HAJTAS_INTEGRACIOS_TERV.md#20-közös-mérhető-elfogadás-és-offline-végrehajtás) |
+| Hol a korábbi Pico → LiDAR → AMR terv? | [Történeti terv belépője](PICO2W_HAJTAS_INTEGRACIOS_TERV.md) | [Korabeli eredmények](analysis/20261206_pico2w_integration_history.md), [jelenlegi konfiguráció](CONFIGURATION.md) |
 | Ki kezeli a célokat és a memóriát? | [Publikus rendszer / LCE / agent](PUBLIC_ROBOT_SYSTEM.md) | [public runtime](../r2b4_orchestration/robot_runtime.py), [Brain](../r2b4_orchestration/brain_core.py) |
 | Hogyan írok/futtatok skillt? | [SDK és worker](ROBOT_SDK_AND_SKILLS.md), [skillkönyvtár](../robot_skills/README.md) | [SDK](../r2b4_orchestration/robot_sdk.py), [library](../r2b4_orchestration/skill_library.py) |
 | Hogyan mérhető/javítható egy skill? | [Skillfejlesztés](SKILL_DEVELOPMENT.md) | [learning tools](../r2b4_orchestration/learning_tools.py) |
@@ -46,6 +51,8 @@ Markdownot is megtalálhatja: a lap eleji státuszt mindig együtt kell olvasni 
 
 - **Egész-robot authority:** a [robotalkotmány](../ROBOT_ALKOTMANY.md).
   Ez rögzíti a végrehajtás, idő, lifecycle és bizonyítás tartós garanciáit is.
+- **Fejlesztési prioritás:** az [agentikus képességek roadmapje](AGENTIKUS_KEPESSEGEK.md).
+  A régi lezárási listák megőrzött háttéranyagok, nem új feladatok.
 - **Jelenlegi implementáció:** a fenti célzott lapok, forrás/config hivatkozásokkal.
 - **Bizonyítási korlát:** a mérés/replay/test scope-ja; összefoglaló a
   [validációs lapon](../ROBOT_ALKOTMANY.md#validáció-és-bizonyítási-határok). A beállított érték nem mért teljesítménygarancia.
@@ -54,9 +61,6 @@ Markdownot is megtalálhatja: a lap eleji státuszt mindig együtt kell olvasni 
 
 A régi PLAN/korszerűsítés/javítás fájlnevek többnyire rövid átvezetők, hogy a
 korábbi hivatkozások célhoz érjenek. Az aktuális rendszerleírás nincs bennük
-megismételve. A 2026-11-29-i [fizikai refaktorterv](PICO2W_HAJTAS_INTEGRACIOS_TERV.md)
-egyetlen Pico 2 W → LiDAR-adatút → közös AMR-elfogadás sorrendet tervez;
-RP1-fejlesztési ág nincs. A tervben külön szerepelnek az elkészült offline
-mérföldkövek és a nyitott fizikai/idő/fedettség kapuk. A P3 szoftveres integráció
-és a P4 SDK-driver eredménye a terv 23.8–23.9. pontjában van. A typed servo-határ
-aktuális authorityja a robotalkotmány; offline működése nem fizikai elfogadás.
+megismételve. A korábbi fizikai refaktorterv és a decentralizáció eredményei
+megmaradnak, nyitott kapuik nem M1-előfeltételek. A typed servo-határ aktuális
+authorityja a robotalkotmány; offline működése nem fizikai elfogadás.

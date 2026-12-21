@@ -3,8 +3,9 @@
 **Történeti terv és megvalósítási napló, 2026-11-29–2026-12-06.**
 A korabeli source/config, mérés, engedély és „következő lépés” az akkori
 állapothoz tartozik; nem aktuális rendszerleírás vagy mozgásengedély.
-Az egyetlen aktív decentralizációs refaktorterv a
-[DECENTRALIZACIO.md](../DECENTRALIZACIO.md). Mai bekötés:
+A későbbi [decentralizációs program](../DECENTRALIZACIO.md) 2026-12-21-től
+felfüggesztve; az aktív irány az [agentikus képességek / M1](../AGENTIKUS_KEPESSEGEK.md).
+Mai bekötés:
 [V3 runtime](../V3_RUNTIME.md), [konfiguráció](../CONFIGURATION.md).
 
 ---

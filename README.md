@@ -4,7 +4,14 @@ R2B4 is a Raspberry Pi differential-drive research robot. It combines a native
 V3 controller, ROS 2 mapping/navigation, a local cognitive executive (LCE), Python
 skills and optional language/vision model interaction.
 
-[Magyar áttekintés](README.hu.md) · [Documentation map](docs/README.md)
+[Magyar áttekintés](README.hu.md) · [Documentation map](docs/README.md) ·
+[Active roadmap and M1 handoff (Hungarian)](docs/AGENTIKUS_KEPESSEGEK.md)
+
+**As of 21 December 2026, development focuses on agentic robot capabilities.**
+Current RC/FP behavior is the accepted functional baseline. The first task is one
+real composite skill. Architecture, decentralization, motion optimization and
+infrastructure programs are suspended with their results preserved. Structural
+changes require a concrete new capability or a demonstrated functional/safety issue.
 
 The repository contains a working research system, not evidence of reliable
 unattended autonomy. Source and active configuration describe what is wired;
@@ -16,7 +23,7 @@ Pico and localization wiring was checked on **9 December 2026**.
 | Area | Current implementation | Read next |
 | --- | --- | --- |
 | Physical control | Nominal 50 Hz V3 L0–L12; L12 permits Pico 2 W wheel targets; local encoder/FF/PI/PWM and lease on the MCU | [V3 runtime](docs/V3_RUNTIME.md) |
-| Localization/navigation | ROS 2 Jazzy robot_localization EKF, SLAM Toolbox and Nav2 Smac/MPPI; Room Cruise frontier and coverage goals | [ROS components](docs/ROS2_COMPONENTS.md) |
+| Localization/navigation | ROS 2 Jazzy robot_localization EKF, SLAM Toolbox and Nav2 Smac/RPP; Room Cruise frontier and coverage goals | [ROS components](docs/ROS2_COMPONENTS.md) |
 | Local cognition | PublicRobotRuntime, BrainCore goals/task graphs, behaviors, semantic/spatial memory and supervised Python workers | [LCE and agent](docs/PUBLIC_ROBOT_SYSTEM.md) |
 | Skills/SDK | Saved Python modules, common async SDK, observer/media sessions and motor-free learning trials | [SDK](docs/ROBOT_SDK_AND_SKILLS.md), [skill library](robot_skills/README.md) |
 | Perception/interaction | Independent demand-driven camera/detector owner, media, voice and optional model providers/ER2 | [Perception and voice](docs/PERCEPTION_AND_VOICE.md) |
@@ -25,7 +32,8 @@ Pico and localization wiring was checked on **9 December 2026**.
 Human/agent/skill requests reach V3 through the common RobotInterface and canonical
 CommandGateway. ROS navigation returns timestamped guidance; L12 retains the final
 host motor decision; Pico enforces its local limits. The [robot constitution](ROBOT_ALKOTMANY.md)
-governs ownership, execution, safety and validation. The active refactor plan is [decentralization](docs/DECENTRALIZACIO.md).
+governs ownership, execution, safety and validation. The [decentralization results](docs/DECENTRALIZACIO.md)
+remain available as background.
 
 ## Start here
 

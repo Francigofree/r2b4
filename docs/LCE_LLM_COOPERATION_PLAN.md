@@ -1,5 +1,7 @@
 # Korábbi LCE–LLM együttműködési terv
 
+Aktív fejlesztési irány és első feladat: [agentikus képességek / M1](AGENTIKUS_KEPESSEGEK.md).
+
 A régi terv megvalósítási leírásai helyett az aktuális belépők:
 [LCE/agent](PUBLIC_ROBOT_SYSTEM.md), [SDK/skill runtime](ROBOT_SDK_AND_SKILLS.md),
 [mért skillfejlesztés](SKILL_DEVELOPMENT.md), [perception/voice](PERCEPTION_AND_VOICE.md).

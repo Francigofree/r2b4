@@ -3,6 +3,12 @@
 [Dokumentációs térkép](README.md) · [SDK](ROBOT_SDK_AND_SKILLS.md) ·
 [evidence-eszközök](TOOLS.md)
 
+Az [aktív M1](AGENTIKUS_KEPESSEGEK.md) célja egy valódi összetett képesség.
+Source-first, robot/functionality-first és replay/simulator-first alapján a
+fejlesztő önállóan választja a célt igazoló legolcsóbb megfelelő utat.
+Az alábbi learning loop meglévő lehetőség, nem kötelező módszertan vagy
+előfeltétel; a működő képesség és annak minősége vezessen.
+
 A [SkillLearningLoop](../r2b4_orchestration/skill_learning.py) hostoldali bounded
 fejlesztési ciklus. A meglévő skill baseline-ját méri, szükség esetén AgentCore/
 LLM segítségével módosít és újramér. Nincs live-run fallback. A skill saját

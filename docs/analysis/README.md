@@ -2,6 +2,10 @@
 
 [Dokumentációs térkép](../README.md) · [Bizonyítási határok](../../ROBOT_ALKOTMANY.md#validáció-és-bizonyítási-határok)
 
+2026-12-21-től az [agentikus képességek roadmapje](../AGENTIKUS_KEPESSEGEK.md)
+az aktív irány. A korábbi architektúra-, decentralizációs, mozgásoptimalizálási
+és infrastruktúra-program felfüggesztve; az itteni javaslatok nem M1-előfeltételek.
+
 Konkrét futások és fejlesztési állapotok; az eredeti eredmények megmaradtak.
 A source/config/tuning, tesztszám, parancs és következő lépés az akkori
 időszakhoz kötött. Nem a mai production állapot vagy elfogadott roadmap.

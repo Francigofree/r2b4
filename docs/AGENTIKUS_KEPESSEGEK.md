@@ -1,0 +1,158 @@
+# R2B4 — agentikus robotikai képességek
+
+**Aktív fejlesztési irány és roadmap, 2026-12-21.**
+[Agent belépő](../AGENTS.md) · [Robotalkotmány](../ROBOT_ALKOTMANY.md) ·
+[Dokumentumtérkép](README.md)
+
+## Irányváltás és megőrzött alapállapot — M0
+
+Az R2B4-et bővíthető, agentikus robotplatformként fejlesztjük tovább.
+A középpontban a robot képességeinek bővítése áll. A jelenlegi architektúra és
+az RC (Room Cruise), FP (Follow Person) működése elfogadott funkcionális alapállapot;
+ez felhasználói fejlesztési döntés, nem új mérési eredmény vagy általános
+hibamentességi állítás. A kiinduló repository HEAD: `76fb4f5`; a bekötést mindig
+az aktuális working tree és aktív config alapján kell ellenőrizni.
+
+Az architekturális, decentralizációs, mozgásoptimalizálási és infrastruktúra-
+fejlesztéseket felfüggesztjük. Eredményeik, forrásuk, tesztjeik és evidence-eik
+megmaradnak. A [korábbi lezárási program](DECENTRALIZACIO.md) és a dátumozott
+elemzések nyitott tételei nem előfeltételei az M1-nek. Érintett munka átmenetileg
+újranyitható, ha konkrét új képességhez szükséges, vagy bizonyított működési/
+biztonsági probléma indokolja. Az okot és a szükséges scope-ot az adott feladatban
+kell megnevezni; ebből nem következik a teljes korábbi program újraindítása.
+
+A megőrzött rendszer: szemantikus SDK és felügyelt skillworker, önálló érzékelési
+és ROS-ownerek, SLAM Toolbox, Nav2/Following, canonical CommandGateway,
+Motion Core/FinalSafetyGate és Pico helyi lease/watchdog. A részletes source-
+belépők a [rendszerleírásban](PUBLIC_ROBOT_SYSTEM.md) és az [SDK-lapon](ROBOT_SDK_AND_SKILLS.md)
+vannak. A korábbi [RC](analysis/20261215_rc_quality.md) és
+[FP](analysis/20261220_semantic_follow_fusion.md) mérések a saját dátumukhoz és
+scope-jukhoz kötöttek. A teljes System Validation hiánya nem új fejlesztési kapu,
+de hiányzó vizsgálatot továbbra sem nevezünk PASS-nak.
+
+**M0 elfogadás:** az irány, a megőrzendő RC/FP működés és a korábbi munkák
+felfüggesztése ebben a dokumentumban és a belépőkben rögzített.
+Ez az előkészítés nem valósítja meg az M1-et, és nem ad fizikai mozgásengedélyt.
+
+## Stratégiai célok és célarchitektúra
+
+- Agentikus működés: összetett feladatok végrehajtása meglévő képességek kombinálásával.
+- Térbeli tudatosság: saját helyzet, környezet, helyiségek és objektumok ismerete.
+- Tartós memória: a megszerzett környezeti tudás kikapcsolás után is megmarad.
+- Összetett skillek: egyszerű képességekből magasabb szintű viselkedések épülnek.
+- Természetes kommunikáció: emberi utasítások értelmezése és végrehajtási visszajelzés.
+- Önálló döntés: következő művelet választása a feladat, környezet és képességek alapján.
+
+A hosszú távú cél, hogy ne kelljen minden összetett viselkedést előre leprogramozni.
+Ezek célok; a roadmap nem hirdet új, már működő runtime-képességet.
+
+```text
+emberi cél → agent / feladattervezés → skillek és szemantikus SDK
+                                          ↓
+                               önálló robotikai alrendszerek
+                                          ↓ mozgáskérés
+                         CommandGateway → Motion Core / FinalSafetyGate → Pico
+megfigyelések → világmodell / tartós tudás → lekérdezés a feladathoz és skillekhez
+SLAM Toolbox → geometriai térkép és lokalizáció → navigáció / térbeli tudás
+```
+
+A robotikai infrastruktúra önállóan működik; a futó skill/behavior nem igényel
+periodikus LLM-hívást. Az agent feladatokat határoz meg, nem motorparancsokat;
+nincs közvetlen motor/GPIO-joga. A világmodell megfigyeléseket és ismereteket
+szolgáltat, nem közvetlen mozgásparancsokat. Tartós tudás nem friss mozgási evidence.
+A geometriai térkép ownere továbbra is a SLAM Toolbox; a szemantikus réteg ezt
+egészíti ki. A funkcionális igény alakíthatja az architektúrát, öncélú refaktor nem.
+
+## Mérföldkövek és függőségek
+
+| Mérföldkő | Eredmény és demonstráció | Elfogadási feltétel |
+| --- | --- | --- |
+| **M0 — alapállapot** | Jelenlegi architektúra és RC/FP megőrzése, régi fejlesztések felfüggesztése. | Az új irány és a megőrzendő működés egyértelmű rögzítése. |
+| **M1 — összetett skillek** | RC, FP, FACE és érzékelés kombinálása; feltétel, megszakítás, feladatfolytatás. Példa: bejárás → ember észlelése → megközelítés → üdvözlés → bejárás folytatása. | Egyetlen valódi összetett skill sikeres fizikai végrehajtása. |
+| **M2 — tartós térbeli memória** | SLAM-mentés/visszatöltés, újrapozicionálás, elnevezett helyek. Újraindítás után helyzetfelismerés és korábban tanított cél elérése. | Kikapcsolásálló térképi ismeretek és működő célpontnavigáció. |
+| **M3 — szemantikus világmodell** | Felismert objektumok térképi elhelyezése, tartós/mozgó objektumok és változások kezelése. Példa: televízió, kanapé, étkezőasztal helyének ismerete és megközelítése. | A skillek lekérdezik és használják a megbízható objektumpozíciókat. |
+| **M4 — agentikus feladatvégrehajtás** | Az AI a skillekből, környezetből és utasításból állít össze műveletsort. Példa: „Menj a nappaliba, keresd meg az ott tartózkodó embert, üdvözöld, majd gyere vissza!” | Előre nem programozott műveletsor összeállítása és biztonságos végrehajtása. |
+| **M5 — kommunikáció és adaptáció** | Hangutasítás, párbeszéd, feladatmódosítás, hibakezelés, önálló újratervezés. Új utasítás biztonságos kezelése végrehajtás közben. | Interaktív, környezetfüggő és megszakítható agentikus működés. |
+
+Az első feladat **M1**. Az összetett skillek és a világmodell párhuzamosan
+fejleszthetők; egyszerű agentikus feladat már részleges világmodellel is működhet.
+M2/M3 nem általános előfeltétele M1-nek vagy az első M4-kísérletnek. Tartós
+hely-/objektumcélhoz viszont a megfelelő map-scope, friss lokalizáció és
+megbízható célpozíció szükséges. A meglévő memória-, helytanító és SLAM API-kból
+kell indulni, nem automatikusan új tárolóból vagy második térképből.
+
+## M1 — következő session kezdőpontja
+
+**Javasolt első feladat:** 240 s önálló bejárás, 30 s-onként emberellenőrzéssel.
+Észleléskor RC megszakítása, megközelítés, üdvözlés, majd az eredeti feladat
+folytatása. A számok és a konkrét viselkedés javaslatok: a fejlesztő agent
+indokolt esetben önállóan eltérhet. Egy valódi, végig működő összetett skill
+a cél; új általános agentframework vagy teljes infrastrukturális lezárás nem kell.
+
+### Forrásból ellenőrzött kiindulópontok
+
+| Felelősség | Aktív belépő és következmény |
+| --- | --- |
+| Véges RC/FP | [room_cruise.run / _run_timed_behavior](../robot_skills/room_cruise.py), [follow_person.run](../robot_skills/follow_person.py). Előkészítés után behavior-completionre várnak; a teljes RC hívás közben nem lehet egyszerű soros kóddal 30 s-onként ellenőrizni. |
+| Kompozíció és megszakítás | [AsyncRobotSDK / SkillClient.invoke](../r2b4_orchestration/robot_sdk.py), [BehaviorSystem](../r2b4_orchestration/behavior_system.py). Egy invokáció és egy fizikai mission; saját behavior cancelje fázist vált, a globális STOP az egész invokációt visszavonja. |
+| Production host/worker | [PublicRobotRuntime](../r2b4_orchestration/robot_runtime.py), [SkillRuntime](../r2b4_orchestration/skill_runtime.py), [worker](../r2b4_orchestration/skill_worker.py). A host köti az invokációhoz a behavioröket és az erőforrás-release-t; nested skill.run helyett ugyanazon SDK-n invoke használható. |
+| Ember és aktuális cél | [observer SDK](../r2b4_orchestration/robot_sdk.py), [skill observation](../r2b4_orchestration/skill_observation.py), [személy API](../r2b4_orchestration/person_skills.py), [Following launcher](../tools/following_server.py), [perception](../r2b4_perception/following_perception.py). Friss mérés, identity/epoch és céltartás kell; üres friss eredmény és adatkimaradás külön tény. |
+| Mozgásbekötés | [motion adapter](../v3/adapters/motion_interface.py), [resident composition](../v3/composition/native_control.py). A skill szemantikus műveletet kér, a canonical authority marad. |
+| Aktív config | [vezerles.json](../conf/vezerles.json), [hardver.json](../conf/hardver.json), [Nav2](../conf/nav2_planner.yaml): Pico, robot_localization, SLAM Toolbox és RPP/Following. A pillanatnyi capability/readiness futás előtt újra ellenőrizendő. |
+| Meglévő összetett próba | [validate_behaviors._composed](../robot_skills/validate_behaviors.py): szimulációs FACE → FP → RC fázisok, fázisonként megállás és túlélő független observer. Ez validációs példa, nem a feltételes M1 demonstráció. |
+| Szimuláció határa | [CLI](../tools/navigation_simulator/__main__.py), [SkillSession](../tools/navigation_simulator/skill_session.py). A --skill választék és betöltött skillek jelenleg rögzítettek; tetszőleges új skill és a 240 s futás nem automatikusan támogatott. Szükség esetén célzottan bővíthető, fizikai fallback nélkül. |
+| Üdvözlés | [hri.report](../r2b4_orchestration/robot_runtime.py) passzív journal, nem hallható beszéd. A [voice út](PERCEPTION_AND_VOICE.md) konkrét támogatását ellenőrizni kell; az üdvözlés megfigyelhető módját a skill tervezésekor kell kiválasztani. |
+
+Az FP időzített követés, nem önmagában „odaértem” bizonyíték. A megközelítés
+végfeltételét és céleltűnéskor követendő bounded viselkedést a meglévő API-kból
+kell levezetni; üdvözlés előtt a megközelítés sikerét friss célmegfigyelés igazolja.
+A 240 s falióra vagy összes aktív bejárási idő, az ellenőrzés
+ütemezése, az ismételt üdvözlés szabálya és a folytatás jelentése legyen explicit.
+Ne ígérj változatlan RC mission-id-t vagy pontos pályafolytatást forrásbeli
+támogatás nélkül. Külső STOP, feladatcancel, ownerhalál és nem helyreállítható
+safety-hiba után nincs automatikus folytatás. A saját behavior cancelje a normál
+fázisváltás eszköze; nem a teljes feladat visszavonása.
+
+### Fejlesztés és elfogadás
+
+Source-first, robot/functionality-first, replay/simulator-first: az agent a
+forrás, funkcionális cél, meglévő bizonyíték és kvótaköltség alapján választ
+implementációt és validációt. A működési eredmény vezessen. Csak az új képességhez
+szükséges API-/ownership-/architektúra-változást vezesd át minden fogyasztón.
+
+Célzott kiinduló ellenőrzések: [időzített skillek](../tests/packs/feature/test_timed_robot_skills.py),
+[worker lifecycle](../tests/packs/feature/test_skill_runtime_lifecycle.py),
+[observer SDK](../tests/packs/feature/test_skill_sdk_observation.py),
+[virtuális skill-session](../tests/packs/feature/test_navigation_skill_session.py).
+Ezek meglévő garanciákat védenek; önmagukban nem igazolják az új M1-et.
+Hasznos meglévő motormentes út:
+
+```bash
+./r sim doctor
+./r sim simulate --scenario composed --drive-model pico --skill validate_behaviors
+```
+
+Nem kell változatlan alapállapotot újraauditálni. Az új feltételes skillnél a
+megfigyelhető bejárás → ember → megközelítés → üdvözlés → folytatás, az ember
+hiánya/adatkimaradása, valamint a megszakítás és saját erőforrások elengedése
+legyen célzottan ellenőrzött. Az érintett RC/FP működés maradjon meg. Érdemi
+kód/config után célzott ellenőrzés és `./r test`; közös command/safety/composition
+határ érintésekor `./r test release` is kell. Replay az érintett lezárt döntési
+határt vizsgálja; a Core MATCH nem bizonyítja önmagában a teljes skill viselkedését.
+
+Az M1 végső elfogadása egy sikeres **fizikai** összetett végrehajtás, a tényleges
+fázisok és folytatás megfigyelhető bizonyítékával. A szoftver, szimuláció,
+replay, capture és fizikai eredmény külön állítás. Fizikai próba csak az adott
+feladatban kapott kifejezett mozgásengedéllyel indulhat; a jelen előkészítés
+ilyet nem tartalmaz. Enélkül az implementáció és motormentes ellenőrzés
+elkészíthető, a fizikai elfogadás nyitott marad.
+
+### Másolható session-indítás
+
+> Olvasd az AGENTS.md-t és a docs/AGENTIKUS_KEPESSEGEK.md M1-kezdőpontját.
+> Valósítsd meg az első valódi összetett robotikai skillt a meglévő SDK és
+> RC/FP/FACE/érzékelés felhasználásával. A 240 s bejárás / 30 s emberellenőrzés /
+> megközelítés / üdvözlés / folytatás javaslat; indokolt eltérést rögzíts.
+> Az RC/FP elfogadott alapállapot, a korábbi infrastruktúra-program felfüggesztve.
+> Válaszd meg önállóan a legkisebb teljes megoldást és a célzott motormentes
+> validációt; fizikai mozgást külön, erre a feladatra szóló engedély nélkül ne indíts.

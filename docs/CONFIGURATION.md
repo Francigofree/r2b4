@@ -31,8 +31,9 @@ A backup-fájlok nem vesznek részt a feloldásban.
 teljes `runtime.nav2_navigation`, planner-only `runtime.nav2_planner=null`,
 `drive.provider=motor.pwm_backend=pico2w`, `lidar_driver.provider=slamtec_sdk`,
 `layers.estimation.local_provider=robot_localization`, `runtime_affinity.enabled=false`.
-Ez source/config, nem friss firmware/readiness ellenőrzés. A fizikai elfogadás és
-az encoder-integritási blokkoló az [aktív tervben](DECENTRALIZACIO.md) szerepel.
+Ez source/config, nem friss firmware/readiness ellenőrzés. A korábbi fizikai
+elfogadás és encoder-integritási hiányok a [megőrzött állapotban](DECENTRALIZACIO.md)
+szerepelnek; nem az [M1](AGENTIKUS_KEPESSEGEK.md) előfeltételei.
 A processzekre bontás nem CPU-izoláció. Configmódosítás nem frissíti a futó snapshotot.
 
 Az encoder kizárólag `X4_BOTH_EDGES`, **2652 X4 count /

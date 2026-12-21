@@ -3,6 +3,12 @@
 [Dokumentációs térkép](README.md) · [SDK és skillek](ROBOT_SDK_AND_SKILLS.md) ·
 [Perception/voice](PERCEPTION_AND_VOICE.md)
 
+Az [aktív képesség-roadmap](AGENTIKUS_KEPESSEGEK.md) első feladata M1, egy valódi
+összetett skill. Az alábbi meglévő komponensek kiindulópontok; létezésük nem
+jelenti az M1–M5 demonstrációk elfogadását. Az agent feladatot/skillt javasol,
+a világmodell megfigyelést és tudást ad, a robotikai végrehajtás önálló marad.
+A geometriai térképet továbbra is a SLAM Toolbox birtokolja.
+
 ## Összeállítás és végrehajtás
 
 A [RobotInterface](../v3/robot_interface.py) a közös külső facade. A

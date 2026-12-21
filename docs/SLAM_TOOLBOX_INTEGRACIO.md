@@ -9,8 +9,10 @@ az ownership és safety authority a [robotalkotmányban](../ROBOT_ALKOTMANY.md) 
 2026-12-09-i source/config: a C1 SLAMTEC SDK-driver, a külön raw safety-ág és
 az egyszeri SE(2) deskew már be van kötve. A lokális odometriát a külön ROS
 `robot_localization` EKF adja; L3 fogadja el, és kezeli a map–odom viszonyt.
-A fizikai időminősítés és navigációs elfogadás az [aktív tervben](DECENTRALIZACIO.md)
-marad nyitott. Natív térképmentés/visszatöltés, map-id/gráfverzió és indulási prior
+A korábbi fizikai időminősítési és navigációs hiányok a
+[megőrzött állapotban](DECENTRALIZACIO.md) szerepelnek, nem aktív fejlesztési kapuk.
+Az [új roadmap](AGENTIKUS_KEPESSEGEK.md) M2 szála a meglévő API-kból indul.
+Natív térképmentés/visszatöltés, map-id/gráfverzió és indulási prior
 megmarad.
 
 ## Adatút és ownership

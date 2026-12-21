@@ -1,4 +1,11 @@
-# Decentralizálás: aktív állapot és kilépés
+# Decentralizálás: megőrzött állapot, felfüggesztett fejlesztés
+
+**2026-12-21: a fejlesztési program felfüggesztve.** Az aktív prioritás az
+[agentikus képességek és az M1](AGENTIKUS_KEPESSEGEK.md); a jelenlegi RC/FP
+elfogadott funkcionális alapállapot. Az alábbi 2026-12-19/20-i állapot, eredmény
+és hiány megmarad korabeli scope-jában. Az R0–R5 lista nem következő feladat és
+nem M1-kapu. Érintett része csak konkrét új képesség vagy bizonyított működési/
+biztonsági probléma miatt nyitható újra. Ez nem írja át a régi futások verdictjét.
 
 2026-12-19. Authority: [robotalkotmány](../ROBOT_ALKOTMANY.md).
 A forrásállapot és a validáció külön bizonyíték. A korábbi, elfogadott
@@ -60,10 +67,10 @@ utáni bounded recovery javult; az új kombináció mozgásminősége még nincs
 fizikailag elfogadva. Az eredeti MCAP-ek és részletek a
 [Following jelentésben](analysis/20261216_following_server.md) maradnak.
 
-## R0–R5 lezárási sorrend
+## Korábbi R0–R5 lezárási sorrend — felfüggesztve
 
-Az elfogadott munka sorrendje a [2026-12-19-i értékelés](analysis/20261219_decentralizacio_szakmai_ertekeles.md)
-R0–R5 javaslata. A korábbi mozgásminőség-/60 s-os golden-kapu és a már teljesült
+A korábbi munka sorrendje a [2026-12-19-i értékelés](analysis/20261219_decentralizacio_szakmai_ertekeles.md)
+R0–R5 javaslatát követte. A korábbi mozgásminőség-/60 s-os golden-kapu és a már teljesült
 resolver-leválasztás nem új előfeltétel. A szükséges felelősség, függőség,
 megszakíthatóság és funkcionális előrehaladás az elfogadási scope.
 
