@@ -7188,3 +7188,16 @@ Unregistering sensor: Custom Described Lidar
 Registering sensor: [Custom Described Lidar]
 [INFO] [1797878957.197144970] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 Unregistering sensor: Custom Described Lidar
+[WARN] [1797879317.433010437] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797879317.433160142] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1797879317.451958951] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1797879317.757254117] [slam_toolbox]: Configuring
+[INFO] [1797879317.781380142] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1797879317.781692922] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1797879317.782470445] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1797879317.806560895] [slam_toolbox]: Activating
+[WARN] [1797879324.710884809] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[INFO] [1797879370.055551144] [slam_toolbox]: Message Filter dropping message: frame 'r2b4_laser' at time 1797879369.798 for reason 'discarding message because the queue is full'
+[INFO] [1797879430.671808583] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar

@@ -1,4 +1,4 @@
-# M1 — első fizikai próba és célzott javítás, 2026-12-21
+# M1 — fizikai próbák és célzott javítás, 2026-12-21
 
 A `patrol_greet` első, külön engedélyezett fizikai próbája nem teljesítette az
 M1-et. A felhasználó végig rossz, szaggatott mozgásminőséget tapasztalt;
@@ -48,3 +48,35 @@ A frissességi, watchdog- és motorengedélyezési küszöbök változatlanok.
 
 A szoftveres és 4 Hz kamerás szimulációs ellenőrzés külön eredmény;
 a javítás utáni fizikai mozgásminőség és hallható üdvözlés még nyitott.
+
+## Második próba: folyamatos RC, kimaradt találkozás
+
+Új, külön engedélyezett próba azonos 60 s / 10 s / 30 s kerettel:
+`1ccb2847c655457ebbe70236759a98d4`, source
+`fec1b39fa29076dc0a582a10d29a514f51a0c5867ff973d36c83723ee0916d3c`.
+Eredeti mérés: `runtime/captures/v3_20261221_194743_14711_capture.mcap`.
+Mind a 384 eredeti lezárt Core-minta canonical replaye **MATCH**; ez ismét
+csak a mintavett Core-döntésekre vonatkozik.
+A worker 60 s RC-idő után sikeresen befejeződött és leállt. Öt ellenőrzés
+mind GAP; FP és üdvözlés nem indult. A felhasználó a kamera előtt volt, és
+**folyamatosnak** látta a bejárást. Ez a bejárás kedvező fizikai eredménye,
+az összetett M1-elfogadást nem teljesíti.
+
+A megőrzött, ténylegesen skillhez kézbesített observer-válaszokban emberészlelési
+események vannak, de az új `person_present` és `measurement_max_age_ns` mezők
+hiányoznak. A 9658 PID-ű vision owner még az első próba előtt töltötte be a
+modult; új host/skillworker mellett is a régi API-t szolgálta ki. Az öt válasz
+közül egy FRESH, négy STALE volt. Az üres, nulla fogyasztójú ownert azonosság-
+és igényellenőrzés után szabályosan leállítottuk; az új példány álló próbája
+már mindkét mezőt és friss képeredményeket adta. Helyi részletek:
+`tmp/m1_live2_analysis/`.
+
+A skill most a mozgás előtt ellenőrzi a szükséges observer-API-t; eltéréskor
+egyértelmű hibával leáll. A periódus pillanatában elavult kép esetén legfeljebb
+0,75 s-ot vár friss eredményre, így az ellenőrzés nem ragad a kamera
+ütemezésének két eredmény közötti fázisába. A forráskor küszöbe nem változott.
+Az új őr és várakozás célzott tesztjeivel 23 skillteszt, a normál kapuban
+24 teszt sikeres. A korábbi közös határ release-kapuja 34 teszttel sikeres;
+azóta csak a skill és a dokumentáció változott.
+Az utolsó kamerajavítással a teljes 4 Hz-es szimuláció is **PASS**, replaye
+**MATCH**: `tmp/m1_patrol_greet_camera_guard/run/`. Az audió szimulált.

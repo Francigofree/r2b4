@@ -4,6 +4,9 @@
 A hideg előkészítés, megközelítés és beszéd nem fogyasztja ezt az időt; az RC
 elfogadott execution-kezdete utáni intervallum számít, a köztes HOLD-okkal együtt.
 Az ellenőrzés az első RC-fázis execution-kezdéséhez igazodik.
+Egy ellenőrzés legfeljebb 0,75 s-ot vár friss képeredményre, változatlan
+forráskori küszöb mellett. Régi observer-API esetén mozgás előtt hibával leáll;
+forrásfrissítés után az üres kameraowner normál újraindítása szükséges.
 
 Friss képi jelenlét esetén saját RC-cancel és visszaigazolt nulla Core-kimenet
 után elengedi a resident navigációs igényét, és előkészíti a Followingot.

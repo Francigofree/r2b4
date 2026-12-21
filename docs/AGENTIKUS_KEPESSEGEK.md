@@ -91,8 +91,10 @@ Külön FACE-fázis helyett az FP irányba állása és az irányhiba végfelté
 A fizikai végrehajtás és hallhatóság elfogadása még nyitott.
 Az első engedélyezett fizikai próba **sikertelen**, a felhasználó szaggatott,
 rossz mozgásminőséget jelzett. A [mérési tények és az M1-re szűkített javítás](analysis/20261221_m1_patrol_greet.md)
-rögzítve; a fázisonkénti saját ROS-/trackigény elengedése és az új méréshez
-kötött érkezésellenőrzés utáni fizikai újramérés még szükséges.
+rögzítve. A második fizikai próbán a felhasználó folyamatos RC-mozgást jelzett,
+de egy régi kameraowner-API miatt a találkozás kimaradt. Az idle owner frissítése,
+a mozgás előtti API-ellenőrzés és a bounded frisskép-várakozás után a teljes
+megközelítés–hallható üdvözlés–folytatás fizikai ellenőrzése még szükséges.
 
 Motormentes demonstráció: `./r sim simulate --scenario patrol_greet --drive-model pico --skill patrol_greet`.
 Ez rövidített 15 s / 2 s konfiguráció, explicit szimulált audióval; nem fizikai próba.

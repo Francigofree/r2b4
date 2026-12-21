@@ -5462,3 +5462,22 @@ Failed to publish log message to rosout: publisher's context is invalid, at /hom
 [INFO] [1797878885.195495338] [explore_node]: Exploration stopped.
 [INFO] [1797878885.203305383] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1797878885.205199375] [explore_node]: Exploration stopped.
+[WARN] [1797879331.227161791] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797879331.227205440] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1797879331.336322907] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1797879335.565793216] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1797879335.595422050] [explore_node]: Connected to move_base nav2 server
+[WARN] [1797879337.659412224] [explore_node]: All frontiers traversed/tried out, stopping.
+[INFO] [1797879337.659637948] [explore_node]: Exploration stopped.
+[INFO] [1797879337.672980356] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1797879337.673910658] [explore_node]: Exploration stopped.
+[WARN] [1797879392.649952466] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797879392.650578897] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1797879392.743697846] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1797879394.870713038] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1797879394.871046133] [explore_node]: Connected to move_base nav2 server
+[WARN] [1797879394.946204723] [explore_node]: No frontiers found, stopping.
+[INFO] [1797879394.946361095] [explore_node]: Exploration stopped.
+[INFO] [1797879395.063065116] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1797879395.063309118] [explore_node]: Exploration stopped.
+Failed to publish log message to rosout: publisher's context is invalid, at /home/runner/conda-bld/bld/rattler-build_ros2-rcl_1791449373/work/ros2-rcl/src/work/src/rcl/publisher.c:423
