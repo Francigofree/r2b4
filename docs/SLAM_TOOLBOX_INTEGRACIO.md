@@ -131,6 +131,19 @@ lokalizációs mód és friss, jó lokális/globális minőség mellett minősí
 aktuálisnak. Az eredeti tanítás idejét nem írja át. A személyek és objektumok
 mérési lejárata nem változik. Lásd [publikus memória](PUBLIC_ROBOT_SYSTEM.md).
 
+A [teach_place](../robot_skills/teach_place.md) és
+[go_to_place](../robot_skills/go_to_place.md) skillek ezt a meglévő memóriát
+használják. A teljes Nav2 út Python L4-world nélkül is képez lokalizációs
+kontextust az L3-becslésből és a supervised SLAM-státuszból.
+A rögzített map-frame Nav2-cél nulla ROS-időbélyeggel a legfrissebb TF-et kéri:
+a [Jazzy controller](https://github.com/ros-navigation/navigation2/blob/jazzy/nav2_controller/src/controller_server.cpp)
+a végső path-póz bélyegét később is felhasználja a cél transzformálásához.
+Ez célkoordináta, nem mérési evidence; a személycél eredeti source-ideje megmarad.
+Átmeneti `FollowPath.TF_ERROR` esetén a meglévő Nav2-fa legfeljebb három
+félmásodperces [Wait](https://docs.nav2.org/jazzy/configuration_and_development/configuration_guide/core_servers/bt_plugins/actions/Wait/)
+helyreállítást enged. A többi hiba továbbra a saját natív ágát követi;
+ez nem hostoldali goal-újraindítás vagy frissességi küszöbemelés.
+
 Az ATLAS parser, viewpoint API, saját occupancy/frontier worker, `atlas2d` és
 `mcap50-to-map` kivezetve. A survey skill canonical bejárása megmarad. A ROS
 geometria SLAM/Nav2 tulajdon; a frontier-javaslatot továbbra is explore_lite adja.

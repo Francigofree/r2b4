@@ -149,9 +149,10 @@ class SkillSession:
                 raise RuntimeError("world goal runtime/capture session changed before admission")
             if type(watchdog) not in (int, float) or not 0 < watchdog <= 150:
                 raise ValueError("virtual motion requires a finite bounded deadline")
-            intent = {"max_omega_rad_s": parameters.pop("max_omega_rad_s", .5 if operation == "face_person" else self.profile.max_omega_rad_s)}
+            intent = {"max_omega_rad_s": parameters.pop("max_omega_rad_s", .6 if operation == "navigate"
+                else .5 if operation == "face_person" else self.profile.max_omega_rad_s)}
             if operation != "face_person":
-                intent["max_v_mps"] = parameters.pop("max_v_mps", self.profile.max_v_mps)
+                intent["max_v_mps"] = parameters.pop("max_v_mps", .2 if operation == "navigate" else self.profile.max_v_mps)
             if operation == "explore":
                 intent["preferences"] = ExplorePreferences.from_mapping({
                     name: parameters.pop(name, getattr(self.cruise_profile.preferences, name))

@@ -14,12 +14,17 @@
       </RateController>
       <!-- Action ACK budget only: tolerate a bounded controller pause while
            the stamped velocity/sensor TTLs independently enforce zero output. -->
-      <RecoveryNode number_of_retries="1" name="FollowWithCostmapRecovery">
+      <RecoveryNode number_of_retries="3" name="FollowWithCostmapRecovery">
         <FollowPath path="{path}" controller_id="FollowPath" goal_checker_id="goal_checker" server_timeout="500" error_code_id="{follow_path_error_code}"/>
-        <Sequence>
-          <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
-          <ClearEntireCostmap name="ClearLocalCostmap" service_name="local_costmap/clear_entirely_local_costmap"/>
-        </Sequence>
+        <Fallback>
+          <Sequence>
+            <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+            <ClearEntireCostmap name="ClearLocalCostmap" service_name="local_costmap/clear_entirely_local_costmap"/>
+          </Sequence>
+          <!-- FollowPath.TF_ERROR=102: allow fresh TF to arrive without a
+               spin/backup or a new host mission. Other hard errors fail. -->
+          <Wait _failureIf="follow_path_error_code != 102" wait_duration="0.5" server_timeout="500"/>
+        </Fallback>
       </RecoveryNode>
     </PipelineSequence>
   </BehaviorTree>

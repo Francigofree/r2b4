@@ -540,6 +540,24 @@ def test_safety_stop_keeps_mission_and_cannot_start_execution_clock(navigation, 
     assert resumed.execution_started_ns is not None and robot.stops == 0
 
 
+def test_terminal_navigation_failure_is_not_masked_by_its_revoked_actuation():
+    _, robot, system = setup_system()
+    state = system.start("room_cruise", max_duration_s=30)
+    robot.observe(state, navigation="NO_PATH", reason="NAV2_FAILED")
+    robot.status.update(safety_decision="STOP", safety_reason="ACTUATION_REVOKED")
+    failed = system.step()
+    assert failed.lifecycle is BehaviorLifecycle.FAILED and failed.reason == "NAV2_FAILED"
+    assert robot.stops == 1
+    robot.observe(failed)
+    assert system.step() is failed and len(robot.actions) == 1
+
+
+def test_place_navigation_duration_cannot_be_requested_as_arrival():
+    _, _, system = setup_system()
+    with pytest.raises(ValueError, match="only on arrival"):
+        system.start("navigate_place", {"entity_id": "room:kitchen"}, completion_on_duration=True)
+
+
 def test_program_terminal_result_is_preserved_without_parallel_mutable_world():
     _, robot, system = setup_system()
     result = {"target_track_id": "person-7", "target_entity_id": "person:123:person-7",

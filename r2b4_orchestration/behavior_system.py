@@ -227,6 +227,8 @@ class _MissionProgram:
         nav_status, reason = navigation.get("status"), navigation.get("reason")
         if nav_status == "COMPLETE":
             return BehaviorUpdate(BehaviorLifecycle.COMPLETED, "MISSION_COMPLETED")
+        if nav_status == "NO_PATH":
+            return BehaviorUpdate(BehaviorLifecycle.FAILED, str(reason or "NO_PATH"))
         safety = status.get("safety_decision")
         if safety not in {"ALLOW", "STOP"}:
             return BehaviorUpdate(BehaviorLifecycle.FAILED, "SAFETY_STATUS_UNAVAILABLE")
@@ -247,8 +249,6 @@ class _MissionProgram:
         if safety == "STOP" and status.get("safety_reason") != "NOT_ACTIVE" and not held_actuation:
             return BehaviorUpdate(BehaviorLifecycle.ACTIVE,
                                   "SAFETY_HOLD:" + str(status.get("safety_reason") or "STOP"))
-        if nav_status == "NO_PATH":
-            return BehaviorUpdate(BehaviorLifecycle.FAILED, str(reason or "NO_PATH"))
         # L6 revokes guidance while waiting for fresh geometry, preserving the
         # mission identity. Do not turn that recoverable hold into a host STOP
         # that kills its command heartbeat before L6 can resume.
