@@ -15,8 +15,10 @@ az előkészítés és a lokalizációs várakozás ezen felül értendő.
 
 A host közvetlenül a SpatialService által minősített tanítást oldja fel,
 az aktuális runtime- és capture-azonossággal, a canonical CommandGateway útra.
-A térkép, a gráfverzió, a tanítás vagy a runtime változása, illetve a hely
-aktuális minősítésének elvesztése FAIL + STOP. A határidő nem siker;
+A térkép, a gráfverzió, a tanítás vagy a runtime változása FAIL + STOP.
+Átmeneti lokalizációs minőségvesztésnél a natív navigáció HOLD-ja és az eredeti
+határidő marad; a behavior nem indít új célt, és újraminősítés nélkül nem fogad el célba érést.
+A határidő nem siker;
 COMPLETED csak a hozzá tartozó navigációs mission célba érése és sikeres
 canonical STOP után keletkezik. Cancel/STOP/workerhalál után nincs automatikus folytatás.
 

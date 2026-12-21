@@ -264,12 +264,12 @@ class _PlaceNavigation(_MissionProgram):
         super().__init__("v3.command.navigate", "NAVIGATE")
         self.entity_id = self.observation = self.runtime_pid = None
 
-    def _place(self, robot):
+    def _place(self, robot, *, require_current=True):
         context = robot.read("spatial.context")
         if not isinstance(context, Mapping) or context.get("runtime_pid") != self.runtime_pid:
             raise ValueError("PLACE_LOCALIZATION_RUNTIME_MISMATCH")
         facts = [fact for entity in robot.spatial_query(
-            SpatialQuery(entity_id=self.entity_id, require_current=True)).entities
+            SpatialQuery(entity_id=self.entity_id, require_current=require_current)).entities
             for fact in entity.facts if fact.attribute == "location"
             and fact.domain == "room_topology" and fact.observation is not None
             and fact.observation.source == "place_teaching:HUMAN"]
@@ -282,6 +282,12 @@ class _PlaceNavigation(_MissionProgram):
                 or location.frame_id != "R2B4_BOOT_ROBOT_MAP"
                 or location.x_m is None or location.y_m is None):
             raise ValueError("PLACE_MAP_SCOPE_UNAVAILABLE")
+        persistent = context.get("persistent_map")
+        if (isinstance(persistent, Mapping) and (persistent.get("mode") != "localization"
+                or persistent.get("map_id") != scope.map_id or persistent.get("map_revision") != scope.map_revision)):
+            raise ValueError("PLACE_MAP_CHANGED")
+        if require_current and not isinstance(persistent, Mapping):
+            raise ValueError("PLACE_LOCALIZATION_UNAVAILABLE")
         return fact
 
     def start(self, robot, parameters):
@@ -306,11 +312,19 @@ class _PlaceNavigation(_MissionProgram):
         try:
             runtime = robot.read("operator.status")
             if (runtime.get("runtime_running") is not True or runtime.get("runtime_pid") != self.runtime_pid
-                    or self._place(robot).observation != self.observation):
+                    or self._place(robot, require_current=False).observation != self.observation):
                 raise ValueError("place or runtime changed")
-        except (ValueError, RuntimeError, OSError):
-            return BehaviorUpdate(BehaviorLifecycle.FAILED, "PLACE_LOCALIZATION_INVALIDATED")
+        except (ValueError, RuntimeError, OSError) as exc:
+            return BehaviorUpdate(BehaviorLifecycle.FAILED, "PLACE_LOCALIZATION_INVALIDATED:" + str(exc)[:160])
         update = super().step(robot, state, status)
+        try:
+            self._place(robot)
+        except ValueError:
+            # Temporary L3 quality loss is the existing native navigation HOLD.
+            # Keep its original command/deadline; only freshly requalified
+            # localization may resume or prove arrival. No new goal is sent.
+            if update is not None and update.lifecycle in {BehaviorLifecycle.ACTIVE, BehaviorLifecycle.COMPLETED}:
+                update = BehaviorUpdate(BehaviorLifecycle.ACTIVE, "PLACE_LOCALIZATION_HOLD")
         if update is not None:
             scope = self.observation.validity_scope
             update = replace(update, result=tuple(sorted({"entity_id": self.entity_id,

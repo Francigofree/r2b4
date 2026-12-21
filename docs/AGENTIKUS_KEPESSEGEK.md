@@ -79,6 +79,35 @@ hely-/objektumcélhoz viszont a megfelelő map-scope, friss lokalizáció és
 megbízható célpozíció szükséges. A meglévő memória-, helytanító és SLAM API-kból
 kell indulni, nem automatikusan új tárolóból vagy második térképből.
 
+## M2 — tartós helytanítás és célpontnavigáció
+
+**Implementáció, 2026-12-21:** a meglévő natív SLAM-mentés/visszatöltés és
+SpatialService helytanítás fölött két mentett skill használható:
+[teach_place](../robot_skills/teach_place.md) és [go_to_place](../robot_skills/go_to_place.md).
+Az első pozitív mozgás nélkül tartósítja az aktuális, lokalizált pozíciót;
+a második helyazonosítóból, a host `navigate_place` behaviorével navigál.
+Nincs új geometriai térkép, tároló vagy motorút. A teljes Nav2 út Python L4-world
+nélküli státuszát is fogadja a térbeli kontextus; a geometria ownere továbbra SLAM/Nav2.
+
+A hely azonos mentett map-id/gráfverzióhoz és friss, megfelelő runtime-ból
+származó lokalizációhoz kötött. Térképcsere, újratanítás vagy runtime-váltás
+lezárja a behaviorét; átmeneti minőségvesztés az eredeti mission és határidő alatt
+a natív navigáció HOLD-ját követi. Új cél nem indul, és újraminősítés nélkül
+célba érés sem fogadható el. A határidő lejárta hiba, nem siker.
+
+```bash
+# Előbb natív mentés és a stack leállítása; a meglévő SLAM workflow szerint:
+./r slam load --map szoba_1 --initial-pose 0 0 0
+./r skill teach_place --parameters '{"entity_id":"room:kitchen","name":"Konyha","request_id":"kitchen-1"}' --json
+# Újraindítás és a valós kezdőhelyhez közeli hint után, külön mozgásengedéllyel:
+./r skill go_to_place --parameters '{"entity_id":"room:kitchen","timeout_s":90}' --json
+```
+
+Az ismeretlen kezdőhely globális felismerése továbbra nincs implementálva;
+a natív lokalizáció map-frame kezdőpozíciós hintből indul. Az M2 fizikai
+elfogadása nyitott: kikapcsolás/újraindítás utáni lokalizáció és a korábban
+tanított cél tényleges elérése még külön engedélyezett próbát igényel.
+
 ## M1 — megvalósítás és fizikai elfogadás
 
 **Implementáció, 2026-12-21:** a [patrol_greet](../robot_skills/patrol_greet.md)
@@ -179,3 +208,7 @@ elkészíthető, a fizikai elfogadás nyitott marad.
 > Az RC/FP elfogadott alapállapot, a korábbi infrastruktúra-program felfüggesztve.
 > Válaszd meg önállóan a legkisebb teljes megoldást és a célzott motormentes
 > validációt; fizikai mozgást külön, erre a feladatra szóló engedély nélkül ne indíts.
+>
+> Az M2 helytanító/célpont skillje és a `navigate_place` behavior már implementált.
+> Ne építs új tárolót vagy SLAM-ot: a fenti M2 szakaszból és a két skill leírásából
+> indulj. A fizikai elfogadást csak az adott próbára kapott mozgásengedéllyel zárd.

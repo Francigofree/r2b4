@@ -92,7 +92,12 @@ el egy visszatöltött, lokalizált SLAM-térképen. Nem kér ATLAS-viewpointot 
 kézzel megadott koordinátát. A hely `map_id` és a mentett posegraph `map_revision`
 scope-ot kap. Restore után csak azonos verziójú térkép friss lokalizációja mellett
 lesz aktuális a SpatialService-ben; a forrás ideje és clock epochja megmarad.
-A Brain/strategic_explore innen oldja fel a célhelyet, majd canonical NAVIGATE-ot kér.
+A Brain/strategic_explore és a [go_to_place](../robot_skills/go_to_place.md)
+`navigate_place` behaviore innen oldja fel a célhelyet, majd canonical NAVIGATE-ot kér.
+A behavior az aktuális runtime-hoz kötött lokalizációt használja, és a helyadat
+érvénytelenné válásakor leáll. `spatial.context` a lezárt kontextus eredeti
+státuszidejét és runtime-/map-azonosságát adja. Teljes Nav2 mellett az L3-becslés
+és a SLAM-owner elég ehhez; Python L4-geometria nem szükséges.
 A megváltozott gráfhoz a hely új tanítása szükséges. A személy-/objektumpozíciók
 `ValidityScope.map_id`-vel kapcsolhatók ugyanahhoz a térképhez, de megtartják
 mérési élettartamukat; a személyazonosság és az utolsó pozíció külön tudás.

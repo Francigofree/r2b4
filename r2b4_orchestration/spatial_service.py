@@ -293,8 +293,13 @@ class SpatialService:
                 or type(tick) is not int or tick < 0 or type(runtime_pid) is not int or runtime_pid <= 0):
             return
         estimate, local = status.get("estimate"), status.get("world")
-        if not isinstance(estimate, Mapping) or not isinstance(local, Mapping):
+        if not isinstance(estimate, Mapping):
             return
+        # Full Nav2 owns geometry and omits the native Python L4 world.
+        # Localization context comes from L3; persistent map identity below
+        # comes only from the supervised SLAM owner, never a fabricated L4.
+        if not isinstance(local, Mapping):
+            local = {}
         frames = {item.get("frame_id") for item in (estimate, local,
                   estimate.get("local_pose"), estimate.get("global_pose")) if isinstance(item, Mapping)}
         frames = tuple(sorted(frame for frame in frames if isinstance(frame, str) and 0 < len(frame) <= 256))

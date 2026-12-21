@@ -113,6 +113,18 @@ def test_map_bound_object_memory_keeps_its_measurement_expiry(tmp_path):
     assert not restored.spatial_query(SpatialQuery(entity_id='object:chair', require_current=True)).entities
 
 
+def test_full_nav2_localization_teaches_without_a_native_python_geometry_world(tmp_path):
+    clock = Clock()
+    owner = host(clock, tmp_path, 'boot-a')
+    status, slam = localized_status(clock)
+    status['world'] = None  # active full Nav2 path omits native L4
+    owner.ingest_status(status, runtime_pid=123, slam_status=slam)
+    result = owner.execute('spatial.teach_place', {
+        'entity_id': 'room:kitchen', 'name': 'Kitchen', 'request_id': 'human-nav2'})
+    assert result['durability'] == 'SAVED' and result['map_id'] == MAP
+    assert current_places(owner)
+
+
 def native_snapshot(output):
     output.parent.mkdir(parents=True, exist_ok=True)
     for suffix in ('.posegraph', '.data', '.pgm', '.yaml'):
@@ -173,7 +185,7 @@ class PlaceMotion:
         return {'command_id': 'place-navigation'} if action.endswith('.navigate') else {'status': 'STOPPED'}
 
 
-@pytest.mark.parametrize('outcome', ['complete', 'revision', 'lost_pose', 'changed_place', 'cancel', 'timeout'])
+@pytest.mark.parametrize('outcome', ['complete', 'revision', 'lost_pose', 'recover_pose', 'changed_place', 'cancel', 'timeout'])
 def test_restored_place_navigation_reaches_or_stops_without_restarting(tmp_path, outcome):
     clock = Clock()
     first_motion = PlaceMotion()
@@ -213,7 +225,7 @@ def test_restored_place_navigation_reaches_or_stops_without_restarting(tmp_path,
         assert restored.behaviors.step().lifecycle.value == 'ACTIVE'
         if outcome == 'revision':
             slam['bridge']['map_revision'] = 'c' * 64
-        elif outcome == 'lost_pose':
+        elif outcome in {'lost_pose', 'recover_pose'}:
             status['estimate']['localization_quality']['global_position'] = 'LOST'
         elif outcome == 'changed_place':
             status['estimate']['global_pose']['x_m'] = 3.
@@ -226,8 +238,21 @@ def test_restored_place_navigation_reaches_or_stops_without_restarting(tmp_path,
         else:
             status['navigation']['status'] = 'COMPLETE'
         restored.ingest_status(status, runtime_pid=456, slam_status=slam)
+        if outcome in {'lost_pose', 'recover_pose'}:
+            # Even a late COMPLETE cannot prove arrival during localization loss.
+            status['navigation']['status'] = 'COMPLETE'
+            held = restored.behaviors.step()
+            assert held.lifecycle.value == 'ACTIVE' and held.reason == 'PLACE_LOCALIZATION_HOLD'
+            if outcome == 'lost_pose':
+                clock.now += 2_000_000_000
+            else:
+                clock.now += 20_000_000
+                status['monotonic_ns'] = status['tick_id'] = clock.now-1
+                status['estimate']['localization_quality']['global_position'] = 'GOOD'
+                slam['bridge']['observed_monotonic_ns'] = clock.now-1
+                restored.ingest_status(status, runtime_pid=456, slam_status=slam)
         terminal = restored.behaviors.step()
-        assert terminal.lifecycle.value == ('COMPLETED' if outcome == 'complete' else 'CANCELLED' if outcome == 'cancel' else 'FAILED')
+        assert terminal.lifecycle.value == ('COMPLETED' if outcome in {'complete', 'recover_pose'} else 'CANCELLED' if outcome == 'cancel' else 'FAILED')
         assert motion.calls[-1][0] == 'v3.command.stop'
         if outcome == 'complete':
             assert dict(terminal.result)['entity_id'] == 'room:kitchen'

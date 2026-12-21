@@ -695,7 +695,12 @@ def run(args):
     def goal_pose(values, source_ns=None, frame_id=GLOBAL_FRAME_ID):
         pose = PoseStamped()
         pose.header.frame_id = frame_id
-        pose.header.stamp = (node.get_clock().now().to_msg() if source_ns is None
+        # A fixed map goal is enduring knowledge, not a sensor sample. Jazzy's
+        # controller retains the last path pose's stamp for goal TF lookups;
+        # pinning it to admission time can outlive TF history during a HOLD.
+        # Zero requests the latest transform. Measured following targets keep
+        # their original, explicitly supplied source time.
+        pose.header.stamp = (Time().to_msg() if source_ns is None
             else Time(nanoseconds=source_ns+ros_offset_ns).to_msg())
         pose.pose.position.x, pose.pose.position.y = map(float, values[:2])
         yaw = values[2]

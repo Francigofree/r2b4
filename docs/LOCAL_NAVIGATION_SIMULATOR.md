@@ -123,6 +123,17 @@ A szoba/falak továbbra is a virtuális lokális világban megadottak; ennek meg
 eltolásuk/forgatásuk a scenario készítőjének feladata. A `--initial-pose` külön,
 indulási hint, amely eltérhet a valós helyzettől; nem ground truth vagy szenzorfix.
 
+Az M2 `--skill teach_place --place-id room:home` futás visszatöltött,
+lokalizált térképen a production helytanítást és tartós mentést végzi, pozitív
+mozgás nélkül. A `--skill go_to_place --place-id room:home --memory-from
+ELOZO/run/runtime/public_world/state.json` egy új hostba olvassa vissza ezt a
+memóriát, és a mentett azonosító feloldásával navigál. Mindkét skillhez kell
+`--restore-map` és `--initial-pose`; a támogatott scenario behavior `navigate`.
+Az utóbbi futás scenario-célja csak a független plant-elfogadás mércéje,
+a navigáció koordinátáit a tanított fact adja. Az izolált SLAM-ownerek tényleges
+státusza jut a production SpatialService-be; a teszt nem gyárt GOOD lokalizációt.
+A `result.json` `place_memory` mezője az importált és az új tartós fájlra mutat.
+
 Az `--output` új könyvtár; default egyedi `tmp/nav_sim_*`.
 A `simulate` véges futás, `fault` annak aliasa. A pontos opciók:
 `./r help sim`. A watch/stress/autotune CPU- és tárhelyigényes; itt nem futtattuk őket.
