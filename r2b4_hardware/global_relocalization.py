@@ -116,6 +116,7 @@ class NativeGlobalRelocalizer:
         config = directory/'global_relocalization.yaml'
         config.write_text(json.dumps(parameters))
         self.children, self.logs, self.lifecycle = [], [], []
+        self.stop_deadline_ns = None
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                          reliability=ReliabilityPolicy.RELIABLE)
         self.subscriptions = [node.create_subscription(OccupancyGrid,
@@ -187,7 +188,8 @@ class NativeGlobalRelocalizer:
         dx, dy = aligned.x_m-previous_odom.x_m, aligned.y_m-previous_odom.y_m
         projected = (pose[0]+c*dx-s*dy, pose[1]+s*dx+c*dy, aligned.yaw_rad+yaw)
         self.alignment = scan_alignment(self.grid, scan, projected)
-        bad = self.alignment is not None and self.alignment['known'] >= 20 and self.alignment['ratio'] < .2
+        bad = (self.alignment is not None and self.alignment['sampled'] >= 20
+               and (self.alignment['known'] < 20 or self.alignment['ratio'] < .2))
         if not bad:
             self.mismatch_started_ns = None
         elif self.mismatch_started_ns is None:
@@ -212,21 +214,32 @@ class NativeGlobalRelocalizer:
         self.confirmed_ns = measured_ns if self.confirmed_ns is None else self.confirmed_ns
         if self.confirmations >= 3 and measured_ns-self.confirmed_ns >= 500_000_000:
             self.stage = 'READY'
-            for child in self.children:
-                if child.poll() is None:
-                    child.terminate()
+            self._finish_search(time.monotonic_ns())
             return True
         return False
 
+    def _finish_search(self, now_ns):
+        """Release finite search children without waiting in the scan loop."""
+        if self.stop_deadline_ns is None:
+            self.stop_deadline_ns = now_ns+1_000_000_000
+            for child in self.children:
+                if child.poll() is None:
+                    child.terminate()
+        for child in self.children:
+            if child.poll() is None and now_ns >= self.stop_deadline_ns:
+                child.kill()
+        if all(child.poll() is not None for child in self.children):
+            for log in self.logs:
+                log.close()
+
     def poll(self, now_ns):
         if self.stage in {'READY', 'RELOCATION_REQUIRED', 'FAILED'}:
+            self._finish_search(now_ns)
             return
         if self.error or now_ns-self.started_ns > 90_000_000_000:
             self.error = self.error or 'GLOBAL_LOCALIZATION_TIMEOUT'
             self.stage = 'FAILED'
-            for child in self.children:
-                if child.poll() is None:
-                    child.terminate()
+            self._finish_search(now_ns)
             return
         if any(child.poll() is not None for child in self.children):
             self.error, self.stage = 'GLOBAL_LOCALIZATION_CHILD_EXITED', 'FAILED'

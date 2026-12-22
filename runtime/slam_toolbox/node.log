@@ -7564,3 +7564,7 @@ Registering sensor: [Custom Described Lidar]
 [WARN] [1797966497.094165533] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
 Registering sensor: [Custom Described Lidar]
 [INFO] [1797966530.645487537] [slam_toolbox]: LocalizePoseCallback: Localizing to: (2.84 -1.33), theta=2.29
+[INFO] [1797966968.177122162] [slam_toolbox]: Message Filter dropping message: frame 'r2b4_laser' at time 1797966967.113 for reason 'the timestamp on the message is earlier than all the data in the transform cache'
+[INFO] [1797966974.406026193] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+terminate called after throwing an instance of 'std::runtime_error'
+  what():  context cannot be slept with because it's invalid

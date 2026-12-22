@@ -34,6 +34,7 @@ def test_hint_itself_and_preseed_slam_cannot_qualify_localization():
     owner = NativeGlobalRelocalizer.__new__(NativeGlobalRelocalizer)
     owner.stage, owner.seed, owner.seeded_ns = 'VERIFYING_SLAM', (1., 2., .3), 10_000_000_000
     owner.confirmations, owner.confirmed_ns, owner.children = 0, None, []
+    owner.logs, owner.stop_deadline_ns = [], None
     assert not owner.admit_slam((1., 2., .3), owner.seeded_ns-1)
     assert not owner.admit_slam((8., 2., .3), owner.seeded_ns+1)
     assert not owner.admit_slam((1., 2., .3), owner.seeded_ns+100_000_000)

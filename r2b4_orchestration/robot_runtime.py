@@ -914,7 +914,17 @@ class PublicRobotRuntime:
         self._flush_evidence()
         if isinstance(status, Mapping) and isinstance(slam_status, Mapping):
             self._localization_search = (slam_status.get("bridge") or {}).get("global_localization")
-            reason = self._relocation_trigger.observe(status, runtime_pid, slam_status)
+            search = self._localization_search or {}
+            recovery = self._localization_recovery
+            if (recovery["state"] == "GLOBAL_SEARCH"
+                    and runtime_pid != recovery.get("runtime_pid")):
+                if search.get("state") == "READY":
+                    recovery.update(state="READY", recovered_runtime_pid=runtime_pid)
+                elif search.get("state") == "FAILED":
+                    recovery.update(state="FAILED", error=search.get("error"))
+            recovering = recovery["state"] in {"STOPPING", "RESTARTING", "GLOBAL_SEARCH"}
+            reason = (self._relocation_trigger.observe(status, runtime_pid, slam_status)
+                      if not recovering and type(runtime_pid) is int else None)
             if reason:
                 self._localization_recovery = {"state": "STOPPING", "reason": reason,
                                                "runtime_pid": runtime_pid}
