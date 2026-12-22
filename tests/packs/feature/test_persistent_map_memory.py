@@ -55,6 +55,7 @@ def test_place_survives_reboot_but_requires_localization_in_same_saved_graph(tmp
     result = owner.execute('spatial.teach_place', {'entity_id': 'room:kitchen', 'name': 'Kitchen', 'request_id': 'human-1'})
     assert result['durability'] == 'SAVED' and result['map_id'] == MAP
     original = current_places(owner)[0].facts[0].observation
+    assert original.value['yaw_rad'] == .2
     assert owner.execute('spatial.teach_place', {'entity_id': 'room:kitchen', 'name': 'Kitchen', 'request_id': 'human-1'})['duplicate']
     assert original.validity_scope == ValidityScope(frame_id=FRAME, map_revision=REVISION, map_id=MAP)
 
@@ -79,6 +80,7 @@ def test_place_survives_reboot_but_requires_localization_in_same_saved_graph(tmp
     fact, parameters = restored.brain._world_navigation_target('room:kitchen')
     assert fact.observation == original and parameters['expected_runtime_pid'] == 456
     assert (parameters['x_m'], parameters['y_m']) == (1., 2.)
+    assert parameters['yaw_rad'] == .2
     for changed in ('map', 'revision', 'mapping', 'wrong_generation', 'stale_bridge', 'lost_pose', 'no_supervisor'):
         clock.now += 20_000_000
         status, slam = localized_status(clock, pid=456)
@@ -213,6 +215,7 @@ def test_restored_place_navigation_reaches_or_stops_without_restarting(tmp_path,
         commands = [params for action, params in motion.calls if action.endswith('.navigate')]
         assert len(commands) == 1
         assert (commands[0]['x_m'], commands[0]['y_m']) == (1., 2.)
+        assert commands[0]['yaw_rad'] == .2
         assert commands[0]['expected_runtime_pid'] == 456 and commands[0]['capture'] is False
         assert 'wait_for_completion' not in commands[0]
         clock.now += 20_000_000

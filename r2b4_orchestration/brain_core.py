@@ -1046,7 +1046,8 @@ class BrainCore:
                 continue
             if len(json.dumps(_world_target_evidence(fact), allow_nan=False).encode()) > 4096:
                 raise ValueError("WORLD_TARGET_EVIDENCE_EXCEEDS_BOUND")
-            return fact, {"x_m": location.x_m, "y_m": location.y_m, "frame_id": location.frame_id,
+            orientation = {"yaw_rad": location.yaw_rad} if location.yaw_rad is not None else {}
+            return fact, {"x_m": location.x_m, "y_m": location.y_m, **orientation, "frame_id": location.frame_id,
                           "expected_runtime_pid": pid, "capture": False,
                           "capture_mode": mode, "capture_hz": hz}
         raise ValueError("WORLD_PLACE_LOCATION_UNQUALIFIED:" + entity_id)

@@ -300,7 +300,7 @@ class _PlaceNavigation(_MissionProgram):
         return fact.observation == self.observation
 
     def _goal(self, robot, fact, params):
-        return fact.location.x_m, fact.location.y_m
+        return fact.location.x_m, fact.location.y_m, fact.location.yaw_rad
 
     def start(self, robot, parameters):
         params = dict(parameters)
@@ -314,9 +314,11 @@ class _PlaceNavigation(_MissionProgram):
             raise ValueError("PLACE_RUNTIME_UNAVAILABLE")
         fact = self._place(robot)
         self.observation = fact.observation
-        x, y = self._goal(robot, fact, params)
+        x, y, yaw = self._goal(robot, fact, params)
         if set(params) - {"max_v_mps", "max_omega_rad_s", "session_owner_pid", "session_watchdog_s"}:
             raise ValueError("unknown remembered navigation parameters")
+        if yaw is not None:
+            params["yaw_rad"] = yaw
         return robot.execute(self.action, **params, x_m=x, y_m=y,
             frame_id=fact.location.frame_id, expected_runtime_pid=self.runtime_pid, capture=False,
             capture_mode=runtime.get("capture_mode"), capture_hz=runtime.get("capture_hz"))
@@ -363,7 +365,7 @@ class _ObjectNavigation(_PlaceNavigation):
         dx, dy = fact.location.x_m-pose["x_m"], fact.location.y_m-pose["y_m"]
         distance = math.hypot(dx, dy)
         ratio = max(0., distance-standoff)/distance if distance else 0.
-        return pose["x_m"]+dx*ratio, pose["y_m"]+dy*ratio
+        return pose["x_m"]+dx*ratio, pose["y_m"]+dy*ratio, None
 
     def step(self, robot, state, status):
         update = super().step(robot, state, status)

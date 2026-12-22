@@ -213,6 +213,7 @@ class WorldLocation:
     x_m: float | None = None
     y_m: float | None = None
     frame_id: str | None = None
+    yaw_rad: float | None = None
 
     def __post_init__(self) -> None:
         if self.place_id is not None:
@@ -230,6 +231,10 @@ class WorldLocation:
                 object.__setattr__(self, name, float(value))
         if self.place_id is None and not coordinates:
             raise ValueError("world location requires a place_id or coordinates")
+        if self.yaw_rad is not None:
+            if not coordinates or type(self.yaw_rad) not in (int, float) or not math.isfinite(self.yaw_rad):
+                raise ValueError("world orientation requires finite coordinates and yaw_rad")
+            object.__setattr__(self, "yaw_rad", float(self.yaw_rad))
 
     def to_jsonable(self) -> dict[str, object]:
         return {name: getattr(self, name) for name in self.__dataclass_fields__}
@@ -239,7 +244,7 @@ class WorldLocation:
         if not isinstance(value, Mapping):
             raise ValueError("world location must be semantic JSON")
         return cls(place_id=value.get("place_id"), x_m=value.get("x_m"),
-                   y_m=value.get("y_m"), frame_id=value.get("frame_id"))
+                   y_m=value.get("y_m"), frame_id=value.get("frame_id"), yaw_rad=value.get("yaw_rad"))
 
 
 @dataclass(frozen=True, slots=True)

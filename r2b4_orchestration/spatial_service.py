@@ -586,7 +586,8 @@ class SpatialService:
                             "map_id": persistent["map_id"], "motion_authority": False}
             value = {"name": name, "request_id": request_id, "map_id": persistent["map_id"],
                      "map_revision": persistent["map_revision"], "frame_id": pose["frame_id"],
-                     "x_m": pose["x_m"], "y_m": pose["y_m"], "motion_authority": False}
+                     "x_m": pose["x_m"], "y_m": pose["y_m"], "yaw_rad": pose["yaw_rad"],
+                     "motion_authority": False}
             event = self.world.observe(entity_id, "location", value, domain="room_topology",
                 measurement_time_ns=context["status_time_ns"], confidence=1, source="place_teaching:HUMAN",
                 lineage=(f"human:{request_id}", f"map:{persistent['map_id']}:{persistent['map_revision']}",

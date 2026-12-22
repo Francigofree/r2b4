@@ -928,14 +928,20 @@ class PublicRobotRuntime:
             if reason:
                 self._localization_recovery = {"state": "STOPPING", "reason": reason,
                                                "runtime_pid": runtime_pid}
-                threading.Thread(target=self._recover_relocation, args=(runtime_pid,),
+                threading.Thread(target=self._recover_relocation, args=(runtime_pid, self._generation, reason),
                                  name="localization-recovery", daemon=True).start()
 
-    def _recover_relocation(self, expected_pid):
+    def _recover_relocation(self, expected_pid, expected_generation, reason):
         try:
-            self.preempt("ROBOT_RELOCATED:" + self._localization_recovery["reason"])
-            generation = self._generation
+            generation = self._replace_intent("ROBOT_RELOCATED:" + reason,
+                                              expected_generation=expected_generation)
+            if generation is None:
+                self._localization_recovery["state"] = "CANCELLED"
+                return
             with self.interface.controller.operator_transition():
+                if generation != self._generation:
+                    self._localization_recovery["state"] = "CANCELLED"
+                    return
                 current = self.interface.read("operator.status")
                 if current.get("runtime_pid") != expected_pid:
                     self._localization_recovery["state"] = "SUPERSEDED"
@@ -1136,11 +1142,13 @@ class PublicRobotRuntime:
                 self.skills.revoke(reason=reason)
             return self.behaviors.snapshot().to_jsonable()
 
-    def _replace_intent(self, reason):
+    def _replace_intent(self, reason, *, expected_generation=None):
         # Keep the original admission across STOP and worker cleanup. Calling
         # preempt() here would renew an old request at its final revoke after a
         # concurrent user STOP had already invalidated it.
         with self._state_lock:
+            if expected_generation is not None and expected_generation != self._generation:
+                return None
             run_id = self.skills.status().get("run_id") if self.skills is not None else None
             self.revoke(reason)
             generation = self._generation
