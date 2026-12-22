@@ -32,7 +32,7 @@ def localized_status(clock, *, pid=123, map_id=MAP, revision=REVISION, mode='loc
         'world': {'frame_id': FRAME, 'map_revision': 9}}
     slam = {'running': True, 'children': {'bridge': 999}, 'bridge': {
         'pid': 999, 'state': 'ACTIVE', 'observed_monotonic_ns': stamp,
-        'bridge_generation': stamp - 1_000_000, 'odometry_source_pid': pid,
+        'bridge_generation': stamp - 1_000_000, 'odometry_source_pid': pid+1000, 'session_id': 2,
         'generation': 1, 'map_messages': 1, 'map_id': map_id, 'map_revision': revision,
         'slam_mode': mode}}
     return status, slam
@@ -79,13 +79,13 @@ def test_place_survives_reboot_but_requires_localization_in_same_saved_graph(tmp
     fact, parameters = restored.brain._world_navigation_target('room:kitchen')
     assert fact.observation == original and parameters['expected_runtime_pid'] == 456
     assert (parameters['x_m'], parameters['y_m']) == (1., 2.)
-    for changed in ('map', 'revision', 'mapping', 'wrong_runtime', 'stale_bridge', 'lost_pose', 'no_supervisor'):
+    for changed in ('map', 'revision', 'mapping', 'wrong_generation', 'stale_bridge', 'lost_pose', 'no_supervisor'):
         clock.now += 20_000_000
         status, slam = localized_status(clock, pid=456)
         if changed == 'map': slam['bridge']['map_id'] = 'slam:' + 'c' * 32
         elif changed == 'revision': slam['bridge']['map_revision'] = 'd' * 64
         elif changed == 'mapping': slam['bridge']['slam_mode'] = 'mapping'
-        elif changed == 'wrong_runtime': slam['bridge']['odometry_source_pid'] = 123
+        elif changed == 'wrong_generation': slam['bridge']['generation'] += 1
         elif changed == 'stale_bridge': slam['bridge']['observed_monotonic_ns'] -= 500_000_000
         elif changed == 'lost_pose': status['estimate']['localization_quality']['global_position'] = 'LOST'
         else: slam['running'] = False

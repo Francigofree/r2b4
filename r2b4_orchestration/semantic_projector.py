@@ -13,10 +13,11 @@ from .world_model import PublicWorldModel, ValidityScope
 
 
 class SemanticProjector:
-    def __init__(self, world: PublicWorldModel, *, clock_ns, person_identity=None):
+    def __init__(self, world: PublicWorldModel, *, clock_ns, person_identity=None, object_memory=None):
         self.world = world
         self.clock_ns = clock_ns
         self.person_identity = person_identity
+        self.object_memory = object_memory
         self._last_status_identity = None
         self._last_behavior_revision = None
         self._last_geometry_identity = None
@@ -48,7 +49,7 @@ class SemanticProjector:
                         and transform.get("frame_id") == "R2B4_BOOT_ROBOT_MAP"
                         and all(type(transform.get(k)) in (int, float) and math.isfinite(transform[k])
                             for k in ("x_m", "y_m", "yaw_rad"))):
-                    self._object_map_context = (stamp, bound, quality.get("generation"),
+                    self._object_map_context = (stamp, bound, persistent_map.get("odometry_epoch"),
                         dict(transform), dict(persistent_map), estimate.get("transform_revision"))
         source = f"v3:{runtime_pid}"
         lineage = (f"runtime:{runtime_pid}", f"tick:{tick}")
@@ -184,7 +185,7 @@ class SemanticProjector:
             context = self._object_map_context
             map_values = {}
             if (context is not None and 0 <= now-context[0] < 500_000_000
-                    and epoch["source_pid"] == context[1] and epoch["odom_generation"] == context[2]):
+                    and dict(epoch) == context[2]):
                 _, pid, _, transform, persistent, revision = context
                 c, s = math.cos(transform["yaw_rad"]), math.sin(transform["yaw_rad"])
                 x, y = transform["x_m"]+c*x-s*y, transform["y_m"]+s*x+c*y
@@ -197,11 +198,13 @@ class SemanticProjector:
                 vision_generation=vision, odometry_epoch=dict(epoch), frame_id=frame,
                 x_m=x, y_m=y, range_scan_ns=scan_ns, image_measurement_ns=range_ns,
                 expires_ns=until, motion_authority=False, **map_values)
-            self.world.observe(entity, "location", value, domain="object_position",
+            event = self.world.observe(entity, "location", value, domain="object_position",
                 measurement_time_ns=min(range_ns, scan_ns), observation_time_ns=now,
                 confidence=confidence, source="object_tracker:"+generation, sequence=scan_ns,
                 validity_scope=scope, lineage=("tracker:"+generation, "vision:"+vision,
                     f"scan:{scan_ns}", f"image:{range_ns}", f"odometry:{dict(epoch)}"))
+            if event.accepted and self.object_memory is not None:
+                self.object_memory.observe(event.observation)
 
     def _geometric_area(self, estimate, local, runtime_pid, stamp, tick, now):
         """Remember a sampled area, without inferring a room or free space.

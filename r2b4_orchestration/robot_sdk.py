@@ -116,6 +116,9 @@ class AsyncRobotSDK:
     def measurements(self):
         return MeasurementSession(self)
 
+    def objects(self):
+        return ObjectObservationSession(self)
+
     async def result(self, run_id):
         return await self.skill.status(run_id)
 
@@ -152,6 +155,26 @@ class MeasurementSession:
 
     async def __aexit__(self, *_):
         await self.close()
+
+
+class ObjectObservationSession(MeasurementSession):
+    async def __aenter__(self):
+        self.handle = (await self.robot.call("objects.open"))["handle"]
+        self.robot._sessions.add(self)
+        return self
+
+    async def snapshot(self):
+        if self.handle is None:
+            raise RuntimeError("OBJECT_SESSION_CLOSED")
+        return await self.robot.call("objects.snapshot", handle=self.handle)
+
+    async def close(self):
+        if self.handle is not None:
+            handle, self.handle = self.handle, None
+            try:
+                await self.robot.call("objects.close", handle=handle)
+            finally:
+                self.robot._sessions.discard(self)
 
 
 class SkillClient:

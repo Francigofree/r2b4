@@ -43,8 +43,10 @@ class SkillSession:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(memory_from, target)
         interface = RobotInterface(project_root=directory, controller=self, adapters=(self,), upper_runtime=False)
+        from r2b4_orchestration.person_client import ObjectClient
         self.runtime = PublicRobotRuntime(interface, root=directory, socket_path=self.socket,
-                                         slam_status_reader=slam_status_reader)
+            slam_status_reader=slam_status_reader,
+            object_client_factory=lambda: ObjectClient(directory, endpoint=directory/"follow.sock", manage_service=False))
         for name in ("room_cruise", "system_validation", "validate_sensors", "validate_drive",
                      "validate_localization", "validate_navigation", "validate_perception",
                      "validate_lifecycle", "validate_behaviors", "follow_person", "patrol_greet",

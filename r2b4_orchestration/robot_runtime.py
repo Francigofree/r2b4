@@ -42,7 +42,7 @@ QUERIES = frozenset({"world.query", "spatial.query"})
 ACTIONS = frozenset({"world.observe", "behavior.room_cruise", "behavior.follow_person",
                      "behavior.search_person", "behavior.search_any_person", "behavior.start", "behavior.cancel",
                      "brain.submit", "brain.adopt", "brain.fail", "brain.cancel", "person.teach",
-                     "person.validate_target", "spatial.teach_place"})
+                     "person.validate_target", "spatial.teach_place", "objects.open", "objects.snapshot", "objects.close"})
 SKILL_ACTIONS = frozenset({"skill.create", "skill.update", "skill.test", "skill.run", "skill.stop", "skill.revoke",
                            "skill.status", "skill.source"})
 SKILL_READS = frozenset({"skill.list"})
@@ -231,7 +231,8 @@ class PublicRobotRuntime:
 
     def __init__(self, interface: object, *, root: Path | None = None,
                  world: PublicWorldModel | None = None, clock_ns=time.monotonic_ns,
-                 observation_hub=None, socket_path: Path | None = None, slam_status_reader=None):
+                 observation_hub=None, socket_path: Path | None = None, slam_status_reader=None,
+                 object_client_factory=None):
         self.interface = interface
         self.measurements = next((adapter for adapter in getattr(interface, "adapters", ())
                                   if adapter.name == "measurements"), None)
@@ -274,11 +275,18 @@ class PublicRobotRuntime:
         self.person_identity = PersonIdentity(self.world, clock_ns=clock_ns)
         self._person_client = None
         self._object_client = None
+        from .person_client import ObjectClient
+        from .object_observation import ObjectObservationAdapter
+        self._object_client_factory = object_client_factory or (lambda: ObjectClient(self.root))
+        self.object_observation = ObjectObservationAdapter(self._object_client_factory, self.ingest_objects)
         from r2b4_navigation.diagnostics import Nav2ObservationSampler
         self._object_sampler = None if root is None else Nav2ObservationSampler(root, service="following")
         self._person_state = None
         self.learner = OutcomeLearner(self.world, clock_ns=clock_ns)
-        self.projector = SemanticProjector(self.world, clock_ns=clock_ns, person_identity=self.person_identity)
+        from .object_memory import ObjectMemory
+        self.object_memory = ObjectMemory(self.world)
+        self.projector = SemanticProjector(self.world, clock_ns=clock_ns,
+            person_identity=self.person_identity, object_memory=self.object_memory)
         self._caller_pid = None
         self._sdk_events = deque(maxlen=128)
         self._sdk_event_sequence = 0
@@ -521,6 +529,7 @@ class PublicRobotRuntime:
                     finally:
                         if self.measurements is not None:
                             self.measurements.close_invocation(run_id)
+                        self.object_observation.close_invocation(run_id)
                 except Exception as exc:
                     cleanup_error = cleanup_error or f"SKILL_OBSERVATION_CLOSE_FAILED:{type(exc).__name__}:{exc}"
                     self._skill_cleanup_error = cleanup_error
@@ -595,6 +604,7 @@ class PublicRobotRuntime:
             self._person_client.close()
         if self._object_client is not None:
             self._object_client.close()
+        self.object_observation.close()
         self.spatial.close()
         if self.skills is not None:
             self.skills.close()
@@ -652,6 +662,12 @@ class PublicRobotRuntime:
             result = self.measurements.call(action, dict(params), invocation_id=invocation)
             if invocation is not None and not self.skills.accepts(invocation):
                 self.measurements.close_invocation(invocation)
+                raise RuntimeError("SKILL_INVOCATION_REVOKED")
+            return result
+        if action in self.object_observation.capability_names:
+            result = self.object_observation.call(action, dict(params), invocation_id=invocation)
+            if invocation is not None and not self.skills.accepts(invocation):
+                self.object_observation.close_invocation(invocation)
                 raise RuntimeError("SKILL_INVOCATION_REVOKED")
             return result
         if self.skill_observation is not None and action in self.skill_observation.capability_names:
@@ -815,6 +831,12 @@ class PublicRobotRuntime:
                                        persistent_map=self.spatial.persistent_map)
         self.spatial.sync_world()
 
+    def ingest_objects(self, state):
+        with self._state_lock:
+            self.projector.completed_object_state(state)
+            self.spatial.completed_object_state(state)
+            self.spatial.sync_world()
+
     def poll(self) -> None:
         try:
             status = self.interface.read("v3.status")
@@ -971,8 +993,7 @@ class PublicRobotRuntime:
                 if self.root is None:
                     state = self.interface.read("objects.state")
                 else:
-                    from .person_client import ObjectClient
-                    self._object_client = ObjectClient(self.root)
+                    self._object_client = self._object_client_factory()
                     state = self._object_client.snapshot()
             else:
                 state = self._object_client.snapshot()
@@ -1401,6 +1422,7 @@ class PublicRobotStateAdapter:
                        "supported": True, "available": True, "ready": True}
                 for name in self.capability_names}
         result.update(skill_capabilities(self.runtime.skill_library))
+        result.update(self.runtime.object_observation.descriptors())
         if self.runtime.skill_observation is not None:
             result.update(self.runtime.skill_observation.descriptors())
         if self.runtime.software is not None:
@@ -1424,6 +1446,8 @@ class PublicRobotStateAdapter:
         return result
 
     def execute(self, action: str, **parameters: object):
+        if action in self.runtime.object_observation.capability_names:
+            return self.runtime.object_observation.call(action, parameters)
         if action in {"person.teach", "person.validate_target", "hri.report"} or action.startswith("skill."):
             return self.runtime.execute(action, parameters)
         if self.runtime.skill_observation is not None and action in self.runtime.skill_observation.capability_names:

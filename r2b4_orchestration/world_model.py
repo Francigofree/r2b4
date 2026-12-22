@@ -29,7 +29,7 @@ _RETENTION_CLASSES = ("transient", "knowledge", "experience")
 _RETENTION_FACT_LIMITS = {"transient": 128, "knowledge": 96, "experience": 32}
 _RETENTION_BYTE_LIMITS = {"transient": 48 * 1024, "knowledge": 112 * 1024,
                           "experience": 32 * 1024}
-_KNOWLEDGE_DOMAINS = frozenset({"room_topology", "object_identity", "person_identity", "user_preference"})
+_KNOWLEDGE_DOMAINS = frozenset({"room_topology", "object_identity", "object_landmark", "person_identity", "user_preference"})
 _EXPERIENCE_DOMAINS = frozenset({"mission_outcome", "navigation_outcome", "task_outcome", "task_experience"})
 
 
@@ -108,6 +108,7 @@ DEFAULT_FRESHNESS_POLICIES: Mapping[str, FreshnessPolicy] = MappingProxyType({
     "map": FreshnessPolicy(600_000_000_000),
     "room_topology": FreshnessPolicy(None),
     "object_identity": FreshnessPolicy(None),
+    "object_landmark": FreshnessPolicy(None),
     "person_identity": FreshnessPolicy(None),
     "user_preference": FreshnessPolicy(None),
 })

@@ -23,7 +23,7 @@ from .world_model import (KnowledgeState, PublicWorldModel, WorldFact, WorldLoca
 SPATIAL_SCHEMA = "R2B4_GLOBAL_SPATIAL_MODEL_V1"
 SPATIAL_STATE_SCHEMA = "R2B4_GLOBAL_SPATIAL_MODEL_STATE_V1"
 _SPATIAL_DOMAINS = frozenset({"room_topology", "object_position", "person_position",
-                              "object_identity", "person_identity", "map"})
+                              "object_identity", "object_landmark", "person_identity", "map"})
 _CONTEXT_MAX_AGE_NS = 500_000_000
 
 
@@ -330,9 +330,11 @@ class SpatialService:
             map_id, revision = bridge.get("map_id"), bridge.get("map_revision")
             # Join owned ROS evidence to this runtime's completed odometry and
             # L3 accepted fix. Lifecycle ACTIVE or a restored file is insufficient.
+            # The odometry sender is the peripheral owner, not the Motion Core
+            # process. L3 already admits the SLAM session/bridge and odom epoch;
+            # compare their generation, never these unrelated process IDs.
             if (slam_status.get("running") is True and bridge.get("state") == "ACTIVE"
                     and bridge.get("pid") == slam_status.get("children", {}).get("bridge")
-                    and bridge.get("odometry_source_pid") == runtime_pid
                     and type(observed) is int and 0 <= now - observed < _CONTEXT_MAX_AGE_NS
                     and type(started) is int and type(accepted) is int and started <= accepted <= stamp
                     and bridge.get("generation") == generation
@@ -341,6 +343,9 @@ class SpatialService:
                     and (revision is None or isinstance(revision, str) and len(revision) == 64)):
                 context["persistent_map"] = {"map_id": map_id, "map_revision": revision,
                     "mode": bridge.get("slam_mode"), "bridge_generation": started,
+                    "odometry_epoch": {"bridge_generation": started,
+                        "source_session_id": bridge.get("session_id"),
+                        "source_pid": bridge.get("odometry_source_pid"), "odom_generation": generation},
                     "localized": context["local_geometry_usable"] and context["global_position_usable"]}
         with self._lock:
             if runtime_pid in self._retired_runtimes:
@@ -460,15 +465,18 @@ class SpatialService:
                     or not 0 <= now - context["status_time_ns"] < _CONTEXT_MAX_AGE_NS
                     or persistent["map_id"] != scope.map_id):
                 return replace(fact, state=KnowledgeState.STALE, freshness="MAP_LOCALIZATION_REQUIRED", age_ns=age)
-            # Only a taught fixed place in an unchanged, localized saved graph
-            # can outlive a session. Objects/persons keep their measurement TTL.
-            if fact.domain == "room_topology" and observation.source == "place_teaching:HUMAN":
+            # Fixed places and last-known stationary object knowledge can
+            # outlive a session. Live object/person measurements keep their TTL.
+            if (fact.domain == "room_topology" and observation.source == "place_teaching:HUMAN"
+                    or fact.domain == "object_landmark" and observation.source == "object_memory"):
                 current = self.world.read(fact.entity_id, fact.attribute, now_ns=now)
                 if (scope.frame_id != "R2B4_BOOT_ROBOT_MAP" or scope.runtime_pid is not None
                         or persistent["mode"] != "localization"
                         or scope.map_revision != persistent["map_revision"]
                         or current.observation != observation):
                     return replace(fact, state=KnowledgeState.STALE, freshness="MAP_REVISION_MISMATCH", age_ns=age)
+                if fact.domain == "object_landmark" and fact.value.get("state") != "STATIONARY":
+                    return replace(current, state=KnowledgeState.STALE, freshness="OBJECT_MOVING", age_ns=age)
                 state = (KnowledgeState.CONFLICTING if current.conflicts else KnowledgeState.KNOWN
                          if observation.confidence >= policy.known_confidence else KnowledgeState.LIKELY)
                 return replace(current, state=state, freshness="FRESH", age_ns=age)
@@ -634,7 +642,7 @@ class SpatialService:
             entities = []
             for entity, facts in grouped.items():
                 domains = {fact.domain for fact in facts}
-                kind = "place" if "room_topology" in domains else "person" if "person_position" in domains or "person_identity" in domains else "object" if "object_position" in domains or "object_identity" in domains else "spatial_entity"
+                kind = "place" if "room_topology" in domains else "person" if "person_position" in domains or "person_identity" in domains else "object" if domains & {"object_position", "object_identity", "object_landmark"} else "spatial_entity"
                 if kind == "spatial_entity" and any(isinstance(fact.value, Mapping)
                         and fact.value.get("kind") == "visited_area" for fact in facts):
                     kind = "geometric_area"
