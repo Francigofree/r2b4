@@ -923,16 +923,20 @@ class PublicRobotRuntime:
                 elif search.get("state") == "FAILED":
                     recovery.update(state="FAILED", error=search.get("error"))
             recovering = recovery["state"] in {"STOPPING", "RESTARTING", "GLOBAL_SEARCH"}
+            expected_generation = self._generation
             reason = (self._relocation_trigger.observe(status, runtime_pid, slam_status)
                       if not recovering and type(runtime_pid) is int else None)
             if reason:
                 self._localization_recovery = {"state": "STOPPING", "reason": reason,
                                                "runtime_pid": runtime_pid}
-                threading.Thread(target=self._recover_relocation, args=(runtime_pid, self._generation, reason),
+                threading.Thread(target=self._recover_relocation, args=(runtime_pid, expected_generation, reason),
                                  name="localization-recovery", daemon=True).start()
 
     def _recover_relocation(self, expected_pid, expected_generation, reason):
         try:
+            if self.interface.read("operator.status").get("runtime_pid") != expected_pid:
+                self._localization_recovery["state"] = "SUPERSEDED"
+                return
             generation = self._replace_intent("ROBOT_RELOCATED:" + reason,
                                               expected_generation=expected_generation)
             if generation is None:
@@ -954,7 +958,8 @@ class PublicRobotRuntime:
                     return
                 self._localization_recovery["state"] = "RESTARTING"
                 self.interface.execute("operator.runtime.start", **recording)
-                self._localization_recovery["state"] = "GLOBAL_SEARCH"
+                self._localization_recovery["state"] = (
+                    "GLOBAL_SEARCH" if generation == self._generation else "CANCELLED")
         except Exception as exc:
             self._localization_recovery.update(state="FAILED", error=str(exc)[:256])
 

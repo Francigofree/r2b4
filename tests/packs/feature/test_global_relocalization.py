@@ -1,6 +1,7 @@
 """Unknown-place recovery cannot promote stale/ambiguous poses or resume tasks."""
-from copy import deepcopy
-from types import SimpleNamespace
+import asyncio
+
+import pytest
 
 from r2b4_hardware.global_relocalization import CandidateGate, NativeGlobalRelocalizer
 from r2b4_orchestration.localization_recovery import RelocationTrigger
@@ -67,3 +68,49 @@ def test_automatic_recovery_is_latched_to_a_localized_source_epoch():
     # identity is never part of recovery, only the runtime/geometry epoch.
     assert trigger.observe(sample(1), 456, slam(start=2)) is None
     assert trigger.observe(sample(2), 456, slam('RELOCATION_REQUIRED', moved=True, start=2)) == 'SCAN_MAP_MISMATCH'
+
+
+@pytest.mark.parametrize('interruption', ['none', 'stop_before', 'stop_during', 'replacement', 'shutdown_failure'])
+def test_relocation_recovery_revokes_old_work_and_respects_stop(tmp_path, interruption):
+    from test_robot_skill_sdk import eventually, finished, robot_service
+    from test_skill_runtime_lifecycle import RuntimeOwner
+
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=RuntimeOwner) as (owner, backend, sdk):
+            backend.runtime_pid = 123
+            await sdk.skill.create('old_motion', '''import asyncio
+async def run(robot):
+    await robot.call("v3.command.explore")
+    while True:
+        await asyncio.sleep(.01)
+''')
+            started = await sdk.skill.run('old_motion')
+            await eventually(lambda: backend.active)
+            generation = owner._generation
+            owner._localization_recovery = dict(state='STOPPING', reason='SCAN_MAP_MISMATCH', runtime_pid=123)
+            if interruption == 'stop_before':
+                await sdk.stop()
+            elif interruption == 'stop_during':
+                backend.before_shutdown = lambda: owner.revoke('USER_STOP')
+            elif interruption == 'replacement':
+                backend.runtime_pid = 456
+            elif interruption == 'shutdown_failure':
+                backend.fail_shutdown = True
+            await asyncio.to_thread(owner._recover_relocation, 123, generation, 'SCAN_MAP_MISMATCH')
+            assert backend.runtime_starts == (1 if interruption == 'none' else 0)
+            if interruption == 'replacement':
+                assert backend.runtime_pid == 456 and backend.runtime_stops == 0
+                assert owner._localization_recovery['state'] == 'SUPERSEDED'
+                return
+            terminal = await finished(owner, sdk, started['run_id'])
+            assert terminal['state'] == 'CANCELLED'
+            assert not backend.active
+            assert len(backend.calls) == 1  # the old command is never submitted again
+            if interruption == 'none':
+                assert backend.operations.index('STOP') < backend.operations.index('RUNTIME_STOP')
+                assert owner._localization_recovery['state'] == 'GLOBAL_SEARCH'
+            elif interruption == 'shutdown_failure':
+                assert owner._localization_recovery['state'] == 'FAILED'
+            else:
+                assert owner._localization_recovery['state'] == 'CANCELLED'
+    asyncio.run(scenario())

@@ -36,8 +36,14 @@ friss local costmap alapján választhat további manővert, és ugyanazon canon
 guidance útra küldi; az opcionális coverage-cél lecserélhető.
 A szokásos Nav2 bringup csomagok teljes készlete nem következik a telepített
 függőségekből: az indított executable-lista a launcher `_commands` függvénye.
-AMCL, külön map_server, velocity_smoother és collision_monitor nem szerepel
-ebben a production launch-listában.
+Velocity_smoother és collision_monitor nem szerepel ebben a production launch-listában.
+Mentett térkép automatikus lokalizációjakor a SLAM bridge külön, véges
+AMCL + map_server inicializálót indít az ugyanebből a mentésből ellenőrzött,
+csak olvasott raszterhez. Az AMCL `tf_broadcast=false`, nincs sebességkimenete;
+a globális jelöltből `/initialpose` hint lesz, majd friss SLAM-utómérések
+egyezése szükséges. A két segédprocessz utána megszűnik. A térkép és a
+globális póz authorityja továbbra a SLAM Toolbox. A [natív inicializáló](../r2b4_hardware/global_relocalization.py)
+90 s alatt sikert vagy hibát ad; nincs mozgásos keresés.
 
 A közös ROS-környezet explicit XML-profilt ad minden SLAM-, localization-,
 Nav2- és Following-gyermeknek: UDPv4, kizárólag loopback interfésszel és helyi
@@ -67,6 +73,7 @@ indított production node-ok.
 | `/r2b4/localization/filtered` | A `robot_localization` kimenete; bounded snapshotként kerül L0/L2/L3-ba, nincs párhuzamos aktív natív lokális EKF |
 | `/r2b4/odom`, `R2B4_ODOM_LOCAL` | L3 által elfogadott lokális odometria eredeti állapotidővel, a SLAM bridge ROS-publikációja; nem visszacsatolt globális pose |
 | `/map`, `R2B4_BOOT_ROBOT_MAP` | Futási frame; a tartós geometria külön `map_id`/mentett gráfverzióval kapcsolódik, friss lokalizáció után |
+| `/r2b4/relocalization/map`, `/r2b4/relocalization/pose` | Privát, csak olvasott mentett raszter és véges AMCL-jelölt; nem globális póz-authority |
 | `base_link` és TF | Robotbázis, odom és map kapcsolata; a név önmagában nem frissességbizonyíték |
 | `/r2b4/nav2/cmd_vel` | Controller/behavior stamped velocity; a bridge fogyasztja, közvetlen motorbekötése nincs |
 | `/r2b4/nav2/follow_target`, `/r2b4/nav2/follow_proposal` | Eredeti idejű lokális person-pose; egy bounded natív packetben velocity, command/target-idő és stand-off jelölés |

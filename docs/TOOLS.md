@@ -17,6 +17,7 @@ a funkcionális célhoz; új infrastruktúra vagy teljes új audit nem előfelt�
 | MCAP inspect/query/verify | [mcap](../tools/mcap/cli.py) | [MCAP és replay](MCAP_EVIDENCE.md) |
 | Natív capture/replay | [replay](../v3/replay.py), [mcap_inspect](../v3/mcap_inspect.py) | [MCAP és replay](MCAP_EVIDENCE.md) |
 | Mintavett kamera–LiDAR fúzió replay | [replay_object_fusion](../tools/replay_object_fusion.py) | [Határ és korlátok](MCAP_EVIDENCE.md) |
+| Tartós tárgymemória replay | [replay_object_memory](../tools/replay_object_memory.py) | Eredeti MCAP és futás előtti szemantikus checkpoint, [határ](MCAP_EVIDENCE.md) |
 | Evidence DIAG | [diag CLI](../tools/diag/cli.py), [registry](../tools/diag/registry.py) | [DIAG](DIAG.md) |
 | SLAM/Nav2 lifecycle, map save/load | [slam_toolbox](../tools/slam_toolbox.py), [nav2_planner](../tools/nav2_planner.py) | [ROS-leltár](ROS2_COMPONENTS.md) |
 | Teljes ROS virtual-device szimulátor | [navigation_simulator](../tools/navigation_simulator/__main__.py) | [r sim](LOCAL_NAVIGATION_SIMULATOR.md) |

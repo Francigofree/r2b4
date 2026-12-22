@@ -102,7 +102,10 @@ controller_server:
       lookahead_time: 1.2
       use_fixed_curvature_lookahead: true
       curvature_lookahead_dist: 0.45
-      interpolate_curvature_after_goal: true
+      # Smac can return one pose at the final XY position while yaw remains.
+      # RPP rejects unit paths when extrapolating curvature beyond the goal.
+      # Its native goal-heading rotation handles that final pose directly.
+      interpolate_curvature_after_goal: false
       transform_tolerance: 0.2
       min_approach_linear_velocity: 0.08
       approach_velocity_scaling_dist: 0.35

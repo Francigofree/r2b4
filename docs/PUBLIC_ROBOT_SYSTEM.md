@@ -88,7 +88,7 @@ runtime STOP-ot kér. A `require_current` query és scope-ellenőrzés különb�
 meg a jelenlegi tényt a stale/conflicting/unknown tudástól. A tartós név nem
 arcfelismerés; a beszélő nem rendelhető automatikusan egy detekcióhoz.
 A `spatial.teach_place(entity_id, name, request_id)` a robot aktuális helyét nevezi
-el egy visszatöltött, lokalizált SLAM-térképen. Nem kér ATLAS-viewpointot vagy
+el teljes `x/y/yaw` pózzal egy visszatöltött, lokalizált SLAM-térképen. Nem kér ATLAS-viewpointot vagy
 kézzel megadott koordinátát. A hely `map_id` és a mentett posegraph `map_revision`
 scope-ot kap. Restore után csak azonos verziójú térkép friss lokalizációja mellett
 lesz aktuális a SpatialService-ben; a forrás ideje és clock epochja megmarad.
@@ -117,6 +117,13 @@ A térbeli kontextus a L3 által már elfogadott SLAM/odometria-epochot kapcsolj
 felügyelt térképhez. Az odometria producer PID-je és a Motion Core PID-je külön
 owner: ezeket nem hasonlítja össze. A státuszidő, map-id, gráfverzió és ténylegesen
 elfogadott fix feltételei megmaradnak.
+
+Automatikus betöltéskor véges natív AMCL-keresés csak kezdőhintet ad; a SLAM
+friss utómérései engedik újraminősíteni a tartós memóriát. `localization.state`
+a keresés és a kézi áthelyezés utáni recovery állapotát adja. Geometriai
+inkonzisztenciánál a host visszavonja a feladatot és STOP után új sessionben keres;
+régi mozgást nem folytat. A lokálisan követhető áthelyezéshez nincs szükség új
+sessionre. Lásd a [SLAM-adatutat](SLAM_TOOLBOX_INTEGRACIO.md).
 
 ## Agent és fejlesztői toolok
 

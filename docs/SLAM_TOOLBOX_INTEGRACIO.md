@@ -87,23 +87,34 @@ hash-e is ellenőrzött. Ez egyetlen kiválasztott térkép kezelése, nem térk
 Leállított SLAM mellett, a V3/Nav2 fogyasztók leállítása után:
 
 ```bash
-./r slam load --map szoba_1 --initial-pose 0 0 0
+./r slam load --map szoba_1
 ./r slam status
 ```
 
 A `load` ellenőrzi az artifactokat és tartósan kiválasztja a térképet a következő
 indulásokhoz (`active_map.json`); nem indít mozgást vagy ROS-t. A szokásos runtime
-indítás, illetve `r slam start` ezután a natív lokalizációs node-ot indítja. A hint
-`x, y, yaw` map-frame koordináta méterben/radiánban, közel az új boot valós helyéhez.
-A robot mozgatása után a hintet újra meg kell adni. Ugyanez a hint a V3
+indítás, illetve `r slam start` ezután a natív lokalizációs node-ot indítja.
+Hint nélkül a [véges natív inicializáló](../r2b4_hardware/global_relocalization.py)
+AMCL-lel keres az ellenőrzött mentett raszteren, legfeljebb 90 s alatt, pozitív
+mozgás és TF-publikálás nélkül. Stabil, friss scanhez tartozó jelöltet ad a
+SLAM `/initialpose` interfészének; a jelölt utáni új SLAM-mérések egyezése kell
+az L3 és a tartós helyek minősítéséhez. Az inicializáló utána elengedi két
+segédprocesszét. A geometriai térkép és a globális póz authorityja a SLAM marad.
+
+Az opcionális `--initial-pose X Y YAW` a korábbi kézi út: map-frame hint
+méterben/radiánban, közel az új boot valós helyéhez. Ugyanez a hint a V3
 indulásakor immutable estimator-konfigurációba záródik: a kezdeti map–odom prior
 átlagát adja az első lokális referenciához képest. Nem állít frissességet,
 lokalizációs minőséget vagy elfogadott fixet. A normál mérési idő-, kovariancia-
 és NIS-szűrés változatlan; a hint a capture részeként replayelhető.
-Tetszőleges ismeretlen
-kezdőpozícióból történő globális keresés nincs implementálva.
+Automatikus módban a futás közbeni tartós scan–térkép vagy lokális mozgás-
+inkonzisztenciát a host [recoveryje](../r2b4_orchestration/localization_recovery.py)
+kezeli: régi feladat visszavonása, canonical STOP, új runtime/source-session és
+új globális keresés. A régi feladat nem folytatódik. Ha a natív helyi lokalizáló
+követni tudja a kézi változást, nincs szükség sessioncserére. Elégtelen vagy
+kétértelmű mérés nem minősít helyet; keresési timeout után nincs mozgásos keresés.
 
-A térkép továbbépítéséhez ugyanígy, `--mode mapping` opcióval kell kiválasztani;
+A térkép továbbépítéséhez kézi hinttel, `--mode mapping` opcióval kell kiválasztani;
 a launcher ekkor az async node-ot és a natív `START_AT_GIVEN_POSE` visszatöltést
 használja. `r slam new` leállított SLAM mellett törli az indulási kiválasztást;
 a következő indulás új térképazonosságot kap. A régi mentések megmaradnak.
@@ -152,7 +163,9 @@ ROS-kép/export megmarad. Új SLAM, geometriai framework vagy agent-workflow nin
 
 Az upstream Jazzy [lokalizációs node](https://github.com/SteveMacenski/slam_toolbox/blob/jazzy/src/slam_toolbox_localization.cpp)
 és [visszatöltési interfész](https://github.com/SteveMacenski/slam_toolbox/blob/jazzy/srv/DeserializePoseGraph.srv)
-alapján a meglévő natív képességet adaptáljuk; új dependency nem került be.
+alapján a meglévő natív képességet adaptáljuk. Az automatikus kezdőhelykeresés
+a rögzített Nav2 1.3.13 AMCL és map_server csomagokat használja; ezek a meglévő
+Nav2 [környezet és lock](ROS2_COMPONENTS.md#reprodukció-és-üzemeltetés) részei.
 
 ## Ellenőrzési határ
 

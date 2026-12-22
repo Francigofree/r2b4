@@ -81,7 +81,7 @@ def test_place_survives_reboot_but_requires_localization_in_same_saved_graph(tmp
     assert fact.observation == original and parameters['expected_runtime_pid'] == 456
     assert (parameters['x_m'], parameters['y_m']) == (1., 2.)
     assert parameters['yaw_rad'] == .2
-    for changed in ('map', 'revision', 'mapping', 'wrong_generation', 'stale_bridge', 'lost_pose', 'no_supervisor'):
+    for changed in ('map', 'revision', 'mapping', 'wrong_generation', 'stale_bridge', 'lost_pose', 'no_supervisor', 'global_search', 'global_failed'):
         clock.now += 20_000_000
         status, slam = localized_status(clock, pid=456)
         if changed == 'map': slam['bridge']['map_id'] = 'slam:' + 'c' * 32
@@ -90,6 +90,9 @@ def test_place_survives_reboot_but_requires_localization_in_same_saved_graph(tmp
         elif changed == 'wrong_generation': slam['bridge']['generation'] += 1
         elif changed == 'stale_bridge': slam['bridge']['observed_monotonic_ns'] -= 500_000_000
         elif changed == 'lost_pose': status['estimate']['localization_quality']['global_position'] = 'LOST'
+        elif changed.startswith('global_'):
+            slam['bridge']['global_localization'] = dict(enabled=True,
+                state='SEARCHING' if changed == 'global_search' else 'FAILED')
         else: slam['running'] = False
         restored.ingest_status(status, runtime_pid=456, slam_status=slam)
         assert not current_places(restored), changed
@@ -143,6 +146,12 @@ def test_native_selection_persists_identity_and_detects_changed_assets(tmp_path)
     assert selected['localized'] is False
     assert slam_toolbox._selection(paths)['map_id'] == selected['map_id']
     assert slam_toolbox.select_map(tmp_path, 'room', [1., 0., .1])['map_id'] == selected['map_id']
+    automatic = slam_toolbox.select_map(tmp_path, 'room')
+    assert automatic['global_localization'] is True and automatic['localized'] is False
+    assert automatic['map_id'] == selected['map_id']
+    assert slam_toolbox._selection(paths)['global_localization'] is True
+    with pytest.raises(ValueError, match='explicit initial pose'):
+        slam_toolbox.select_map(tmp_path, 'room', mode='mapping')
     other = paths['maps'] / 'other'
     native_snapshot(other)
     assert slam_toolbox.select_map(tmp_path, 'other', [0., 0., 0.])['map_id'] != selected['map_id']
