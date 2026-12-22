@@ -20,10 +20,8 @@ slam_toolbox:
     debug_logging: false
     scan_queue_size: 1
     throttle_scans: 1
-    # Leave CPU for camera fusion and Nav2 on the four-core robot. Queuing
-    # more matches produced stale (>0.5 s) posteriors under the combined load.
-    minimum_time_interval: 0.28
-    # Cover scan age (~0.14 s), ~0.30 s between admitted scans and the 0.10 s
+    minimum_time_interval: 0.18
+    # Cover scan age (~0.14 s), ~0.20 s between admitted scans and the 0.10 s
     # TF publication cycle. The shorter horizon caused RPP transform waits
     # and recovery despite healthy localization. This is TF availability;
     # original scan/odom/global-fix timestamps and V3 freshness gates remain.

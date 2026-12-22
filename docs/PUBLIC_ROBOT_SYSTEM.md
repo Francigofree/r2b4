@@ -103,6 +103,21 @@ A megváltozott gráfhoz a hely új tanítása szükséges. A személy-/objektum
 mérési élettartamukat; a személyazonosság és az utolsó pozíció külön tudás.
 Az L4 lokális operational world és ez a hostoldali tudásmodell más szerepet tölt be.
 
+Az `ObjectMemory` a meglévő all-class kamera–LiDAR tracker ismételt, stabil
+megfigyeléseiből `object_landmark` utolsó ismert helyet képez ugyanebben a tárolóban.
+Az élő `object_position` eredeti mérési TTL-je megmarad. A landmark map-idhoz és
+gráfverzióhoz kötött tudás, friss lokalizációval újra használható. Észlelt mozgás
+`MOVING` állapotra vált; új stabil pozíció ismételt mérésből keletkezik. Közeli,
+azonos osztályú trackek társítása kétértelműség esetén elmarad, globális fizikai
+újraazonosítást nem állít. A `navigate_object` a `navigate_place` közös mission-
+lifecycle-ját használja. A tárgy előtti célt a meglévő Nav2 tervezi és igazolja;
+közben érkező mozgás-észlelés érvényteleníti a kiválasztott landmarkot.
+
+A térbeli kontextus a L3 által már elfogadott SLAM/odometria-epochot kapcsolja a
+felügyelt térképhez. Az odometria producer PID-je és a Motion Core PID-je külön
+owner: ezeket nem hasonlítja össze. A státuszidő, map-id, gráfverzió és ténylegesen
+elfogadott fix feltételei megmaradnak.
+
 ## Agent és fejlesztői toolok
 
 A [build_default_agent_tools](../r2b4_orchestration/agent_tools.py) állítja össze

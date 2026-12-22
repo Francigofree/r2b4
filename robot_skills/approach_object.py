@@ -1,4 +1,4 @@
-"""Approach an unambiguous remembered object, retaining live change detection."""
+"""Approach an unambiguous remembered stationary object using native navigation."""
 from r2b4_orchestration.spatial_navigation import navigate
 
 
@@ -17,8 +17,6 @@ async def run(robot, entity_id=None, label=None, standoff_m=1., timeout_s=90,
         raise ValueError("OBJECT_AMBIGUOUS:use entity_id")
     if not matches:
         raise ValueError("OBJECT_UNKNOWN")
-    async with robot.objects() as objects:
-        await objects.snapshot()
-        return await navigate(robot, matches[0], behavior="navigate_object", refresh=objects.snapshot,
-            standoff_m=standoff_m, timeout_s=timeout_s, localization_timeout_s=localization_timeout_s,
-            max_v_mps=max_v_mps, max_omega_rad_s=max_omega_rad_s)
+    return await navigate(robot, matches[0], behavior="navigate_object",
+        standoff_m=standoff_m, timeout_s=timeout_s, localization_timeout_s=localization_timeout_s,
+        max_v_mps=max_v_mps, max_omega_rad_s=max_omega_rad_s)

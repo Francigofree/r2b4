@@ -15,6 +15,14 @@ folyamatos minősítés a SpatialService feladata marad; `spatial.context` a lez
 lokalizáció eredeti runtime-, map- és időazonosságát teszi olvashatóvá.
 Újraindítás után azonos mentett gráf és friss lokalizáció szükséges.
 
+A [remember_objects](../robot_skills/remember_objects.md) a közös kamera–LiDAR
+tracker stabil nem ember észleléseiből tartós `object_landmark` tényt készít.
+Az [approach_object](../robot_skills/approach_object.md) ezt az utolsó ismert
+helyet használja a közös navigációs lifecycle-lal, tárgy előtti megállási céllal.
+`async with robot.objects()` saját, invokációhoz kötött megfigyelési igényt ad;
+`snapshot()` a meglévő közös trackert olvassa. Kilépés/cancel a saját igényt engedi
+el. `world.save` a meglévő szemantikus tároló tartós mentését igazolja.
+
 A konkrét async API a [robot_sdk.py](../r2b4_orchestration/robot_sdk.py);
 a hostprotokoll és limitek a [robot_runtime.py](../r2b4_orchestration/robot_runtime.py)
 fájlban vannak. Az SDK hostkliens, nem control worker vagy motor-driver.
