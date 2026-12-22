@@ -7628,3 +7628,5 @@ Registering sensor: [Custom Described Lidar]
 [WARN] [1797967760.492585542] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
 Registering sensor: [Custom Described Lidar]
 [INFO] [1797967782.597133632] [slam_toolbox]: LocalizePoseCallback: Localizing to: (2.60 -1.39), theta=-0.62
+[INFO] [1797968213.693490912] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar
