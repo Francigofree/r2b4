@@ -1,0 +1,28 @@
+[WARN] [1797966490.196956322] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797966490.197013952] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1797966490.222691204] [r2b4_relocalization_map]: 
+	r2b4_relocalization_map lifecycle node launched. 
+	Waiting on external lifecycle transitions to activate
+	See https://design.ros2.org/articles/node_lifecycle.html for more information.
+[INFO] [1797966490.222792778] [r2b4_relocalization_map]: Creating
+[INFO] [1797966490.320413829] [r2b4_relocalization_map]: Configuring
+[INFO] [1797966490.320497718] [map_io]: Loading yaml file: /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.yaml
+[INFO] [1797966490.320749997] [map_io]: resolution: 0.05
+[INFO] [1797966490.320766979] [map_io]: origin[0]: -9.30099
+[INFO] [1797966490.320773035] [map_io]: origin[1]: -2.97529
+[INFO] [1797966490.320777942] [map_io]: origin[2]: 0
+[INFO] [1797966490.320782905] [map_io]: free_thresh: 0.196
+[INFO] [1797966490.320787572] [map_io]: occupied_thresh: 0.65
+[INFO] [1797966490.320791868] [map_io]: mode: trinary
+[INFO] [1797966490.320796035] [map_io]: negate: 0
+[INFO] [1797966490.320947832] [map_io]: Loading image_file: /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.pgm
+[INFO] [1797966490.321325389] [map_io]: Read map /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.pgm: 276 X 87 map @ 0.05 m/cell
+[INFO] [1797966490.351772055] [r2b4_relocalization_map]: Activating
+[INFO] [1797966490.352052983] [r2b4_relocalization_map]: Creating bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1797966531.727675204] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1797966531.727809613] [r2b4_relocalization_map]: Running Nav2 LifecycleNode rcl preshutdown (r2b4_relocalization_map)
+[INFO] [1797966531.727886650] [r2b4_relocalization_map]: Deactivating
+[INFO] [1797966531.727936039] [r2b4_relocalization_map]: Destroying bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1797966531.738426355] [r2b4_relocalization_map]: Cleaning up
+[INFO] [1797966531.738496041] [r2b4_relocalization_map]: Destroying bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1797966531.744426313] [r2b4_relocalization_map]: Destroying

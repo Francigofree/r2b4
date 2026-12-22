@@ -3,7 +3,7 @@ from r2b4_orchestration.spatial_navigation import navigate
 
 
 async def run(robot, entity_id=None, label=None, standoff_m=1., timeout_s=90,
-              localization_timeout_s=20, max_v_mps=None, max_omega_rad_s=None):
+              localization_timeout_s=90, max_v_mps=None, max_omega_rad_s=None):
     if (entity_id is None) == (label is None):
         raise ValueError("supply exactly one of entity_id or label")
     if label is not None and (not isinstance(label, str) or not 0 < len(label) <= 64):

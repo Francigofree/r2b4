@@ -334,6 +334,8 @@ class SpatialService:
             # process. L3 already admits the SLAM session/bridge and odom epoch;
             # compare their generation, never these unrelated process IDs.
             if (slam_status.get("running") is True and bridge.get("state") == "ACTIVE"
+                    and (not bridge.get("global_localization", {}).get("enabled")
+                         or bridge["global_localization"].get("state") == "READY")
                     and bridge.get("pid") == slam_status.get("children", {}).get("bridge")
                     and type(observed) is int and 0 <= now - observed < _CONTEXT_MAX_AGE_NS
                     and type(started) is int and type(accepted) is int and started <= accepted <= stamp

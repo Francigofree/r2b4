@@ -37,7 +37,7 @@ from r2b4_orchestration.outcome_learning import OutcomeLearner
 from .robot_protocol import SCHEMA, MAX_REQUEST_BYTES, MAX_REPLY_BYTES, socket_path_for
 MAX_SKILL_SEMANTIC_EVIDENCE_BYTES = 32_768
 READS = frozenset({"robot.state", "world.snapshot", "world.history", "behavior.state", "behavior.history",
-                   "brain.state", "brain.history", "spatial.snapshot", "spatial.context", "person.state", "objects.state", "evidence.status"})
+                   "brain.state", "brain.history", "spatial.snapshot", "spatial.context", "person.state", "objects.state", "evidence.status", "localization.state"})
 QUERIES = frozenset({"world.query", "spatial.query"})
 ACTIONS = frozenset({"world.observe", "behavior.room_cruise", "behavior.follow_person",
                      "behavior.search_person", "behavior.search_any_person", "behavior.start", "behavior.cancel",
@@ -285,6 +285,10 @@ class PublicRobotRuntime:
         self.learner = OutcomeLearner(self.world, clock_ns=clock_ns)
         from .object_memory import ObjectMemory
         self.object_memory = ObjectMemory(self.world)
+        from .localization_recovery import RelocationTrigger
+        self._relocation_trigger = RelocationTrigger()
+        self._localization_recovery = {"state": "IDLE", "reason": None}
+        self._localization_search = None
         self.projector = SemanticProjector(self.world, clock_ns=clock_ns,
             person_identity=self.person_identity, object_memory=self.object_memory)
         self._caller_pid = None
@@ -908,6 +912,35 @@ class PublicRobotRuntime:
         self._project_goal_history()
         self._storage_pending = True
         self._flush_evidence()
+        if isinstance(status, Mapping) and isinstance(slam_status, Mapping):
+            self._localization_search = (slam_status.get("bridge") or {}).get("global_localization")
+            reason = self._relocation_trigger.observe(status, runtime_pid, slam_status)
+            if reason:
+                self._localization_recovery = {"state": "STOPPING", "reason": reason,
+                                               "runtime_pid": runtime_pid}
+                threading.Thread(target=self._recover_relocation, args=(runtime_pid,),
+                                 name="localization-recovery", daemon=True).start()
+
+    def _recover_relocation(self, expected_pid):
+        try:
+            self.preempt("ROBOT_RELOCATED:" + self._localization_recovery["reason"])
+            generation = self._generation
+            with self.interface.controller.operator_transition():
+                current = self.interface.read("operator.status")
+                if current.get("runtime_pid") != expected_pid:
+                    self._localization_recovery["state"] = "SUPERSEDED"
+                    return
+                recording = {"capture_mode": current.get("capture_mode"),
+                             "capture_hz": current.get("capture_hz")}
+                self.interface.execute("operator.runtime.stop")
+                if generation != self._generation:
+                    self._localization_recovery["state"] = "CANCELLED"
+                    return
+                self._localization_recovery["state"] = "RESTARTING"
+                self.interface.execute("operator.runtime.start", **recording)
+                self._localization_recovery["state"] = "GLOBAL_SEARCH"
+        except Exception as exc:
+            self._localization_recovery.update(state="FAILED", error=str(exc)[:256])
 
     def poll_safely(self) -> None:
         try:
@@ -988,6 +1021,9 @@ class PublicRobotRuntime:
             return False
 
     def read(self, resource: str) -> object:
+        if resource == "localization.state":
+            return {"search": self._localization_search,
+                    "recovery": dict(self._localization_recovery)}
         if resource == "evidence.status":
             return self.evidence_status()
         if resource == "person.state":

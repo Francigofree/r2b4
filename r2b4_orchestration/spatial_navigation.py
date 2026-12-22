@@ -5,7 +5,7 @@ import time
 
 
 async def navigate(robot, entity_id, *, behavior="navigate_place", timeout_s=90,
-                   localization_timeout_s=20, **parameters):
+                   localization_timeout_s=90, **parameters):
     if not isinstance(entity_id, str) or not entity_id.strip() or len(entity_id) > 256:
         raise ValueError("entity_id must be a bounded nonempty string")
     for value, limit in ((timeout_s, 3600), (localization_timeout_s, 120)):
@@ -13,12 +13,13 @@ async def navigate(robot, entity_id, *, behavior="navigate_place", timeout_s=90,
             raise ValueError("timeouts must be finite positive bounded seconds")
     if not (await robot.spatial_query(entity_id=entity_id)).get("entities"):
         raise ValueError("SPATIAL_TARGET_UNKNOWN:" + entity_id)
-    await robot.call("motion.prepare", navigation=True)
+    await robot.call("motion.prepare")
     deadline = time.monotonic() + localization_timeout_s
     while not (await robot.spatial_query(entity_id=entity_id, require_current=True)).get("entities"):
         if time.monotonic() >= deadline:
             raise TimeoutError("PLACE_LOCALIZATION_TIMEOUT:" + entity_id)
         await asyncio.sleep(.2)
+    await robot.call("motion.prepare", navigation=True)
     state = await robot.call("behavior.start", name=behavior, entity_id=entity_id,
         max_duration_s=timeout_s, session_watchdog_s=timeout_s + 5,
         **{key: value for key, value in parameters.items() if value is not None})

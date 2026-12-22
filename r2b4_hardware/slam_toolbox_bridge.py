@@ -292,6 +292,14 @@ def run(args) -> int:
             return super().create_subscription(*values, **options)
 
     node = SlamBridgeNode("r2b4_slam_bridge", start_parameter_services=False)
+    global_localizer = None
+    if args.global_localization:
+        if restored is None or args.slam_mode != "localization":
+            raise ValueError("global localization requires a saved localization map")
+        from .global_relocalization import NativeGlobalRelocalizer
+        global_localizer = NativeGlobalRelocalizer(node, status_path.parents[2],
+            args.restore_map, restored, ros_offset_ns)
+    initial_pose_publisher = node.create_publisher(PoseWithCovarianceStamped, "/initialpose", 1)
     broadcaster = TransformBroadcaster(node)
     static_broadcaster = StaticTransformBroadcaster(node)
     publisher = node.create_publisher(LaserScan, "/r2b4/slam/scan", 1)
@@ -312,6 +320,7 @@ def run(args) -> int:
     geometry = None
     last_sequence = 0
     last_status_ns = 0
+    last_localized = None
 
     def stamp(message, monotonic_ns):
         ros_ns = monotonic_ns + ros_offset_ns
@@ -324,6 +333,7 @@ def run(args) -> int:
         state["last_rejection"] = reason
 
     def pose_callback(message, info):
+        nonlocal last_localized
         state["poses_received"] += 1
         ros_ns = message.header.stamp.sec * 1_000_000_000 + message.header.stamp.nanosec
         context = associations.pop(ros_ns, None)
@@ -365,6 +375,10 @@ def run(args) -> int:
                 scan.measurement_ns, aligned.generation, p.x, p.y,
                 math.atan2(2*q.w*q.z, 1 - 2*q.z*q.z), variance_x, variance_y, variance_yaw,
                 bridge_generation)
+            if global_localizer is not None and not global_localizer.admit_slam(
+                    (p.x, p.y, result.yaw_rad), scan.measurement_ns):
+                reject("GLOBAL_LOCALIZATION_PENDING")
+                return
             ingress.sendto(encode_pose(result), address)
         except ValueError:
             reject("POSE_VALUE_INVALID")
@@ -380,6 +394,7 @@ def run(args) -> int:
         state["last_pose_measurement_ns"] = scan.measurement_ns
         state["last_pose_sequence"] = scan.source_sequence
         state["last_pose"] = [p.x, p.y, result.yaw_rad]
+        last_localized = ((p.x, p.y, result.yaw_rad), aligned)
         state["last_pose_covariance"] = [variance_x, variance_y, variance_yaw]
         state["last_pose_source_covariance"] = [float(c[index]) for index in (0, 1, 5, 6, 7, 11, 30, 31, 35)]
         state["max_pose_age_ns"] = max(state["max_pose_age_ns"], age)
@@ -416,6 +431,19 @@ def run(args) -> int:
                 raise RuntimeError("SLAM_SESSION_DURATION_LIMIT")
             if state["error"]:
                 raise RuntimeError(state["error"])
+            if global_localizer is not None:
+                global_localizer.poll(now)
+                if global_localizer.stage == "SEED_READY":
+                    initial = PoseWithCovarianceStamped()
+                    stamp(initial, now)
+                    initial.header.frame_id = MAP_FRAME
+                    x, y, yaw = global_localizer.seed
+                    initial.pose.pose.position.x, initial.pose.pose.position.y = x, y
+                    initial.pose.pose.orientation.z = math.sin(yaw/2)
+                    initial.pose.pose.orientation.w = math.cos(yaw/2)
+                    initial_pose_publisher.publish(initial)
+                    global_localizer.seeded(now)
+                state["global_localization"] = global_localizer.snapshot()
             if not lifecycle_active:
                 if lifecycle_future is not None and lifecycle_future.done():
                     if not lifecycle_future.result().success:
@@ -556,6 +584,8 @@ def run(args) -> int:
                     associations[ros_ns] = scan, aligned, address, received_ns, published_ns
                     while len(associations) > 32:
                         associations.popitem(last=False)
+                    if global_localizer is not None:
+                        global_localizer.observe_scan(scan, aligned, last_localized)
                     publisher.publish(message)
                     state["scans_published"] += 1
                     state["last_scan_measurement_ns"] = scan.measurement_ns
@@ -585,6 +615,8 @@ def run(args) -> int:
             if not status_writer.close():
                 print("SLAM status writer shutdown deadline exceeded", file=sys.stderr, flush=True)
         finally:
+            if global_localizer is not None:
+                global_localizer.close()
             executor.remove_node(node)
             node.destroy_node()
             rclpy.shutdown()
@@ -605,6 +637,7 @@ def main(argv=None) -> int:
     parser.add_argument("--slam-mode", choices=("mapping", "localization"), default="mapping")
     parser.add_argument("--restore-map")
     parser.add_argument("--initial-pose", nargs=3, type=float)
+    parser.add_argument("--global-localization", action="store_true")
     args = parser.parse_args(argv)
     if min(args.max_duration_s, args.max_scans, args.max_map_cells, args.maximum_pose_age_ns) <= 0:
         parser.error("resource budgets must be positive")

@@ -4,7 +4,7 @@ import math
 import time
 
 
-async def run(robot, entity_id, name, request_id, localization_timeout_s=20):
+async def run(robot, entity_id, name, request_id, localization_timeout_s=90):
     if any(not isinstance(value, str) or not value.strip() or len(value) > limit
            for value, limit in ((entity_id, 256), (name, 96), (request_id, 256))):
         raise ValueError("entity_id, name and request_id must be bounded nonempty strings")

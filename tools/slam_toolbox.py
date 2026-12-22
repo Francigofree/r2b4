@@ -110,6 +110,7 @@ def _selection(paths: dict) -> dict | None:
     name = _map_name(selected.get("name"))
     pose = selected.get("initial_pose")
     if (selected.get("mode") not in {"mapping", "localization"}
+            or type(selected.get("global_localization", False)) is not bool
             or not isinstance(pose, list) or len(pose) != 3
             or any(type(v) not in (int, float) or not math.isfinite(v) for v in pose)):
         raise ValueError("invalid SLAM startup selection")
@@ -119,7 +120,12 @@ def _selection(paths: dict) -> dict | None:
     return selected
 
 
-def select_map(root: Path, name: str, pose, mode: str = "localization") -> dict:
+def select_map(root: Path, name: str, pose=None, mode: str = "localization") -> dict:
+    automatic = pose is None
+    if automatic:
+        if mode != "localization":
+            raise ValueError("mapping resume requires an explicit initial pose")
+        pose = [0., 0., 0.]  # Bootstrap only; global search withholds all poses.
     if (mode not in {"mapping", "localization"} or not isinstance(pose, (list, tuple)) or len(pose) != 3
             or any(type(v) not in (int, float) or not math.isfinite(v) for v in pose)):
         raise ValueError("initial pose must be three finite map-frame numbers")
@@ -136,6 +142,7 @@ def select_map(root: Path, name: str, pose, mode: str = "localization") -> dict:
             finish_map_save(output, "slam:" + uuid.uuid4().hex)
         metadata = read_map(output)
         selected = {"name": name, "initial_pose": list(pose), "mode": mode,
+                    "global_localization": automatic,
                     "map_id": metadata["map_id"], "map_revision": metadata["map_revision"]}
         _write_json(paths["selection"], selected)
         return {"state": "SELECTED_FOR_START", **selected, "localized": False, "motor_authority": False}
@@ -404,6 +411,8 @@ def _supervise(root: Path) -> int:
         if selected:
             commands["bridge"].extend(["--restore-map", str(paths["maps"] / selected["name"]),
                 "--initial-pose", *map(str, selected["initial_pose"])])
+            if selected.get("global_localization"):
+                commands["bridge"].append("--global-localization")
         for name, command in commands.items():
             log = (paths["work"] / f"{name}.log").open("a")
             logs.append(log)
@@ -562,8 +571,8 @@ def main(argv=None, *, project_root=None) -> int:
         if args.output is not None and args.operation != "save":
             raise ValueError("--output is only valid with save")
         if args.operation == "load":
-            if args.map is None or args.initial_pose is None:
-                raise ValueError("load requires --map and --initial-pose X Y YAW")
+            if args.map is None:
+                raise ValueError("load requires --map; omit --initial-pose for global localization")
             value = select_map(root, args.map, args.initial_pose, args.mode or "localization")
         else:
             if args.map is not None or args.initial_pose is not None or args.mode is not None:

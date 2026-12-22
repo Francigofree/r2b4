@@ -4,13 +4,24 @@ import math
 import time
 
 
-async def run(robot, duration_s=8, startup_timeout_s=20):
+async def run(robot, duration_s=8, startup_timeout_s=20, localization_timeout_s=90):
     if type(duration_s) not in (int, float) or not math.isfinite(duration_s) or not 2 <= duration_s <= 60:
         raise ValueError("duration_s must be in 2..60 seconds")
     if (type(startup_timeout_s) not in (int, float) or not math.isfinite(startup_timeout_s)
             or not 0 < startup_timeout_s <= 60):
         raise ValueError("startup_timeout_s must be in (0, 60]")
     await robot.call("motion.prepare")
+    if (type(localization_timeout_s) not in (int, float) or not math.isfinite(localization_timeout_s)
+            or not 0 < localization_timeout_s <= 120):
+        raise ValueError("localization_timeout_s must be in (0, 120]")
+    deadline = time.monotonic()+localization_timeout_s
+    while True:
+        context = await robot.read("spatial.context")
+        if (context.get("persistent_map") or {}).get("localized") is True:
+            break
+        if time.monotonic() >= deadline:
+            raise TimeoutError("OBJECT_MAP_LOCALIZATION_TIMEOUT")
+        await asyncio.sleep(.2)
     seen = set()
     async with robot.objects() as objects:
         deadline = time.monotonic()+startup_timeout_s
