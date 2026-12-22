@@ -15,6 +15,7 @@ class ObjectMemory:
     STABLE_NS = 1_000_000_000
     STABLE_RADIUS_M = .25
     MATCH_RADIUS_M = .5
+    MAX_GAP_NS = 2_500_000_000
 
     def __init__(self, world):
         self.world = world
@@ -43,22 +44,31 @@ class ObjectMemory:
                                          map_revision=scope.map_revision))
         if event.accepted:
             state["landmark"] = value
+            for other in self.tracks.values():
+                if other is not state and (other.get("landmark") or {}).get("landmark_id") == value["landmark_id"]:
+                    other["landmark"] = None
+                    other["first_scan"] = other["last_scan"]
         return event
 
     def observe(self, observation):
         scope, value = observation.validity_scope, observation.value
-        if (observation.domain != "object_position" or scope is None
-                or scope.frame_id != "R2B4_BOOT_ROBOT_MAP" or scope.map_id is None
-                or scope.map_revision is None):
+        if observation.domain != "object_position" or scope is None:
             return None
+        mapped = (scope.frame_id == "R2B4_BOOT_ROBOT_MAP" and scope.map_id is not None
+                  and scope.map_revision is not None)
         track, label, scan = value["track_id"], value["label"], value["range_scan_ns"]
         point = float(value["x_m"]), float(value["y_m"])
-        key = self._scope(scope), track, observation.clock_epoch
+        # Stability is a tracker/odometry property. A brief global localization
+        # HOLD must not discard fresh independent object range evidence. Only
+        # the final map projection may create or update durable coordinates.
+        tracking_point = tuple(value.get("tracking_position_odom_m", point))
+        key = track, observation.clock_epoch
         state = self.tracks.get(key)
         if state is None:
-            owned = [item for item in self._landmarks(scope)
+            owned = [item for item in self._landmarks(scope) if mapped
                      if item.get("track_epoch") == observation.clock_epoch and item.get("track_id") == track]
-            state = dict(first_scan=scan, last_scan=-1, anchor=point, point=point,
+            state = dict(first_scan=scan, last_scan=-1, samples=0, anchor=tracking_point, point=point,
+                         scope=self._scope(scope),
                          label=label, landmark=owned[0] if len(owned) == 1 else None)
             self.tracks[key] = state
             while len(self.tracks) > 32:
@@ -66,15 +76,23 @@ class ObjectMemory:
         self.tracks.move_to_end(key)
         if scan <= state["last_scan"]:
             return None
+        if state["last_scan"] >= 0 and scan-state["last_scan"] > self.MAX_GAP_NS:
+            state["first_scan"], state["anchor"] = scan, tracking_point
+            state["samples"] = 0
         state["last_scan"], state["point"] = scan, point
+        state["samples"] += 1
+        if mapped and state["landmark"] is not None and state["scope"] != self._scope(scope):
+            state["landmark"] = None
         landmark = state["landmark"]
-        if (dist(point, state["anchor"]) > self.STABLE_RADIUS_M or landmark is not None
-                and landmark["state"] == "STATIONARY"
+        if (dist(tracking_point, state["anchor"]) > self.STABLE_RADIUS_M or mapped and landmark is not None
+                and landmark.get("state") == "STATIONARY"
                 and dist(point, (landmark["x_m"], landmark["y_m"])) > self.STABLE_RADIUS_M):
-            state["anchor"], state["first_scan"] = point, scan
-            return None if landmark is None else self._write(observation, state, "MOVING", point)
-        if scan-state["first_scan"] < self.STABLE_NS:
+            state["anchor"], state["first_scan"] = tracking_point, scan
+            state["samples"] = 1
+            return None if landmark is None or not mapped else self._write(observation, state, "MOVING", point)
+        if not mapped or scan-state["first_scan"] < self.STABLE_NS or state["samples"] < 3:
             return None
+        state["scope"] = self._scope(scope)
         if landmark is None:
             candidates = [item for item in self._landmarks(scope) if item["label"] == label
                           and dist(point, (item["x_m"], item["y_m"])) <= self.MATCH_RADIUS_M]
@@ -82,14 +100,14 @@ class ObjectMemory:
                 return None  # Association ambiguity is not physical re-identification.
             if candidates:
                 candidate = candidates[0]
-                if any(other_key != key and other_key[0] == key[0] and other["label"] == label
+                if any(other_key != key and other["scope"] == state["scope"] and other["label"] == label
                        and 0 <= scan-other["last_scan"] <= self.STABLE_NS
                        and dist(other["point"], (candidate["x_m"], candidate["y_m"])) <= self.MATCH_RADIUS_M
                        for other_key, other in self.tracks.items()):
                     return None
                 landmark = candidate
             else:
-                identity = key, state["first_scan"]
+                identity = self._scope(scope), key, state["first_scan"]
                 digest = sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()[:16]
                 landmark = {"landmark_id": "object_landmark:"+digest}
             state["landmark"] = landmark

@@ -52,12 +52,21 @@ class ObjectObservationAdapter:
         with self._lock:
             clients = [self._sessions.pop(key)[1] for key, entry in tuple(self._sessions.items())
                        if entry[0] == invocation_id]
-        for client in clients:
-            client.close()
+        self._close_clients(clients)
 
     def close(self):
         with self._lock:
             clients = [entry[1] for entry in self._sessions.values()]
             self._sessions.clear()
+        self._close_clients(clients)
+
+    @staticmethod
+    def _close_clients(clients):
+        error = None
         for client in clients:
-            client.close()
+            try:
+                client.close()
+            except Exception as exc:
+                error = error or exc
+        if error is not None:
+            raise error

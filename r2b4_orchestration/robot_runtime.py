@@ -42,7 +42,7 @@ QUERIES = frozenset({"world.query", "spatial.query"})
 ACTIONS = frozenset({"world.observe", "behavior.room_cruise", "behavior.follow_person",
                      "behavior.search_person", "behavior.search_any_person", "behavior.start", "behavior.cancel",
                      "brain.submit", "brain.adopt", "brain.fail", "brain.cancel", "person.teach",
-                     "person.validate_target", "spatial.teach_place", "objects.open", "objects.snapshot", "objects.close"})
+                     "person.validate_target", "spatial.teach_place", "objects.open", "objects.snapshot", "objects.close", "world.save"})
 SKILL_ACTIONS = frozenset({"skill.create", "skill.update", "skill.test", "skill.run", "skill.stop", "skill.revoke",
                            "skill.status", "skill.source"})
 SKILL_READS = frozenset({"skill.list"})
@@ -528,8 +528,12 @@ class PublicRobotRuntime:
                             self.skill_observation.close_invocation(run_id)
                     finally:
                         if self.measurements is not None:
-                            self.measurements.close_invocation(run_id)
-                        self.object_observation.close_invocation(run_id)
+                            try:
+                                self.measurements.close_invocation(run_id)
+                            finally:
+                                self.object_observation.close_invocation(run_id)
+                        else:
+                            self.object_observation.close_invocation(run_id)
                 except Exception as exc:
                     cleanup_error = cleanup_error or f"SKILL_OBSERVATION_CLOSE_FAILED:{type(exc).__name__}:{exc}"
                     self._skill_cleanup_error = cleanup_error
@@ -1238,6 +1242,11 @@ class PublicRobotRuntime:
             result["durability"] = "SAVED" if self._persist(force=True) else "MEMORY_ONLY"
             self._queue_evidence("map_place_taught", result)
             return result
+        if action == "world.save":
+            if params:
+                raise ValueError("world.save accepts no parameters")
+            return {"durability": "SAVED" if self._persist(force=True) else "MEMORY_ONLY",
+                    "revision": self.world.revision}
         if action in {"person.teach", "person.validate_target"}:
             person_state = self._person_context()
             with self._state_lock:

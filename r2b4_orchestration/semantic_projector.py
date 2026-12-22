@@ -197,6 +197,7 @@ class SemanticProjector:
             value = dict(label=label, track_id=identifier, tracker_generation=generation,
                 vision_generation=vision, odometry_epoch=dict(epoch), frame_id=frame,
                 x_m=x, y_m=y, range_scan_ns=scan_ns, image_measurement_ns=range_ns,
+                tracking_position_odom_m=list(position),
                 expires_ns=until, motion_authority=False, **map_values)
             event = self.world.observe(entity, "location", value, domain="object_position",
                 measurement_time_ns=min(range_ns, scan_ns), observation_time_ns=now,

@@ -260,6 +260,9 @@ class _MissionProgram:
 class _PlaceNavigation(_MissionProgram):
     """Navigate a taught fixed place; SpatialService owns its qualification."""
 
+    domain = "room_topology"
+    source = "place_teaching:HUMAN"
+
     def __init__(self):
         super().__init__("v3.command.navigate", "NAVIGATE")
         self.entity_id = self.observation = self.runtime_pid = None
@@ -269,10 +272,10 @@ class _PlaceNavigation(_MissionProgram):
         if not isinstance(context, Mapping) or context.get("runtime_pid") != self.runtime_pid:
             raise ValueError("PLACE_LOCALIZATION_RUNTIME_MISMATCH")
         facts = [fact for entity in robot.spatial_query(
-            SpatialQuery(entity_id=self.entity_id, require_current=require_current)).entities
+            SpatialQuery(entity_id=self.entity_id)).entities
             for fact in entity.facts if fact.attribute == "location"
-            and fact.domain == "room_topology" and fact.observation is not None
-            and fact.observation.source == "place_teaching:HUMAN"]
+            and fact.domain == self.domain and fact.observation is not None
+            and fact.observation.source == self.source]
         if len(facts) != 1:
             raise ValueError("PLACE_LOCATION_UNQUALIFIED")
         fact = facts[0]
@@ -288,15 +291,21 @@ class _PlaceNavigation(_MissionProgram):
             raise ValueError("PLACE_MAP_CHANGED")
         if require_current and not isinstance(persistent, Mapping):
             raise ValueError("PLACE_LOCALIZATION_UNAVAILABLE")
+        if require_current and fact.freshness != "FRESH":
+            raise ValueError("PLACE_LOCATION_UNQUALIFIED:" + fact.freshness)
         return fact
+
+    def _unchanged(self, fact):
+        return fact.observation == self.observation
+
+    def _goal(self, robot, fact, params):
+        return fact.location.x_m, fact.location.y_m
 
     def start(self, robot, parameters):
         params = dict(parameters)
         self.entity_id = params.pop("entity_id", None)
         if not isinstance(self.entity_id, str) or not 0 < len(self.entity_id) <= 256:
             raise ValueError("navigate_place requires entity_id")
-        if set(params) - {"max_v_mps", "max_omega_rad_s", "session_owner_pid", "session_watchdog_s"}:
-            raise ValueError("unknown navigate_place parameters")
         runtime = robot.read("operator.status")
         self.runtime_pid = runtime.get("runtime_pid")
         if (runtime.get("runtime_running") is not True or type(self.runtime_pid) is not int
@@ -304,22 +313,22 @@ class _PlaceNavigation(_MissionProgram):
             raise ValueError("PLACE_RUNTIME_UNAVAILABLE")
         fact = self._place(robot)
         self.observation = fact.observation
-        return robot.execute(self.action, **params, x_m=fact.location.x_m, y_m=fact.location.y_m,
+        x, y = self._goal(robot, fact, params)
+        if set(params) - {"max_v_mps", "max_omega_rad_s", "session_owner_pid", "session_watchdog_s"}:
+            raise ValueError("unknown remembered navigation parameters")
+        return robot.execute(self.action, **params, x_m=x, y_m=y,
             frame_id=fact.location.frame_id, expected_runtime_pid=self.runtime_pid, capture=False,
             capture_mode=runtime.get("capture_mode"), capture_hz=runtime.get("capture_hz"))
 
     def step(self, robot, state, status):
         try:
-            runtime = robot.read("operator.status")
-            if (runtime.get("runtime_running") is not True or runtime.get("runtime_pid") != self.runtime_pid
-                    or self._place(robot, require_current=False).observation != self.observation):
+            fact = self._place(robot, require_current=False)
+            if not self._unchanged(fact):
                 raise ValueError("place or runtime changed")
         except (ValueError, RuntimeError, OSError) as exc:
             return BehaviorUpdate(BehaviorLifecycle.FAILED, "PLACE_LOCALIZATION_INVALIDATED:" + str(exc)[:160])
         update = super().step(robot, state, status)
-        try:
-            self._place(robot)
-        except ValueError:
+        if fact.freshness != "FRESH":
             # Temporary L3 quality loss is the existing native navigation HOLD.
             # Keep its original command/deadline; only freshly requalified
             # localization may resume or prove arrival. No new goal is sent.
@@ -329,6 +338,39 @@ class _PlaceNavigation(_MissionProgram):
             scope = self.observation.validity_scope
             update = replace(update, result=tuple(sorted({"entity_id": self.entity_id,
                 "map_id": scope.map_id, "map_revision": scope.map_revision}.items())))
+        return update
+
+
+class _ObjectNavigation(_PlaceNavigation):
+    """Approach stationary last-known knowledge using the same native mission."""
+    domain = "object_landmark"
+    source = "object_memory"
+
+    def _unchanged(self, fact):
+        old, new = self.observation, fact.observation
+        return (new.validity_scope == old.validity_scope and new.value.get("state") == "STATIONARY"
+                and math.hypot(new.value["x_m"]-old.value["x_m"],
+                               new.value["y_m"]-old.value["y_m"]) <= .25)
+
+    def _goal(self, robot, fact, params):
+        standoff = params.pop("standoff_m", 1.)
+        if type(standoff) not in (int, float) or not math.isfinite(standoff) or not .75 <= standoff <= 2.:
+            raise ValueError("standoff_m must be in .75..2 metres")
+        if fact.value.get("state") != "STATIONARY":
+            raise ValueError("OBJECT_MOVING")
+        pose = robot.read("spatial.context")["global_pose"]
+        dx, dy = fact.location.x_m-pose["x_m"], fact.location.y_m-pose["y_m"]
+        distance = math.hypot(dx, dy)
+        ratio = max(0., distance-standoff)/distance if distance else 0.
+        return pose["x_m"]+dx*ratio, pose["y_m"]+dy*ratio
+
+    def step(self, robot, state, status):
+        update = super().step(robot, state, status)
+        if update is not None and update.result:
+            update = replace(update, result=tuple(sorted(dict(update.result,
+                label=self.observation.value["label"],
+                target="LAST_KNOWN_STATIONARY_LOCATION",
+                object_measurement_ns=self.observation.measurement_time_ns).items())))
         return update
 
 
@@ -496,6 +538,7 @@ class BehaviorSystem:
             "follow_person": lambda: _MissionProgram("v3.command.follow_person", "FOLLOW_PERSON"),
             "face_person": lambda: _MissionProgram("v3.command.face_person", "FACE_PERSON"),
             "navigate_place": _PlaceNavigation,
+            "navigate_object": _ObjectNavigation,
         }
 
     @property
@@ -534,8 +577,8 @@ class BehaviorSystem:
             raise ValueError("max_duration_s must be finite and in (0, 3600]")
         if type(completion_on_duration) is not bool:
             raise ValueError("completion_on_duration must be a boolean")
-        if name == "navigate_place" and completion_on_duration:
-            raise ValueError("navigate_place completes only on arrival")
+        if name in {"navigate_place", "navigate_object"} and completion_on_duration:
+            raise ValueError(name + " completes only on arrival")
         if lineage is not None and not isinstance(lineage, Mapping):
             raise ValueError("behavior lineage must be a bounded object")
         identity = dict(lineage or {})
