@@ -1,6 +1,4 @@
 """Durable object knowledge uses real scans and current saved-map localization."""
-from copy import deepcopy
-
 import pytest
 
 from r2b4_orchestration.robot_runtime import PublicRobotRuntime

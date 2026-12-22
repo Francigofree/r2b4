@@ -377,7 +377,9 @@ def _supervise(root: Path) -> int:
     children: list[subprocess.Popen] = []
     logs = []
     try:
-        os.nice(10)
+        # SLAM's posteriors have a source deadline; keep them below control
+        # priority without starving them behind simultaneous host/Nav2 work.
+        os.nice(5)
         state["cpus"] = _apply_ros_affinity(root, "lidar_matcher")
         env = _ros_environment(root, paths["prefix"])
         from r2b4_orchestration.config import ConfigResolver

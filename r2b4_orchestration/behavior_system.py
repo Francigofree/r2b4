@@ -19,7 +19,7 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Protocol
 
-from r2b4_orchestration.world_model import WorldQuery, WorldQueryResult
+from r2b4_orchestration.world_model import KnowledgeState, WorldQuery, WorldQueryResult
 from r2b4_orchestration.spatial_service import SpatialQuery, SpatialQueryResult
 
 
@@ -291,7 +291,8 @@ class _PlaceNavigation(_MissionProgram):
             raise ValueError("PLACE_MAP_CHANGED")
         if require_current and not isinstance(persistent, Mapping):
             raise ValueError("PLACE_LOCALIZATION_UNAVAILABLE")
-        if require_current and fact.freshness != "FRESH":
+        if require_current and (fact.freshness != "FRESH"
+                or fact.state not in {KnowledgeState.KNOWN, KnowledgeState.LIKELY}):
             raise ValueError("PLACE_LOCATION_UNQUALIFIED:" + fact.freshness)
         return fact
 
@@ -323,12 +324,12 @@ class _PlaceNavigation(_MissionProgram):
     def step(self, robot, state, status):
         try:
             fact = self._place(robot, require_current=False)
-            if not self._unchanged(fact):
+            if fact.conflicts or not self._unchanged(fact):
                 raise ValueError("place or runtime changed")
         except (ValueError, RuntimeError, OSError) as exc:
             return BehaviorUpdate(BehaviorLifecycle.FAILED, "PLACE_LOCALIZATION_INVALIDATED:" + str(exc)[:160])
         update = super().step(robot, state, status)
-        if fact.freshness != "FRESH":
+        if fact.freshness != "FRESH" or fact.state not in {KnowledgeState.KNOWN, KnowledgeState.LIKELY}:
             # Temporary L3 quality loss is the existing native navigation HOLD.
             # Keep its original command/deadline; only freshly requalified
             # localization may resume or prove arrival. No new goal is sent.

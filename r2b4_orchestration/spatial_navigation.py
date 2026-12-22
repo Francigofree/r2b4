@@ -5,7 +5,7 @@ import time
 
 
 async def navigate(robot, entity_id, *, behavior="navigate_place", timeout_s=90,
-                   localization_timeout_s=20, refresh=None, **parameters):
+                   localization_timeout_s=20, **parameters):
     if not isinstance(entity_id, str) or not entity_id.strip() or len(entity_id) > 256:
         raise ValueError("entity_id must be a bounded nonempty string")
     for value, limit in ((timeout_s, 3600), (localization_timeout_s, 120)):
@@ -16,8 +16,6 @@ async def navigate(robot, entity_id, *, behavior="navigate_place", timeout_s=90,
     await robot.call("motion.prepare", navigation=True)
     deadline = time.monotonic() + localization_timeout_s
     while not (await robot.spatial_query(entity_id=entity_id, require_current=True)).get("entities"):
-        if refresh is not None:
-            await refresh()
         if time.monotonic() >= deadline:
             raise TimeoutError("PLACE_LOCALIZATION_TIMEOUT:" + entity_id)
         await asyncio.sleep(.2)
@@ -41,8 +39,6 @@ async def navigate(robot, entity_id, *, behavior="navigate_place", timeout_s=90,
                 raise RuntimeError("PLACE_NAVIGATION_" + str(lifecycle) + ":" + str(state.get("reason")))
             if time.monotonic() >= deadline:
                 raise TimeoutError("PLACE_NAVIGATION_TIMEOUT")
-            if refresh is not None:
-                await refresh()
             await asyncio.sleep(.2)
             state = await robot.read("behavior.state")
     finally:
