@@ -5481,3 +5481,30 @@ Failed to publish log message to rosout: publisher's context is invalid, at /hom
 [INFO] [1797879395.063065116] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1797879395.063309118] [explore_node]: Exploration stopped.
 Failed to publish log message to rosout: publisher's context is invalid, at /home/runner/conda-bld/bld/rattler-build_ros2-rcl_1791449373/work/ros2-rcl/src/work/src/rcl/publisher.c:423
+[WARN] [1797882361.821846957] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797882361.822442963] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1797882361.892137450] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1797882366.978288042] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1797882366.979693056] [explore_node]: Connected to move_base nav2 server
+[WARN] [1797882369.046305381] [explore_node]: All frontiers traversed/tried out, stopping.
+[INFO] [1797882369.046544365] [explore_node]: Exploration stopped.
+[INFO] [1797882369.053352732] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1797882369.053838570] [explore_node]: Exploration stopped.
+[WARN] [1797883450.456670529] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797883450.456717973] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1797883450.529361633] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1797883453.594669458] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1797883453.595195516] [explore_node]: Connected to move_base nav2 server
+[WARN] [1797883453.657746078] [explore_node]: No frontiers found, stopping.
+[INFO] [1797883453.658016227] [explore_node]: Exploration stopped.
+[INFO] [1797883453.664863917] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1797883453.665313919] [explore_node]: Exploration stopped.
+[WARN] [1797886878.531181284] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797886878.531665064] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1797886878.651501181] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1797886881.788709414] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1797886881.789089786] [explore_node]: Connected to move_base nav2 server
+[WARN] [1797886881.843055984] [explore_node]: No frontiers found, stopping.
+[INFO] [1797886881.843233781] [explore_node]: Exploration stopped.
+[INFO] [1797886881.847978692] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1797886881.848706251] [explore_node]: Exploration stopped.
