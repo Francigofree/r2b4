@@ -131,18 +131,18 @@ class SkillAudioRequests:
                     job.cancelled.set()
                     self._reap()
                 return job.snapshot()
-            if action not in {"hri.speak", "hri.listen"}:
+            if action not in {"hri.speak", "hri.listen", "hri.ask"}:
                 raise ValueError("unknown audio action")
-            allowed = {"timeout_s", "text"} if action == "hri.speak" else {"timeout_s"}
+            allowed = {"timeout_s", "text"} if action in {"hri.speak", "hri.ask"} else {"timeout_s"}
             if set(parameters) - allowed:
                 raise ValueError("unknown audio parameters")
-            timeout = parameters.get("timeout_s", 30 if action == "hri.speak" else 10)
+            timeout = parameters.get("timeout_s", 10 if action == "hri.listen" else 30)
             if type(timeout) not in (int, float) or not math.isfinite(timeout) or not .1 <= timeout <= 120:
                 raise ValueError("audio timeout_s must be within [0.1, 120]")
-            if action == "hri.speak":
+            if action in {"hri.speak", "hri.ask"}:
                 text = parameters.get("text")
                 if not isinstance(text, str) or not text.strip() or len(text) > 2000:
-                    raise ValueError("hri.speak requires 1..2000 text characters")
+                    raise ValueError("audio speech requires 1..2000 text characters")
             if self._closed:
                 raise RuntimeError("HRI_VOICE_SERVICE_UNAVAILABLE")
             if identity in self._released:
@@ -163,6 +163,11 @@ class SkillAudioRequests:
                     job.status = "RUNNING"
                     return job
         return None
+
+    def pending(self):
+        with self._lock:
+            self._reap()
+            return any(job.status == "QUEUED" for job in self._jobs.values())
 
     def finish(self, job, status, **result):
         with self._lock:

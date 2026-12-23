@@ -330,7 +330,7 @@ class VoiceConversationService:
         try:
             if job.is_set():
                 return True
-            if job.action == "hri.speak":
+            if job.action in {"hri.speak", "hri.ask"}:
                 self._set_state(VoiceServiceState.SPEAKING)
                 self._interrupt_enabled.set()
                 text = job.parameters["text"].strip()
@@ -338,9 +338,13 @@ class VoiceConversationService:
                 # Cancellation/owner death during synthesis cannot start sound.
                 if not job.is_set():
                     backend = self._playback.play(speech, cancel_event=job)
-                    self._audio_requests.finish(job, "PLAYED", text=text, player=backend,
-                                                delivery="audio")
-            else:
+                    if job.action == "hri.speak":
+                        self._audio_requests.finish(job, "PLAYED", text=text, player=backend,
+                                                    delivery="audio")
+                if job.action == "hri.ask":
+                    self._interrupt_enabled.clear()
+                    self._settle_and_discard()
+            if job.action in {"hri.listen", "hri.ask"} and not job.is_set():
                 if not self._ensure_microphone():
                     raise RuntimeError("HRI_MICROPHONE_UNAVAILABLE")
                 self._discard_audio_history()
@@ -360,6 +364,8 @@ class VoiceConversationService:
                     text = self._transcriber.transcribe(utterance).strip()
                     if job.is_set():
                         break
+                    if len(text) > 4096:
+                        raise RuntimeError("HRI_TRANSCRIPT_TOO_LARGE")
                     if is_stop_intent(text):
                         self._execute_voice_stop(interaction_id=job.job_id,
                                                  source="SKILL_LISTEN", transcript=text)
@@ -997,6 +1003,8 @@ class VoiceConversationService:
                 sequence = self._microphone.health().sequence
 
     def _read_utterance(self):
+        if self._audio_requests is not None and self._audio_requests.pending():
+            return None
         wait_s = self._config.frame_wait_s
         if self._session_open and self._session_deadline_ns is not None:
             wait_s = min(wait_s, max(0.0, (self._session_deadline_ns - self._monotonic_ns()) / 1_000_000_000))
@@ -1004,6 +1012,8 @@ class VoiceConversationService:
             self._last_sequence,
             timeout_s=wait_s,
         )
+        if self._audio_requests is not None and self._audio_requests.pending():
+            return None
         if frame is None:
             health = self._microphone.health()
             if health.state is not MicrophoneState.CAPTURING:

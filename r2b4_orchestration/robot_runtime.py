@@ -35,11 +35,12 @@ from r2b4_orchestration.person_skills import PERSON_SKILLS, person_behavior_fact
 from r2b4_orchestration.outcome_learning import OutcomeLearner
 
 from .robot_protocol import SCHEMA, MAX_REQUEST_BYTES, MAX_REPLY_BYTES, socket_path_for
+from .hri_audio import HriAudioAdapter
 MAX_SKILL_SEMANTIC_EVIDENCE_BYTES = 32_768
 READS = frozenset({"robot.state", "world.snapshot", "world.history", "behavior.state", "behavior.history",
                    "brain.state", "brain.history", "spatial.snapshot", "spatial.context", "person.state", "objects.state", "evidence.status", "localization.state", "hri.state"})
 QUERIES = frozenset({"world.query", "spatial.query"})
-ACTIONS = frozenset({"world.observe", "behavior.room_cruise", "behavior.follow_person",
+ACTIONS = (HriAudioAdapter.capability_names - {"hri.state"}) | frozenset({"world.observe", "behavior.room_cruise", "behavior.follow_person",
                      "behavior.search_person", "behavior.search_any_person", "behavior.start", "behavior.cancel",
                      "brain.submit", "brain.adopt", "brain.fail", "brain.cancel", "person.teach",
                      "person.validate_target", "spatial.teach_place", "objects.open", "objects.snapshot", "objects.close", "world.save"})
@@ -237,7 +238,6 @@ class PublicRobotRuntime:
         self.measurements = next((adapter for adapter in getattr(interface, "adapters", ())
                                   if adapter.name == "measurements"), None)
         self.root = root
-        from .hri_audio import HriAudioAdapter
         self.hri_audio = hri_audio if hri_audio is not None else (HriAudioAdapter(root) if root is not None else None)
         self.clock_ns = clock_ns
         self._slam_status_reader = slam_status_reader
@@ -1455,7 +1455,6 @@ class PublicRobotInterfaceAdapter:
             result.update(skill_capabilities(SkillLibrary(self.client.root / "robot_skills")))
             result.update(SkillObservationAdapter(self.client.root).descriptors())
             result.update(SoftwareInterfaceAdapter(self.client.root).capabilities())
-            from .hri_audio import HriAudioAdapter
             result.update(HriAudioAdapter(self.client.root).descriptors())
             try:
                 host = (self.client.request("capabilities", launch=False, timeout_s=0.5)
@@ -1500,7 +1499,7 @@ class PublicRobotInterfaceAdapter:
 class PublicRobotStateAdapter:
     """The behavior's injected RobotInterface reads the same owned world state."""
     name = "public_world_state"
-    capability_names = READS | QUERIES | {"person.teach", "person.validate_target"} | SKILL_READS | SKILL_ACTIONS
+    capability_names = READS | QUERIES | HriAudioAdapter.capability_names | {"person.teach", "person.validate_target"} | SKILL_READS | SKILL_ACTIONS
 
     def __init__(self, runtime: PublicRobotRuntime):
         self.runtime = runtime

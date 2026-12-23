@@ -147,6 +147,9 @@ class HriClient:
     async def listen(self, *, timeout_s=10):
         return await self._run("hri.listen", timeout_s=timeout_s)
 
+    async def ask(self, question, *, timeout_s=30):
+        return await self._run("hri.ask", text=question, timeout_s=timeout_s)
+
     async def _run(self, action, **parameters):
         accepted = await self.robot.call(action, **parameters)
         job_id = accepted["job_id"]

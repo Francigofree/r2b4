@@ -8,7 +8,7 @@ from r2b4_voice.skill_audio import audio_request
 
 
 class HriAudioAdapter:
-    capability_names = frozenset({"hri.state", "hri.speak", "hri.listen", "hri.job", "hri.cancel"})
+    capability_names = frozenset({"hri.state", "hri.speak", "hri.listen", "hri.ask", "hri.job", "hri.cancel"})
 
     def __init__(self, root):
         self.root = root
@@ -30,6 +30,7 @@ class HriAudioAdapter:
         available = state.get("available") is True
         params = {
             "hri.speak": {"text": {"type": "string", "required": True}, "timeout_s": {"type": "number"}},
+            "hri.ask": {"text": {"type": "string", "required": True}, "timeout_s": {"type": "number"}},
             "hri.listen": {"timeout_s": {"type": "number"}},
             "hri.job": {"job_id": {"type": "string", "required": True}},
             "hri.cancel": {"job_id": {"type": "string", "required": True}},
@@ -38,13 +39,14 @@ class HriAudioAdapter:
             "hri.state": "Read voice service availability, microphone and configured providers.",
             "hri.speak": "Queue bounded speech on the shared voice owner; poll hri.job for PLAYED or failure.",
             "hri.listen": "Listen once without wake; text goes only to the requesting skill. Poll hri.job.",
+            "hri.ask": "Speak a question then listen once atomically, within one total timeout; poll hri.job.",
             "hri.job": "Read an owned audio request: QUEUED/RUNNING/PLAYED/HEARD/TIMEOUT/CANCELLED/FAILED.",
             "hri.cancel": "Cancel only the caller's audio request; shared wake service remains running.",
         }
         return {name: {"name": name, "kind": "read" if name == "hri.state" else "action",
                 "description": descriptions[name], "parameters": params.get(name, {}),
                 "supported": True, "available": available if name != "hri.state" else True,
-                "ready": available and (name != "hri.listen" or state.get("microphone_state") == "CAPTURING"),
+                "ready": available and (name not in {"hri.listen", "hri.ask"} or state.get("microphone_state") == "CAPTURING"),
                 "owner": "host", "reason": None if available else "HRI_VOICE_SERVICE_UNAVAILABLE"}
                 for name in self.capability_names}
 
