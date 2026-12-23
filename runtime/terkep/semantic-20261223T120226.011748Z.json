@@ -1,0 +1,3122 @@
+{
+  "schema": "R2B4_SEMANTIC_MAP_EXPORT_V1",
+  "map": {
+    "assets": {
+      ".data": {
+        "sha256": "72a1d57cde2298bc4a5c2835d248c0d8a9c0bb3cd675463e2a7135ff051be096",
+        "size": 18607463
+      },
+      ".pgm": {
+        "sha256": "ca08194881df223d412e9cbc0ab50b7f3d9c192c42a513e65c16321b8676ca9f",
+        "size": 24026
+      },
+      ".posegraph": {
+        "sha256": "da5465af0cfd0c0a33ccb14c346d5a6944863b01ac9f73d9c56d8678c98e49fe",
+        "size": 26118105
+      },
+      ".yaml": {
+        "sha256": "6a4858b93063ede4725551bf303cebec5c9bad7e3a07a2e7d3f7b478554fb38b",
+        "size": 170
+      }
+    },
+    "frame_id": "R2B4_BOOT_ROBOT_MAP",
+    "height": 87,
+    "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+    "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+    "motor_authority": false,
+    "resolution_m": 0.05000000074505806,
+    "saved_utc": "2026-12-21T21:04:01.578307+00:00",
+    "schema": "R2B4_SLAM_MAP_V1",
+    "stamp_nanosec": 966947893,
+    "stamp_sec": 1797887032,
+    "width": 276,
+    "path": "/home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test",
+    "origin": [
+      -9.300992477331315,
+      -2.975287628154744,
+      0.0
+    ],
+    "source_stamp_ns": 1797887032966947893
+  },
+  "sources": {
+    "spatial": {
+      "schema": "R2B4_GLOBAL_SPATIAL_MODEL_V1",
+      "revision": 41570,
+      "observation_time_ns": 9335028194924,
+      "clock_epoch": "offline-export:b85eebd3dd954c0b8d656002a405b755",
+      "query": {
+        "entity_id": null,
+        "kind": "entities",
+        "limit": 64,
+        "require_current": false
+      },
+      "entities": [
+        {
+          "entity_id": "object:chair-10:792c5404f80b90b7e444ff23",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-10:792c5404f80b90b7e444ff23",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-10:792c5404f80b90b7e444ff23",
+                "tracker_generation": "792c5404f80b90b7e444ff23",
+                "vision_generation": "81e8e7d270484104858c03c08f59bbec",
+                "odometry_epoch": {
+                  "bridge_generation": 1976217595896,
+                  "source_session_id": 1979762046284,
+                  "source_pid": 4063,
+                  "odom_generation": 1981134132993
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": -0.5122712022093596,
+                "y_m": 0.5589321923310466,
+                "range_scan_ns": 2581063130111,
+                "image_measurement_ns": 2581029639000,
+                "tracking_position_odom_m": [
+                  3.229211794197601,
+                  1.7964823477316816
+                ],
+                "expires_ns": 2581529639000,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 4,
+                "transform_reference_ns": 2581223629802
+              },
+              "measurement_time_ns": 2581029639000,
+              "observation_time_ns": 2581480175214,
+              "confidence": 0.45703125,
+              "source": "object_tracker:792c5404f80b90b7e444ff23",
+              "lineage": [
+                "tracker:792c5404f80b90b7e444ff23",
+                "vision:81e8e7d270484104858c03c08f59bbec",
+                "scan:2581063130111",
+                "image:2581029639000",
+                "odometry:{'bridge_generation': 1976217595896, 'source_session_id': 1979762046284, 'source_pid': 4063, 'odom_generation': 1981134132993}"
+              ],
+              "clock_epoch": "a370dfd8-f8c8-47f4-a181-2db527779444",
+              "sequence": 2581063130111,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 4016,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 347909,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-12:57d80250e55781f8032356d7",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-12:57d80250e55781f8032356d7",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-12:57d80250e55781f8032356d7",
+                "tracker_generation": "57d80250e55781f8032356d7",
+                "vision_generation": "8159897227b7468b82cf4fe3a05024c0",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 3.070373389049207,
+                "y_m": -0.07648580374400532,
+                "range_scan_ns": 4328606729776,
+                "image_measurement_ns": 4328577924000,
+                "tracking_position_odom_m": [
+                  3.070373389049207,
+                  -0.07648580374400532
+                ],
+                "expires_ns": 4329077924000,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4328577924000,
+              "observation_time_ns": 4329061505968,
+              "confidence": 0.6640625,
+              "source": "object_tracker:57d80250e55781f8032356d7",
+              "lineage": [
+                "tracker:57d80250e55781f8032356d7",
+                "vision:8159897227b7468b82cf4fe3a05024c0",
+                "scan:4328606729776",
+                "image:4328577924000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4328606729776,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 283074,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-14:57d80250e55781f8032356d7",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-14:57d80250e55781f8032356d7",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-14:57d80250e55781f8032356d7",
+                "tracker_generation": "57d80250e55781f8032356d7",
+                "vision_generation": "8159897227b7468b82cf4fe3a05024c0",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 4.714083143526944,
+                "y_m": 0.9415753440530865,
+                "range_scan_ns": 4328606729776,
+                "image_measurement_ns": 4328577924000,
+                "tracking_position_odom_m": [
+                  4.714083143526944,
+                  0.9415753440530865
+                ],
+                "expires_ns": 4329077924000,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4328577924000,
+              "observation_time_ns": 4329061505968,
+              "confidence": 0.51953125,
+              "source": "object_tracker:57d80250e55781f8032356d7",
+              "lineage": [
+                "tracker:57d80250e55781f8032356d7",
+                "vision:8159897227b7468b82cf4fe3a05024c0",
+                "scan:4328606729776",
+                "image:4328577924000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4328606729776,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 283075,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-15:b2227c50593578c41e988cba",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-15:b2227c50593578c41e988cba",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-15:b2227c50593578c41e988cba",
+                "tracker_generation": "b2227c50593578c41e988cba",
+                "vision_generation": "ce00a37c18be423a96920092cc1d21e8",
+                "odometry_epoch": {
+                  "bridge_generation": 4406941586414,
+                  "source_session_id": 4411829991081,
+                  "source_pid": 13193,
+                  "odom_generation": 4413459405149
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 3.43834638180301,
+                "y_m": -2.3796649874427107,
+                "range_scan_ns": 4464557081547,
+                "image_measurement_ns": 4464532512000,
+                "tracking_position_odom_m": [
+                  2.9623614219636103,
+                  -0.10580768858979779
+                ],
+                "expires_ns": 4465032512000,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 0,
+                "transform_reference_ns": 4464630820138
+              },
+              "measurement_time_ns": 4464532512000,
+              "observation_time_ns": 4464853583358,
+              "confidence": 0.71875,
+              "source": "object_tracker:b2227c50593578c41e988cba",
+              "lineage": [
+                "tracker:b2227c50593578c41e988cba",
+                "vision:ce00a37c18be423a96920092cc1d21e8",
+                "scan:4464557081547",
+                "image:4464532512000",
+                "odometry:{'bridge_generation': 4406941586414, 'source_session_id': 4411829991081, 'source_pid': 13193, 'odom_generation': 4413459405149}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4464557081547,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 13161,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 284173,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-16:2727a73ae7ebdc26cbd0891f",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-16:2727a73ae7ebdc26cbd0891f",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-16:2727a73ae7ebdc26cbd0891f",
+                "tracker_generation": "2727a73ae7ebdc26cbd0891f",
+                "vision_generation": "ee44c0de3b2e47c994e789ff9fbef1f8",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 2.944188006044707,
+                "y_m": -0.17548970196619912,
+                "range_scan_ns": 4236094668003,
+                "image_measurement_ns": 4236045645000,
+                "tracking_position_odom_m": [
+                  2.944188006044707,
+                  -0.17548970196619912
+                ],
+                "expires_ns": 4236545645000,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4236045645000,
+              "observation_time_ns": 4236505514620,
+              "confidence": 0.73828125,
+              "source": "object_tracker:2727a73ae7ebdc26cbd0891f",
+              "lineage": [
+                "tracker:2727a73ae7ebdc26cbd0891f",
+                "vision:ee44c0de3b2e47c994e789ff9fbef1f8",
+                "scan:4236094668003",
+                "image:4236045645000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4236094668003,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 282040,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-16:b2227c50593578c41e988cba",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-16:b2227c50593578c41e988cba",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-16:b2227c50593578c41e988cba",
+                "tracker_generation": "b2227c50593578c41e988cba",
+                "vision_generation": "ce00a37c18be423a96920092cc1d21e8",
+                "odometry_epoch": {
+                  "bridge_generation": 4406941586414,
+                  "source_session_id": 4411829991081,
+                  "source_pid": 13193,
+                  "odom_generation": 4413459405149
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 4.669097823803436,
+                "y_m": -2.112595272028787,
+                "range_scan_ns": 4464557081547,
+                "image_measurement_ns": 4464532512000,
+                "tracking_position_odom_m": [
+                  3.611852564093473,
+                  0.9731902730265568
+                ],
+                "expires_ns": 4465032512000,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 0,
+                "transform_reference_ns": 4464630820138
+              },
+              "measurement_time_ns": 4464532512000,
+              "observation_time_ns": 4464853583358,
+              "confidence": 0.60546875,
+              "source": "object_tracker:b2227c50593578c41e988cba",
+              "lineage": [
+                "tracker:b2227c50593578c41e988cba",
+                "vision:ce00a37c18be423a96920092cc1d21e8",
+                "scan:4464557081547",
+                "image:4464532512000",
+                "odometry:{'bridge_generation': 4406941586414, 'source_session_id': 4411829991081, 'source_pid': 13193, 'odom_generation': 4413459405149}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4464557081547,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 13161,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 284174,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-1:36c0eb094f4e493720201df5",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-1:36c0eb094f4e493720201df5",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-1:36c0eb094f4e493720201df5",
+                "tracker_generation": "36c0eb094f4e493720201df5",
+                "vision_generation": "f39529d9eb0c415eb69729bea12fdc40",
+                "odometry_epoch": {
+                  "bridge_generation": 1976217595896,
+                  "odom_generation": 1981134132993,
+                  "source_pid": 4063,
+                  "source_session_id": 1979762046284
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 0.7340505489609503,
+                "y_m": 0.8306482864082364,
+                "range_scan_ns": 2182633772560,
+                "image_measurement_ns": 2182685509000,
+                "tracking_position_odom_m": [
+                  2.816108644309984,
+                  0.43032609097042585
+                ],
+                "expires_ns": 2183133772560,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 1,
+                "transform_reference_ns": 2183023616022
+              },
+              "measurement_time_ns": 2182633772560,
+              "observation_time_ns": 2183070777209,
+              "confidence": 0.703125,
+              "source": "object_tracker:36c0eb094f4e493720201df5",
+              "lineage": [
+                "tracker:36c0eb094f4e493720201df5",
+                "vision:f39529d9eb0c415eb69729bea12fdc40",
+                "scan:2182633772560",
+                "image:2182685509000",
+                "odometry:{'bridge_generation': 1976217595896, 'odom_generation': 1981134132993, 'source_pid': 4063, 'source_session_id': 1979762046284}"
+              ],
+              "clock_epoch": "a370dfd8-f8c8-47f4-a181-2db527779444",
+              "sequence": 2182633772560,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 4016,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 340849,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-1:b1e56a599cff2c78eeb58e37",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-1:b1e56a599cff2c78eeb58e37",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-1:b1e56a599cff2c78eeb58e37",
+                "tracker_generation": "b1e56a599cff2c78eeb58e37",
+                "vision_generation": "b67f181867ad41adaff446f9d58ead98",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 4.332355694603703,
+                "y_m": -2.35519555405799,
+                "range_scan_ns": 4121002357246,
+                "image_measurement_ns": 4121002759000,
+                "tracking_position_odom_m": [
+                  3.5662259839054977,
+                  0.5629642285779088
+                ],
+                "expires_ns": 4121502357246,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 0,
+                "transform_reference_ns": 4121337355887
+              },
+              "measurement_time_ns": 4121002357246,
+              "observation_time_ns": 4121476582250,
+              "confidence": 0.64453125,
+              "source": "object_tracker:b1e56a599cff2c78eeb58e37",
+              "lineage": [
+                "tracker:b1e56a599cff2c78eeb58e37",
+                "vision:b67f181867ad41adaff446f9d58ead98",
+                "scan:4121002357246",
+                "image:4121002759000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4121002357246,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 8393,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 280643,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-1:c2d6018d7fa3684e4442ed9d",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-1:c2d6018d7fa3684e4442ed9d",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-1:c2d6018d7fa3684e4442ed9d",
+                "tracker_generation": "c2d6018d7fa3684e4442ed9d",
+                "vision_generation": "90ce89b517cf48c195d077c7ff325eb9",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "odom_generation": 4091724927247,
+                  "source_pid": 8412,
+                  "source_session_id": 4090344415016
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 3.4591912376426928,
+                "y_m": -2.397945045860034,
+                "range_scan_ns": 4149370937179,
+                "image_measurement_ns": 4149399766000,
+                "tracking_position_odom_m": [
+                  2.992566772911233,
+                  -0.10783584997482629
+                ],
+                "expires_ns": 4149870937179,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 0,
+                "transform_reference_ns": 4149757338086
+              },
+              "measurement_time_ns": 4149370937179,
+              "observation_time_ns": 4149860863010,
+              "confidence": 0.6640625,
+              "source": "object_tracker:c2d6018d7fa3684e4442ed9d",
+              "lineage": [
+                "tracker:c2d6018d7fa3684e4442ed9d",
+                "vision:90ce89b517cf48c195d077c7ff325eb9",
+                "scan:4149370937179",
+                "image:4149399766000",
+                "odometry:{'bridge_generation': 4086914752017, 'odom_generation': 4091724927247, 'source_pid': 8412, 'source_session_id': 4090344415016}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4149370937179,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 8393,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 281281,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-1:f6d82135254d27a614ffa003",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-1:f6d82135254d27a614ffa003",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-1:f6d82135254d27a614ffa003",
+                "tracker_generation": "f6d82135254d27a614ffa003",
+                "vision_generation": "0dfa76b64de84d3d89e8cde739cde454",
+                "odometry_epoch": {
+                  "bridge_generation": 6587738858350,
+                  "odom_generation": 6592724668750,
+                  "source_pid": 22308,
+                  "source_session_id": 6591332142309
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 0.6917011157756033,
+                "y_m": 0.8385459901829939,
+                "range_scan_ns": 6712463416595,
+                "image_measurement_ns": 6712423308000,
+                "tracking_position_odom_m": [
+                  2.9097528315853087,
+                  0.2344718878812254
+                ],
+                "expires_ns": 6712923308000,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 1,
+                "transform_reference_ns": 6712694847714
+              },
+              "measurement_time_ns": 6712423308000,
+              "observation_time_ns": 6712817111068,
+              "confidence": 0.625,
+              "source": "object_tracker:f6d82135254d27a614ffa003",
+              "lineage": [
+                "tracker:f6d82135254d27a614ffa003",
+                "vision:0dfa76b64de84d3d89e8cde739cde454",
+                "scan:6712463416595",
+                "image:6712423308000",
+                "odometry:{'bridge_generation': 6587738858350, 'odom_generation': 6592724668750, 'source_pid': 22308, 'source_session_id': 6591332142309}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 6712463416595,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 22263,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 310102,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-20:57d80250e55781f8032356d7",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-20:57d80250e55781f8032356d7",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-20:57d80250e55781f8032356d7",
+                "tracker_generation": "57d80250e55781f8032356d7",
+                "vision_generation": "8159897227b7468b82cf4fe3a05024c0",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 3.6302867131182683,
+                "y_m": 0.9060360535588907,
+                "range_scan_ns": 4345391657965,
+                "image_measurement_ns": 4345376731000,
+                "tracking_position_odom_m": [
+                  3.6302867131182683,
+                  0.9060360535588907
+                ],
+                "expires_ns": 4345876731000,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4345376731000,
+              "observation_time_ns": 4345740860714,
+              "confidence": 0.5625,
+              "source": "object_tracker:57d80250e55781f8032356d7",
+              "lineage": [
+                "tracker:57d80250e55781f8032356d7",
+                "vision:8159897227b7468b82cf4fe3a05024c0",
+                "scan:4345391657965",
+                "image:4345376731000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4345391657965,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 283186,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-29:57d80250e55781f8032356d7",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-29:57d80250e55781f8032356d7",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-29:57d80250e55781f8032356d7",
+                "tracker_generation": "57d80250e55781f8032356d7",
+                "vision_generation": "8159897227b7468b82cf4fe3a05024c0",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 3.639613421574876,
+                "y_m": 0.8762947186320115,
+                "range_scan_ns": 4367969756645,
+                "image_measurement_ns": 4367975132000,
+                "tracking_position_odom_m": [
+                  3.639613421574876,
+                  0.8762947186320115
+                ],
+                "expires_ns": 4368469756645,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4367969756645,
+              "observation_time_ns": 4368431023872,
+              "confidence": 0.5625,
+              "source": "object_tracker:57d80250e55781f8032356d7",
+              "lineage": [
+                "tracker:57d80250e55781f8032356d7",
+                "vision:8159897227b7468b82cf4fe3a05024c0",
+                "scan:4367969756645",
+                "image:4367975132000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4367969756645,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 283338,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-31:57d80250e55781f8032356d7",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-31:57d80250e55781f8032356d7",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-31:57d80250e55781f8032356d7",
+                "tracker_generation": "57d80250e55781f8032356d7",
+                "vision_generation": "8159897227b7468b82cf4fe3a05024c0",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "odom_generation": 4091724927247,
+                  "source_pid": 8412,
+                  "source_session_id": 4090344415016
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 3.0134583342843975,
+                "y_m": -0.1279997666337525,
+                "range_scan_ns": 4372363112169,
+                "image_measurement_ns": 4372374822000,
+                "tracking_position_odom_m": [
+                  3.0134583342843975,
+                  -0.1279997666337525
+                ],
+                "expires_ns": 4372863112169,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4372363112169,
+              "observation_time_ns": 4372769647774,
+              "confidence": 0.703125,
+              "source": "object_tracker:57d80250e55781f8032356d7",
+              "lineage": [
+                "tracker:57d80250e55781f8032356d7",
+                "vision:8159897227b7468b82cf4fe3a05024c0",
+                "scan:4372363112169",
+                "image:4372374822000",
+                "odometry:{'bridge_generation': 4086914752017, 'odom_generation': 4091724927247, 'source_pid': 8412, 'source_session_id': 4090344415016}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4372363112169,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 283370,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-32:57d80250e55781f8032356d7",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-32:57d80250e55781f8032356d7",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-32:57d80250e55781f8032356d7",
+                "tracker_generation": "57d80250e55781f8032356d7",
+                "vision_generation": "8159897227b7468b82cf4fe3a05024c0",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "odom_generation": 4091724927247,
+                  "source_pid": 8412,
+                  "source_session_id": 4090344415016
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 4.802550543264113,
+                "y_m": 1.705341218381753,
+                "range_scan_ns": 4372363112169,
+                "image_measurement_ns": 4372374822000,
+                "tracking_position_odom_m": [
+                  4.802550543264113,
+                  1.705341218381753
+                ],
+                "expires_ns": 4372863112169,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4372363112169,
+              "observation_time_ns": 4372769647774,
+              "confidence": 0.5625,
+              "source": "object_tracker:57d80250e55781f8032356d7",
+              "lineage": [
+                "tracker:57d80250e55781f8032356d7",
+                "vision:8159897227b7468b82cf4fe3a05024c0",
+                "scan:4372363112169",
+                "image:4372374822000",
+                "odometry:{'bridge_generation': 4086914752017, 'odom_generation': 4091724927247, 'source_pid': 8412, 'source_session_id': 4090344415016}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4372363112169,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 283371,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-3:57d80250e55781f8032356d7",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-3:57d80250e55781f8032356d7",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-3:57d80250e55781f8032356d7",
+                "tracker_generation": "57d80250e55781f8032356d7",
+                "vision_generation": "8159897227b7468b82cf4fe3a05024c0",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 3.001122425528299,
+                "y_m": -0.11621113307686125,
+                "range_scan_ns": 4293941592845,
+                "image_measurement_ns": 4293980361000,
+                "tracking_position_odom_m": [
+                  3.001122425528299,
+                  -0.11621113307686125
+                ],
+                "expires_ns": 4294441592845,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4293941592845,
+              "observation_time_ns": 4294279197070,
+              "confidence": 0.6640625,
+              "source": "object_tracker:57d80250e55781f8032356d7",
+              "lineage": [
+                "tracker:57d80250e55781f8032356d7",
+                "vision:8159897227b7468b82cf4fe3a05024c0",
+                "scan:4293941592845",
+                "image:4293980361000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4293941592845,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 282840,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-3:792c5404f80b90b7e444ff23",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-3:792c5404f80b90b7e444ff23",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-3:792c5404f80b90b7e444ff23",
+                "tracker_generation": "792c5404f80b90b7e444ff23",
+                "vision_generation": "81e8e7d270484104858c03c08f59bbec",
+                "odometry_epoch": {
+                  "bridge_generation": 1976217595896,
+                  "source_session_id": 1979762046284,
+                  "source_pid": 4063,
+                  "odom_generation": 1981134132993
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 0.08065267710379631,
+                "y_m": 0.5977097710666949,
+                "range_scan_ns": 2559185799772,
+                "image_measurement_ns": 2559231362000,
+                "tracking_position_odom_m": [
+                  2.94332662782924,
+                  1.279480983242292
+                ],
+                "expires_ns": 2559685799772,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 4,
+                "transform_reference_ns": 2559483721952
+              },
+              "measurement_time_ns": 2559185799772,
+              "observation_time_ns": 2559648240323,
+              "confidence": 0.5,
+              "source": "object_tracker:792c5404f80b90b7e444ff23",
+              "lineage": [
+                "tracker:792c5404f80b90b7e444ff23",
+                "vision:81e8e7d270484104858c03c08f59bbec",
+                "scan:2559185799772",
+                "image:2559231362000",
+                "odometry:{'bridge_generation': 1976217595896, 'source_session_id': 1979762046284, 'source_pid': 4063, 'odom_generation': 1981134132993}"
+              ],
+              "clock_epoch": "a370dfd8-f8c8-47f4-a181-2db527779444",
+              "sequence": 2559185799772,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 4016,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 347511,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-5:57d80250e55781f8032356d7",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-5:57d80250e55781f8032356d7",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-5:57d80250e55781f8032356d7",
+                "tracker_generation": "57d80250e55781f8032356d7",
+                "vision_generation": "8159897227b7468b82cf4fe3a05024c0",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 2.945219909127682,
+                "y_m": -0.16957063064188505,
+                "range_scan_ns": 4299536671718,
+                "image_measurement_ns": 4299579969000,
+                "tracking_position_odom_m": [
+                  2.945219909127682,
+                  -0.16957063064188505
+                ],
+                "expires_ns": 4300036671718,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4299536671718,
+              "observation_time_ns": 4300002797972,
+              "confidence": 0.71875,
+              "source": "object_tracker:57d80250e55781f8032356d7",
+              "lineage": [
+                "tracker:57d80250e55781f8032356d7",
+                "vision:8159897227b7468b82cf4fe3a05024c0",
+                "scan:4299536671718",
+                "image:4299579969000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4299536671718,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 282878,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-6:792c5404f80b90b7e444ff23",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-6:792c5404f80b90b7e444ff23",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-6:792c5404f80b90b7e444ff23",
+                "tracker_generation": "792c5404f80b90b7e444ff23",
+                "vision_generation": "81e8e7d270484104858c03c08f59bbec",
+                "odometry_epoch": {
+                  "bridge_generation": 1976217595896,
+                  "source_session_id": 1979762046284,
+                  "source_pid": 4063,
+                  "odom_generation": 1981134132993
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": -0.5226071949681221,
+                "y_m": 0.543502559237212,
+                "range_scan_ns": 2571473609838,
+                "image_measurement_ns": 2571430402000,
+                "tracking_position_odom_m": [
+                  3.2229820700830296,
+                  1.8091123300898948
+                ],
+                "expires_ns": 2571930402000,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 4,
+                "transform_reference_ns": 2571843596551
+              },
+              "measurement_time_ns": 2571430402000,
+              "observation_time_ns": 2571926583801,
+              "confidence": 0.45703125,
+              "source": "object_tracker:792c5404f80b90b7e444ff23",
+              "lineage": [
+                "tracker:792c5404f80b90b7e444ff23",
+                "vision:81e8e7d270484104858c03c08f59bbec",
+                "scan:2571473609838",
+                "image:2571430402000",
+                "odometry:{'bridge_generation': 1976217595896, 'source_session_id': 1979762046284, 'source_pid': 4063, 'odom_generation': 1981134132993}"
+              ],
+              "clock_epoch": "a370dfd8-f8c8-47f4-a181-2db527779444",
+              "sequence": 2571473609838,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 4016,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 347739,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-7:2727a73ae7ebdc26cbd0891f",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-7:2727a73ae7ebdc26cbd0891f",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-7:2727a73ae7ebdc26cbd0891f",
+                "tracker_generation": "2727a73ae7ebdc26cbd0891f",
+                "vision_generation": "ee44c0de3b2e47c994e789ff9fbef1f8",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 2.9779896302935174,
+                "y_m": -0.13667401861807357,
+                "range_scan_ns": 4190439142846,
+                "image_measurement_ns": 4190448766000,
+                "tracking_position_odom_m": [
+                  2.9779896302935174,
+                  -0.13667401861807357
+                ],
+                "expires_ns": 4190939142846,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4190439142846,
+              "observation_time_ns": 4190934641073,
+              "confidence": 0.71875,
+              "source": "object_tracker:2727a73ae7ebdc26cbd0891f",
+              "lineage": [
+                "tracker:2727a73ae7ebdc26cbd0891f",
+                "vision:ee44c0de3b2e47c994e789ff9fbef1f8",
+                "scan:4190439142846",
+                "image:4190448766000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4190439142846,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 281859,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:chair-7:57d80250e55781f8032356d7",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:chair-7:57d80250e55781f8032356d7",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "chair",
+                "track_id": "chair-7:57d80250e55781f8032356d7",
+                "tracker_generation": "57d80250e55781f8032356d7",
+                "vision_generation": "8159897227b7468b82cf4fe3a05024c0",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 2.983858459757724,
+                "y_m": -0.13725978502115163,
+                "range_scan_ns": 4306927404404,
+                "image_measurement_ns": 4306779460000,
+                "tracking_position_odom_m": [
+                  2.983858459757724,
+                  -0.13725978502115163
+                ],
+                "expires_ns": 4307279460000,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4306779460000,
+              "observation_time_ns": 4307233036623,
+              "confidence": 0.68359375,
+              "source": "object_tracker:57d80250e55781f8032356d7",
+              "lineage": [
+                "tracker:57d80250e55781f8032356d7",
+                "vision:8159897227b7468b82cf4fe3a05024c0",
+                "scan:4306927404404",
+                "image:4306779460000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4306927404404,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 282927,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:couch-17:2727a73ae7ebdc26cbd0891f",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:couch-17:2727a73ae7ebdc26cbd0891f",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "couch",
+                "track_id": "couch-17:2727a73ae7ebdc26cbd0891f",
+                "tracker_generation": "2727a73ae7ebdc26cbd0891f",
+                "vision_generation": "ee44c0de3b2e47c994e789ff9fbef1f8",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 1.6464768489695052,
+                "y_m": -0.9944814791662753,
+                "range_scan_ns": 4236094668003,
+                "image_measurement_ns": 4236045645000,
+                "tracking_position_odom_m": [
+                  1.6464768489695052,
+                  -0.9944814791662753
+                ],
+                "expires_ns": 4236545645000,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4236045645000,
+              "observation_time_ns": 4236505514620,
+              "confidence": 0.5,
+              "source": "object_tracker:2727a73ae7ebdc26cbd0891f",
+              "lineage": [
+                "tracker:2727a73ae7ebdc26cbd0891f",
+                "vision:ee44c0de3b2e47c994e789ff9fbef1f8",
+                "scan:4236094668003",
+                "image:4236045645000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4236094668003,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 282041,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:couch-17:b2227c50593578c41e988cba",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:couch-17:b2227c50593578c41e988cba",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "couch",
+                "track_id": "couch-17:b2227c50593578c41e988cba",
+                "tracker_generation": "b2227c50593578c41e988cba",
+                "vision_generation": "ce00a37c18be423a96920092cc1d21e8",
+                "odometry_epoch": {
+                  "bridge_generation": 4406941586414,
+                  "source_session_id": 4411829991081,
+                  "source_pid": 13193,
+                  "odom_generation": 4413459405149
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 1.9259279373452385,
+                "y_m": -2.0311402354311063,
+                "range_scan_ns": 4464557081547,
+                "image_measurement_ns": 4464532512000,
+                "tracking_position_odom_m": [
+                  1.6716417848352767,
+                  -0.9677368459061735
+                ],
+                "expires_ns": 4465032512000,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 0,
+                "transform_reference_ns": 4464630820138
+              },
+              "measurement_time_ns": 4464532512000,
+              "observation_time_ns": 4464853583358,
+              "confidence": 0.48046875,
+              "source": "object_tracker:b2227c50593578c41e988cba",
+              "lineage": [
+                "tracker:b2227c50593578c41e988cba",
+                "vision:ce00a37c18be423a96920092cc1d21e8",
+                "scan:4464557081547",
+                "image:4464532512000",
+                "odometry:{'bridge_generation': 4406941586414, 'source_session_id': 4411829991081, 'source_pid': 13193, 'odom_generation': 4413459405149}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4464557081547,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 13161,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 284175,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:couch-21:57d80250e55781f8032356d7",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:couch-21:57d80250e55781f8032356d7",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "couch",
+                "track_id": "couch-21:57d80250e55781f8032356d7",
+                "tracker_generation": "57d80250e55781f8032356d7",
+                "vision_generation": "8159897227b7468b82cf4fe3a05024c0",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 1.6404011697735024,
+                "y_m": -1.0004618728535255,
+                "range_scan_ns": 4345391657965,
+                "image_measurement_ns": 4345376731000,
+                "tracking_position_odom_m": [
+                  1.6404011697735024,
+                  -1.0004618728535255
+                ],
+                "expires_ns": 4345876731000,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4345376731000,
+              "observation_time_ns": 4345740860714,
+              "confidence": 0.48046875,
+              "source": "object_tracker:57d80250e55781f8032356d7",
+              "lineage": [
+                "tracker:57d80250e55781f8032356d7",
+                "vision:8159897227b7468b82cf4fe3a05024c0",
+                "scan:4345391657965",
+                "image:4345376731000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4345391657965,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 283187,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:couch-2:36c0eb094f4e493720201df5",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:couch-2:36c0eb094f4e493720201df5",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "couch",
+                "track_id": "couch-2:36c0eb094f4e493720201df5",
+                "tracker_generation": "36c0eb094f4e493720201df5",
+                "vision_generation": "f39529d9eb0c415eb69729bea12fdc40",
+                "odometry_epoch": {
+                  "bridge_generation": 1976217595896,
+                  "odom_generation": 1981134132993,
+                  "source_pid": 4063,
+                  "source_session_id": 1979762046284
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 2.3686116801647823,
+                "y_m": 0.5100208379657257,
+                "range_scan_ns": 2182633772560,
+                "image_measurement_ns": 2182685509000,
+                "tracking_position_odom_m": [
+                  1.6687149781020594,
+                  -0.7771836717574138
+                ],
+                "expires_ns": 2183133772560,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 1,
+                "transform_reference_ns": 2183023616022
+              },
+              "measurement_time_ns": 2182633772560,
+              "observation_time_ns": 2183070777209,
+              "confidence": 0.6640625,
+              "source": "object_tracker:36c0eb094f4e493720201df5",
+              "lineage": [
+                "tracker:36c0eb094f4e493720201df5",
+                "vision:f39529d9eb0c415eb69729bea12fdc40",
+                "scan:2182633772560",
+                "image:2182685509000",
+                "odometry:{'bridge_generation': 1976217595896, 'odom_generation': 1981134132993, 'source_pid': 4063, 'source_session_id': 1979762046284}"
+              ],
+              "clock_epoch": "a370dfd8-f8c8-47f4-a181-2db527779444",
+              "sequence": 2182633772560,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 4016,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 340851,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:couch-2:792c5404f80b90b7e444ff23",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:couch-2:792c5404f80b90b7e444ff23",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "couch",
+                "track_id": "couch-2:792c5404f80b90b7e444ff23",
+                "tracker_generation": "792c5404f80b90b7e444ff23",
+                "vision_generation": "81e8e7d270484104858c03c08f59bbec",
+                "odometry_epoch": {
+                  "bridge_generation": 1976217595896,
+                  "source_session_id": 1979762046284,
+                  "source_pid": 4063,
+                  "odom_generation": 1981134132993
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 2.354156734250179,
+                "y_m": 0.5039146994901851,
+                "range_scan_ns": 2567876692507,
+                "image_measurement_ns": 2567830682000,
+                "tracking_position_odom_m": [
+                  1.6536112482238283,
+                  -0.5981036937693824
+                ],
+                "expires_ns": 2568330682000,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 4,
+                "transform_reference_ns": 2567949793909
+              },
+              "measurement_time_ns": 2567830682000,
+              "observation_time_ns": 2568270933251,
+              "confidence": 0.54296875,
+              "source": "object_tracker:792c5404f80b90b7e444ff23",
+              "lineage": [
+                "tracker:792c5404f80b90b7e444ff23",
+                "vision:81e8e7d270484104858c03c08f59bbec",
+                "scan:2567876692507",
+                "image:2567830682000",
+                "odometry:{'bridge_generation': 1976217595896, 'source_session_id': 1979762046284, 'source_pid': 4063, 'odom_generation': 1981134132993}"
+              ],
+              "clock_epoch": "a370dfd8-f8c8-47f4-a181-2db527779444",
+              "sequence": 2567876692507,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 4016,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 347670,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:couch-2:8d4bc028f56941e179aabbdf",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:couch-2:8d4bc028f56941e179aabbdf",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "couch",
+                "track_id": "couch-2:8d4bc028f56941e179aabbdf",
+                "tracker_generation": "8d4bc028f56941e179aabbdf",
+                "vision_generation": "c17a7c8b9c834c0d9279c8f79c3c19dd",
+                "odometry_epoch": {
+                  "bridge_generation": 2904025934850,
+                  "source_session_id": 2907545360107,
+                  "source_pid": 4049,
+                  "odom_generation": 2908909287028
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 1.7189693948288052,
+                "y_m": -0.8639929052139628,
+                "range_scan_ns": 4022928307610,
+                "image_measurement_ns": 4022938653000,
+                "tracking_position_odom_m": [
+                  1.7189693948288052,
+                  -0.8639929052139628
+                ],
+                "expires_ns": 4023428307610,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4022928307610,
+              "observation_time_ns": 4023241658374,
+              "confidence": 0.45703125,
+              "source": "object_tracker:8d4bc028f56941e179aabbdf",
+              "lineage": [
+                "tracker:8d4bc028f56941e179aabbdf",
+                "vision:c17a7c8b9c834c0d9279c8f79c3c19dd",
+                "scan:4022928307610",
+                "image:4022938653000",
+                "odometry:{'bridge_generation': 2904025934850, 'source_session_id': 2907545360107, 'source_pid': 4049, 'odom_generation': 2908909287028}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4022928307610,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 279252,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:couch-2:b1e56a599cff2c78eeb58e37",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:couch-2:b1e56a599cff2c78eeb58e37",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "couch",
+                "track_id": "couch-2:b1e56a599cff2c78eeb58e37",
+                "tracker_generation": "b1e56a599cff2c78eeb58e37",
+                "vision_generation": "b67f181867ad41adaff446f9d58ead98",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 1.8625831410508962,
+                "y_m": -2.0359900998419027,
+                "range_scan_ns": 4116806948573,
+                "image_measurement_ns": 4116803025000,
+                "tracking_position_odom_m": [
+                  1.6349234972199365,
+                  -1.0029108886179863
+                ],
+                "expires_ns": 4117303025000,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 0,
+                "transform_reference_ns": 4117117328307
+              },
+              "measurement_time_ns": 4116803025000,
+              "observation_time_ns": 4117196119360,
+              "confidence": 0.45703125,
+              "source": "object_tracker:b1e56a599cff2c78eeb58e37",
+              "lineage": [
+                "tracker:b1e56a599cff2c78eeb58e37",
+                "vision:b67f181867ad41adaff446f9d58ead98",
+                "scan:4116806948573",
+                "image:4116803025000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4116806948573,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 8393,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 280536,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:couch-2:c2d6018d7fa3684e4442ed9d",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:couch-2:c2d6018d7fa3684e4442ed9d",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "couch",
+                "track_id": "couch-2:c2d6018d7fa3684e4442ed9d",
+                "tracker_generation": "c2d6018d7fa3684e4442ed9d",
+                "vision_generation": "90ce89b517cf48c195d077c7ff325eb9",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "odom_generation": 4091724927247,
+                  "source_pid": 8412,
+                  "source_session_id": 4090344415016
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 1.8793601378214113,
+                "y_m": -2.0273232596520394,
+                "range_scan_ns": 4149370937179,
+                "image_measurement_ns": 4149399766000,
+                "tracking_position_odom_m": [
+                  1.637038589744205,
+                  -0.9998953530431028
+                ],
+                "expires_ns": 4149870937179,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 0,
+                "transform_reference_ns": 4149757338086
+              },
+              "measurement_time_ns": 4149370937179,
+              "observation_time_ns": 4149860863010,
+              "confidence": 0.45703125,
+              "source": "object_tracker:c2d6018d7fa3684e4442ed9d",
+              "lineage": [
+                "tracker:c2d6018d7fa3684e4442ed9d",
+                "vision:90ce89b517cf48c195d077c7ff325eb9",
+                "scan:4149370937179",
+                "image:4149399766000",
+                "odometry:{'bridge_generation': 4086914752017, 'odom_generation': 4091724927247, 'source_pid': 8412, 'source_session_id': 4090344415016}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4149370937179,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 8393,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 281283,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:couch-30:57d80250e55781f8032356d7",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:couch-30:57d80250e55781f8032356d7",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "couch",
+                "track_id": "couch-30:57d80250e55781f8032356d7",
+                "tracker_generation": "57d80250e55781f8032356d7",
+                "vision_generation": "8159897227b7468b82cf4fe3a05024c0",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 1.6363337182700959,
+                "y_m": -1.0076078121399745,
+                "range_scan_ns": 4367969756645,
+                "image_measurement_ns": 4367975132000,
+                "tracking_position_odom_m": [
+                  1.6363337182700959,
+                  -1.0076078121399745
+                ],
+                "expires_ns": 4368469756645,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4367969756645,
+              "observation_time_ns": 4368431023872,
+              "confidence": 0.51953125,
+              "source": "object_tracker:57d80250e55781f8032356d7",
+              "lineage": [
+                "tracker:57d80250e55781f8032356d7",
+                "vision:8159897227b7468b82cf4fe3a05024c0",
+                "scan:4367969756645",
+                "image:4367975132000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4367969756645,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 283339,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:couch-34:57d80250e55781f8032356d7",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:couch-34:57d80250e55781f8032356d7",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "couch",
+                "track_id": "couch-34:57d80250e55781f8032356d7",
+                "tracker_generation": "57d80250e55781f8032356d7",
+                "vision_generation": "8159897227b7468b82cf4fe3a05024c0",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "odom_generation": 4091724927247,
+                  "source_pid": 8412,
+                  "source_session_id": 4090344415016
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 1.6384090068388224,
+                "y_m": -1.0056020084969344,
+                "range_scan_ns": 4372363112169,
+                "image_measurement_ns": 4372374822000,
+                "tracking_position_odom_m": [
+                  1.6384090068388224,
+                  -1.0056020084969344
+                ],
+                "expires_ns": 4372863112169,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4372363112169,
+              "observation_time_ns": 4372769647774,
+              "confidence": 0.45703125,
+              "source": "object_tracker:57d80250e55781f8032356d7",
+              "lineage": [
+                "tracker:57d80250e55781f8032356d7",
+                "vision:8159897227b7468b82cf4fe3a05024c0",
+                "scan:4372363112169",
+                "image:4372374822000",
+                "odometry:{'bridge_generation': 4086914752017, 'odom_generation': 4091724927247, 'source_pid': 8412, 'source_session_id': 4090344415016}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4372363112169,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 283372,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:couch-3:f6d82135254d27a614ffa003",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:couch-3:f6d82135254d27a614ffa003",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "couch",
+                "track_id": "couch-3:f6d82135254d27a614ffa003",
+                "tracker_generation": "f6d82135254d27a614ffa003",
+                "vision_generation": "0dfa76b64de84d3d89e8cde739cde454",
+                "odometry_epoch": {
+                  "bridge_generation": 6587738858350,
+                  "odom_generation": 6592724668750,
+                  "source_pid": 22308,
+                  "source_session_id": 6591332142309
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 2.318941612062093,
+                "y_m": 0.4852940212075564,
+                "range_scan_ns": 6712463416595,
+                "image_measurement_ns": 6712423308000,
+                "tracking_position_odom_m": [
+                  1.6499181635474869,
+                  -0.8543417764111351
+                ],
+                "expires_ns": 6712923308000,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 1,
+                "transform_reference_ns": 6712694847714
+              },
+              "measurement_time_ns": 6712423308000,
+              "observation_time_ns": 6712817111068,
+              "confidence": 0.54296875,
+              "source": "object_tracker:f6d82135254d27a614ffa003",
+              "lineage": [
+                "tracker:f6d82135254d27a614ffa003",
+                "vision:0dfa76b64de84d3d89e8cde739cde454",
+                "scan:6712463416595",
+                "image:6712423308000",
+                "odometry:{'bridge_generation': 6587738858350, 'odom_generation': 6592724668750, 'source_pid': 22308, 'source_session_id': 6591332142309}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 6712463416595,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 22263,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 310104,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:couch-5:792c5404f80b90b7e444ff23",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:couch-5:792c5404f80b90b7e444ff23",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "couch",
+                "track_id": "couch-5:792c5404f80b90b7e444ff23",
+                "tracker_generation": "792c5404f80b90b7e444ff23",
+                "vision_generation": "81e8e7d270484104858c03c08f59bbec",
+                "odometry_epoch": {
+                  "bridge_generation": 1976217595896,
+                  "source_session_id": 1979762046284,
+                  "source_pid": 4063,
+                  "odom_generation": 1981134132993
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 2.3498116111919574,
+                "y_m": 0.5003043676269856,
+                "range_scan_ns": 2577670393895,
+                "image_measurement_ns": 2577629913000,
+                "tracking_position_odom_m": [
+                  1.659115244410565,
+                  -0.5876382917646306
+                ],
+                "expires_ns": 2578129913000,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 4,
+                "transform_reference_ns": 2578003620557
+              },
+              "measurement_time_ns": 2577629913000,
+              "observation_time_ns": 2578059350946,
+              "confidence": 0.5625,
+              "source": "object_tracker:792c5404f80b90b7e444ff23",
+              "lineage": [
+                "tracker:792c5404f80b90b7e444ff23",
+                "vision:81e8e7d270484104858c03c08f59bbec",
+                "scan:2577670393895",
+                "image:2577629913000",
+                "odometry:{'bridge_generation': 1976217595896, 'source_session_id': 1979762046284, 'source_pid': 4063, 'odom_generation': 1981134132993}"
+              ],
+              "clock_epoch": "a370dfd8-f8c8-47f4-a181-2db527779444",
+              "sequence": 2577670393895,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 4016,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 347851,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:couch-6:57d80250e55781f8032356d7",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:couch-6:57d80250e55781f8032356d7",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "couch",
+                "track_id": "couch-6:57d80250e55781f8032356d7",
+                "tracker_generation": "57d80250e55781f8032356d7",
+                "vision_generation": "8159897227b7468b82cf4fe3a05024c0",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 1.6368248827341547,
+                "y_m": -1.0024178441208442,
+                "range_scan_ns": 4299536671718,
+                "image_measurement_ns": 4299579969000,
+                "tracking_position_odom_m": [
+                  1.6368248827341547,
+                  -1.0024178441208442
+                ],
+                "expires_ns": 4300036671718,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4299536671718,
+              "observation_time_ns": 4300002797972,
+              "confidence": 0.51953125,
+              "source": "object_tracker:57d80250e55781f8032356d7",
+              "lineage": [
+                "tracker:57d80250e55781f8032356d7",
+                "vision:8159897227b7468b82cf4fe3a05024c0",
+                "scan:4299536671718",
+                "image:4299579969000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4299536671718,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 282879,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:couch-6:b1e56a599cff2c78eeb58e37",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:couch-6:b1e56a599cff2c78eeb58e37",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "couch",
+                "track_id": "couch-6:b1e56a599cff2c78eeb58e37",
+                "tracker_generation": "b1e56a599cff2c78eeb58e37",
+                "vision_generation": "b67f181867ad41adaff446f9d58ead98",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 1.8780438703128932,
+                "y_m": -2.0313691967186593,
+                "range_scan_ns": 4120401691538,
+                "image_measurement_ns": 4120402785000,
+                "tracking_position_odom_m": [
+                  1.6429483666329903,
+                  -0.993774586825773
+                ],
+                "expires_ns": 4120901691538,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 0,
+                "transform_reference_ns": 4120637335442
+              },
+              "measurement_time_ns": 4120401691538,
+              "observation_time_ns": 4120830068736,
+              "confidence": 0.45703125,
+              "source": "object_tracker:b1e56a599cff2c78eeb58e37",
+              "lineage": [
+                "tracker:b1e56a599cff2c78eeb58e37",
+                "vision:b67f181867ad41adaff446f9d58ead98",
+                "scan:4120401691538",
+                "image:4120402785000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4120401691538,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 8393,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 280626,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:couch-8:57d80250e55781f8032356d7",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:couch-8:57d80250e55781f8032356d7",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "couch",
+                "track_id": "couch-8:57d80250e55781f8032356d7",
+                "tracker_generation": "57d80250e55781f8032356d7",
+                "vision_generation": "8159897227b7468b82cf4fe3a05024c0",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "x_m": 1.6449505602843613,
+                "y_m": -0.9952490877247098,
+                "range_scan_ns": 4306927404404,
+                "image_measurement_ns": 4306779460000,
+                "tracking_position_odom_m": [
+                  1.6449505602843613,
+                  -0.9952490877247098
+                ],
+                "expires_ns": 4307279460000,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4306779460000,
+              "observation_time_ns": 4307233036623,
+              "confidence": 0.5,
+              "source": "object_tracker:57d80250e55781f8032356d7",
+              "lineage": [
+                "tracker:57d80250e55781f8032356d7",
+                "vision:8159897227b7468b82cf4fe3a05024c0",
+                "scan:4306927404404",
+                "image:4306779460000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4306927404404,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 282928,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:couch-9:792c5404f80b90b7e444ff23",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:couch-9:792c5404f80b90b7e444ff23",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "couch",
+                "track_id": "couch-9:792c5404f80b90b7e444ff23",
+                "tracker_generation": "792c5404f80b90b7e444ff23",
+                "vision_generation": "81e8e7d270484104858c03c08f59bbec",
+                "odometry_epoch": {
+                  "bridge_generation": 1976217595896,
+                  "source_session_id": 1979762046284,
+                  "source_pid": 4063,
+                  "odom_generation": 1981134132993
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 2.3576199048947246,
+                "y_m": 0.5025944609602477,
+                "range_scan_ns": 2581063130111,
+                "image_measurement_ns": 2581029639000,
+                "tracking_position_odom_m": [
+                  1.651681065513096,
+                  -0.60160974947127
+                ],
+                "expires_ns": 2581529639000,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 4,
+                "transform_reference_ns": 2581223629802
+              },
+              "measurement_time_ns": 2581029639000,
+              "observation_time_ns": 2581480175214,
+              "confidence": 0.54296875,
+              "source": "object_tracker:792c5404f80b90b7e444ff23",
+              "lineage": [
+                "tracker:792c5404f80b90b7e444ff23",
+                "vision:81e8e7d270484104858c03c08f59bbec",
+                "scan:2581063130111",
+                "image:2581029639000",
+                "odometry:{'bridge_generation': 1976217595896, 'source_session_id': 1979762046284, 'source_pid': 4063, 'odom_generation': 1981134132993}"
+              ],
+              "clock_epoch": "a370dfd8-f8c8-47f4-a181-2db527779444",
+              "sequence": 2581063130111,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 4016,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 347910,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object:oven-4:b1e56a599cff2c78eeb58e37",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object:oven-4:b1e56a599cff2c78eeb58e37",
+              "attribute": "location",
+              "domain": "object_position",
+              "value": {
+                "label": "oven",
+                "track_id": "oven-4:b1e56a599cff2c78eeb58e37",
+                "tracker_generation": "b1e56a599cff2c78eeb58e37",
+                "vision_generation": "b67f181867ad41adaff446f9d58ead98",
+                "odometry_epoch": {
+                  "bridge_generation": 4086914752017,
+                  "source_session_id": 4090344415016,
+                  "source_pid": 8412,
+                  "odom_generation": 4091724927247
+                },
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 3.0243069803955507,
+                "y_m": -2.409282642227007,
+                "range_scan_ns": 4117604284073,
+                "image_measurement_ns": 4117602972000,
+                "tracking_position_odom_m": [
+                  2.705622617923507,
+                  -0.41763061898076415
+                ],
+                "expires_ns": 4118102972000,
+                "motion_authority": false,
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "transform_revision": 0,
+                "transform_reference_ns": 4117717323134
+              },
+              "measurement_time_ns": 4117602972000,
+              "observation_time_ns": 4117852848941,
+              "confidence": 0.48046875,
+              "source": "object_tracker:b1e56a599cff2c78eeb58e37",
+              "lineage": [
+                "tracker:b1e56a599cff2c78eeb58e37",
+                "vision:b67f181867ad41adaff446f9d58ead98",
+                "scan:4117604284073",
+                "image:4117602972000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4117604284073,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": 8393,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 280554,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object_landmark:3baddf9a7f16d491",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object_landmark:3baddf9a7f16d491",
+              "attribute": "location",
+              "domain": "object_landmark",
+              "value": {
+                "landmark_id": "object_landmark:3baddf9a7f16d491",
+                "label": "chair",
+                "state": "STATIONARY",
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 3.4591912376426928,
+                "y_m": -2.397945045860034,
+                "track_id": "chair-1:c2d6018d7fa3684e4442ed9d",
+                "track_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+                "range_scan_ns": 4149370937179,
+                "image_measurement_ns": 4149399766000,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4149370937179,
+              "observation_time_ns": 4149861355092,
+              "confidence": 0.6640625,
+              "source": "object_memory",
+              "lineage": [
+                "tracker:c2d6018d7fa3684e4442ed9d",
+                "vision:90ce89b517cf48c195d077c7ff325eb9",
+                "scan:4149370937179",
+                "image:4149399766000",
+                "odometry:{'bridge_generation': 4086914752017, 'odom_generation': 4091724927247, 'source_pid': 8412, 'source_session_id': 4090344415016}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": null,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": null,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 281282,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object_landmark:74ca6a44a5bf3ae5",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object_landmark:74ca6a44a5bf3ae5",
+              "attribute": "location",
+              "domain": "object_landmark",
+              "value": {
+                "landmark_id": "object_landmark:74ca6a44a5bf3ae5",
+                "label": "chair",
+                "state": "STATIONARY",
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 0.7340505489609503,
+                "y_m": 0.8306482864082364,
+                "track_id": "chair-1:36c0eb094f4e493720201df5",
+                "track_epoch": "a370dfd8-f8c8-47f4-a181-2db527779444",
+                "range_scan_ns": 2182633772560,
+                "image_measurement_ns": 2182685509000,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 2182633772560,
+              "observation_time_ns": 2183072688838,
+              "confidence": 0.703125,
+              "source": "object_memory",
+              "lineage": [
+                "tracker:36c0eb094f4e493720201df5",
+                "vision:f39529d9eb0c415eb69729bea12fdc40",
+                "scan:2182633772560",
+                "image:2182685509000",
+                "odometry:{'bridge_generation': 1976217595896, 'odom_generation': 1981134132993, 'source_pid': 4063, 'source_session_id': 1979762046284}"
+              ],
+              "clock_epoch": "a370dfd8-f8c8-47f4-a181-2db527779444",
+              "sequence": null,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": null,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 340850,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object_landmark:801ad90f42e2bd08",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object_landmark:801ad90f42e2bd08",
+              "attribute": "location",
+              "domain": "object_landmark",
+              "value": {
+                "landmark_id": "object_landmark:801ad90f42e2bd08",
+                "label": "couch",
+                "state": "STATIONARY",
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 1.8793601378214113,
+                "y_m": -2.0273232596520394,
+                "track_id": "couch-2:c2d6018d7fa3684e4442ed9d",
+                "track_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+                "range_scan_ns": 4149370937179,
+                "image_measurement_ns": 4149399766000,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4149370937179,
+              "observation_time_ns": 4149861967344,
+              "confidence": 0.45703125,
+              "source": "object_memory",
+              "lineage": [
+                "tracker:c2d6018d7fa3684e4442ed9d",
+                "vision:90ce89b517cf48c195d077c7ff325eb9",
+                "scan:4149370937179",
+                "image:4149399766000",
+                "odometry:{'bridge_generation': 4086914752017, 'odom_generation': 4091724927247, 'source_pid': 8412, 'source_session_id': 4090344415016}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": null,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": null,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 281284,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object_landmark:c22e2325156c9311",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object_landmark:c22e2325156c9311",
+              "attribute": "location",
+              "domain": "object_landmark",
+              "value": {
+                "landmark_id": "object_landmark:c22e2325156c9311",
+                "label": "couch",
+                "state": "STATIONARY",
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 2.3498116111919574,
+                "y_m": 0.5003043676269856,
+                "track_id": "couch-5:792c5404f80b90b7e444ff23",
+                "track_epoch": "a370dfd8-f8c8-47f4-a181-2db527779444",
+                "range_scan_ns": 2577670393895,
+                "image_measurement_ns": 2577629913000,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 2577629913000,
+              "observation_time_ns": 2578062807876,
+              "confidence": 0.5625,
+              "source": "object_memory",
+              "lineage": [
+                "tracker:792c5404f80b90b7e444ff23",
+                "vision:81e8e7d270484104858c03c08f59bbec",
+                "scan:2577670393895",
+                "image:2577629913000",
+                "odometry:{'bridge_generation': 1976217595896, 'source_session_id': 1979762046284, 'source_pid': 4063, 'odom_generation': 1981134132993}"
+              ],
+              "clock_epoch": "a370dfd8-f8c8-47f4-a181-2db527779444",
+              "sequence": null,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": null,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 347852,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "object_landmark:c320772d127f489b",
+          "kind": "object",
+          "facts": [
+            {
+              "entity_id": "object_landmark:c320772d127f489b",
+              "attribute": "location",
+              "domain": "object_landmark",
+              "value": {
+                "landmark_id": "object_landmark:c320772d127f489b",
+                "label": "chair",
+                "state": "STATIONARY",
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 4.332355694603703,
+                "y_m": -2.35519555405799,
+                "track_id": "chair-1:b1e56a599cff2c78eeb58e37",
+                "track_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+                "range_scan_ns": 4121002357246,
+                "image_measurement_ns": 4121002759000,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4121002357246,
+              "observation_time_ns": 4121477164816,
+              "confidence": 0.64453125,
+              "source": "object_memory",
+              "lineage": [
+                "tracker:b1e56a599cff2c78eeb58e37",
+                "vision:b67f181867ad41adaff446f9d58ead98",
+                "scan:4121002357246",
+                "image:4121002759000",
+                "odometry:{'bridge_generation': 4086914752017, 'source_session_id': 4090344415016, 'source_pid': 8412, 'odom_generation': 4091724927247}"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": null,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": null,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 280644,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "person:b1e56a599cff2c78eeb58e37:person-3:b1e56a599cff2c78eeb58e37",
+          "kind": "person",
+          "facts": [
+            {
+              "entity_id": "person:b1e56a599cff2c78eeb58e37:person-3:b1e56a599cff2c78eeb58e37",
+              "attribute": "location",
+              "domain": "person_position",
+              "value": {
+                "tracker_generation": "b1e56a599cff2c78eeb58e37",
+                "vision_generation": "b67f181867ad41adaff446f9d58ead98",
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "odometry_bridge_generation": 4086914752017,
+                "odometry_source_session_id": 4090344415016,
+                "odometry_source_pid": 8412,
+                "odometry_generation": 4091724927247,
+                "track_id": "person-3:b1e56a599cff2c78eeb58e37",
+                "x_m": 1.9462654685765775,
+                "y_m": 0.44532418711159155,
+                "expires_ns": 4120802829377
+              },
+              "measurement_time_ns": 4118802890000,
+              "observation_time_ns": 4119128765129,
+              "confidence": 0.76953125,
+              "source": "person_tracker:b1e56a599cff2c78eeb58e37",
+              "lineage": [
+                "tracker:b1e56a599cff2c78eeb58e37",
+                "vision:b67f181867ad41adaff446f9d58ead98",
+                "odometry:(4086914752017, 4090344415016, 8412, 4091724927247)",
+                "track:person-3:b1e56a599cff2c78eeb58e37"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 4118802890000,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 280585,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "person:f6d82135254d27a614ffa003:person-2:f6d82135254d27a614ffa003",
+          "kind": "person",
+          "facts": [
+            {
+              "entity_id": "person:f6d82135254d27a614ffa003:person-2:f6d82135254d27a614ffa003",
+              "attribute": "location",
+              "domain": "person_position",
+              "value": {
+                "tracker_generation": "f6d82135254d27a614ffa003",
+                "vision_generation": "0dfa76b64de84d3d89e8cde739cde454",
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "odometry_bridge_generation": 6587738858350,
+                "odometry_source_session_id": 6591332142309,
+                "odometry_source_pid": 22308,
+                "odometry_generation": 6592724668750,
+                "track_id": "person-2:f6d82135254d27a614ffa003",
+                "x_m": 3.5328360290331595,
+                "y_m": 1.119060520966937,
+                "expires_ns": 6711967904606
+              },
+              "measurement_time_ns": 6710023487000,
+              "observation_time_ns": 6710347173583,
+              "confidence": 0.64453125,
+              "source": "person_tracker:f6d82135254d27a614ffa003",
+              "lineage": [
+                "tracker:f6d82135254d27a614ffa003",
+                "vision:0dfa76b64de84d3d89e8cde739cde454",
+                "odometry:(6587738858350, 6591332142309, 22308, 6592724668750)",
+                "track:person-2:f6d82135254d27a614ffa003"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": 6710023487000,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_ODOM_LOCAL",
+                "runtime_pid": null,
+                "map_revision": null,
+                "map_id": null
+              },
+              "state": "STALE",
+              "freshness": "CLOCK_MISMATCH",
+              "age_ns": null,
+              "world_revision": 310021,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "place:m23_home",
+          "kind": "place",
+          "facts": [
+            {
+              "entity_id": "place:m23_home",
+              "attribute": "location",
+              "domain": "room_topology",
+              "value": {
+                "name": "M23 kiindulópont",
+                "request_id": "m23-home-settled-20261222",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 1.467096993365089,
+                "y_m": -0.153974966531547,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 4103057331752,
+              "observation_time_ns": 4103308588307,
+              "confidence": 1.0,
+              "source": "place_teaching:HUMAN",
+              "lineage": [
+                "human:m23-home-settled-20261222",
+                "map:slam:e22b95fe7dde42fda0ec2151f62c3987:4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "runtime:8393:tick:527"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": null,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": null,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 280246,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "place:m23_pose",
+          "kind": "place",
+          "facts": [
+            {
+              "entity_id": "place:m23_pose",
+              "attribute": "location",
+              "domain": "room_topology",
+              "value": {
+                "name": "M23 teljes póz",
+                "request_id": "m23-full-pose-20261222",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 2.6274937189035903,
+                "y_m": -1.3370452824128076,
+                "yaw_rad": 2.2202014317058874,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 6626895403804,
+              "observation_time_ns": 6627142155772,
+              "confidence": 1.0,
+              "source": "place_teaching:HUMAN",
+              "lineage": [
+                "human:m23-full-pose-20261222",
+                "map:slam:e22b95fe7dde42fda0ec2151f62c3987:4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "runtime:22263:tick:1665"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": null,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": null,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 308314,
+              "conflicts": []
+            }
+          ]
+        },
+        {
+          "entity_id": "place:test_home",
+          "kind": "place",
+          "facts": [
+            {
+              "entity_id": "place:test_home",
+              "attribute": "location",
+              "domain": "room_topology",
+              "value": {
+                "name": "Teszt otthon",
+                "request_id": "test-home-1",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987",
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "x_m": 2.6235880214173397,
+                "y_m": -1.33346511222306,
+                "yaw_rad": 2.218920398607163,
+                "motion_authority": false
+              },
+              "measurement_time_ns": 8404929407483,
+              "observation_time_ns": 8405171609670,
+              "confidence": 1.0,
+              "source": "place_teaching:HUMAN",
+              "lineage": [
+                "human:test-home-1",
+                "map:slam:e22b95fe7dde42fda0ec2151f62c3987:4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "runtime:26635:tick:1971"
+              ],
+              "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+              "sequence": null,
+              "revision": null,
+              "validity_scope": {
+                "frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "runtime_pid": null,
+                "map_revision": "4712561a034cb1711aa87a1aacf19c069e9df651fc16a1ef4e92d358cfc93052",
+                "map_id": "slam:e22b95fe7dde42fda0ec2151f62c3987"
+              },
+              "state": "STALE",
+              "freshness": "MAP_LOCALIZATION_REQUIRED",
+              "age_ns": null,
+              "world_revision": 322862,
+              "conflicts": []
+            }
+          ]
+        }
+      ],
+      "relations": [],
+      "truncated": false,
+      "facts_evicted": 294,
+      "coverage": [],
+      "active_context": null,
+      "fact_count": 47,
+      "source_world_revision": 350831,
+      "retention": {
+        "knowledge": {
+          "max_facts": 64,
+          "max_bytes": 114688,
+          "fact_count": 8,
+          "bytes_used": 14039,
+          "facts_evicted": 0,
+          "observations_rejected": 0,
+          "saturated": false
+        },
+        "transient": {
+          "max_facts": 64,
+          "max_bytes": 81920,
+          "fact_count": 39,
+          "bytes_used": 80384,
+          "facts_evicted": 294,
+          "observations_rejected": 0,
+          "saturated": false
+        }
+      },
+      "coverage_count": 0,
+      "motion_authority": false
+    },
+    "world": {
+      "schema": "R2B4_PUBLIC_WORLD_MODEL_V1",
+      "revision": 350831,
+      "observation_time_ns": 9335029799267,
+      "clock_epoch": "offline-export:b85eebd3dd954c0b8d656002a405b755",
+      "query": {
+        "entity_id": "robot",
+        "attribute": "pose",
+        "domain": null,
+        "limit": 32,
+        "require_current": false,
+        "scope": null,
+        "kind": "facts",
+        "after_sequence": 0
+      },
+      "facts": [
+        {
+          "entity_id": "robot",
+          "attribute": "pose",
+          "domain": "pose",
+          "value": {
+            "frame_id": "R2B4_BOOT_ROBOT_MAP",
+            "x_m": 2.576135089001206,
+            "y_m": -1.3089961240896286,
+            "yaw_rad": 2.1509810514014602,
+            "v_mps": 0.0,
+            "omega_rad_s": -0.0005196034446564393,
+            "local_pose": {
+              "__type__": "Pose2D",
+              "frame_id": "R2B4_ODOM_LOCAL",
+              "x_m": 0.0,
+              "y_m": 0.0,
+              "yaw_rad": 0.0031499763974482957
+            },
+            "global_pose": {
+              "__type__": "Pose2D",
+              "frame_id": "R2B4_BOOT_ROBOT_MAP",
+              "x_m": 2.576135089001206,
+              "y_m": -1.3089961240896286,
+              "yaw_rad": 2.1509810514014602
+            },
+            "map_to_odom": {
+              "__type__": "Pose2D",
+              "frame_id": "R2B4_BOOT_ROBOT_MAP",
+              "x_m": 2.576135089001206,
+              "y_m": -1.3089961240896286,
+              "yaw_rad": 2.147831075004012
+            },
+            "localization_quality": {
+              "__type__": "LocalizationQuality",
+              "accumulated_translation_bias_warning": false,
+              "accumulated_yaw_bias_warning": false,
+              "accumulated_yaw_error_rad": -0.006795297191446818,
+              "encoder_age_ns": 78537451,
+              "encoder_lidar_consistency_m": 0.006024076525789631,
+              "generation": 5339425545793,
+              "global_fix_age_ns": 572318950,
+              "global_fix_last_accepted_ns": 5414766715967,
+              "global_fix_measurement_ns": null,
+              "global_fix_source_sequence": null,
+              "global_fix_status": "NO_ADMITTED_FIX",
+              "global_position": "GOOD",
+              "global_position_basis": "SLAM_SCAN_POSTERIOR",
+              "global_sigma_m": 0.282842712474619,
+              "heading": "GOOD",
+              "imu_age_ns": 60717744,
+              "lidar_age_ns": 171142166,
+              "lidar_relative_consistency_m": 0.007192555179287479,
+              "local_pose_continuous": true,
+              "local_sigma_m": 0.01719255517928748,
+              "local_translation": "GOOD",
+              "observability": 0.5015733659196092,
+              "pose_discontinuity": false,
+              "relative_age_ns": 171142166,
+              "relative_interval_end_ns": 5415167892751,
+              "relative_interval_source_id": "RPLIDAR_C1",
+              "relative_interval_source_sequence": 647,
+              "relative_interval_start_ns": 5415066639707,
+              "relative_interval_translation_error_m": 0.0005994677821595549,
+              "relative_interval_yaw_error_rad": 0.0004166996986936661,
+              "slip_suspected": false,
+              "yaw_sigma_rad": 0.09519689118515505
+            }
+          },
+          "measurement_time_ns": 5415339034917,
+          "observation_time_ns": 5415411318787,
+          "confidence": 1.0,
+          "source": "v3:10443",
+          "lineage": [
+            "runtime:10443",
+            "tick:3741",
+            "L3:estimate_reference_time"
+          ],
+          "clock_epoch": "a370dfd8-f8c8-47f4-a181-2db527779444",
+          "sequence": 3741,
+          "revision": null,
+          "validity_scope": {
+            "frame_id": "R2B4_BOOT_ROBOT_MAP",
+            "runtime_pid": 10443,
+            "map_revision": null,
+            "map_id": null
+          },
+          "state": "UNKNOWN",
+          "freshness": "SCOPE_MISMATCH",
+          "age_ns": null,
+          "world_revision": 350830,
+          "conflicts": []
+        }
+      ],
+      "events": [],
+      "history_first_sequence": 352127,
+      "history_last_sequence": 352298,
+      "history_dropped": 352126,
+      "facts_evicted": 331,
+      "truncated": false,
+      "history_gap": false,
+      "retention": {
+        "transient": {
+          "max_facts": 128,
+          "max_bytes": 49152,
+          "fact_count": 25,
+          "bytes_used": 47388,
+          "facts_evicted": 319,
+          "observations_rejected": 0,
+          "saturated": false
+        },
+        "knowledge": {
+          "max_facts": 96,
+          "max_bytes": 114688,
+          "fact_count": 8,
+          "bytes_used": 13232,
+          "facts_evicted": 0,
+          "observations_rejected": 0,
+          "saturated": false
+        },
+        "experience": {
+          "max_facts": 32,
+          "max_bytes": 32768,
+          "fact_count": 29,
+          "bytes_used": 32402,
+          "facts_evicted": 12,
+          "observations_rejected": 0,
+          "saturated": false
+        }
+      }
+    },
+    "source": "/home/alba/project_r2b4/runtime/public_world/state.json",
+    "source_kind": "SAVED_PUBLIC_WORLD",
+    "clock_epoch": "offline-export:b85eebd3dd954c0b8d656002a405b755",
+    "captured_monotonic_ns": 9335030109935,
+    "captured_wall_ns": 1798027346011155813,
+    "navigation": null
+  },
+  "scene": {
+    "places": [
+      {
+        "entity_id": "place:m23_home",
+        "name": "M23 kiindulópont",
+        "position": [
+          1.467096993365089,
+          -0.153974966531547
+        ],
+        "yaw_rad": null,
+        "confidence": 1.0,
+        "state": "STALE",
+        "freshness": "MAP_LOCALIZATION_REQUIRED",
+        "object_state": null,
+        "measurement_time_ns": 4103057331752,
+        "observation_time_ns": 4103308588307,
+        "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+        "old": true,
+        "uncertain": false,
+        "moving": false
+      },
+      {
+        "entity_id": "place:m23_pose",
+        "name": "M23 teljes póz",
+        "position": [
+          2.6274937189035903,
+          -1.3370452824128076
+        ],
+        "yaw_rad": 2.2202014317058874,
+        "confidence": 1.0,
+        "state": "STALE",
+        "freshness": "MAP_LOCALIZATION_REQUIRED",
+        "object_state": null,
+        "measurement_time_ns": 6626895403804,
+        "observation_time_ns": 6627142155772,
+        "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+        "old": true,
+        "uncertain": false,
+        "moving": false
+      },
+      {
+        "entity_id": "place:test_home",
+        "name": "Teszt otthon",
+        "position": [
+          2.6235880214173397,
+          -1.33346511222306
+        ],
+        "yaw_rad": 2.218920398607163,
+        "confidence": 1.0,
+        "state": "STALE",
+        "freshness": "MAP_LOCALIZATION_REQUIRED",
+        "object_state": null,
+        "measurement_time_ns": 8404929407483,
+        "observation_time_ns": 8405171609670,
+        "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+        "old": true,
+        "uncertain": false,
+        "moving": false
+      }
+    ],
+    "objects": [
+      {
+        "entity_id": "object_landmark:3baddf9a7f16d491",
+        "name": "chair",
+        "position": [
+          3.4591912376426928,
+          -2.397945045860034
+        ],
+        "yaw_rad": null,
+        "confidence": 0.6640625,
+        "state": "STALE",
+        "freshness": "MAP_LOCALIZATION_REQUIRED",
+        "object_state": "STATIONARY",
+        "measurement_time_ns": 4149370937179,
+        "observation_time_ns": 4149861355092,
+        "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+        "old": true,
+        "uncertain": true,
+        "moving": false
+      },
+      {
+        "entity_id": "object_landmark:74ca6a44a5bf3ae5",
+        "name": "chair",
+        "position": [
+          0.7340505489609503,
+          0.8306482864082364
+        ],
+        "yaw_rad": null,
+        "confidence": 0.703125,
+        "state": "STALE",
+        "freshness": "MAP_LOCALIZATION_REQUIRED",
+        "object_state": "STATIONARY",
+        "measurement_time_ns": 2182633772560,
+        "observation_time_ns": 2183072688838,
+        "clock_epoch": "a370dfd8-f8c8-47f4-a181-2db527779444",
+        "old": true,
+        "uncertain": true,
+        "moving": false
+      },
+      {
+        "entity_id": "object_landmark:801ad90f42e2bd08",
+        "name": "couch",
+        "position": [
+          1.8793601378214113,
+          -2.0273232596520394
+        ],
+        "yaw_rad": null,
+        "confidence": 0.45703125,
+        "state": "STALE",
+        "freshness": "MAP_LOCALIZATION_REQUIRED",
+        "object_state": "STATIONARY",
+        "measurement_time_ns": 4149370937179,
+        "observation_time_ns": 4149861967344,
+        "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+        "old": true,
+        "uncertain": true,
+        "moving": false
+      },
+      {
+        "entity_id": "object_landmark:c22e2325156c9311",
+        "name": "couch",
+        "position": [
+          2.3498116111919574,
+          0.5003043676269856
+        ],
+        "yaw_rad": null,
+        "confidence": 0.5625,
+        "state": "STALE",
+        "freshness": "MAP_LOCALIZATION_REQUIRED",
+        "object_state": "STATIONARY",
+        "measurement_time_ns": 2577629913000,
+        "observation_time_ns": 2578062807876,
+        "clock_epoch": "a370dfd8-f8c8-47f4-a181-2db527779444",
+        "old": true,
+        "uncertain": true,
+        "moving": false
+      },
+      {
+        "entity_id": "object_landmark:c320772d127f489b",
+        "name": "chair",
+        "position": [
+          4.332355694603703,
+          -2.35519555405799
+        ],
+        "yaw_rad": null,
+        "confidence": 0.64453125,
+        "state": "STALE",
+        "freshness": "MAP_LOCALIZATION_REQUIRED",
+        "object_state": "STATIONARY",
+        "measurement_time_ns": 4121002357246,
+        "observation_time_ns": 4121477164816,
+        "clock_epoch": "1cce880b-9577-4842-bbd6-b36678b34725",
+        "old": true,
+        "uncertain": true,
+        "moving": false
+      }
+    ],
+    "robot": null,
+    "path": null,
+    "goal": null,
+    "notes": [
+      "Robotpóz: nincs igazolt térképkötésű lokalizáció.",
+      "Útvonal: nincs igazolt térképkötésű Nav2-adat.",
+      "Navigációs cél: nincs igazolt aktív térképi cél."
+    ],
+    "excluded": []
+  },
+  "exported_wall_ns": 1798027346138080987,
+  "historical": true
+}

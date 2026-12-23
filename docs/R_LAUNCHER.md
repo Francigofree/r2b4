@@ -38,6 +38,7 @@ nem nulla MCU-alkalmazás a mozgás-visszaigazolás; az ARM-zero önmagában nem
 | ROS életciklus | `slam`, `nav2`; [ROS-leltár](ROS2_COMPONENTS.md) |
 | Kamera | `cam` / `camera`; [perception](PERCEPTION_AND_VOICE.md) |
 | Offline evidence | `mcap`, `diag`; [MCAP](MCAP_EVIDENCE.md), [DIAG](DIAG.md) |
+| Szemantikus térkép JPG | `map export` / `map export --offline`; [források és használat](TOOLS.md#szemantikus-világtérkép-jpg) |
 | Szimuláció / tanulás / tuning | `sim`, `learn`, `tune`; [eszköztérkép](TOOLS.md) |
 | Host/fejlesztő | `test`, `pytest`, `tools`, `tool`, `host`, `cpu2`, `git`; aktuális lista a katalógusban |
 | Szöveg / voice / modell | szöveges kérés, `route`, `voice`, `chatgpt`, `er2`; [voice](PERCEPTION_AND_VOICE.md) |

@@ -340,10 +340,17 @@ def completion(cword: int, words: Sequence[str], root: Path) -> tuple[str, list[
         if tail[0] == "chatgpt":
             from r2b4_voice.openai_oauth import cli_parser
             return _subcommand_completion(cli_parser(), tail[1:], current)
+        if tail[0] == "map":
+            from tools.semantic_map import parser
+            return _subcommand_completion(parser(), tail[1:], current)
         return "r help PARANCS", []
 
     if command == "commands":
         return "r commands [--json] — teljes parancskatalógus", _filter(["--json"], current)
+
+    if command == "map":
+        from tools.semantic_map import parser
+        return _subcommand_completion(parser(), tail, current)
 
     if command == "route":
         return 'r route "KÉRÉS" [--json]', _filter(["--json"], current)

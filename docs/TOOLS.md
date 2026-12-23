@@ -33,11 +33,54 @@ a funkcionális célhoz; új infrastruktúra vagy teljes új audit nem előfelt�
 | Eszköz | Scope |
 | --- | --- |
 | [r2b4_terkep](../tools/r2b4_terkep.py) | SLAM és tényleges Nav2 local costmap csak olvasó kép/export; cache/mentett map provenance külön |
+| [semantic_map](../tools/semantic_map.py) | `r map export [--offline]`: natív SLAM + M2/M3 + igazolt robotpóz/Nav2-adat, JPG és újrarajzolható JSON |
 | [minimap_live](../tools/r2b4_minimap_live.py) | Passzív L4 ASCII nézet; nem parancsküldő |
 | [navigation_live_validation](../tools/navigation_live_validation.py) | A validation skill explicit offline acceptance mérése eredeti artifactokból |
 | [navigation_validation_planner](../tools/navigation_validation_planner.py) | Néhány captured pure planner request újraszámítása; nem teljes live session |
 | [capture_size_audit](../tools/r2b4_capture_size_audit.py) | Tárolt/projectált MCAP payloadméret-összevetés |
 | [capture_ab_gate](../tools/r2b4_capture_ab_gate.py) | Specifikus korábbi capture statikus/A–B ellenőrzés; nem a canonical pytest manifest helyettesítője |
+
+### Szemantikus világtérkép JPG
+
+```bash
+./r map export --json                         # már futó Robot SDK hostból
+./r map export --offline --json               # mentett PublicWorld + SpatialService
+./r map export --offline --map m2_test --json  # konkrét natív SLAM-mentés
+./r map export --offline --snapshot runtime/terkep/semantic-<UTC>.json --json
+./r help map export
+```
+
+Alapértelmezett cél: `runtime/terkep/semantic-<UTC>.jpg`, mellette az eredeti
+lekérdezéseket és térképkötést őrző JSON. Másik cél: `--output FILE.jpg`; létező
+JPG/JSON nem íródik felül. Másik memóriamentés: `--offline --world-state FILE`.
+Függőség a Pillow és a rendszer DejaVu Sans betűkészlete; ROS Python nem kell.
+
+A geometria az aktív választás vagy `--map` hitelesített natív SLAM PGM/YAML
+mentése, a [SLAM owner](../tools/slam_toolbox.py) `read_map` integritásellenőrzésével.
+Régi, térképazonosító nélküli exportból nem keletkezik új térképazonosság.
+Az élő szemantika az [SDK](../r2b4_orchestration/robot_sdk.py) `robot.state` és
+`spatial.context` olvasásából, a [SpatialService](../r2b4_orchestration/spatial_service.py)
+lekérdezési nézetéből és a [PublicWorld](../r2b4_orchestration/world_model.py)
+snapshotjából jön. Offline kizárólag e két modell privát memóriabeli restore/query
+útja fut; robotruntime nem példányosul. Az élő mód nem indít hostot, nem esik
+csendben offline adatra. Egyik mód sem kér mozgást, kamerát, LLM-et vagy memóriaírást.
+
+Csak egyező `map_id`, natív `map_revision` és frame rajzolódik össze. A helyek
+és tárgyak pontjelölők; nincs következtetett tárgyméret vagy alaprajzi geometria.
+A régi (>60 s, eltérő boot, stale vagy offline), bizonytalan és mozgó ismeret
+jelzése kombinálódik. Az eredeti monotonic mérési/megfigyelési idők és bootepochok
+a képen is látszanak; nem konvertálódnak kitalált UTC-mérési idővé. A 60 s csak
+megjelenítési küszöb, nem írja át a memória érvényességi szabályát.
+
+A robotpózhoz friss, ugyanarra a natív revízióra lokalizált SpatialService-kontextus
+kell. A Nav2-réteg a meglévő owner-ellenőrzött `status()` olvasását használja:
+két egyező, friss lokalizációs kontextus között, ugyanazon változatlan natív
+SLAM-sessionben született worker/path köthető a térképhez. A Nav2 egész számos
+`map_revision` mezője rácsüzenet-számláló, nem a natív revízió. A régi, kötetlen
+Nav2-fájlt az offline mód nem illeszti az aktív térképhez. Az export JSON-jából
+az eredeti kötésű póz/útvonal/cél korábbi állapotként újrarajzolható. Ritkított
+Nav2-útvonalnál csak az eredeti mintapontok látszanak, köztük nincs kitalált pálya.
+Hiányzó/kizárt réteg oka a képen, részletei a JSON-ban szerepelnek.
 
 ## Timing, I/O és hardverdiagnosztika
 
