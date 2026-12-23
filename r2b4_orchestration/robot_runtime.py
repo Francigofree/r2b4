@@ -37,7 +37,7 @@ from r2b4_orchestration.outcome_learning import OutcomeLearner
 from .robot_protocol import SCHEMA, MAX_REQUEST_BYTES, MAX_REPLY_BYTES, socket_path_for
 MAX_SKILL_SEMANTIC_EVIDENCE_BYTES = 32_768
 READS = frozenset({"robot.state", "world.snapshot", "world.history", "behavior.state", "behavior.history",
-                   "brain.state", "brain.history", "spatial.snapshot", "spatial.context", "person.state", "objects.state", "evidence.status", "localization.state"})
+                   "brain.state", "brain.history", "spatial.snapshot", "spatial.context", "person.state", "objects.state", "evidence.status", "localization.state", "hri.state"})
 QUERIES = frozenset({"world.query", "spatial.query"})
 ACTIONS = frozenset({"world.observe", "behavior.room_cruise", "behavior.follow_person",
                      "behavior.search_person", "behavior.search_any_person", "behavior.start", "behavior.cancel",
@@ -232,11 +232,13 @@ class PublicRobotRuntime:
     def __init__(self, interface: object, *, root: Path | None = None,
                  world: PublicWorldModel | None = None, clock_ns=time.monotonic_ns,
                  observation_hub=None, socket_path: Path | None = None, slam_status_reader=None,
-                 object_client_factory=None):
+                 object_client_factory=None, hri_audio=None):
         self.interface = interface
         self.measurements = next((adapter for adapter in getattr(interface, "adapters", ())
                                   if adapter.name == "measurements"), None)
         self.root = root
+        from .hri_audio import HriAudioAdapter
+        self.hri_audio = hri_audio if hri_audio is not None else (HriAudioAdapter(root) if root is not None else None)
         self.clock_ns = clock_ns
         self._slam_status_reader = slam_status_reader
         self.world = world or PublicWorldModel(clock_ns=clock_ns)
@@ -506,6 +508,8 @@ class PublicRobotRuntime:
 
     def _skill_terminal(self, state):
         run_id = state["run_id"]
+        if self.hri_audio is not None:
+            self.hri_audio.close_invocation(run_id)
         # Completion/error revokes further calls. A Python return never leaves
         # an accepted continuous command running without its invocation owner.
         cleanup_error = None
@@ -608,6 +612,8 @@ class PublicRobotRuntime:
 
     def close(self):
         self.preempt("HOST_CLOSED")
+        if self.hri_audio is not None:
+            self.hri_audio.close()
         if self._person_client is not None:
             self._person_client.close()
         if self._object_client is not None:
@@ -666,6 +672,12 @@ class PublicRobotRuntime:
             if params:
                 raise ValueError("STOP accepts no parameters")
             return self.preempt("STOP")
+        if self.hri_audio is not None and action in self.hri_audio.capability_names:
+            result = self.hri_audio.call(action, dict(params), invocation_id=invocation)
+            if invocation is not None and not self.skills.accepts(invocation):
+                self.hri_audio.close_invocation(invocation)
+                raise RuntimeError("SKILL_INVOCATION_REVOKED")
+            return result
         if self.measurements is not None and action in self.measurements.capability_names:
             result = self.measurements.call(action, dict(params), invocation_id=invocation)
             if invocation is not None and not self.skills.accepts(invocation):
@@ -1042,6 +1054,8 @@ class PublicRobotRuntime:
             return False
 
     def read(self, resource: str) -> object:
+        if resource == "hri.state":
+            return self.hri_audio.state() if self.hri_audio is not None else {"available": False}
         if resource == "localization.state":
             return {"search": self._localization_search,
                     "recovery": dict(self._localization_recovery)}
@@ -1145,6 +1159,8 @@ class PublicRobotRuntime:
             self.behaviors.revoke(reason)
             if self.skills is not None:
                 self.skills.revoke(reason=reason)
+            if self.hri_audio is not None:
+                self.hri_audio.close_invocation(None)
             return self.behaviors.snapshot().to_jsonable()
 
     def _replace_intent(self, reason, *, expected_generation=None):
@@ -1271,6 +1287,8 @@ class PublicRobotRuntime:
 
     def execute(self, action: str, parameters: Mapping[str, object]) -> object:
         params = dict(parameters)
+        if self.hri_audio is not None and action in self.hri_audio.capability_names:
+            return self.hri_audio.call(action, params)
         if (self.skills is not None and not set(params) & {
                 "session_owner_pid", "session_watchdog_s", "completion_on_duration"}
                 and (action == "behavior.room_cruise"
@@ -1437,6 +1455,8 @@ class PublicRobotInterfaceAdapter:
             result.update(skill_capabilities(SkillLibrary(self.client.root / "robot_skills")))
             result.update(SkillObservationAdapter(self.client.root).descriptors())
             result.update(SoftwareInterfaceAdapter(self.client.root).capabilities())
+            from .hri_audio import HriAudioAdapter
+            result.update(HriAudioAdapter(self.client.root).descriptors())
             try:
                 host = (self.client.request("capabilities", launch=False, timeout_s=0.5)
                         if self.client.socket_path.exists() else None)
@@ -1490,6 +1510,8 @@ class PublicRobotStateAdapter:
                        "supported": True, "available": True, "ready": True}
                 for name in self.capability_names}
         result.update(skill_capabilities(self.runtime.skill_library))
+        if self.runtime.hri_audio is not None:
+            result.update(self.runtime.hri_audio.descriptors())
         result.update(self.runtime.object_observation.descriptors())
         if self.runtime.skill_observation is not None:
             result.update(self.runtime.skill_observation.descriptors())
@@ -1514,6 +1536,8 @@ class PublicRobotStateAdapter:
         return result
 
     def execute(self, action: str, **parameters: object):
+        if self.runtime.hri_audio is not None and action in self.runtime.hri_audio.capability_names:
+            return self.runtime.hri_audio.call(action, parameters)
         if action in self.runtime.object_observation.capability_names:
             return self.runtime.object_observation.call(action, parameters)
         if action in {"person.teach", "person.validate_target", "hri.report"} or action.startswith("skill."):

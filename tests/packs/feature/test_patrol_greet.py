@@ -273,17 +273,18 @@ def test_parent_cancel_racing_child_cleanup_is_not_swallowed():
 
 @pytest.mark.parametrize("moving", [False, True])
 def test_greeting_uses_existing_audio_output_only_after_fresh_stop(monkeypatch, moving):
-    from r2b4_orchestration import executor
     played = []
-    monkeypatch.setattr(executor, "speak_text", lambda text, **kw: played.append((text, kw)))
+    async def speak(text):
+        played.append(text)
+        return {"status": "PLAYED", "delivery": "audio", "text": text}
     async def read(resource):
         return {"monotonic_ns": time.monotonic_ns(), "mission": {"mode": "STOP"},
             "safety_decision": "STOP", "enabled": moving, "left_output": 0, "right_output": 0}
-    robot = SimpleNamespace(root="test-root", read=read)
+    robot = SimpleNamespace(root="test-root", read=read, hri=SimpleNamespace(speak=speak))
     if moving:
         with pytest.raises(RuntimeError, match="GREETING_REQUIRES_FRESH_STOP"):
             asyncio.run(greet.run(robot))
         assert not played
     else:
         result = asyncio.run(greet.run(robot))
-        assert result["status"] == "PLAYED" and played == [(result["text"], {"project_root": "test-root"})]
+        assert result["status"] == "PLAYED" and played == [result["text"]]

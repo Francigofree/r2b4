@@ -207,6 +207,7 @@ class VoiceConversationService:
         stop_event: threading.Event | None = None,
         monotonic_ns: Callable[[], int] = time.monotonic_ns,
         sleep: Callable[[float], None] = time.sleep,
+        audio_requests=None,
     ) -> None:
         for method in ("start", "stop", "health"):
             if not callable(getattr(microphone, method, None)):
@@ -262,6 +263,7 @@ class VoiceConversationService:
         self._stop_event = stop_event or threading.Event()
         self._monotonic_ns = monotonic_ns
         self._sleep = sleep
+        self._audio_requests = audio_requests
         self._state = VoiceServiceState.STARTING
         self._last_sequence = 0
         self._last_transcript: str | None = None
@@ -275,6 +277,8 @@ class VoiceConversationService:
     def request_stop(self) -> None:
         self._stop_event.set()
         self._stop_interrupt_latched.set()
+        if self._audio_requests is not None:
+            self._audio_requests.cancel_all()
         cancel = getattr(self._conversation, "cancel_pending_turns", None)
         if callable(cancel):
             cancel()
@@ -285,6 +289,8 @@ class VoiceConversationService:
             self._interrupt_thread.start()
         try:
             while not self._stop_event.is_set():
+                if self._serve_skill_audio():
+                    continue
                 if self._deliver_behavior_feedback():
                     continue
                 if not self._ensure_microphone():
@@ -299,6 +305,8 @@ class VoiceConversationService:
             self._set_state(VoiceServiceState.FAILED)
             return 1
         finally:
+            if self._audio_requests is not None:
+                self._audio_requests.close()
             self._interrupt_enabled.clear()
             self._behavior_observer.close()
             self._goal_observer.close()
@@ -310,6 +318,66 @@ class VoiceConversationService:
             except Exception:
                 pass
             self._set_state(VoiceServiceState.STOPPED)
+
+    def _serve_skill_audio(self) -> bool:
+        if self._audio_requests is None:
+            return False
+        job = self._audio_requests.take()
+        if job is None:
+            return False
+        self._pause_session_timeout()
+        self._stop_interrupt_latched.clear()
+        try:
+            if job.is_set():
+                return True
+            if job.action == "hri.speak":
+                self._set_state(VoiceServiceState.SPEAKING)
+                self._interrupt_enabled.set()
+                text = job.parameters["text"].strip()
+                speech = self._tts.synthesize(text)
+                # Cancellation/owner death during synthesis cannot start sound.
+                if not job.is_set():
+                    backend = self._playback.play(speech, cancel_event=job)
+                    self._audio_requests.finish(job, "PLAYED", text=text, player=backend,
+                                                delivery="audio")
+            else:
+                if not self._ensure_microphone():
+                    raise RuntimeError("HRI_MICROPHONE_UNAVAILABLE")
+                self._discard_audio_history()
+                builder = EnergyUtteranceBuilder(self._activity_config)
+                self._set_state(VoiceServiceState.CONVERSATION_LISTENING)
+                while not job.is_set() and not self._stop_event.is_set():
+                    frame = self._microphone.port.read_after(self._last_sequence, timeout_s=.1)
+                    if frame is None:
+                        if self._microphone.health().state is not MicrophoneState.CAPTURING:
+                            raise RuntimeError("HRI_MICROPHONE_UNAVAILABLE")
+                        continue
+                    self._last_sequence = frame.sequence
+                    utterance = builder.feed(frame)
+                    if utterance is None:
+                        continue
+                    self._set_state(VoiceServiceState.TRANSCRIBING)
+                    text = self._transcriber.transcribe(utterance).strip()
+                    if job.is_set():
+                        break
+                    if is_stop_intent(text):
+                        self._execute_voice_stop(interaction_id=job.job_id,
+                                                 source="SKILL_LISTEN", transcript=text)
+                        self._audio_requests.finish(job, "CANCELLED", reason="VOICE_STOP")
+                        break
+                    if text:
+                        self._audio_requests.finish(job, "HEARD", text=text)
+                        break
+                    self._set_state(VoiceServiceState.CONVERSATION_LISTENING)
+        except Exception as exc:
+            self._audio_requests.finish(job, "FAILED", error=f"{type(exc).__name__}:{exc}"[:512])
+        finally:
+            self._interrupt_enabled.clear()
+            self._settle_and_discard()
+            self._resume_session_timeout()
+            # Reap timeout/cancel even when no STT or playback result arrived.
+            self._audio_requests.finish(job, "CANCELLED")
+        return True
 
     def snapshot(self) -> VoiceServiceSnapshot:
         health = self._microphone.health()
@@ -809,6 +877,8 @@ class VoiceConversationService:
         self, *, interaction_id: str, source: str, transcript: str | None = None
     ) -> bool:
         self._stop_interrupt_latched.set()
+        if self._audio_requests is not None:
+            self._audio_requests.cancel_all()
         requested_ns = self._monotonic_ns()
         cancel = getattr(self._conversation, "cancel_pending_turns", None)
         if callable(cancel):
@@ -1266,6 +1336,7 @@ def main(argv: list[str] | None = None) -> int:
 
     runtime = root / "runtime"
     lock = None
+    audio_server = None
     bundle: VoiceInterfaceBundle | None = None
     service: VoiceConversationService | None = None
     stop_event = threading.Event()
@@ -1286,6 +1357,8 @@ def main(argv: list[str] | None = None) -> int:
             provider=provider,
             model=model,
         )
+        from .skill_audio import SkillAudioRequests, SkillAudioServer
+        audio_requests = SkillAudioRequests()
         service = VoiceConversationService(
             NativeUsbMicrophone(),
             transcriber,
@@ -1308,7 +1381,15 @@ def main(argv: list[str] | None = None) -> int:
             ),
             status_file=runtime / "wake_status.json",
             stop_event=stop_event,
+            audio_requests=audio_requests,
         )
+        audio_server = SkillAudioServer(root, audio_requests, state_reader=lambda: {
+            "state": service._state.value,
+            "microphone_state": service._microphone.health().state.value,
+            "stt_provider": "groq", "tts_model": tts.model, "llm_provider": provider,
+            "keyword": service._matcher.keyword,
+        })
+        audio_server.start()
         for signum in (signal.SIGINT, signal.SIGTERM):
             old_handlers[signum] = signal.getsignal(signum)
             signal.signal(signum, request_stop)
@@ -1317,6 +1398,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
     finally:
+        if audio_server is not None:
+            audio_server.close()
         for signum, handler in old_handlers.items():
             signal.signal(signum, handler)  # type: ignore[arg-type]
         if bundle is not None:

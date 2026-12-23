@@ -11,10 +11,5 @@ async def run(robot):
             or state.get("enabled") is not False
             or state.get("left_output") != 0 or state.get("right_output") != 0):
         raise RuntimeError("GREETING_REQUIRES_FRESH_STOP")
-    # Deliberately executed in the supervised skillworker, never the host or
-    # motor loop. Existing TTS and playback have their own bounded deadlines.
-    # Global STOP kills the worker's process group, including its audio player.
-    from r2b4_orchestration.executor import speak_text
     text = "Szia! Én R2B4 vagyok. Folytatom a bejárást."
-    speak_text(text, project_root=robot.root)
-    return {"status": "PLAYED", "delivery": "audio", "text": text}
+    return await robot.hri.speak(text)

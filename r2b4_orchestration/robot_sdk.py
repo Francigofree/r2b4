@@ -45,6 +45,7 @@ class AsyncRobotSDK:
         self.skill = SkillClient(self)
         self.events = EventClient(self)
         self.media = MediaClient(self)
+        self.hri = HriClient(self)
 
     async def request(self, operation, *, timeout_s=None, **arguments):
         request = {"schema": SCHEMA, "operation": operation, **arguments}
@@ -126,7 +127,59 @@ class AsyncRobotSDK:
         return await self.skill.stop(run_id)
 
     async def close(self):
+        await self.hri.close()
         await asyncio.gather(*(session.close() for session in tuple(self._sessions)), return_exceptions=True)
+
+
+class HriClient:
+    """Await audio delivery or one transcript through the shared voice owner."""
+
+    def __init__(self, robot):
+        self.robot = robot
+        self._jobs = set()
+
+    async def speak(self, text, *, timeout_s=30):
+        result = await self._run("hri.speak", text=text, timeout_s=timeout_s)
+        if result["status"] == "TIMEOUT":
+            raise TimeoutError("HRI_SPEECH_TIMEOUT")
+        return result
+
+    async def listen(self, *, timeout_s=10):
+        return await self._run("hri.listen", timeout_s=timeout_s)
+
+    async def _run(self, action, **parameters):
+        accepted = await self.robot.call(action, **parameters)
+        job_id = accepted["job_id"]
+        self._jobs.add(job_id)
+        done = False
+        try:
+            async def wait():
+                while True:
+                    result = await self.robot.call("hri.job", job_id=job_id)
+                    status = result["status"]
+                    if status in {"PLAYED", "HEARD", "TIMEOUT"}:
+                        return result
+                    if status in {"CANCELLED", "FAILED"}:
+                        raise RuntimeError("HRI_AUDIO_" + status + ":" + str(result.get("error", "")))
+                    if status not in {"QUEUED", "RUNNING"}:
+                        raise RuntimeError("HRI_AUDIO_INVALID_RECEIPT")
+                    await asyncio.sleep(.05)
+            result = await asyncio.wait_for(wait(), parameters["timeout_s"] + 2)
+            done = True
+            return result
+        finally:
+            self._jobs.discard(job_id)
+            if not done:
+                await self._cancel(job_id)
+
+    async def _cancel(self, job_id):
+        try:
+            await asyncio.shield(asyncio.wait_for(self.robot.call("hri.cancel", job_id=job_id), 1))
+        except (OSError, RuntimeError, asyncio.TimeoutError):
+            pass  # Invocation revocation/owner death independently releases audio.
+
+    async def close(self):
+        await asyncio.gather(*(self._cancel(job_id) for job_id in tuple(self._jobs)), return_exceptions=True)
 
 
 class MeasurementSession:

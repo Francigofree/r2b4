@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import wave
 from pathlib import Path
 from typing import Callable
@@ -51,7 +52,7 @@ class PcmWavePlayer:
                 return found
         return None
 
-    def play(self, speech: GeneratedSpeech) -> str:
+    def play(self, speech: GeneratedSpeech, *, cancel_event=None) -> str:
         if not isinstance(speech, GeneratedSpeech):
             raise TypeError("speech must be GeneratedSpeech")
         player = self.available_player()
@@ -78,14 +79,13 @@ class PcmWavePlayer:
             )
             timeout_s = max(10.0, duration_s + 8.0)
             try:
-                result = self._run(
-                    argv,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.PIPE,
-                    timeout=timeout_s,
-                    check=False,
-                )
+                if cancel_event is None:
+                    result = self._run(
+                        argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                        stderr=subprocess.PIPE, timeout=timeout_s, check=False,
+                    )
+                else:
+                    result = self._play_cancellable(argv, timeout_s, cancel_event)
             except (OSError, subprocess.TimeoutExpired) as exc:
                 raise VoicePlaybackError(f"TTS playback failed: {type(exc).__name__}") from exc
             if result.returncode != 0:
@@ -99,6 +99,34 @@ class PcmWavePlayer:
                 path.unlink()
             except FileNotFoundError:
                 pass
+
+    @staticmethod
+    def _play_cancellable(argv, timeout_s, cancel_event):
+        if cancel_event.is_set():
+            raise VoicePlaybackError("TTS playback cancelled")
+        deadline = time.monotonic() + timeout_s
+        # No unbounded stderr pipe: the player must never block on diagnostics.
+        with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL) as process:
+            try:
+                while True:
+                    if cancel_event.is_set():
+                        raise VoicePlaybackError("TTS playback cancelled")
+                    if time.monotonic() >= deadline:
+                        raise VoicePlaybackError("TTS playback timed out")
+                    try:
+                        code = process.wait(timeout=.05)
+                        return subprocess.CompletedProcess(argv, code)
+                    except subprocess.TimeoutExpired:
+                        pass
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=.2)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
 
 
 __all__ = ["PcmWavePlayer", "VoicePlaybackError"]
