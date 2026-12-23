@@ -36,7 +36,7 @@ class HriAudioAdapter:
             "hri.cancel": {"job_id": {"type": "string", "required": True}},
         }
         descriptions = {
-            "hri.state": "Read voice service availability, microphone and configured providers.",
+            "hri.state": "Read voice availability, microphone, providers and the live llm_enabled/wake_enabled policy.",
             "hri.speak": "Queue bounded speech on the shared voice owner; poll hri.job for PLAYED or failure.",
             "hri.listen": "Listen once without wake; text goes only to the requesting skill. Poll hri.job.",
             "hri.ask": "Speak a question then listen once atomically, within one total timeout; poll hri.job.",

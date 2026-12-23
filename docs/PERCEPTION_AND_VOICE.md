@@ -237,6 +237,65 @@ nélkül, Groq STT-vel és helyi Piperrel. Meglévő OpenAI OAuth vagy API-kulcs
 használható. A hangfeldolgozás és a robotmozgás engedélye külön kérdés;
 a fenti skillek nem kérnek mozgást.
 
+### LLM-mentes HRI tesztüzem
+
+Első terminálban: `./r voice test`. Ez ugyanazt a voice service-t indítja
+előtérben `--hri-only` módban; kilépés Ctrl+C. A futó systemd wake service-t
+előbb leállítja, és kilépéskor nem indítja vissza. Kézzel, másik terminálban
+indított voice folyamatot előbb ott kell Ctrl+C-vel lezárni; a közös mikrofonlock
+miatt nem indul mellé második owner. Új service vagy infrastruktúra nincs.
+
+A tesztfolyamatban `R2B4_LLM_ENABLED=0`: az LLM-kliensgyár és a conversation
+composition is `LLM_DISABLED` hibával elutasított. Nem épül Agent/conversation
+kliens vagy hangutasítás-végrehajtó. A wake/agent belépők külön tiltottak,
+idle alatt nincs STT vagy ébresztőszó-feldolgozás. Az explicit `listen` és
+`ask` továbbra a felhős Groq STT-t használja, a beszédhez helyi Piper szükséges.
+A `hri.state` ilyenkor `mode=HRI_TEST`, `llm_enabled=false`,
+`wake_enabled=false`, `llm_provider=null` értéket ad. Az idle állapot
+`HRI_TEST_IDLE`; a mikrofon ettől `CAPTURING` marad. A tiltás különbözik a
+`shadow` módtól, amely továbbra enged LLM-fordulót.
+
+Második terminálban ellenőrizd az állapotot:
+
+```bash
+./r read hri.state --json
+```
+
+A skillindítás `run_id`-t ad, a kész eredmény a `skill.status` válasz
+`result` mezőjében jelenik meg. Az `ID` helyére mindig az aktuális futásazonosító
+kerüljön; a következő skillt az előző befejezése után indítsd:
+
+```bash
+./r execute skill.status --parameters '{"run_id":"ID"}' --json
+```
+
+1. Beszédfelismerés: indítsd a `listen` skillt, majd mondd: „A konyhában vagyok.”
+   A futás végén `state=SUCCEEDED`, `result.status=HEARD` és a felismert
+   `result.text` várható.
+
+```bash
+./r skill listen --parameters '{"timeout_s":15}' --json
+```
+
+2. Hangszóró: a következő mondatot hallani kell. A `result.status=PLAYED`
+   önmagában csak lejátszókilépést igazol.
+
+```bash
+./r skill speak --parameters '{"text":"Szia! Ez a hangszóró próbája."}' --json
+```
+
+3. Egyszerű párbeszéd: a hallható kérdés után rövid szünettel mondd a neved.
+   Elvárt eredmény: `result.status=HEARD`, `result.text` a névvel.
+
+```bash
+./r skill ask --parameters '{"question":"Hogy szólíthatlak?","timeout_s":30}' --json
+```
+
+Nem kell „Robot”-ot mondani. A kérdés és a válasz a determinisztikus `ask`
+skill hangkérése, ChatGPT-/egyéb LLM-hívás nélkül. Csendben `TIMEOUT` várható;
+a pontos STOP a canonical leállításra kerül. Normál agentikus hangüzemhez a
+teszt lezárása után külön `./r voice on` szükséges.
+
 A meglévő adapterek upstream szerződései:
 [Groq transcription API](https://console.groq.com/docs/speech-to-text),
 [Piper Python API](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/API_PYTHON.md),

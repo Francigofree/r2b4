@@ -44,7 +44,7 @@ class Microphone:
 
 
 @contextmanager
-def audio_stack(root, *, transcribe=None, synthesize=None, play=None):
+def audio_stack(root, *, transcribe=None, synthesize=None, play=None, llm_enabled=True):
     requests = SkillAudioRequests()
     calls = []
     mic = Microphone()
@@ -56,11 +56,13 @@ def audio_stack(root, *, transcribe=None, synthesize=None, play=None):
         SimpleNamespace(transcribe=transcribe or (lambda utterance: "A konyha")),
         SimpleNamespace(robot_running=lambda: False),
         SimpleNamespace(execute=lambda *args, **kw: calls.append((args, kw))),
-        SimpleNamespace(session_id="test", wait_for_turn=lambda *args, **kw: None),
+        SimpleNamespace(session_id="test", wait_for_turn=lambda *args, **kw: None) if llm_enabled else None,
         SimpleNamespace(synthesize=synthesize or (lambda text: text), model="fake-piper", voice="hu"),
         SimpleNamespace(play=play or played), audio_requests=requests,
-        config=VoiceServiceConfig(speaker_settle_s=.001))
-    server = SkillAudioServer(root, requests, state_reader=lambda: {"microphone_state": "CAPTURING"})
+        config=VoiceServiceConfig(speaker_settle_s=.001, llm_enabled=llm_enabled))
+    server = SkillAudioServer(root, requests, state_reader=lambda: {
+        "microphone_state": "CAPTURING", "llm_enabled": service._config.llm_enabled,
+        "wake_enabled": service._config.llm_enabled})
     server.start()
     stop = threading.Event()
     def work():
@@ -118,6 +120,93 @@ def test_sdk_speak_and_listen_cross_host_and_voice_socket_without_robot_commands
             assert service._microphone.reads >= 24
         finally:
             runtime.close()
+
+
+def test_llm_disabled_preserves_speak_listen_and_ask(tmp_path, monkeypatch):
+    from r2b4_voice import llm_provider, conversation_interface
+    monkeypatch.setenv("R2B4_LLM_ENABLED", "0")
+    with pytest.raises(RuntimeError, match="LLM_DISABLED"):
+        llm_provider.build_llm_client(provider="openai")
+    with pytest.raises(RuntimeError, match="LLM_DISABLED"):
+        conversation_interface.build_voice_interface(tmp_path)
+    with audio_stack(tmp_path, llm_enabled=False) as (service, requests, calls):
+        runtime = PublicRobotRuntime(Backend(), hri_audio=HriAudioAdapter(tmp_path))
+        async def scenario():
+            from robot_skills import speak, listen, ask
+            robot = LocalSDK(runtime)
+            state = await robot.read("hri.state")
+            assert state["llm_enabled"] is False and state["wake_enabled"] is False
+            assert (await speak.run(robot, "Szia!"))["status"] == "PLAYED"
+            assert (await listen.run(robot, timeout_s=1))["text"] == "A konyha"
+            service._microphone.reads = 0
+            assert (await ask.run(robot, "Melyik szoba?", timeout_s=1))["text"] == "A konyha"
+        try:
+            asyncio.run(scenario())
+            assert calls == [("played", "Szia!"), ("played", "Melyik szoba?")]
+        finally:
+            runtime.close()
+
+
+def test_hri_test_main_builds_no_agent_or_llm_and_idle_does_not_transcribe(tmp_path, monkeypatch):
+    from r2b4_voice import voice_service
+    from v3 import operator_controller, robot_interface, runtime_performance
+    monkeypatch.setenv("R2B4_LLM_ENABLED", "1")  # fixture restores process policy after main
+    monkeypatch.setenv("R2B4_TTS_PROVIDER", "piper")
+    monkeypatch.setattr(voice_service, "_project_root", lambda: tmp_path)
+    monkeypatch.setattr(voice_service, "_load_project_env", lambda root: {"GROQ_API_KEY": "test"})
+    def forbidden(*args, **kwargs):
+        pytest.fail("HRI-only mode reached a forbidden agent/LLM/idle STT path")
+    for name in ("_resolved_llm", "llm_auth_summary", "build_voice_interface", "VoiceActionExecutor"):
+        monkeypatch.setattr(voice_service, name, forbidden)
+    monkeypatch.setattr(runtime_performance, "apply_host_affinity", lambda *args: None)
+    monkeypatch.setattr(operator_controller, "OperatorController", lambda **kw: SimpleNamespace(status=lambda: {}))
+    monkeypatch.setattr(robot_interface, "RobotInterface", lambda **kw: SimpleNamespace(execute=forbidden))
+    mic = Microphone()
+    monkeypatch.setattr(voice_service, "NativeUsbMicrophone", lambda: mic)
+    monkeypatch.setattr(voice_service, "GroqWakeTranscriber", lambda **kw: SimpleNamespace(transcribe=forbidden))
+    monkeypatch.setattr(voice_service, "build_tts_client", lambda *args, **kw:
+                        SimpleNamespace(model="piper-tts", synthesize=lambda text: text))
+    monkeypatch.setattr(voice_service, "PcmWavePlayer", lambda: SimpleNamespace(play=forbidden))
+    original_run = VoiceConversationService.run_forever
+    def run(service):
+        state = audio_request(tmp_path, "hri.state")
+        assert state["llm_enabled"] is False and state["wake_enabled"] is False
+        assert state["llm_provider"] is None and state["mode"] == "HRI_TEST"
+        service._status_file = None
+        def idle_read(sequence, timeout_s):
+            if mic.reads == 4:
+                service.request_stop()
+            return Microphone.read_after(mic, sequence, timeout_s)
+        mic.read_after = idle_read
+        for name in ("_wake_cycle", "_conversation_cycle", "_open_session"):
+            with pytest.raises(RuntimeError, match="LLM_DISABLED"):
+                getattr(service, name)()
+        with pytest.raises(RuntimeError, match="LLM_DISABLED"):
+            service._execute_selected_plan(None, interaction_id="test")
+        assert original_run(service) == 0
+        assert mic.reads == 5
+        return 0
+    monkeypatch.setattr(VoiceConversationService, "run_forever", run)
+    assert voice_service.main(["--hri-only"]) == 0
+
+
+@pytest.mark.parametrize("stop_code", [0, 1])
+def test_voice_test_cli_stops_managed_wake_before_hri_only(tmp_path, monkeypatch, stop_code):
+    from v3 import launcher_extras
+    calls = []
+    monkeypatch.setattr(launcher_extras, "_systemctl_value", lambda *args: ("active", 0))
+    def systemctl(args):
+        calls.append(("systemctl", args))
+        return SimpleNamespace(returncode=stop_code)
+    def launch(args, **kw):
+        calls.append(("launch", args))
+        assert args[-1] == "--hri-only"
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(launcher_extras, "_systemctl", systemctl)
+    monkeypatch.setattr(launcher_extras.subprocess, "run", launch)
+    assert launcher_extras.voice_command(["test"], tmp_path) == stop_code
+    assert calls[0] == ("systemctl", ["stop", launcher_extras.VOICE_UNIT])
+    assert len(calls) == (1 if stop_code else 2)
 
 
 def test_ask_keeps_question_and_answer_in_one_audio_request(tmp_path):

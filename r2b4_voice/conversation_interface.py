@@ -15,7 +15,7 @@ from r2b4_orchestration.agent_tools import build_default_agent_tools
 
 from .conversation_journal import ConversationJournal
 from .conversation_service import ConversationService, ConversationServiceConfig
-from .llm_provider import build_llm_client, default_model_for, resolve_llm_provider
+from .llm_provider import build_llm_client, default_model_for, llm_calls_enabled, resolve_llm_provider
 from .prompting import PromptAssembler
 from .robot_context import RobotContextBuilder
 
@@ -101,6 +101,8 @@ class _OnDemandLLM:
         return self._client.model if self._client is not None else self._configured_model
 
     def _get(self):
+        if not llm_calls_enabled():
+            raise RuntimeError("LLM_DISABLED")
         if self._client is None:
             self._client = build_llm_client(**self._settings)
         return self._client
@@ -229,6 +231,8 @@ def build_voice_interface(
     motor/GPIO/runtime handle. Local and specialist plans remain proposals for
     Brain admission and execution through the canonical RobotInterface.
     """
+    if not llm_calls_enabled():
+        raise RuntimeError("LLM_DISABLED")
     from v3.operator_controller import OperatorController
     from v3.live_io_paths import live_io_directory
     from v3.robot_interface import RobotInterface

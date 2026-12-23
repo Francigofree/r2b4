@@ -43,9 +43,9 @@ from v3.hri_evidence import HriBehaviorObserver, HriEventJournal
 
 from .action_executor import VoiceActionExecutor
 from .conversation_interface import VoiceInterfaceBundle, build_voice_interface
-from .tts_provider import build_tts_client, diagnose_tts
+from .tts_provider import build_tts_client, diagnose_tts, resolve_tts_provider
 from .groq_stt import GroqWakeTranscriber, WakeTranscriptionError
-from .llm_provider import api_key_env_for, default_model_for, llm_auth_summary, resolve_llm_provider
+from .llm_provider import api_key_env_for, default_model_for, llm_auth_summary, llm_calls_enabled, resolve_llm_provider
 from .safety_intents import is_stop_intent
 from .voice_output import PcmWavePlayer
 from .wake_core import EnergyUtteranceBuilder, WakePhraseMatcher, WakeVoiceActivityConfig
@@ -71,6 +71,7 @@ class VoiceServiceState(str, Enum):
     STARTING = "STARTING"
     MIC_RETRY = "MIC_RETRY"
     WAKE_LISTENING = "WAKE_LISTENING"
+    HRI_TEST_IDLE = "HRI_TEST_IDLE"
     WAKE_TRANSCRIBING = "WAKE_TRANSCRIBING"
     STARTING_ROBOT = "STARTING_ROBOT"
     CONVERSATION_LISTENING = "CONVERSATION_LISTENING"
@@ -150,8 +151,11 @@ class VoiceServiceConfig:
     frame_wait_s: float = 1.0
     llm_timeout_s: float = 90.0
     speaker_settle_s: float = 0.45
+    llm_enabled: bool = True
 
     def __post_init__(self) -> None:
+        if type(self.llm_enabled) is not bool:
+            raise ValueError("llm_enabled must be bool")
         if not self.keyword.strip():
             raise ValueError("keyword must be non-empty")
         if not self.ready_text.strip():
@@ -184,6 +188,8 @@ class VoiceServiceSnapshot:
     last_action_status: str | None
     last_error: str | None
     monotonic_ns: int
+    llm_enabled: bool
+    wake_enabled: bool
 
 
 class VoiceConversationService:
@@ -209,6 +215,8 @@ class VoiceConversationService:
         sleep: Callable[[float], None] = time.sleep,
         audio_requests=None,
     ) -> None:
+        if not isinstance(config, VoiceServiceConfig):
+            raise TypeError("config must be VoiceServiceConfig")
         for method in ("start", "stop", "health"):
             if not callable(getattr(microphone, method, None)):
                 raise TypeError(f"microphone must provide {method}")
@@ -220,22 +228,22 @@ class VoiceConversationService:
             raise TypeError("coordinator must provide robot_running")
         if not callable(getattr(conversation_interface, "execute", None)):
             raise TypeError("conversation_interface must provide execute")
-        if not callable(getattr(conversation, "wait_for_turn", None)):
+        if config.llm_enabled and not callable(getattr(conversation, "wait_for_turn", None)):
             raise TypeError("conversation must provide wait_for_turn")
+        if not config.llm_enabled and (conversation is not None or action_executor is not None):
+            raise ValueError("HRI_TEST_FORBIDS_CONVERSATION_AND_ACTION_EXECUTOR")
         if not callable(getattr(tts, "synthesize", None)):
             raise TypeError("tts must provide synthesize")
         if not callable(getattr(playback, "play", None)):
             raise TypeError("playback must provide play")
-        if not isinstance(config, VoiceServiceConfig):
-            raise TypeError("config must be VoiceServiceConfig")
 
         self._microphone = microphone
         self._transcriber = transcriber
         self._coordinator = coordinator
         self._conversation_interface = conversation_interface
         self._conversation = conversation
-        self._mode_selector = ExecutionModeSelector()
-        self._route_evidence = RouteEvidenceJournal(Path(__file__).resolve().parents[1])
+        self._mode_selector = ExecutionModeSelector() if config.llm_enabled else None
+        self._route_evidence = RouteEvidenceJournal(Path(__file__).resolve().parents[1]) if config.llm_enabled else None
         self._tts = tts
         self._playback = playback
         self._action_executor = action_executor
@@ -246,10 +254,10 @@ class VoiceConversationService:
         self._behavior_feedback_queue = queue.Queue(maxsize=4)
         self._behavior_observer = HriBehaviorObserver(
             conversation_interface, hri_journal, feedback_sink=self._queue_behavior_feedback,
-        )
+        ) if config.llm_enabled else None
         self._goal_observer = BrainGoalObserver(
             conversation_interface, feedback_sink=self._queue_behavior_feedback, event_sink=self._hri_event,
-        )
+        ) if config.llm_enabled else None
         self._interaction_counter = 0
         self._interrupt_enabled = threading.Event()
         self._stop_interrupt_latched = threading.Event()
@@ -258,7 +266,7 @@ class VoiceConversationService:
             name="r2b4-voice-stop-interrupt",
             daemon=True,
         )
-        self._matcher = WakePhraseMatcher(config.keyword)
+        self._matcher = WakePhraseMatcher(config.keyword) if config.llm_enabled else None
         self._status_file = Path(status_file) if status_file is not None else None
         self._stop_event = stop_event or threading.Event()
         self._monotonic_ns = monotonic_ns
@@ -291,11 +299,13 @@ class VoiceConversationService:
             while not self._stop_event.is_set():
                 if self._serve_skill_audio():
                     continue
-                if self._deliver_behavior_feedback():
+                if self._config.llm_enabled and self._deliver_behavior_feedback():
                     continue
                 if not self._ensure_microphone():
                     continue
-                if self._session_open:
+                if not self._config.llm_enabled:
+                    self._hri_test_idle_cycle()
+                elif self._session_open:
                     self._conversation_cycle()
                 else:
                     self._wake_cycle()
@@ -308,8 +318,10 @@ class VoiceConversationService:
             if self._audio_requests is not None:
                 self._audio_requests.close()
             self._interrupt_enabled.clear()
-            self._behavior_observer.close()
-            self._goal_observer.close()
+            if self._behavior_observer is not None:
+                self._behavior_observer.close()
+            if self._goal_observer is not None:
+                self._goal_observer.close()
             self._stop_event.set()
             if self._interrupt_thread.is_alive():
                 self._interrupt_thread.join(timeout=1.0)
@@ -318,6 +330,17 @@ class VoiceConversationService:
             except Exception:
                 pass
             self._set_state(VoiceServiceState.STOPPED)
+
+    def _hri_test_idle_cycle(self) -> None:
+        self._set_state(VoiceServiceState.HRI_TEST_IDLE)
+        frame = self._microphone.port.read_after(self._last_sequence, timeout_s=.1)
+        if frame is not None:
+            self._last_sequence = frame.sequence
+        self._publish_status_periodically()
+
+    def _require_llm(self) -> None:
+        if not self._config.llm_enabled:
+            raise RuntimeError("LLM_DISABLED:HRI_TEST_MODE")
 
     def _serve_skill_audio(self) -> bool:
         if self._audio_requests is None:
@@ -401,15 +424,18 @@ class VoiceConversationService:
             runtime_running=self._robot_running(quiet=True),
             session_open=self._session_open,
             session_silence_remaining_ms=remaining_ms,
-            conversation_session_id=self._conversation.session_id,
+            conversation_session_id=self._conversation.session_id if self._conversation is not None else "",
             last_transcript=self._last_transcript,
             last_spoken_text=self._last_spoken_text,
             last_action_status=self._last_action_status,
             last_error=self._last_error,
             monotonic_ns=now_ns,
+            llm_enabled=self._config.llm_enabled,
+            wake_enabled=self._config.llm_enabled,
         )
 
     def _wake_cycle(self) -> None:
+        self._require_llm()
         self._set_state(VoiceServiceState.WAKE_LISTENING)
         utterance = self._read_utterance()
         if utterance is None:
@@ -453,6 +479,7 @@ class VoiceConversationService:
         self._set_state(VoiceServiceState.CONVERSATION_LISTENING)
 
     def _conversation_cycle(self) -> None:
+        self._require_llm()
         self._set_state(VoiceServiceState.CONVERSATION_LISTENING)
         utterance = self._read_utterance()
         if self._session_expired():
@@ -637,6 +664,7 @@ class VoiceConversationService:
 
     def _execute_selected_plan(self, plan: ExecutionPlan, *, interaction_id: str) -> None:
         """Execute a non-chat selector result without falling back to Gemini."""
+        self._require_llm()
         self._route_evidence.emit("ROUTE_EXECUTION_START", plan, interaction_id=interaction_id)
         try:
             if plan.mode is ExecutionMode.DIRECT_V3:
@@ -1075,6 +1103,7 @@ class VoiceConversationService:
         self._interruptible_sleep(self._config.microphone_retry_s)
 
     def _open_session(self) -> None:
+        self._require_llm()
         self._session_open = True
         self._session_deadline_ns = None
         self._publish_status()
@@ -1225,19 +1254,21 @@ def _resolved_llm(project_env: Mapping[str, str]) -> tuple[str, str, str | None]
     return provider, model, _setting(project_env, key_name)
 
 
-def _diagnostic_check(root: Path) -> int:
+def _diagnostic_check(root: Path, *, llm_enabled: bool = True) -> int:
     from v3.adapters.microphone import resolve_usb_microphone
 
     try:
         project_env = _load_project_env(root)
-        provider, model, llm_key = _resolved_llm(project_env)
+        provider, model, llm_key = _resolved_llm(project_env) if llm_enabled else (None, None, None)
+        if not llm_enabled and resolve_tts_provider(_setting(project_env, "R2B4_TTS_PROVIDER")) != "piper":
+            raise RuntimeError("HRI_TEST_REQUIRES_LOCAL_PIPER")
     except Exception as exc:
         print(json.dumps({"project_root": str(root), "config": "FAIL", "error": str(exc)}, ensure_ascii=False, indent=2))
         return 1
 
     groq_key = _setting(project_env, "GROQ_API_KEY")
     gemini_key = _setting(project_env, "GEMINI_API_KEY")
-    auth = llm_auth_summary(root, project_env=project_env)
+    auth = llm_auth_summary(root, project_env=project_env) if llm_enabled else {"status": "DISABLED"}
     try:
         tts_diagnostic = diagnose_tts(root, project_env, gemini_api_key=gemini_key)
     except Exception as exc:
@@ -1252,11 +1283,13 @@ def _diagnostic_check(root: Path) -> int:
         "groq_stt_key": "PASS" if groq_key else "FAIL",
         "llm_provider": provider,
         "llm_model": model,
-        "llm_api_key": "OPTIONAL:PRESENT" if llm_key else "OPTIONAL:MISSING",
+        "llm_api_key": ("OPTIONAL:PRESENT" if llm_key else "OPTIONAL:MISSING") if llm_enabled else "DISABLED",
         "llm_auth": auth,
+        "llm_enabled": llm_enabled,
+        "wake_enabled": llm_enabled,
         **tts_diagnostic,
-        "action_mode": (_setting(project_env, "R2B4_VOICE_ACTION_MODE") or DEFAULT_ACTION_MODE).lower(),
-        "motor_action_execution": (_setting(project_env, "R2B4_VOICE_ACTION_MODE") or DEFAULT_ACTION_MODE).lower() == "execute",
+        "action_mode": (_setting(project_env, "R2B4_VOICE_ACTION_MODE") or DEFAULT_ACTION_MODE).lower() if llm_enabled else "disabled",
+        "motor_action_execution": llm_enabled and (_setting(project_env, "R2B4_VOICE_ACTION_MODE") or DEFAULT_ACTION_MODE).lower() == "execute",
         "half_duplex_self_hearing_guard": True,
     }
     try:
@@ -1274,7 +1307,7 @@ def _diagnostic_check(root: Path) -> int:
     return 0 if all(
         (
             groq_key,
-            auth.get("llm_ready") is True,
+            not llm_enabled or auth.get("llm_ready") is True,
             tts_diagnostic.get("tts_status") == "PASS",
             isinstance(result["microphone"], dict) and result["microphone"].get("status") == "PASS",
             isinstance(result["speaker"], dict) and result["speaker"].get("status") == "PASS",
@@ -1301,6 +1334,7 @@ def _acquire_instance_lock(path: Path):
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="r2b4-voice")
     parser.add_argument("--check", action="store_true", help="check mic/keys/LLM/TTS/speaker without network calls")
+    parser.add_argument("--hri-only", action="store_true", help="HRI test: only explicit speak/listen/ask; wake and all LLM calls disabled")
     parser.add_argument("--keyword", default="robot")
     parser.add_argument("--ready-text", default="figyelek")
     parser.add_argument("--session-silence-s", type=float, default=10.0)
@@ -1311,21 +1345,26 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    llm_enabled = not args.hri_only and llm_calls_enabled()
+    if not llm_enabled:
+        os.environ["R2B4_LLM_ENABLED"] = "0"
     root = _project_root()
     from v3.runtime_performance import apply_host_affinity
     apply_host_affinity(root, "voice")
     if args.check:
-        return _diagnostic_check(root)
+        return _diagnostic_check(root, llm_enabled=llm_enabled)
 
     try:
         project_env = _load_project_env(root)
         groq_key = _setting(project_env, "GROQ_API_KEY")
         gemini_key = _setting(project_env, "GEMINI_API_KEY")
-        provider, model, llm_key = _resolved_llm(project_env)
-        action_mode = (args.action_mode or _setting(project_env, "R2B4_VOICE_ACTION_MODE") or DEFAULT_ACTION_MODE).strip().lower()
+        provider, model, llm_key = _resolved_llm(project_env) if llm_enabled else (None, None, None)
+        if not llm_enabled and resolve_tts_provider(_setting(project_env, "R2B4_TTS_PROVIDER")) != "piper":
+            raise RuntimeError("HRI_TEST_REQUIRES_LOCAL_PIPER")
+        action_mode = (args.action_mode or _setting(project_env, "R2B4_VOICE_ACTION_MODE") or DEFAULT_ACTION_MODE).strip().lower() if llm_enabled else "shadow"
         if action_mode not in {"shadow", "execute"}:
             raise RuntimeError("R2B4_VOICE_ACTION_MODE must be shadow or execute")
-        watchdog_raw = args.action_watchdog_s if args.action_watchdog_s is not None else (_setting(project_env, "R2B4_VOICE_ACTION_WATCHDOG_S") or "30")
+        watchdog_raw = (args.action_watchdog_s if args.action_watchdog_s is not None else (_setting(project_env, "R2B4_VOICE_ACTION_WATCHDOG_S") or "30")) if llm_enabled else 30
         action_watchdog_s = float(watchdog_raw)
         if not 1.0 <= action_watchdog_s <= 600.0:
             raise RuntimeError("voice action watchdog must be within [1, 600] seconds")
@@ -1361,30 +1400,32 @@ def main(argv: list[str] | None = None) -> int:
         lock = _acquire_instance_lock(runtime / ".r2b4_wake.lock")
         controller = OperatorController(project_root=root, live_io_dir=live_io_directory(root))
         coordinator = RuntimeStatusObserver(controller)
-        bundle = build_voice_interface(
-            root,
-            api_key=llm_key,
-            provider=provider,
-            model=model,
-        )
+        if llm_enabled:
+            bundle = build_voice_interface(root, api_key=llm_key, provider=provider, model=model)
+            interface, conversation = bundle.interface, bundle.conversation
+        else:
+            from v3.robot_interface import RobotInterface
+            interface = RobotInterface(project_root=root, controller=controller)
+            conversation = None
         from .skill_audio import SkillAudioRequests, SkillAudioServer
         audio_requests = SkillAudioRequests()
         service = VoiceConversationService(
             NativeUsbMicrophone(),
             transcriber,
             coordinator,
-            bundle.interface,
-            bundle.conversation,
+            interface,
+            conversation,
             tts,
             PcmWavePlayer(),
             hri_journal=HriEventJournal((runtime / "hri_events.ndjson").resolve()),
             action_executor=VoiceActionExecutor(
-                bundle.interface,
+                interface,
                 mode=action_mode,
                 session_owner_pid=os.getpid(),
                 session_watchdog_s=action_watchdog_s,
-            ),
+            ) if llm_enabled else None,
             config=VoiceServiceConfig(
+                llm_enabled=llm_enabled,
                 keyword=args.keyword,
                 ready_text=args.ready_text,
                 session_silence_s=args.session_silence_s,
@@ -1397,7 +1438,9 @@ def main(argv: list[str] | None = None) -> int:
             "state": service._state.value,
             "microphone_state": service._microphone.health().state.value,
             "stt_provider": "groq", "tts_model": tts.model, "llm_provider": provider,
-            "keyword": service._matcher.keyword,
+            "keyword": service._matcher.keyword if llm_enabled else None,
+            "llm_enabled": llm_enabled, "wake_enabled": llm_enabled,
+            "mode": "AGENTIC" if llm_enabled else "HRI_TEST",
         })
         audio_server.start()
         for signum in (signal.SIGINT, signal.SIGTERM):

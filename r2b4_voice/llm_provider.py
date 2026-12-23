@@ -21,6 +21,11 @@ SUPPORTED_LLM_PROVIDERS = ("openai", "chatgpt", "gemini", "groq")
 _CANONICAL_PROVIDERS = ("openai", "gemini", "groq")
 
 
+def llm_calls_enabled() -> bool:
+    """Process-local LLM admission; STT and local Piper are independent."""
+    return os.environ.get("R2B4_LLM_ENABLED", "1").strip().lower() not in {"0", "false", "no", "off"}
+
+
 def resolve_llm_provider(provider: str | None = None) -> str:
     value = provider if provider is not None else os.environ.get("R2B4_LLM_PROVIDER", DEFAULT_LLM_PROVIDER)
     normalized = value.strip().lower() if isinstance(value, str) else ""
@@ -152,6 +157,8 @@ def build_llm_client(
     project_root: Path | str | None = None,
     project_env: Mapping[str, str] | None = None,
 ):
+    if not llm_calls_enabled():
+        raise RuntimeError("LLM_DISABLED")
     selected = resolve_llm_provider(provider)
     root = _root(project_root)
     values = dict(project_env) if project_env is not None else load_project_env(root)
@@ -231,6 +238,7 @@ __all__ = [
     "build_llm_client",
     "default_model_for",
     "llm_auth_summary",
+    "llm_calls_enabled",
     "load_project_env",
     "model_for",
     "resolve_llm_provider",

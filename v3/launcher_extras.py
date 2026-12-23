@@ -18,7 +18,7 @@ from v3 import host_cli, interface_cli
 from v3 import test_runner
 
 VOICE_UNIT = "r2b4-wake.service"
-VOICE_OPERATIONS = ("status", "on", "off", "restart", "check")
+VOICE_OPERATIONS = ("status", "on", "off", "restart", "check", "test")
 CAMERA_OPERATIONS = ("status", "on", "off", "photo", "video")
 VOICE_ALIASES = {
     "be": "on",
@@ -359,7 +359,7 @@ def completion(cword: int, words: Sequence[str], root: Path) -> tuple[str, list[
 
     if command in {"voice", "wake"}:
         if not tail:
-            return "r voice status|on|off|restart|check — voice wake user service", _filter(VOICE_OPERATIONS, current)
+            return "r voice status|on|off|restart|check|test — voice wake user service", _filter(VOICE_OPERATIONS, current)
         return "r voice status [--json]", _filter(["--json"], current) if tail[0] == "status" else []
 
     if command == "er2":
@@ -511,7 +511,7 @@ def voice_status(root: Path, *, as_json: bool = False) -> int:
                 f"{snapshot.get('state', '?')} pid={snapshot.get('pid', '?')} "
                 f"mic={snapshot.get('microphone_state', '?')}"
             )
-        print("control: r voice on | off | restart | check")
+        print("control: r voice on | off | restart | check | test")
     return 0
 
 
@@ -519,12 +519,13 @@ def voice_command(argv: Sequence[str], root: Path) -> int:
     args = list(argv)
     if args in (["-h"], ["--help"]):
         print(
-            "Használat: r voice [status|on|off|restart|check] [--json]\n"
+            "Használat: r voice [status|on|off|restart|check|test] [--json]\n"
             "  status   systemd + voice service állapot (alapértelmezett)\n"
             "  on       user service enable + start (újraindítás után is engedélyezett)\n"
             "  off      user service stop + disable\n"
             "  restart  voice service újraindítása\n"
             "  check    mikrofon/API/LLM/TTS/speaker diagnosztika, service-indítás nélkül\n"
+            "  test     LLM-mentes speak/listen/ask teszt előtérben; wake tiltva; kilépés Ctrl+C\n"
             "Alias: r wake ...; on/off esetén be/ki, enable/disable, start/stop is elfogadott."
         )
         return 0
@@ -533,7 +534,7 @@ def voice_command(argv: Sequence[str], root: Path) -> int:
     operation = VOICE_ALIASES.get(operation, operation)
     rest = args[1:] if args else []
     if operation not in VOICE_OPERATIONS:
-        raise ValueError("usage: r voice [status|on|off|restart|check] [--json]")
+        raise ValueError("usage: r voice [status|on|off|restart|check|test] [--json]")
 
     if operation == "status":
         if rest not in ([], ["--json"]):
@@ -548,6 +549,19 @@ def voice_command(argv: Sequence[str], root: Path) -> int:
             [sys.executable, "-m", "r2b4_voice.voice_service", "--check"],
             cwd=root,
             check=False,
+        ).returncode
+
+    if operation == "test":
+        # Reuse the same service and microphone lock. A managed normal wake
+        # owner must be stopped before foreground HRI testing can acquire it.
+        active, _ = _systemctl_value("is-active", VOICE_UNIT)
+        if active in {"active", "activating", "reloading", "deactivating"}:
+            stopped = _systemctl(["stop", VOICE_UNIT])
+            if stopped.returncode:
+                return stopped.returncode
+        print("HRI teszt: LLM és wake tiltva; speak/listen/ask használható. Kilépés: Ctrl+C.", flush=True)
+        return subprocess.run(
+            [sys.executable, "-m", "r2b4_voice.voice_service", "--hri-only"], cwd=root, check=False,
         ).returncode
 
     if operation in {"on", "restart"}:
