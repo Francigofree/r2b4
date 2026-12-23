@@ -116,6 +116,9 @@ régi hardverowner mellé nem indul új pozitív owner. Capture állapota külö
 | `await robot.query(...)`, `spatial_query(...)` | Bounded szemantikus/térbeli lekérdezés |
 | `await robot.call(action, **parameters)` | Publikált action; `execute` alias |
 | `await robot.stop()` | Host preemption és canonical STOP |
+| `await robot.hri.speak(text, timeout_s=30)` | Közös Piper/lejátszó; `PLAYED` a lejátszó befejezése |
+| `await robot.hri.listen(timeout_s=10)` | Egy Groq-transzkript (`HEARD`) vagy `TIMEOUT`, automatikus végrehajtás nélkül |
+| `await robot.hri.ask(question, timeout_s=30)` | Kérdés és egy válasz egyetlen, megszakítható hangkérésben |
 | `robot.measurements()` | Owning, nem mozgási szenzor/lokális-pose session |
 | `robot.observe(region=..., object_kind="person", ...)` | Owning async observer context manager |
 | `await observer.status()` | Eredeti detektor-/frame-sequence, mérési és completion-idő, owner-generáció, geometria és külön FRESH/STALE/NO_DATA/FAILED mérési állapot |
@@ -131,6 +134,8 @@ el a host request slotját; STOP kérhető, miközben más művelet vár. A skil
 `invocation_id`-t kap; visszavonás után a host elutasítja az új normál kéréseit.
 Az SDK közvetlenül nem indítja el a hiányzó publikus hostot:
 külső klienshez működő host/socket szükséges.
+Az audióhoz futó `voice_service` is kell (`./r voice on`); részletek és
+kézbesítési korlátok a [voice-leírásban](PERCEPTION_AND_VOICE.md#skillből-elérhető-hang).
 
 A `vision.observe` kivételes nagyadat-útja közvetlen
 [VisionClient](../r2b4_orchestration/vision_client.py) → kérő skill. A kép és videó

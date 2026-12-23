@@ -164,6 +164,8 @@ Az első visszamérő futás és a jelöltkészlet/TF-javítás:
 A production systemd belépő a [voice_service](../r2b4_voice/voice_service.py),
 a [conversation_service](../r2b4_voice/conversation_service.py) hostoldali úttal;
 a külön [wake_service](../r2b4_voice/wake_service.py) önálló wake/HAL belépőként is megmaradt.
+Az integrált skill-hanghoz a `voice_service` szükséges: ez az egyetlen
+mikrofon-owner szolgálja ki a „Robot” ébresztést és az explicit skill-kéréseket.
 STT → szöveges kérés → helyi planner/AgentCore → Brain-javaslat → canonical
 végrehajtás; a hang- és modell-I/O nem a fizikai tick feladata.
 
@@ -195,3 +197,47 @@ A route-inspection nem végrehajtás. A kimondott válasz, a TTS kézbesítés �
 robotfeladat befejezése külön állapot. Szintetikus teszt nem igazolja az élő
 STT/TTS/LLM szolgáltatás rendelkezésre állását, felismerési minőségét vagy a
 hosszú kameraüzem throughputját.
+
+### Skillből elérhető hang
+
+Az SDK `robot.hri.speak(text)`, `robot.hri.listen(timeout_s=10)` és
+`robot.hri.ask(question, timeout_s=30)` művelete a közös voice-ownert használja.
+A mentett [speak](../robot_skills/speak.py), [listen](../robot_skills/listen.py),
+[ask](../robot_skills/ask.py) és [greet](../robot_skills/greet.py) ezen az úton fut.
+A `listen` nem kér ébresztőszót, és a felismert szöveget kizárólag a kérőnek
+adja vissza; nem hajtja végre és nem küldi második agent-fordulóba. Az `ask`
+egyetlen audio-kérésben mondja ki a kérdést és várja a választ, köztes wake
+fázis nélkül. A `timeout_s` a teljes kérés kerete, várakozással és I/O-val együtt.
+
+A public host `hri.speak` / `hri.listen` / `hri.ask` rögtön `job_id`-t ad;
+`hri.job` olvassa, `hri.cancel` megszakítja. Az SDK ezeket megvárja. A `PLAYED`
+lejátszókilépést igazol, a `HEARD` felismert szöveget tartalmaz, a `TIMEOUT`
+eredmény külön tény. A `CANCELLED` és `FAILED` SDK-hiba. A `hri.state` az élő
+voice socketet, mikrofont és szolgáltatókat mutatja; hiányzó service esetén
+nincs automatikus második mikrofon vagy TTS-owner.
+
+Egy hangkérés aktív egyszerre. Az invokáció megszűnése, STOP, hosthalál és a
+határidő visszavonja a saját kérést. A lejátszó megszakítható; a folyamatban
+lévő Piper-/Groq-hívás késői eredménye eldobódik. Az STT-hívás visszatéréséig
+a voice főciklus foglalt maradhat; a canonical STOP és a host cleanup nem vár
+rá. Belépés/kilépés a mikrofonkurzort és az utterance-buildert is igazítja,
+lejátszás után akusztikus várakozással. A skill-listen alatt felismert pontos
+STOP továbbra is a canonical STOP-ra kerül.
+
+```bash
+./r voice on
+./r read hri.state --json
+./r skill speak --parameters '{"text":"Szia! Miben segíthetek?"}' --json
+./r skill listen --parameters '{"timeout_s":10}' --json
+./r skill ask --parameters '{"question":"Hogy szólíthatlak?","timeout_s":30}' --json
+```
+
+A konfigurációs példa OpenAI LLM-et választ, automatikus másik LLM-provider
+nélkül, Groq STT-vel és helyi Piperrel. Meglévő OpenAI OAuth vagy API-kulcs
+használható. A hangfeldolgozás és a robotmozgás engedélye külön kérdés;
+a fenti skillek nem kérnek mozgást.
+
+A meglévő adapterek upstream szerződései:
+[Groq transcription API](https://console.groq.com/docs/speech-to-text),
+[Piper Python API](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/API_PYTHON.md),
+[OpenAI eszközhívás](https://developers.openai.com/api/docs/guides/function-calling).

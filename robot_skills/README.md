@@ -31,7 +31,10 @@ A könyvtár nem automatikusan jóváhagyott vagy bizonyított viselkedések lis
 | [room_cruise](room_cruise.py) | Véges Room Cruise behavior. Az aktív időablak nem teljes szobabejárási bizonyíték. |
 | [follow_person](follow_person.py) | Véges követés, friss detektorral és kamera-demanddel; nem név szerinti felismerés. |
 | [patrol_greet](patrol_greet.md) | Feltételes RC → kötött FP → hallható üdvözlés → hátralévő RC; egy találkozás, friss közelségi végfeltétel. |
-| [greet](greet.py) | Rövid hangos üdvözlés a meglévő TTS/lejátszóval, friss STOP mellett; lejátszási siker nem hallhatósági bizonyíték. |
+| [greet](greet.py) | Rövid hangos üdvözlés a közös voice-owneren, friss STOP mellett; lejátszási siker nem hallhatósági bizonyíték. |
+| [speak](speak.py) | Paraméterezett beszéd a közös Piper/lejátszóval, mozgás nélkül. |
+| [listen](listen.py) | Egy Groq STT-válasz ébresztőszó és automatikus végrehajtás nélkül. |
+| [ask](ask.py) | Kérdés kimondása és egy válasz átvétele egyetlen hangkérésben. |
 | [teach_place](teach_place.md) | Aktuális hely tartós tanítása a lokalizált mentett SLAM-gráfban; pozitív mozgás nélkül. |
 | [go_to_place](go_to_place.md) | Tanított helyazonosító feloldása és célba érés, invokációhoz kötött behaviorrel és STOP-pal. |
 | [remember_objects](remember_objects.md) | Stabil kamera–LiDAR tárgyak tartós térképi emléke pozitív mozgás nélkül. |
@@ -65,3 +68,5 @@ felismerés és Pi-throughput nincs általánosan igazolva.
 
 A skillparaméterek és pillanatnyi readiness a konkrét source/descriptor alapján
 ellenőrizendők. A közös SDK nem security sandbox és nem második motorút.
+A hangskillekhez a közös voice service kell (`./r voice on`); a `hri.state`
+mutatja az elérhetőséget. API és példák: [voice](../docs/PERCEPTION_AND_VOICE.md#skillből-elérhető-hang).

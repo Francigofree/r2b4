@@ -28,7 +28,8 @@ def audio_socket_path(root):
 
 def _process_identity(pid):
     try:
-        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+        return None if fields[0] in {"Z", "X"} else fields[19]
     except (OSError, IndexError):
         return None
 
@@ -75,6 +76,7 @@ class AudioJob:
 
     def is_set(self):
         return (self.cancelled.is_set() or time.monotonic() >= self.deadline
+                or self.owner[1] is None
                 or _process_identity(self.owner[0]) != self.owner[1])
 
     def snapshot(self):

@@ -23,7 +23,8 @@ lehetnek egymástól; 1 s friss közelségi mérés nélkül a jelölt elvész.
 A köztes predikció nem növeli a közelségi bizonyítékot és nem újít mérési időt.
 Az új üres/küszöbön kívüli mérés vagy epochváltás törli a jelöltet. Az FP-cancel
 utáni STOP-nál újabb személymérés is szükséges. A `greet` részskill a meglévő
-TTS/lejátszó úton mondja: „Szia! Én R2B4 vagyok. Folytatom a bejárást.” A `PLAYED`
+közös voice service-en (`./r voice on`, `robot.hri.speak`) mondja:
+„Szia! Én R2B4 vagyok. Folytatom a bejárást.” A `PLAYED`
 a lejátszó sikeres visszatérése; a hallhatóság fizikai ellenőrzés.
 
 Egy invokáció legfeljebb egy találkozást próbál, így a folytatáskor nincs újabb

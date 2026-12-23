@@ -151,7 +151,20 @@ class HriClient:
         return await self._run("hri.ask", text=question, timeout_s=timeout_s)
 
     async def _run(self, action, **parameters):
-        accepted = await self.robot.call(action, **parameters)
+        submission = asyncio.create_task(self.robot.call(action, **parameters))
+        try:
+            accepted = await asyncio.shield(submission)
+        except asyncio.CancelledError:
+            # The host may already have admitted audio before its receipt
+            # reaches us. Keep that receipt alive long enough to cancel it.
+            def cancel_submitted(done):
+                try:
+                    receipt = done.result()
+                except (Exception, asyncio.CancelledError):
+                    return
+                asyncio.create_task(self._cancel(receipt["job_id"]))
+            submission.add_done_callback(cancel_submitted)
+            raise
         job_id = accepted["job_id"]
         self._jobs.add(job_id)
         done = False
