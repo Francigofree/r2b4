@@ -14,6 +14,7 @@ minősíti át az eredeti mérési állítást újonnan ellenőrzött bizonyít�
 
 | Idő / fájl | Téma |
 | --- | --- |
+| [20261223_l3_native_acceptance](20261223_l3_native_acceptance.md) | L3 célzott egyszerűsítés; 125 ms-os második IMU-minősítés, natív SLAM-késés, közös capability-kapu és 317 döntéses offline összevetés |
 | [20261223_m2_m3_lezaras](20261223_m2_m3_lezaras.md) | M2–M3 közös funkcionális elfogadás; tartós hely-/tárgymemória, automatikus lokalizáció, yaw-javítás, élő futások, 78/78 szemantikus replay és fizikai bizonyítási határok |
 | [20261220_semantic_follow_fusion](20261220_semantic_follow_fusion.md) | Külső komponensek rögzített forrású döntése, teljes ROI-fúzió, tartós objektummemória, Lite1 és 5 Hz, mérés/predikció szétválasztása, fizikai visszamérések |
 | [20261220_follow_person_startup](20261220_follow_person_startup.md) | Két FP-skill előkészítési timeoutja, CPU/startup scope, passzív fájltól független readiness és külön SDK-előkészítési keret |
