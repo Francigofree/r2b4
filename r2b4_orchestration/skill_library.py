@@ -7,6 +7,7 @@ import codecs
 from dataclasses import dataclass
 import hashlib
 import keyword
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -15,7 +16,7 @@ import threading
 
 MAX_SOURCE_BYTES = 262_144
 MAX_DESCRIPTION_BYTES = 8192
-_RESERVED_NAMES = {"list", "create", "run", "stop", "revoke", "status", "update", "source", "test", "__init__"}
+_RESERVED_NAMES = {"list", "create", "run", "stop", "revoke", "status", "update", "source", "test", "describe", "copy", "__init__"}
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,19 @@ class SkillLibrary:
     def __init__(self, root: Path | str = "robot_skills") -> None:
         self.root = Path(root).resolve()
         self._lock = threading.RLock()
+        # Repository-owned catalogue, outside all runtime skill write APIs.
+        # A development edit takes effect with a new library/host instance.
+        catalog = self.root / "basic.json"
+        if catalog.is_symlink():
+            raise ValueError("basic skill catalogue must not be a symlink")
+        self._basic = json.loads(self._read(catalog, 65_536)) if catalog.exists() else {}
+        if not isinstance(self._basic, dict):
+            raise ValueError("basic skill catalogue must be an object")
+        for name, metadata in self._basic.items():
+            self._path(name)
+            if (not isinstance(metadata, dict) or set(metadata) - {
+                    "category", "requires_motion", "capabilities", "summary", "result_description"}):
+                raise ValueError("invalid basic skill metadata")
 
     def _path(self, name: str) -> Path:
         if (not isinstance(name, str) or not name.isidentifier() or keyword.iskeyword(name)
@@ -92,6 +106,12 @@ class SkillLibrary:
                 if default is not None:
                     # This is presentation, not evaluation of a Python default expression.
                     parameter["default"] = ast.unparse(default)[:256]
+                    try:
+                        literal = ast.literal_eval(default)
+                        json.dumps(literal, allow_nan=False)
+                        parameter["default_value"] = literal
+                    except (ValueError, TypeError, SyntaxError):
+                        pass
                 parameters[arg.arg] = parameter
             if entry.args.kwarg is not None:
                 parameters["**" + entry.args.kwarg.arg] = {"required": False}
@@ -130,6 +150,9 @@ class SkillLibrary:
                         descriptor["test_source_hash"] = hashlib.sha256(test_source.encode("utf-8")).hexdigest()
                     except (OSError, ValueError, UnicodeError) as exc:
                         descriptor["test_error"] = f"{type(exc).__name__}:{exc}"[:1024]
+            basic = name in self._basic
+            descriptor.update(self._basic.get(name, {}), level=0 if basic else None,
+                              origin="basic" if basic else "user", read_only=basic)
             return SkillSource(name, path, source, digest, descriptor)
 
     def list(self, search: str = "") -> list[dict[str, object]]:
@@ -137,15 +160,18 @@ class SkillLibrary:
             raise ValueError("skill search must be a bounded string")
         with self._lock:
             result = []
-            for path in sorted(self.root.glob("*.py")):
-                if path.stem in _RESERVED_NAMES:
+            names = {path.stem for path in self.root.glob("*.py")} | self._basic.keys()
+            for name in sorted(names):
+                if name in _RESERVED_NAMES:
                     continue
                 try:
-                    descriptor = self.load(path.stem).descriptor
+                    descriptor = self.load(name).descriptor
                 except (OSError, ValueError, SyntaxError, UnicodeError) as exc:
                     # Editing a broken entry must not hide every other saved skill.
-                    descriptor = {"name": path.stem, "description": "", "parameters": {}, "result": None,
-                                  "availability": {"supported": True, "available": True, "ready": False},
+                    descriptor = {"name": name, "description": "", "parameters": {}, "result": None,
+                                  "availability": {"supported": True, "available": False, "ready": False},
+                                  **self._basic.get(name, {}), "level": 0 if name in self._basic else None,
+                                  "origin": "basic" if name in self._basic else "user", "read_only": name in self._basic,
                                   "error": f"{type(exc).__name__}:{exc}"[:1024]}
                 if not search or search.casefold() in str(descriptor).casefold():
                     result.append(descriptor)
@@ -172,6 +198,8 @@ class SkillLibrary:
               *, create: bool) -> dict[str, object]:
         with self._lock:
             path = self._path(name)
+            if name in self._basic:
+                raise PermissionError("BASIC_SKILL_READ_ONLY:" + name)
             self._parse(source, path)
             if test_source is not None:
                 self._parse(test_source, self.root / "tests" / f"test_{name}.py")
@@ -198,6 +226,12 @@ class SkillLibrary:
     def update(self, name: str, source: str, description: str | None = None,
                test_source: str | None = None) -> dict[str, object]:
         return self._save(name, source, description, test_source, create=False)
+
+    def copy(self, name: str, new_name: str) -> dict[str, object]:
+        """An exclusive, editable source copy; it does not inherit basic status."""
+        with self._lock:
+            loaded = self.load(name)
+            return self.create(new_name, loaded.source, loaded.descriptor["description"])
 
 
 __all__ = ["SkillLibrary", "SkillSource"]

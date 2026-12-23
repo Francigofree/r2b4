@@ -11,6 +11,7 @@ import math
 import inspect
 import types
 import sys
+import threading
 from pathlib import Path
 
 from .robot_protocol import MAX_REPLY_BYTES, MAX_REQUEST_BYTES, SCHEMA, socket_path_for
@@ -46,6 +47,7 @@ class AsyncRobotSDK:
         self.events = EventClient(self)
         self.media = MediaClient(self)
         self.hri = HriClient(self)
+        self.maps = MapClient(self)
 
     async def request(self, operation, *, timeout_s=None, **arguments):
         request = {"schema": SCHEMA, "operation": operation, **arguments}
@@ -88,6 +90,26 @@ class AsyncRobotSDK:
         return await self.request("spatial_query", query=value)
 
     async def call(self, action, **parameters):
+        if action in {"camera.photo", "camera.video"}:
+            # Media encoding/file I/O belongs in this consumer, never behind
+            # the host action lock needed for phase cleanup and recovery.
+            from r2b4_perception.camera_media import capture_photo, capture_h264_video
+            if self.invocation_id is not None:
+                await self.skill.status(self.invocation_id)
+            if action == "camera.photo":
+                return await asyncio.to_thread(capture_photo, root=self.root, **parameters)
+            cancelled = threading.Event()
+            try:
+                return await asyncio.to_thread(capture_h264_video, root=self.root,
+                                               cancel_event=cancelled, **parameters)
+            finally:
+                cancelled.set()
+        if action in {"motion.move_relative", "motion.turn_by", "motion.navigate"}:
+            duration = parameters.get("finite_timeout_s", 90)
+            if type(duration) not in (int, float) or not math.isfinite(duration) or not 0 < duration <= 3600:
+                raise ValueError("finite_timeout_s must be in (0, 3600]")
+            return await self.request("call", action=action, parameters=parameters,
+                timeout_s=self.prepare_timeout_s + duration + 10)
         if action == "motion.prepare":
             try:
                 return await self.request("call", action=action, parameters=parameters,
@@ -129,6 +151,34 @@ class AsyncRobotSDK:
     async def close(self):
         await self.hri.close()
         await asyncio.gather(*(session.close() for session in tuple(self._sessions)), return_exceptions=True)
+
+
+class MapClient:
+    """Use the installed SLAM owner's save/selection workflow, without motion.
+
+    Selection/new apply on the next mapping start and retain the owner's
+    existing refusal while SLAM or its consumers are running.
+    """
+    def __init__(self, robot):
+        self.robot = robot
+
+    async def _call(self, operation, *arguments):
+        from tools import slam_toolbox
+        if self.robot.invocation_id is not None:
+            await self.robot.skill.status(self.robot.invocation_id)
+        return await asyncio.to_thread(getattr(slam_toolbox, operation), self.robot.root, *arguments)
+
+    async def status(self):
+        return await self._call("status")
+
+    async def save(self, name=None):
+        return await self._call("save", name)
+
+    async def select(self, name, *, initial_pose=None, mode="localization"):
+        return await self._call("select_map", name, initial_pose, mode)
+
+    async def new(self):
+        return await self._call("new_map")
 
 
 class HriClient:
@@ -250,8 +300,25 @@ class SkillClient:
     def __init__(self, robot):
         self.robot = robot
 
-    async def list(self):
-        return await self.robot.read("skill.list")
+    async def list(self, search="", *, level=None, category=None):
+        """Discover without importing; level=0 selects protected basic skills."""
+        if not isinstance(search, str) or len(search) > 512:
+            raise ValueError("skill search must be a bounded string")
+        if level is not None and (type(level) is not int or level != 0):
+            raise ValueError("the supported basic level is 0")
+        rows = await self.robot.read("skill.list")
+        return [row for row in rows if (level is None or row.get("level") == level)
+                and (category is None or row.get("category") == category)
+                and (not search or search.casefold() in str(row).casefold())]
+
+    async def describe(self, name):
+        return await self.robot.call("skill.describe", name=name)
+
+    async def source(self, name):
+        return await self.robot.call("skill.source", name=name)
+
+    async def copy(self, name, new_name):
+        return await self.robot.call("skill.copy", name=name, new_name=new_name)
 
     async def create(self, name, source, description="", *, test_source=None):
         parameters = {"name": name, "source": source, "description": description}
@@ -270,7 +337,7 @@ class SkillClient:
 
     async def invoke(self, name, **parameters):
         """Call a related skill in this worker, retaining the same invocation."""
-        source = await self.robot.call("skill.source", name=name)
+        source = await self.source(name)
         module = types.ModuleType("_r2b4_subskill_" + name + "_" + source["source_hash"])
         module.__file__ = source["source_path"]
         module.__package__ = ""
@@ -278,6 +345,29 @@ class SkillClient:
         exec(compile(source["source"], module.__file__, "exec"), module.__dict__)
         value = module.run(self.robot, **parameters)
         return await value if inspect.isawaitable(value) else value
+
+    async def sequence(self, steps):
+        """Invoke a bounded list in order, in this invocation; fail/cancel stops it.
+
+        Use ordinary Python with invoke() when later parameters depend on an
+        earlier result. No second worker or independent motion owner is created.
+        """
+        if not isinstance(steps, (list, tuple)) or not 1 <= len(steps) <= 64:
+            raise ValueError("sequence needs 1..64 steps")
+        prepared = []
+        for step in steps:
+            if (not isinstance(step, dict) or set(step) - {"name", "parameters"}
+                    or not isinstance(step.get("name"), str) or not step["name"]
+                    or not isinstance(step.get("parameters", {}), dict)):
+                raise ValueError("each step needs name and optional parameters object")
+            prepared.append((step["name"], dict(step.get("parameters", {}))))
+        results = []
+        for name, parameters in prepared:
+            result = await self.invoke(name, **parameters)
+            if isinstance(result, dict) and result.get("status") in {"FAILED", "CANCELLED", "TIMEOUT"}:
+                raise RuntimeError("SKILL_STEP_FAILED:" + name + ":" + str(result))
+            results.append(result)
+        return results
 
     async def test(self, name, *, timeout_s=30):
         return await self.robot.call("skill.test", name=name, timeout_s=timeout_s)

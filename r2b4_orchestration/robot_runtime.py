@@ -45,7 +45,7 @@ ACTIONS = (HriAudioAdapter.capability_names - {"hri.state"}) | frozenset({"world
                      "brain.submit", "brain.adopt", "brain.fail", "brain.cancel", "person.teach",
                      "person.validate_target", "spatial.teach_place", "objects.open", "objects.snapshot", "objects.close", "world.save"})
 SKILL_ACTIONS = frozenset({"skill.create", "skill.update", "skill.test", "skill.run", "skill.stop", "skill.revoke",
-                           "skill.status", "skill.source"})
+                           "skill.status", "skill.source", "skill.describe", "skill.copy"})
 SKILL_READS = frozenset({"skill.list"})
 
 
@@ -59,6 +59,8 @@ def skill_capabilities(library=None):
         "skill.revoke": "Revoke an invocation immediately without waiting for worker cleanup.",
         "skill.status": "Read a run's state, returned result or error; success is program completion.",
         "skill.source": "Read the saved source and its hash for a targeted repair.",
+        "skill.describe": "Read skill parameters, level, origin and effects without importing code.",
+        "skill.copy": "Copy any skill to a new editable user skill; basic originals are read-only.",
         "skill.test": "Run the skill's optional saved pytest through the canonical launcher; no physical-goal proof.",
         "hri.report": "Queue a passive journal report; receipt is not durable delivery. Read evidence.status for loss/errors.",
     }
@@ -69,6 +71,8 @@ def skill_capabilities(library=None):
                          "description": {"type": "string"}, "test_source": {"type": "string"}},
         "skill.run": {"name": {"type": "string", "required": True}, "parameters": {"type": "object"}},
         "skill.source": {"name": {"type": "string", "required": True}},
+        "skill.describe": {"name": {"type": "string", "required": True}},
+        "skill.copy": {"name": {"type": "string", "required": True}, "new_name": {"type": "string", "required": True}},
         "skill.status": {"run_id": {"type": "string"}},
         "skill.stop": {"run_id": {"type": "string"}, "reason": {"type": "string"}},
         "skill.revoke": {"run_id": {"type": "string"}, "reason": {"type": "string"}},
@@ -1218,12 +1222,16 @@ class PublicRobotRuntime:
                 raise ValueError("unknown skill save parameters")
             method = self.skill_library.create if action == "skill.create" else self.skill_library.update
             return method(**params)
-        if action == "skill.source":
+        if action == "skill.copy":
+            return self.skill_library.copy(**params)
+        if action in {"skill.source", "skill.describe"}:
             if set(params) != {"name"}:
                 raise ValueError("skill.source requires name")
             source = self.skill_library.load(params["name"])
+            if action == "skill.describe":
+                return source.descriptor
             return {"name": source.name, "source": source.source, "source_hash": source.source_hash,
-                    "source_path": str(source.path)}
+                    "source_path": str(source.path), "descriptor": source.descriptor}
         if action == "skill.status":
             return self.skills.status(**params)
         if action == "skill.test":

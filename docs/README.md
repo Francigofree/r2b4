@@ -30,7 +30,7 @@ le, nem új live elfogadást. A konkrét plugin, algoritmus, tuning, processzsz�
 | Mi történik a kért sebességgel? | [Sebesség/PWM](SPEED_PATH_AND_RP1_PWM.md), [hangolás](MOTION_TUNING.md) | [wheel limits](../v3/wheel_motion.py), [L9](../v3/layers/l9_operational_constraints.py) |
 | Hol a korábbi Pico → LiDAR → AMR terv? | [Történeti terv belépője](PICO2W_HAJTAS_INTEGRACIOS_TERV.md) | [Korabeli eredmények](analysis/20261206_pico2w_integration_history.md), [jelenlegi konfiguráció](CONFIGURATION.md) |
 | Ki kezeli a célokat és a memóriát? | [Publikus rendszer / LCE / agent](PUBLIC_ROBOT_SYSTEM.md) | [public runtime](../r2b4_orchestration/robot_runtime.py), [Brain](../r2b4_orchestration/brain_core.py) |
-| Hogyan írok/futtatok skillt? | [SDK és worker](ROBOT_SDK_AND_SKILLS.md), [skillkönyvtár](../robot_skills/README.md) | [SDK](../r2b4_orchestration/robot_sdk.py), [library](../r2b4_orchestration/skill_library.py) |
+| Hogyan írok/futtatok skillt? | [SDK és worker](ROBOT_SDK_AND_SKILLS.md), [LVL0 képességleltár](LVL0_BASIC_SKILLS.md), [skillkönyvtár](../robot_skills/README.md) | [SDK](../r2b4_orchestration/robot_sdk.py), [library](../r2b4_orchestration/skill_library.py) |
 | Hogyan mérhető/javítható egy skill? | [Skillfejlesztés](SKILL_DEVELOPMENT.md) | [learning tools](../r2b4_orchestration/learning_tools.py) |
 | Kamera, média, követés, hang? | [Perception és voice](PERCEPTION_AND_VOICE.md) | [vision owner](../r2b4_perception/vision_owner.py), [conversation](../r2b4_voice/conversation_interface.py) |
 | ER2 és metrikus mozgások? | [ER2 / finite action](ER2_NAVIGATION.md) | [finite executor](../v3/finite_navigation.py), [ER2 bridge](../r2b4_er2/tool_bridge.py) |

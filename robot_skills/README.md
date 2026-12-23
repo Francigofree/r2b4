@@ -3,6 +3,13 @@
 [Dokumentációs térkép](../docs/README.md) · [SDK és futtatás](../docs/ROBOT_SDK_AND_SKILLS.md) ·
 [mért fejlesztés](../docs/SKILL_DEVELOPMENT.md)
 
+**LVL0 basic készlet:** a [védett katalógus](basic.json) és a
+[képességleltár / használat](../docs/LVL0_BASIC_SKILLS.md) 33 paraméterezhető
+alapműveletet ad. Lekérdezés: `robot.skill.list(level=0)`, részlet:
+`describe(name)`, minta: `source(name)` / `copy(name, new_name)`. A basic
+eredeti runtime-ban nem módosítható és nem törölhető; másolata szerkeszthető.
+A meglévő `invoke` és az SDK `sequence` ugyanabban az invokációban kombinálja őket.
+
 **Következő mérföldkő:** [M4, agentikus feladatvégrehajtás](../docs/AGENTIKUS_KEPESSEGEK.md).
 Az M1 [patrol_greet](patrol_greet.md) rövidített fizikai demonstrációja, valamint
 az M2 hely-/célpontmemória és az M3 tárgymemória funkcionális elfogadása teljesült.

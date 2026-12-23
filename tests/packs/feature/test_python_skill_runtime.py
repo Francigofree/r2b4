@@ -33,7 +33,7 @@ def process_running(pid):
     try:
         # An orphan zombie has already stopped executing; init owns its reaping.
         return Path(f"/proc/{pid}/stat").read_text().split(") ", 1)[1][0] != "Z"
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return False
 
 

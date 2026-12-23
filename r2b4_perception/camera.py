@@ -72,15 +72,17 @@ class CameraInterfaceAdapter:
             return self._client().set_manual_demand(action == "camera.on")
         if action == "camera.photo":
             output = self._required(params, "output")
+            stream = params.pop("stream", "lores")
             self._reject_unknown(params)
-            return capture_photo(str(output), root=self.controller.root)
+            return capture_photo(str(output), root=self.controller.root, stream=stream)
         if action == "camera.video":
             output = self._required(params, "output")
             duration = self._required(params, "duration_s")
             bitrate = params.pop("bitrate", 4_000_000)
+            fps = params.pop("fps", 5.)
             self._reject_unknown(params)
             return capture_h264_video(
-                str(output), float(duration), bitrate=int(bitrate), root=self.controller.root,
+                str(output), float(duration), bitrate=int(bitrate), fps=fps, root=self.controller.root,
             )
         raise KeyError(action)
 

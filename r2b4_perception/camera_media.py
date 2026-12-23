@@ -28,9 +28,12 @@ def capture_photo(
     output: str | Path,
     *,
     root: str | Path | None = None,
+    stream: str = "lores",
 ) -> dict[str, object]:
+    if stream not in {"lores", "main"}:
+        raise ValueError("stream must be lores or main")
     target = _output_path(output, {".jpg", ".jpeg"})
-    image = VisionClient(root=root).observe()
+    image = VisionClient(root=root).observe(stream_name=stream)
     with target.open("xb") as handle:
         handle.write(image.image_bytes)
     return {"output": str(target), "bytes": len(image.image_bytes), **image.metadata.to_jsonable()}
@@ -60,6 +63,7 @@ def capture_h264_video(
     fps: float = 5.0,
     write_timeout_s: float = 5.0,
     root: str | Path | None = None,
+    cancel_event=None,
 ) -> dict[str, object]:
     duration = float(duration_s)
     if not math.isfinite(duration) or duration <= 0.0:
@@ -99,6 +103,8 @@ def capture_h264_video(
                 started: float | None = None
                 next_frame = time.monotonic()
                 while started is None or time.monotonic() < started + duration:
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise RuntimeError("camera video cancelled")
                     if started is not None:
                         delay = min(next_frame, started + duration) - time.monotonic()
                         if delay > 0.0:
@@ -106,6 +112,8 @@ def capture_h264_video(
                         if time.monotonic() >= started + duration:
                             break
                     image = session.observe()
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise RuntimeError("camera video cancelled")
                     metadata = image.metadata.to_jsonable()
                     if first is not None:
                         if metadata["owner_generation"] != first["owner_generation"]:
@@ -137,6 +145,8 @@ def capture_h264_video(
                 raise RuntimeError(f"calibrated video encoder failed ({return_code}): {detail}")
             if frames == 0 or staging.stat().st_size == 0:
                 raise RuntimeError("calibrated video produced no frames")
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("camera video cancelled")
         os.link(staging, target)
         return {
             "output": str(target), "bytes": target.stat().st_size, "frames": frames,

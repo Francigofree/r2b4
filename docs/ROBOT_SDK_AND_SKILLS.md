@@ -3,6 +3,11 @@
 [Dokumentációs térkép](README.md) · [LCE](PUBLIC_ROBOT_SYSTEM.md) ·
 [mentett skillek](../robot_skills/README.md)
 
+A [33 LVL0 basic skill és forrásalapú képességleltár](LVL0_BASIC_SKILLS.md)
+az aktív műveleteket egységes, paraméterezhető belépőkkel teszi elérhetővé.
+`robot.skill.list(level=0)`, `describe`, `source`, `copy` segíti a választást és
+újrafelhasználást; a basic eredetit a library írásvédetten kezeli.
+
 Az M2 tartós térbeli memória és az M3 tárgymemória funkcionálisan elfogadott;
 a következő mérföldkő az [M4 agentikus feladatvégrehajtás](AGENTIKUS_KEPESSEGEK.md).
 A [patrol_greet](../robot_skills/patrol_greet.md) ugyanazon SDK/invokációban
@@ -125,7 +130,8 @@ régi hardverowner mellé nem indul új pozitív owner. Capture állapota külö
 | `await observer.status()` | Eredeti detektor-/frame-sequence, mérési és completion-idő, owner-generáció, geometria és külön FRESH/STALE/NO_DATA/FAILED mérési állapot |
 | `await observer.person_state()`, `close_person_state()` | Saját track-demand a már előkészített Followingon; az observer/invokáció lezárása is elengedi. Nincs automatikus service-/device-indítás. |
 | `robot.events.wait(source, timeout_s=..., kinds=...)` | Observer- vagy hostesemény-várás |
-| `robot.skill.list/create/update/run/invoke/test/status/stop` | Skillkönyvtár és futtatás |
+| `robot.skill.list/describe/source/copy/create/update/run/invoke/sequence/test/status/stop` | Skillkönyvtár, védett LVL0-minták és azonos invokációjú kompozíció |
+| `robot.maps.status/save/select/new` | Meglévő natív SLAM-térkép workflow; select/new csak leállított SLAM mellett |
 | `robot.media.event_recorder(observer, ...)` | Owning async recorder context manager |
 | `await robot.result(run_id)`, `cancel(run_id)` | Skill status/stop kényelmi alias |
 | `await robot.close()` | A kliens saját observer/media sessionjeinek lezárása |
@@ -133,6 +139,12 @@ régi hardverowner mellé nem indul új pozitív owner. Capture állapota külö
 Minden request külön bounded Unix-socketet használ. Eseményvárakozás nem foglalja
 el a host request slotját; STOP kérhető, miközben más művelet vár. A skillworker
 `invocation_id`-t kap; visszavonás után a host elutasítja az új normál kéréseit.
+Az SDK `camera.photo`/`camera.video` a meglévő kalibrált vision-ownert közvetlenül,
+a kérő folyamatban használja; kódolás/fájl-I/O nem foglalja a host műveleti zárát.
+A videó task-cancelje cancellation-jelet ad a véges frame-/encoder-munkának;
+workerhalálnál a felügyelt processzcsoport is megszűnik. A `motion.move_relative`,
+`motion.turn_by`, `motion.navigate` transzport-várakozása követi a véges művelet
+előkészítési és végrehajtási keretét; ez nem növeli a motor lease/watchdogot.
 Az SDK közvetlenül nem indítja el a hiányzó publikus hostot:
 külső klienshez működő host/socket szükséges.
 Az audióhoz futó `voice_service` is kell (`./r voice on`); részletek és

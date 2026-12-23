@@ -50,7 +50,8 @@ def assert_camera_cli_photo_and_manual_demand(monkeypatch, tmp_path, capsys):
             Client.manual = active
             return self.status()
 
-        def observe(self):
+        def observe(self, *, stream_name="lores"):
+            assert stream_name == "lores"
             calls.append("observe")
             return image
 

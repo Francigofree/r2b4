@@ -140,6 +140,10 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
 
 ## SDK, skillek és lifecycle
 
+- A repository által kijelölt LVL0 basic skill normál robotműködésben csak
+  olvasható és másolható: runtime mentés nem írhatja felül, törlő API nincs.
+  A másolat önálló, szerkeszthető user skill. A level/origin metaadatot a
+  könyvtári katalógus adja, nem a skill saját állítása. Ez nem Python sandbox.
 - Egyszerre egy fizikai mission és egy aktív skillinvokáció van. A részskill
   ugyanazt az invokációt és SDK-t használja; normál fázisváltás a saját behavior
   cancelje, nem az egész invokációt visszavonó globális STOP.
