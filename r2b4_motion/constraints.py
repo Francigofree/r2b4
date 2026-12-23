@@ -10,6 +10,7 @@ from r2b4_motion.contracts import (
     ConstrainedMotion,
     ConstraintCode,
     MotionIntent,
+    LocalizationRequirement,
     RobotEstimate,
     QualityState,
     TickContext,
@@ -24,8 +25,10 @@ class OperationalConstraintsConfig:
     max_acceleration_mps2: float
     max_angular_acceleration_rad_s2: float
     max_curvature_rad_per_m: float
-    degraded_velocity_scale: float
-    degraded_acceleration_scale: float
+    # Accepted only for historical captured configurations. Native localization
+    # has no second speed/acceleration envelope at this boundary.
+    degraded_velocity_scale: float = 1.0
+    degraded_acceleration_scale: float = 1.0
     wheel_limits: WheelMotionLimits = WheelMotionLimits()
     minimum_target_wheel_speed_mps: float | None = None
 
@@ -102,29 +105,19 @@ class OperationalConstraintLayer:
         if motion.stop_reason is not None:
             constraint = _stop_constraint(motion.stop_reason)
             return self._stop(motion, () if constraint is None else (constraint,))
-        if _localization_degraded(estimate, self._config, motion):
+        if _localization_unavailable(estimate, motion):
             return self._stop(motion, (ConstraintCode.LOCALIZATION_DEGRADED,))
 
         quality = estimate.localization_quality
-        degraded = (quality.local_translation is QualityState.DEGRADED
-                    or quality.heading is QualityState.DEGRADED)
-        speed_scale = self._config.degraded_velocity_scale if degraded else 1.0
-        acceleration_scale = self._config.degraded_acceleration_scale if degraded else 1.0
         codes: list[ConstraintCode] = []
         if (abs(motion.requested_v_mps) > motion.constraints.max_v_mps
                 or abs(motion.requested_omega_rad_s) > motion.constraints.max_omega_rad_s):
             codes.append(ConstraintCode.MISSION_LIMIT)
 
-        linear_cap = (self._config.wheel_limits.degraded_linear_cap(
-            self._config.max_v_mps, self._config.max_omega_rad_s, speed_scale,
-        ) if degraded else self._config.max_v_mps)
-        angular_cap = self._config.wheel_limits.degraded_angular_cap(
-            self._config.max_omega_rad_s, speed_scale,
-        ) if degraded else self._config.max_omega_rad_s
         allowed_v_mps, allowed_omega_rad_s = self._config.wheel_limits.constrain(
             motion.requested_v_mps, motion.requested_omega_rad_s,
-            max_v_mps=min(motion.constraints.max_v_mps, linear_cap),
-            max_omega_rad_s=min(motion.constraints.max_omega_rad_s, angular_cap),
+            max_v_mps=min(motion.constraints.max_v_mps, self._config.max_v_mps),
+            max_omega_rad_s=min(motion.constraints.max_omega_rad_s, self._config.max_omega_rad_s),
             max_curvature_rad_per_m=self._config.max_curvature_rad_per_m)
         if (allowed_v_mps, allowed_omega_rad_s) != (motion.requested_v_mps, motion.requested_omega_rad_s):
             codes.append(ConstraintCode.SPEED_LIMIT)
@@ -136,13 +129,13 @@ class OperationalConstraintLayer:
         limited_v = _rate_limited(
             allowed_v_mps,
             previous_v,
-            self._config.max_acceleration_mps2 * acceleration_scale * dt_s,
+            self._config.max_acceleration_mps2 * dt_s,
             transition_allowed=motion.transition_allowed,
         )
         limited_omega = _rate_limited(
             allowed_omega_rad_s,
             previous_omega,
-            self._config.max_angular_acceleration_rad_s2 * acceleration_scale * dt_s,
+            self._config.max_angular_acceleration_rad_s2 * dt_s,
             transition_allowed=motion.transition_allowed,
         )
         # A body-axis ramp alone can double a wheel's acceleration on an arc.
@@ -150,7 +143,7 @@ class OperationalConstraintLayer:
         wheel_delta = max(abs(w) for w in self._config.wheel_limits.wheels(
             limited_v - previous_v, limited_omega - previous_omega,
         ))
-        wheel_budget = self._config.max_acceleration_mps2 * acceleration_scale * dt_s
+        wheel_budget = self._config.max_acceleration_mps2 * dt_s
         if (motion.transition_allowed or previous_v == previous_omega == 0.0) and wheel_delta > wheel_budget > 0:
             fraction = wheel_budget / wheel_delta
             limited_v = previous_v + fraction * (limited_v - previous_v)
@@ -165,7 +158,7 @@ class OperationalConstraintLayer:
             dv, dw = allowed_v_mps-previous_v, allowed_omega_rad_s-previous_omega
             wheel_change = max(abs(w) for w in self._config.wheel_limits.wheels(dv, dw))
             fraction = min(1., wheel_budget/abs(dv) if dv else 1.,
-                self._config.max_angular_acceleration_rad_s2*acceleration_scale*dt_s/abs(dw) if dw else 1.,
+                self._config.max_angular_acceleration_rad_s2*dt_s/abs(dw) if dw else 1.,
                 wheel_budget/wheel_change if wheel_change else 1.)
             limited_v = previous_v + fraction*dv
             limited_omega = previous_omega + fraction*dw
@@ -178,8 +171,7 @@ class OperationalConstraintLayer:
                 limited_omega *= scale
         if limited_v != allowed_v_mps or limited_omega != allowed_omega_rad_s:
             codes.append(ConstraintCode.ACCELERATION_LIMIT)
-        # Soft localization quality changes the target of the ramp. Only the
-        # explicit mission/platform envelope is an immediate hard limit.
+        # The explicit mission/platform envelope is an immediate hard limit.
         allowed_v_mps = _clamp(limited_v, min(motion.constraints.max_v_mps, self._config.max_v_mps))
         allowed_omega_rad_s = _clamp(limited_omega, min(
             motion.constraints.max_omega_rad_s, self._config.max_omega_rad_s,
@@ -210,7 +202,7 @@ class OperationalConstraintLayer:
             # partner finishes the coupled ramp. Bound the whole calibrated
             # wheel reversal, not just two minimum-speed crossings.
             duration_ns = math.ceil(2 * self._config.wheel_limits.maximum_mps /
-                (self._config.max_acceleration_mps2 * self._config.degraded_acceleration_scale) * 1e9)
+                self._config.max_acceleration_mps2 * 1e9)
             transition_until = self._velocity_transition_started_ns + duration_ns
             if motion.context.monotonic_ns >= transition_until:
                 return self._stop(motion, (ConstraintCode.SPEED_LIMIT,))
@@ -277,21 +269,15 @@ def constrain_stop(motion: MotionIntent, estimate: RobotEstimate) -> Constrained
     )
 
 
-def _localization_degraded(
+def _localization_unavailable(
     estimate: RobotEstimate,
-    config: OperationalConstraintsConfig,
     motion: MotionIntent,
 ) -> bool:
     quality = estimate.localization_quality
     requirement = motion.localization_requirement
     translation = requirement.local_translation or abs(motion.requested_v_mps) > 1e-12
     heading = requirement.heading or translation or abs(motion.requested_omega_rad_s) > 1e-12
-    return (
-        (translation and (quality.local_translation is QualityState.LOST
-                          or not quality.local_pose_continuous or quality.pose_discontinuity))
-        or (heading and quality.heading is QualityState.LOST)
-        or (requirement.global_position and quality.global_position is not QualityState.GOOD)
-    )
+    return not quality.supports(LocalizationRequirement(translation, heading, requirement.global_position))
 
 
 def _clamp(value: float, limit: float) -> float:

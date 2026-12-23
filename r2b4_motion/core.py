@@ -111,9 +111,7 @@ class GuidanceAdmission:
             reason = "CONTEXT_MISMATCH"
         elif mission.lifecycle is not MissionLifecycle.ACTIVE or target is None:
             reason = mission.stop_reason or "COMMAND_INACTIVE"
-        elif (quality.heading is QualityState.LOST or not quality.local_pose_continuous
-                or quality.pose_discontinuity
-                or (abs(target.v_mps) > 1e-12 and quality.local_translation is QualityState.LOST)):
+        elif not quality.supports(LocalizationRequirement(abs(target.v_mps) > 1e-12, True, False)):
             reason = "LOCALIZATION_HOLD"
         if reason is not None:
             return NavigationPlan(mission.context, mission.mission_id, (), None,

@@ -1592,11 +1592,12 @@ class NativeEstimatorStateCheckpoint:
 
 
 class NativeStateEstimator:
-    """Single L3 owner of independent local odometry and map localization.
+    """Accept native localization; retain the historical filter for offline use.
 
-    One local EKF owns motion. Only accepted absolute fixes change map_T_odom;
-    map covariance tracks pose uncertainty without another wheel/IMU filter or
-    another velocity/bias state. Registration stays at the LiDAR edge.
+    Production EKF/SLAM results are not re-estimated or qualified by a second
+    motion model. L3 checks their original times, frames and source epochs and
+    composes the scan-bound map/odom coordinates. Covariance transport is a
+    passive representation bound, never another localization decision.
     """
 
     def __init__(self, config: NativeStateEstimatorConfig) -> None:
@@ -1705,6 +1706,9 @@ class NativeStateEstimator:
         return None
 
     def __call__(self, frame: AdmittedFrame) -> RobotEstimate:
+        if (self._config.local_provider == "robot_localization"
+                and self._config.global_provider == "slam_toolbox"):
+            return self._accept_native(frame)
         now = frame.context.monotonic_ns
         cfg = self._config.quality
         previous = self._local._last_context
@@ -1931,23 +1935,8 @@ class NativeStateEstimator:
                 self._last_fix_ns = admitted_fix.captured_monotonic_ns
                 if math.hypot(*correction.innovation[:2]) > .05 or abs(correction.innovation[2]) > .03:
                     self._transform_revision += 1
-        self._stabilize_map_covariance()
-        global_pose = self._global_pose(pose)
-        transform = self._map_to_odom
-        # Body twist remains the one odometry estimate, independent of SLAM.
-        pose_covariance, pose_local_cross = self._map_pose_covariance(pose)
-        covariance = [[0.0] * 5 for _ in range(5)]
-        for row in range(3):
-            for column in range(3):
-                covariance[row][column] = pose_covariance[row][column]
-            covariance[row][3] = covariance[3][row] = pose_local_cross[row][3]
-            covariance[row][4] = covariance[4][row] = -pose_local_cross[row][4]
-        for row in (3, 4):
-            for column in (3, 4):
-                covariance[row][column] = local.covariance_5x5[row * 5 + column]
-        global_estimate = replace(local, frame_id=self._config.frame_id,
-            x_m=global_pose.x_m, y_m=global_pose.y_m, yaw_rad=global_pose.yaw_rad,
-            covariance_5x5=tuple(value for row in covariance for value in row))
+        global_estimate = self._compose_estimate(local, pose)
+        global_pose, transform = global_estimate.global_pose, self._map_to_odom
         encoder_age = source_age_ns(now, self._local._last_wheel_ns)
         imu_age = source_age_ns(now, self._local._last_heading_ns)
         lidar_age = source_age_ns(now, self._last_lidar_ns)
@@ -2063,6 +2052,118 @@ class NativeStateEstimator:
                        map_to_odom=transform, localization_quality=quality,
                        transform_revision=self._transform_revision,
                        local_v_mps=local.v_mps, local_omega_rad_s=local.omega_rad_s)
+
+    def _accept_native(self, frame: AdmittedFrame) -> RobotEstimate:
+        """Native owners supply state; L3 admits evidence, not filter quality.
+
+        In particular, odom-frame covariance grows with distance/time from its
+        origin. It is not a second local slip detector or a reason to interrupt
+        a controller whose original odometry remains fresh and continuous.
+        """
+        now = frame.context.monotonic_ns
+        previous = self._local._last_context
+        continuous = previous is None or (
+            frame.context.tick_id == previous.tick_id + 1
+            and 0 < now - previous.monotonic_ns <= self._config.max_dt_ns)
+        if not continuous:
+            external = _optional_observation(frame, "local_odometry") or self._local._external_odometry
+            if external is None or not any(v.key == "odometry_generation" for v in external.values):
+                # Historical samples predate producer-owned epochs.
+                self._generation += 1
+            self._history.clear()
+            self._slam_posterior = None
+            self._last_fix_ns = None
+        local = self._local(frame)
+        external = self._local._external_odometry
+        if external is not None:
+            fields = {v.key: v.value for v in external.values}
+            if "odometry_generation" in fields:
+                self._generation = fields["odometry_generation"]
+        pose = Pose2D(LOCAL_FRAME_ID, local.x_m, local.y_m, local.yaw_rad)
+        state_ns = local.local_state_monotonic_ns
+        if state_ns is not None:
+            if not self._history or state_ns > self._history[-1].monotonic_ns:
+                self._history.append(LocalPoseSample(state_ns, pose, tuple(
+                    local.covariance_5x5[r*5+c] for r in range(3) for c in range(3))))
+            self._history = self._history[-256:]
+        health = _optional_observation(frame, "lidar_health")
+        if health is not None:
+            fields = {v.key: v.value for v in health.values}
+            self._last_lidar_ns = health.captured_monotonic_ns
+            if "point_count" not in fields:
+                self._last_lidar_ns -= int(_optional_numeric_value(health, "age_ns", 0))
+
+        lidar = _optional_observation(frame, "lidar_pose")
+        status = "NO_ADMITTED_FIX"
+        self._last_update_evidence = ()
+        if lidar is not None:
+            measured = lidar.captured_monotonic_ns
+            maximum_age = self._config.global_pose_max_age_ns or self._config.max_measurement_age_ns
+            if measured > now or (self._last_evaluated_fix_ns is not None
+                                  and measured <= self._last_evaluated_fix_ns):
+                status = "INVALID_MEASUREMENT_TIME"
+            elif now - measured > maximum_age:
+                status = "STALE"
+            else:
+                self._last_evaluated_fix_ns = measured
+                if self._sample_at(measured) is None:
+                    status = "LOCAL_HISTORY_MISSING"
+                else:
+                    correction = self._accept_slam_posterior(lidar, pose)
+                    self._last_update_evidence = (correction,)
+                    status = "ACCEPTED" if correction.accepted else "SOURCE_REJECTED"
+                    if correction.accepted:
+                        self._last_fix_ns, self._slam_posterior = measured, lidar
+                        if math.hypot(*correction.innovation[:2]) > .05 or abs(correction.innovation[2]) > .03:
+                            self._transform_revision += 1
+
+        # Native freshness includes both original wheel/IMU lineage and the
+        # estimate time. A control gap revokes this decision, not the EKF epoch.
+        local_state = QualityState.GOOD if local.local_odometry_valid and continuous else QualityState.LOST
+        fix_age = source_age_ns(now, self._last_fix_ns)
+        global_state = QualityState.GOOD
+        if source_is_stale(now, self._last_fix_ns, self._config.quality.global_fix_max_age_ns):
+            global_state = QualityState.DEGRADED
+        if source_is_stale(now, self._last_fix_ns, self._config.quality.global_fix_max_age_ns * 3):
+            global_state = QualityState.LOST
+        quality = LocalizationQuality(
+            local_translation=local_state, heading=local_state, global_position=global_state,
+            local_sigma_m=math.sqrt(max(local.covariance_5x5[0], local.covariance_5x5[6])),
+            yaw_sigma_rad=math.sqrt(local.covariance_5x5[12]),
+            global_sigma_m=(math.sqrt(max(self._lidar_variances(self._slam_posterior)[:2]))
+                            if self._slam_posterior is not None else 1.0),
+            encoder_age_ns=source_age_ns(now, self._local._last_wheel_ns),
+            imu_age_ns=source_age_ns(now, self._local._last_heading_ns),
+            lidar_age_ns=source_age_ns(now, self._last_lidar_ns), global_fix_age_ns=fix_age,
+            local_pose_continuous=continuous, pose_discontinuity=not continuous,
+            generation=self._generation, global_fix_status=status,
+            global_fix_measurement_ns=None if lidar is None else lidar.captured_monotonic_ns,
+            global_fix_source_sequence=None if lidar is None else lidar.source_sequence,
+            global_fix_last_accepted_ns=self._last_fix_ns, global_position_basis="SLAM_SCAN_POSTERIOR")
+        return replace(self._compose_estimate(local, pose), localization_quality=quality)
+
+    def _compose_estimate(self, local: RobotEstimate, pose: Pose2D) -> RobotEstimate:
+        """Coordinate/covariance transport only; no prediction or correction."""
+        self._stabilize_map_covariance()
+        global_pose = self._global_pose(pose)
+        pose_covariance, pose_local_cross = self._map_pose_covariance(pose)
+        covariance = [[0.0] * 5 for _ in range(5)]
+        for row in range(3):
+            for column in range(3):
+                covariance[row][column] = pose_covariance[row][column]
+            covariance[row][3] = covariance[3][row] = pose_local_cross[row][3]
+            covariance[row][4] = covariance[4][row] = -pose_local_cross[row][4]
+        for row in (3, 4):
+            for column in (3, 4):
+                covariance[row][column] = local.covariance_5x5[row * 5 + column]
+        return replace(local, frame_id=self._config.frame_id,
+            x_m=global_pose.x_m, y_m=global_pose.y_m, yaw_rad=global_pose.yaw_rad,
+            covariance_5x5=tuple(value for row in covariance for value in row),
+            local_pose=pose, global_pose=global_pose, map_to_odom=self._map_to_odom,
+            transform_revision=self._transform_revision,
+            local_covariance_5x5=(local.covariance_5x5
+                if self._config.local_provider == "robot_localization" else None),
+            local_v_mps=local.v_mps, local_omega_rad_s=local.omega_rad_s)
 
     def _global_pose(self, local: Pose2D) -> Pose2D:
         return Pose2D(self._config.frame_id,

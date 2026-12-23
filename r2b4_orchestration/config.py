@@ -423,7 +423,7 @@ class ConfigResolver:
                            "operational_max_v_mps", "operational_max_omega_rad_s",
                            "operational_max_curvature_rad_per_m", "motion_proof_horizon_ns"} | ExplorePreferences.field_names(),
             "motion_realization": {"wheel_limits", "max_world_freshness_ns"},
-            "operational_constraints": {"wheel_limits"},
+            "operational_constraints": {"wheel_limits", "degraded_velocity_scale", "degraded_acceleration_scale"},
             "world_model": {
                 "local_costmap_max_points_per_scan",
                 "person_camera_horizontal_fov_rad",
@@ -483,6 +483,11 @@ class ConfigResolver:
                                        "max_world_freshness_ns": layers["navigation"]["max_world_freshness_ns"]}
         for section in ("navigation", "motion_realization", "operational_constraints"):
             layers[section] = {**layers[section], "wheel_limits":wheel_limits}
+        # Compatibility fields for old captured configs, absent from the live
+        # tuning surface. Localization does not own another L9 speed envelope.
+        layers["operational_constraints"] = {
+            "degraded_velocity_scale": 1.0, "degraded_acceleration_scale": 1.0,
+            **layers["operational_constraints"]}
         layers["world_model"] = {
             **layers["world_model"],
             "local_costmap_max_points_per_scan": local["max_points"],

@@ -298,6 +298,9 @@ class RobotEstimate:
     # External odometry acceptance for scan geometry, independent of motion
     # quality. None belongs to native/historical estimates; never a ROS fallback.
     local_odometry_valid: bool | None = None
+    # Original native EKF covariance; map-frame transport must not replace it
+    # with a synthetic local quality envelope when a consumer requests odom.
+    local_covariance_5x5: tuple[float, ...] | None = None
 
     def in_local_frame(self) -> RobotEstimate:
         if self.local_pose is None or self.frame_id == self.local_pose.frame_id:
@@ -311,6 +314,8 @@ class RobotEstimate:
                           self.covariance_5x5[row * 5:(row + 1) * 5])]
         covariance[0] = covariance[6] = self.localization_quality.local_sigma_m**2
         covariance[12] = self.localization_quality.yaw_sigma_rad**2
+        if self.local_covariance_5x5 is not None:
+            covariance = self.local_covariance_5x5
         return replace(self, frame_id=pose.frame_id, x_m=pose.x_m, y_m=pose.y_m,
                        yaw_rad=pose.yaw_rad, covariance_5x5=tuple(covariance),
                        v_mps=self.v_mps if self.local_v_mps is None else self.local_v_mps,
@@ -344,6 +349,14 @@ class RobotEstimate:
             require_finite(value, f"RobotEstimate.covariance_5x5[{index}]")
         if any(self.covariance_5x5[index * 5 + index] < 0.0 for index in range(5)):
             raise ContractValidationError("RobotEstimate covariance diagonal cannot be negative")
+        if self.local_covariance_5x5 is not None:
+            if (not isinstance(self.local_covariance_5x5, tuple)
+                    or len(self.local_covariance_5x5) != 25):
+                raise ContractValidationError("local covariance must contain 25 immutable values")
+            for value in self.local_covariance_5x5:
+                require_finite(value, "local covariance")
+            if any(self.local_covariance_5x5[i*5+i] < 0.0 for i in range(5)):
+                raise ContractValidationError("local covariance diagonal cannot be negative")
 
 
 @dataclass(frozen=True, slots=True)

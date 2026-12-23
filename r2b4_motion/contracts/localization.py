@@ -100,6 +100,19 @@ class LocalizationQuality:
     # The current map-pose covariance remains in RobotEstimate.
     global_position_basis: str = "CURRENT_MAP_POSE"
 
+    def supports(self, requirement: LocalizationRequirement) -> bool:
+        """One capability policy shared by admission and motion constraints.
+
+        Local DEGRADED is usable evidence, not an extra speed envelope. Global
+        DEGRADED includes an expired scan anchor, so map motion requires GOOD.
+        """
+        return (
+            (not (requirement.local_translation or requirement.heading)
+             or (self.local_pose_continuous and not self.pose_discontinuity))
+            and (not requirement.local_translation or self.local_translation is not QualityState.LOST)
+            and (not requirement.heading or self.heading is not QualityState.LOST)
+            and (not requirement.global_position or self.global_position is QualityState.GOOD))
+
     def __post_init__(self) -> None:
         for name in ("local_translation", "heading", "global_position"):
             if not isinstance(getattr(self, name), QualityState):

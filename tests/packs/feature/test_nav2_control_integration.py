@@ -116,6 +116,92 @@ def test_external_localization_loss_revokes_accepted_nav2_motion():
     control.close()
 
 
+def test_native_odometry_jitter_and_origin_covariance_do_not_pulse_navigation(tmp_path):
+    """The capture's 125 ms crossing is still valid native EKF evidence."""
+    config = _config()
+    writer = OfflineMotorSink()
+    control = NativeControlComposition(writer, config)
+    sink = CaptureSink("native-odom-jitter", configuration={"production_control": config})
+    proposal = None
+    original = None
+    velocities = []
+    try:
+        for tick, age_ms in enumerate((110, 120, 130, 140, 130, 120, 110)):
+            inputs = _inputs(config, tick, proposal, mode=CommandMode.EXPLORE)
+            measured = inputs.context.monotonic_ns - age_ms*1_000_000
+            samples = []
+            native_covariance = None
+            for sample in inputs.raw_devices.samples:
+                values = {v.key: v.value for v in sample.values}
+                if sample.kind == "local_odometry":
+                    values.update(wheel_measurement_ns=measured, imu_measurement_ns=measured,
+                        estimate_monotonic_ns=measured, cov_0_0=.5, cov_1_1=.5, cov_2_2=.5)
+                    native_covariance = tuple(values[f"cov_{r}_{c}"] for r in range(5) for c in range(5))
+                if sample.kind in {"local_odometry", "lidar_pose"}:
+                    sample = replace(sample, captured_monotonic_ns=measured,
+                        values=tuple(DataField(k, v) for k, v in values.items()))
+                samples.append(sample)
+            inputs = replace(inputs, raw_devices=replace(inputs.raw_devices, samples=tuple(samples)))
+            result = control.run_tick(inputs)
+            layers = _layers(result)
+            estimate = layers["L3"]
+            assert estimate.localization_quality.heading is QualityState.GOOD
+            assert estimate.localization_quality.local_translation is QualityState.GOOD
+            assert estimate.in_local_frame().covariance_5x5 == native_covariance
+            request = control._navigation.pending_navigation_request
+            assert request is not None
+            if original is None:
+                original = request
+            assert (request.mission_id, request.goal_id, request.odom_generation) == (
+                original.mission_id, original.goal_id, original.odom_generation)
+            if tick:
+                assert layers["L6"].reason == "NAV2_ACTIVE"
+                assert result.final_actuation.enabled
+                velocities.append(layers["L9"].allowed_v_mps)
+            sink.write(ExecutionRecord(inputs, result))
+            proposal = _guidance(request, sequence=tick+1,
+                produced_ns=inputs.context.monotonic_ns+10_000_000)
+        assert all(v > 0 for v in velocities)
+        assert velocities == sorted(velocities)
+    finally:
+        control.close()
+    capture = sink.finalize("PASS", tmp_path / "native-odom-jitter.json")
+    assert replay_capture(capture, project_root=ROOT)["status"] == "MATCH"
+
+
+def test_local_degraded_label_preserves_nav2_request_and_operational_envelope():
+    from v3.layers.l9_operational_constraints import OperationalConstraintLayer
+
+    config = _config()
+    control = NativeControlComposition(OfflineMotorSink(), config)
+    control.run_tick(_inputs(config, 0, mode=CommandMode.EXPLORE))
+    state = control.checkpoint().navigation
+    previous_limits = control.checkpoint().operational_constraints
+    proposal = _guidance(state.request, produced_ns=1_010_000_000)
+    layers = _layers(control.run_tick(_inputs(config, 1, proposal, mode=CommandMode.EXPLORE)))
+    try:
+        for label in (QualityState.GOOD, QualityState.DEGRADED, QualityState.GOOD):
+            estimate = replace(layers["L3"].in_local_frame(), localization_quality=replace(
+                layers["L3"].localization_quality, local_translation=label, heading=label))
+            plan, actual_state = accept_nav2_guidance(layers["L5"], estimate, None,
+                Nav2NavigationInput(estimate.context, proposal), state,
+                max_scan_age_ns=250_000_000, max_odom_age_ns=250_000_000)
+            assert plan.reason == "NAV2_ACTIVE"
+            assert actual_state.request.goal_id == state.request.goal_id
+            assert actual_state.velocity_not_before_ns == proposal.produced_ns
+            limiter = OperationalConstraintLayer(replace(config.operational_constraints,
+                degraded_velocity_scale=.1, degraded_acceleration_scale=.1))
+            limiter.restore(previous_limits)
+            allowed = limiter.evaluate(layers["L8"], estimate)
+            assert allowed.allowed_v_mps > 0
+            if label is QualityState.GOOD:
+                expected = allowed
+            else:
+                assert allowed == expected
+    finally:
+        control.close()
+
+
 @pytest.mark.parametrize("v,omega", [(1.2, 1.8), (.08, 0.), (.25, .3)])
 def test_nav2_l8_preserves_proposal_and_l9_owns_physical_constraints(v, omega):
     config = _config()
@@ -319,14 +405,14 @@ def test_localization_hold_keeps_live_planning_request_zero_motor_and_replay(tmp
         for tick in range(30):
             inputs = _inputs(config, tick, proposal, mode=mode)
             samples = inputs.raw_devices.samples
-            if tick in (3, 24):
-                # A bad independent scan interval loses local translation;
-                # only a fresh interval after it can restore L3 quality.
-                samples += (DeviceSample("RPLIDAR_C1", "lidar_relative_motion", tick,
-                    inputs.context.monotonic_ns, tuple(DataField(k, v) for k, v in dict(
-                        start_ns=1_020_000_000 if tick == 3 else 1_080_000_000,
-                        dx_m=.2 if tick == 3 else 0., dy_m=0., dyaw_rad=0.,
-                        rmse_m=.001, observability=1.).items())),)
+            if 3 <= tick < 24:
+                # The native odometry owner is unavailable; a cached pose or
+                # a fresh SLAM correction cannot replace its original lineage.
+                samples = tuple(s for s in samples if s.kind != "local_odometry")
+                inputs = replace(inputs, raw_devices=replace(inputs.raw_devices,
+                    device_health=tuple(replace(h, state=DeviceHealthState.DEGRADED,
+                        reason="OWNER_UNAVAILABLE") if h.device_id == "LOCAL_ODOMETRY" else h
+                        for h in inputs.raw_devices.device_health)))
             inputs = control.close_inputs(replace(inputs,
                 raw_devices=replace(inputs.raw_devices, samples=samples)))
             result = control.run_tick(inputs)
@@ -402,7 +488,7 @@ def test_quality_hold_never_starts_or_rebinds_invalid_planning_request(invalid):
 
 
 @pytest.mark.parametrize("quality_loss", [dict(local_translation=QualityState.LOST),
-    dict(heading=QualityState.DEGRADED), dict(global_position=QualityState.LOST)])
+    dict(heading=QualityState.LOST), dict(global_position=QualityState.LOST)])
 def test_quality_recovery_requires_new_velocity_without_renewing_source_evidence(quality_loss):
     config = _config()
     control = NativeControlComposition(OfflineMotorSink(), config)

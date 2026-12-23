@@ -5517,3 +5517,22 @@ Failed to publish log message to rosout: publisher's context is invalid, at /hom
 [INFO] [1797969796.253550670] [explore_node]: Exploration stopped.
 [INFO] [1797969796.261046960] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1797969796.261357037] [explore_node]: Exploration stopped.
+[WARN] [1798033256.406981132] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798033256.411063138] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798033256.516975508] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798033258.720061696] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1798033258.720405679] [explore_node]: Connected to move_base nav2 server
+[WARN] [1798033258.787615738] [explore_node]: No frontiers found, stopping.
+[INFO] [1798033258.787778795] [explore_node]: Exploration stopped.
+[INFO] [1798033258.830017219] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798033258.830300869] [explore_node]: Exploration stopped.
+[WARN] [1798033382.399582530] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798033382.402273102] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798033382.611229398] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798033385.702429465] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1798033385.703173173] [explore_node]: Connected to move_base nav2 server
+[WARN] [1798033385.788799271] [explore_node]: No frontiers found, stopping.
+[INFO] [1798033385.793477188] [explore_node]: Exploration stopped.
+[INFO] [1798033385.795647405] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+terminate called after throwing an instance of 'rclcpp::exceptions::RCLError'
+  what():  failed to create guard condition: the given context is not valid, either rcl_init() was not called or rcl_shutdown() was called., at /home/runner/conda-bld/bld/rattler-build_ros2-rcl_1791449373/work/ros2-rcl/src/work/src/rcl/guard_condition.c:67

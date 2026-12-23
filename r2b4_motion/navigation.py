@@ -50,9 +50,7 @@ def accept_nav2_guidance(mission: MissionIntent, estimate: RobotEstimate,
     if mission.context != estimate.context or (world is not None and mission.context != world.context):
         return hold("NAV2_CONTEXT_MISMATCH"), replace(state, request=None)
     quality = estimate.localization_quality
-    localization_ready = (quality.local_translation is not QualityState.LOST
-        and quality.heading is QualityState.GOOD
-        and (following or quality.global_position is QualityState.GOOD))
+    localization_ready = quality.supports(LocalizationRequirement(True, True, not following))
     if (not quality.local_pose_continuous or quality.pose_discontinuity
             or (not following and estimate.map_to_odom is None) or estimate.frame_id != LOCAL_FRAME_ID):
         return hold("NAV2_LOCALIZATION_HOLD"), replace(state, request=None)
