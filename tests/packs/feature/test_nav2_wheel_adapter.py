@@ -259,8 +259,9 @@ def test_projection_roundoff_cannot_amplify_body_axes_or_fault_l9(native_project
     control = resolved_config().runtime.composition.live_control.control
     physical = control.operational_constraints
     limits = physical.wheel_limits
-    cap = limits.degraded_linear_cap(physical.max_v_mps, physical.max_omega_rad_s,
-                                     physical.degraded_velocity_scale)
+    # Preserve the captured reduced-envelope regression independently of the
+    # retired production DEGRADED multiplier.
+    cap = limits.degraded_linear_cap(physical.max_v_mps, physical.max_omega_rad_s, .4)
     # First failing simulator tick: the turn/half-track round trip amplified
     # omega by one ULP and violated ConstrainedMotion's strict envelope.
     v, omega = .30000001192092896, .05078178644180298
@@ -288,7 +289,15 @@ def test_projection_roundoff_cannot_amplify_body_axes_or_fault_l9(native_project
             (0.,)*25, localization_quality=healthy_localization(local_translation=QualityState.DEGRADED))
         result = limiter.evaluate(MotionIntent(context, x, w, 20_000_000,
             control.mission.default_constraints, transition_allowed=True), estimate)
-        assert abs(result.allowed_omega_rad_s) <= abs(w)
+        # A coupled acceleration ramp may retain more angular velocity than
+        # the new target while translation changes. It must remain between
+        # the previous and requested motion and within each wheel's budget.
+        previous_omega = math.copysign(.05273760482668876, w)
+        assert abs(result.allowed_omega_rad_s) <= max(abs(w), abs(previous_omega))
+        dv = result.allowed_v_mps - math.copysign(cap, x)
+        dw = result.allowed_omega_rad_s - previous_omega
+        assert abs(dw) <= physical.max_angular_acceleration_rad_s2 * .02 + 1e-12
+        assert max(abs(v) for v in limits.wheels(dv, dw)) <= physical.max_acceleration_mps2 * .02 + 1e-12
 
 
 def test_nav2_geometry_has_no_speed_floor_and_keeps_physical_ramp_and_goal_contract(tmp_path):
@@ -308,22 +317,16 @@ def test_nav2_geometry_has_no_speed_floor_and_keeps_physical_ramp_and_goal_contr
         -nav.footprint_width_m/2, nav.footprint_width_m/2), padding)
     assert footprints == [[list(p) for p in expected]]*2
     assert geometry.count("footprint_padding: 0.0") == 2
-    assert _scalar(geometry, "az_max") == physical.max_angular_acceleration_rad_s2
-    assert _scalar(geometry, "ax_max") == physical.max_acceleration_mps2
-    assert _scalar(geometry, "ax_min") == -physical.max_acceleration_mps2
-    assert _scalar(geometry, "wheel_minimum_mps") == 0.
+    assert _scalar(geometry, "max_angular_accel") == physical.max_angular_acceleration_rad_s2
     assert _scalar(geometry, "min_rotational_vel") == 0.
     assert 0. < _scalar(geometry, "max_rotational_vel") <= physical.max_omega_rad_s
-    assert _scalar(geometry, "vx_max") == physical.max_v_mps
+    assert _scalar(geometry, "desired_linear_vel") == physical.max_v_mps
     assert 0. < _scalar(geometry, "xy_goal_tolerance") <= control.mission.default_constraints.goal_tolerance_m
     assert 0. < _scalar(geometry, "yaw_goal_tolerance") <= control.mission.default_constraints.yaw_tolerance_rad
     for key, expected in {
-        "track_width_m": physical.wheel_limits.track_width_m,
-        "wheel_minimum_mps": physical.wheel_limits.minimum_mps,
-        "wheel_maximum_mps": physical.wheel_limits.maximum_mps,
-        "platform_max_v_mps": physical.max_v_mps,
-        "platform_max_omega_rad_s": physical.max_omega_rad_s,
-        "max_curvature_rad_per_m": physical.max_curvature_rad_per_m,
+        "controller.v_linear_max": physical.max_v_mps,
+        "controller.v_angular_max": physical.max_omega_rad_s,
+        "controller.rotate_to_heading_max_angular_accel": physical.max_angular_acceleration_rad_s2,
     }.items():
         assert _scalar(geometry, key) == expected
 

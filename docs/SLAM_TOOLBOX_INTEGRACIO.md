@@ -6,9 +6,12 @@ Az [aktív konfiguráció](../conf/vezerles.json) globális LiDAR-backendje
 `slam_toolbox`. A kiválasztás és a numerikus budgetek implementációs adatok;
 az ownership és safety authority a [robotalkotmányban](../ROBOT_ALKOTMANY.md) marad.
 
-2026-12-09-i source/config: a C1 SLAMTEC SDK-driver, a külön raw safety-ág és
+2026-12-23-i source/config: a C1 SLAMTEC SDK-driver, a külön raw safety-ág és
 az egyszeri SE(2) deskew már be van kötve. A lokális odometriát a külön ROS
-`robot_localization` EKF adja; L3 fogadja el, és kezeli a map–odom viszonyt.
+`robot_localization` EKF adja; L3 fogadja el, és a natív scan-pózzal komponálja
+a map–odom viszonyt. Nem futtat második mozgás-/slip-/yaw-becslést vagy saját
+kovariancia-minősítést. Az eredeti source idő, folytonosság és generáció a kapu;
+a globális anchor lejárata továbbra is megállítja a map-navigációt.
 A korábbi fizikai időminősítési és navigációs hiányok a
 [megőrzött állapotban](DECENTRALIZACIO.md) szerepelnek, nem aktív fejlesztési kapuk.
 Az [új roadmap](AGENTIKUS_KEPESSEGEK.md) M2 szála a meglévő API-kból indul.
@@ -20,7 +23,8 @@ megmarad.
 ```text
 LiDAR process owner → közvetlen raw safety
              └→ SE(2) deskew → scan datagram → ROS bridge → SLAM Toolbox → /map
-kerék/IMU → ROS EKF → L3 local odom ──────────────┘             └→ scan-bound pose
+kerék/IMU → ROS EKF → önálló odom/TF producer ───┘             └→ scan-bound pose
+                          └→ L1/L2 → L3 local odom
                                                        ↓
                    LiDAR completion → closure → L1/L2 → L3
 ```
@@ -50,9 +54,10 @@ SLAM-geometria; a közvetlen raw safety külön marad.
 
 A [bridge](../v3/slam_toolbox_bridge.py) fix monoton–ROS epoch offsetet és
 extrapoláció nélküli odom-interpolációt használ. A rebinelt LaserScan üres binje
-érvénytelen; `time_increment=0`, mert a pontok már kompenzáltak. Odom/TF csak
-az elfogadott L3 `local_pose` eredeti becslési idejével kerül ki, nem globális
-SLAM-pózból. Receipt/callback nem új mérésidő. Extrinsic, kovariancia, source-age,
+érvénytelen; `time_increment=0`, mert a pontok már kompenzáltak. Odom/TF az önálló
+producer által elfogadott natív `local_odometry` eredeti becslési idejével kerül ki,
+nem globális SLAM-pózból vagy L3-minősítésből. Receipt/callback nem új mérésidő.
+Extrinsic, kovariancia, source-age,
 generation és exportált scan identity együtt feltétele a visszaút elfogadásának.
 
 A natív session nem keverhet új SLAM-térképorigót a korábbival. A konkrét bridge/
@@ -102,12 +107,10 @@ az L3 és a tartós helyek minősítéséhez. Az inicializáló utána elengedi 
 segédprocesszét. A geometriai térkép és a globális póz authorityja a SLAM marad.
 
 Az opcionális `--initial-pose X Y YAW` a korábbi kézi út: map-frame hint
-méterben/radiánban, közel az új boot valós helyéhez. Ugyanez a hint a V3
-indulásakor immutable estimator-konfigurációba záródik: a kezdeti map–odom prior
-átlagát adja az első lokális referenciához képest. Nem állít frissességet,
-lokalizációs minőséget vagy elfogadott fixet. A normál mérési idő-, kovariancia-
-és NIS-szűrés változatlan; a hint a capture részeként replayelhető.
-Automatikus módban a futás közbeni tartós scan–térkép vagy lokális mozgás-
+méterben/radiánban, közel az új boot valós helyéhez. A natív owner az inicializálási
+prior ownere; L3 érvényes source-hoz és mérési időhöz kötött fixet vár. A hint
+önmagában nem állít frissességet, lokalizációs minőséget vagy elfogadott fixet.
+Automatikus módban a natív owner által jelzett tartós scan–térkép
 inkonzisztenciát a host [recoveryje](../r2b4_orchestration/localization_recovery.py)
 kezeli: régi feladat visszavonása, canonical STOP, új runtime/source-session és
 új globális keresés. A régi feladat nem folytatódik. Ha a natív helyi lokalizáló

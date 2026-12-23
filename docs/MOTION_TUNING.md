@@ -26,7 +26,7 @@ Az utak a [vezerles.json](../conf/vezerles.json) fájlhoz tartoznak.
 | Nav2 planner/controller | Külön `conf/nav2_planner.yaml`; `_write_geometry` override | Aktív NAVIGATE/EXPLORE ROS út |
 | L8 feedback / waypoint | `layers.motion_realization.heading_gain/cross_track_gain/angular_velocity_gain/max_tracking_correction_rad_s`; cruise/distance | Natív realizáció, nem második Nav2 path tracking |
 | L9 fizikai rámpa | `layers.operational_constraints.max_v_mps/max_omega_rad_s/max_curvature_rad_per_m/max_acceleration_mps2/max_angular_acceleration_rad_s2` | Coupled kerék/body envelope; hard cap és STOP külön szemantika |
-| L9 gyengébb lokalizáció | `degraded_velocity_scale/degraded_acceleration_scale` | Szűkíti a kért sebességet és a rámpát; nem vezet be minimumot |
+| Lokalizáció használhatósága | [natív state acceptance](../r2b4_motion/state_acceptance.py), [közös capability-feltétel](../r2b4_motion/contracts/localization.py) | Stale/LOST/folytonosságvesztés tilt; helyi DEGRADED nem ad külön L9 sebesség- vagy rámpaszorzót |
 | Kerékcél-tartalék | `minimum_target_wheel_speed_mps` | Aktívan 0; a planner és kerékminimum is 0 |
 | Pico helyi PI | `layers.wheel_pi.kp/ki/integrator_limit/max_normalized_output` | DRC1 CONFIG viszi az MCU-ra; L11 csak m/s célt validál |
 | Natív L6 pontozás | `layers.navigation.*weight`, rollout samples/horizon, progress/clearance | Natív út/FOLLOW/korábbi replay; nem full-Nav2 rollout |

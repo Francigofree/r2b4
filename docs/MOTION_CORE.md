@@ -1,6 +1,6 @@
 # Motion Core
 
-2026-12-18. Az aktív full-Nav2 production kompozíció a
+2026-12-23. Az aktív full-Nav2 production kompozíció a
 [`MotionCore`](../r2b4_motion/core.py) osztályt használja. Ez valódi vezérlési
 átkötés; a régi runtime/resolver/CLI burkolatok teljes kivezetése még folyamatban van.
 
@@ -32,6 +32,23 @@ epochja. Core-újraindítás nem helyezi át a fizikai koordinátarendszert.
 Control-időrés megszünteti a folytonossági/mozgási jogot, de nem gyárt új
 odom-epochot. Az eredeti source idő és generáció változása fail-closed.
 A mező nélküli történeti input megőrzi korábbi generációértelmezését.
+
+Az aktív L3 a natív EKF és SLAM eredményét fogadja el: nincs második
+kerék/IMU-becslés, sodródásnövelés, relatív scan-alapú slip-/yaw-minősítés vagy
+kovarianciaküszöbös GOOD/DEGRADED váltás. A natív kovariancia megmarad;
+`in_local_frame()` az eredeti EKF-kovarianciát adja. A map–odom kompozíció és
+konzervatív kovarianciatranszport csak reprezentáció, nem új lokalizációs mérés.
+Az eredeti mérési idő, owner-/odom-/SLAM-generáció, frame, folytonosság és
+globális anchor frissessége továbbra is ellenőrzött. Az odom/TF közvetlen
+producerútját ez nem váltja ki.
+
+L6 és L9 azonos használhatósági feltételt fogyaszt: helyi `LOST` vagy törött
+folytonosság tilt; map-mozgáshoz friss, `GOOD` globális anchor kell. A helyi
+`DEGRADED` címke nem töröl kérést és nem vezet be sebesség-/gyorsulásszorzót.
+Valódi átmeneti kieséskor az azonos generációjú kérés megmarad, a kimenet nulla;
+resume csak a hold utáni friss controller-javaslatból lehetséges. STOP, hibás
+frame vagy folytonosságvesztés továbbra is elengedi a kérést. A korábbi
+L9-szorzómezők csak történeti capture-konfigurációk dekódolásához maradtak meg.
 
 `checkpoint()` a legelső tick előtt is érvényes (`engine_last_context=None`).
 `restore()` és `run_tick()` ugyanazt a döntést adja ugyanarra az előállapotra
