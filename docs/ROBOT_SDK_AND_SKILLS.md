@@ -3,13 +3,14 @@
 [Dokumentációs térkép](README.md) · [LCE](PUBLIC_ROBOT_SYSTEM.md) ·
 [mentett skillek](../robot_skills/README.md)
 
-Az aktív fejlesztés az [M2 tartós térbeli memória](AGENTIKUS_KEPESSEGEK.md).
+Az M2 tartós térbeli memória és az M3 tárgymemória funkcionálisan elfogadott;
+a következő mérföldkő az [M4 agentikus feladatvégrehajtás](AGENTIKUS_KEPESSEGEK.md).
 A [patrol_greet](../robot_skills/patrol_greet.md) ugyanazon SDK/invokációban
 hívja az RC, pontos trackhez kötött FP és hangos üdvözlés részskilleket.
 Az M1 rövidített fizikai elfogadása teljesült; az SDK fejlesztését konkrét képességigény vezesse.
 
 A [teach_place](../robot_skills/teach_place.md) a meglévő helytanító API-val
-tartósítja az aktuális pozíciót. A [go_to_place](../robot_skills/go_to_place.md)
+tartósítja az aktuális `x/y/yaw` pózt. A [go_to_place](../robot_skills/go_to_place.md)
 a host `navigate_place` behaviorével éri el a tanított helyet. A feloldás és a
 folyamatos minősítés a SpatialService feladata marad; `spatial.context` a lezárt
 lokalizáció eredeti runtime-, map- és időazonosságát teszi olvashatóvá.

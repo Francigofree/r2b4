@@ -1,6 +1,6 @@
 # R2B4 — agentikus robotikai képességek
 
-**Aktív fejlesztési irány és roadmap, 2026-12-21.**
+**Aktív fejlesztési irány és roadmap, 2026-12-23.**
 [Agent belépő](../AGENTS.md) · [Robotalkotmány](../ROBOT_ALKOTMANY.md) ·
 [Dokumentumtérkép](README.md)
 
@@ -67,12 +67,12 @@ egészíti ki. A funkcionális igény alakíthatja az architektúrát, öncélú
 | Mérföldkő | Eredmény és demonstráció | Elfogadási feltétel |
 | --- | --- | --- |
 | **M1 — összetett skillek, teljesült 2026-12-21** | `patrol_greet`: bejárás → ember észlelése → kötött megközelítés → hallható üdvözlés → bejárás folytatása. | Egyetlen valódi összetett skill sikeres fizikai végrehajtása; a 30 s / 5 s próba teljesítette. |
-| **M2 — tartós térbeli memória** | SLAM-mentés/visszatöltés, újrapozicionálás, elnevezett helyek. Újraindítás után helyzetfelismerés és korábban tanított cél elérése. | Kikapcsolásálló térképi ismeretek és működő célpontnavigáció. |
-| **M3 — szemantikus világmodell** | Felismert objektumok térképi elhelyezése, tartós/mozgó objektumok és változások kezelése. Példa: televízió, kanapé, étkezőasztal helyének ismerete és megközelítése. | A skillek lekérdezik és használják a megbízható objektumpozíciókat. |
+| **M2 — tartós térbeli memória, teljesült 2026-12-23** | Mentett SLAM-gráf, automatikus lokalizáció, teljes helypóz tanítása és korábban tanított cél elérése újraindítás után. | Élő visszatérés és felhasználói fizikai elfogadás; [mérési határok](analysis/20261223_m2_m3_lezaras.md). |
+| **M3 — szemantikus világmodell, teljesült 2026-12-23** | Stabil tárgyak tartós térképi emléke, lekérdezése, megközelítése és ismételt társítása. | Élő tárgymegközelítés és tartós memória; mozgó tárgy fizikai tesztje részleges, [részletek](analysis/20261223_m2_m3_lezaras.md). |
 | **M4 — agentikus feladatvégrehajtás** | Az AI a skillekből, környezetből és utasításból állít össze műveletsort. Példa: „Menj a nappaliba, keresd meg az ott tartózkodó embert, üdvözöld, majd gyere vissza!” | Előre nem programozott műveletsor összeállítása és biztonságos végrehajtása. |
 | **M5 — kommunikáció és adaptáció** | Hangutasítás, párbeszéd, feladatmódosítás, hibakezelés, önálló újratervezés. Új utasítás biztonságos kezelése végrehajtás közben. | Interaktív, környezetfüggő és megszakítható agentikus működés. |
 
-Az **M1 teljesült**; a következő mérföldkő **M2**. Az összetett skillek és a világmodell párhuzamosan
+Az **M1–M3 teljesült**; a következő mérföldkő **M4**. Az összetett skillek és a világmodell párhuzamosan
 fejleszthetők; egyszerű agentikus feladat már részleges világmodellel is működhet.
 M2/M3 nem általános előfeltétele M1-nek vagy az első M4-kísérletnek. Tartós
 hely-/objektumcélhoz viszont a megfelelő map-scope, friss lokalizáció és
@@ -81,10 +81,10 @@ kell indulni, nem automatikusan új tárolóból vagy második térképből.
 
 ## M2 — tartós helytanítás és célpontnavigáció
 
-**Implementáció, 2026-12-21:** a meglévő natív SLAM-mentés/visszatöltés és
+**Funkcionálisan lezárva, 2026-12-23.** A meglévő natív SLAM-mentés/visszatöltés és
 SpatialService helytanítás fölött két mentett skill használható:
 [teach_place](../robot_skills/teach_place.md) és [go_to_place](../robot_skills/go_to_place.md).
-Az első pozitív mozgás nélkül tartósítja az aktuális, lokalizált pozíciót;
+Az első pozitív mozgás nélkül tartósítja az aktuális, lokalizált `x/y/yaw` pózt;
 a második helyazonosítóból, a host `navigate_place` behaviorével navigál.
 Nincs új geometriai térkép, tároló vagy motorút. A teljes Nav2 út Python L4-world
 nélküli státuszát is fogadja a térbeli kontextus; a geometria ownere továbbra SLAM/Nav2.
@@ -97,16 +97,52 @@ célba érés sem fogadható el. A határidő lejárta hiba, nem siker.
 
 ```bash
 # Előbb natív mentés és a stack leállítása; a meglévő SLAM workflow szerint:
-./r slam load --map szoba_1 --initial-pose 0 0 0
+./r slam load --map szoba_1
 ./r skill teach_place --parameters '{"entity_id":"room:kitchen","name":"Konyha","request_id":"kitchen-1"}' --json
-# Újraindítás és a valós kezdőhelyhez közeli hint után, külön mozgásengedéllyel:
+# Újraindítás és automatikus lokalizáció után, az adott feladat mozgásengedélyével:
 ./r skill go_to_place --parameters '{"entity_id":"room:kitchen","timeout_s":90}' --json
 ```
 
-Az ismeretlen kezdőhely globális felismerése továbbra nincs implementálva;
-a natív lokalizáció map-frame kezdőpozíciós hintből indul. Az M2 fizikai
-elfogadása nyitott: kikapcsolás/újraindítás utáni lokalizáció és a korábban
-tanított cél tényleges elérése még külön engedélyezett próbát igényel.
+Hint nélkül véges natív AMCL-keresés indul a mentett raszteren, mozgás és
+TF-publikálás nélkül. A jelöltet friss SLAM-utómérésnek kell megerősítenie;
+a globális póz authorityja a SLAM marad. Kézi áthelyezés után a helyben
+követhető változást a lokalizáló kezeli; tartós geometriai inkonzisztenciánál
+STOP, feladat-visszavonás és új sessionben globális keresés történik.
+Régi mozgási feladat nem folytatódik automatikusan.
+
+A helymentési timeout konkrét oka az odometriai producer és a Motion Core
+eltérő PID-jeinek téves azonossági feltétele volt. A térbeli szolgáltatás most
+a tényleges odometriai epochot kapcsolja a felügyelt térképhez. A helytanítás
+yaw-t is ment; a korábbi XY-rekordhoz nincs kitalált irány. A Nav2 végső
+irányba állását az egypontos útvonalat elutasító extrapoláció kikapcsolása tette
+használhatóvá a meglévő RPP-követőben.
+
+Élő bizonyíték: újraindítás és kézi áthelyezés után mentett cél elérése;
+a 2026-12-23-i visszatérés `SUCCEEDED / MISSION_COMPLETED`, 34,53 s,
+és a felhasználó fizikailag elfogadta. A [lezárási mérés](analysis/20261223_m2_m3_lezaras.md)
+külön kezeli a térképi hibát, a fizikai megfigyelést és a nem vizsgált eseteket.
+
+## M3 — tartós szemantikus tárgymemória
+
+**Funkcionálisan lezárva, 2026-12-23.** A [remember_objects](../robot_skills/remember_objects.md)
+a meglévő kamera–LiDAR tracker stabil, külön scanekből származó tárgyméréseit
+`object_landmark` tényként menti a meglévő PublicWorld tárolóba. A térképi
+projekcióhoz azonos odometriai epoch és minősített, azonos mentett gráf kell.
+Az élő észlelés TTL-je nem változik; a tartós adat utolsó ismert hely.
+
+Az [approach_object](../robot_skills/approach_object.md) entity-idból vagy
+egyértelmű címkéből választ, majd a `navigate_place` közös lifecycle-jával,
+natív Nav2-n keresztül közelít. Mozgás közben nem tart fenn külön kameraigényt.
+Észlelt elmozdulás érvényteleníti az álló céladatot; az új helyhez új stabil
+mérés kell. Kétértelmű társítás vagy címke nem válik automatikus célválasztássá.
+
+Élő bizonyíték: szék/kanapé megfigyelése és tartós mentése, mentett szék
+megközelítése 20,81 s alatt, kb. egy méteres megállás, kanapé ismételt
+társítása azonos memóriaazonosítóhoz 2,12 cm térképi különbséggel.
+A mozgatott tárgy fizikai követésének bizonyítéka részleges; a
+`MOVING`-érvénytelenítést és újrastabilizálást célzott teszt védi.
+Ez a funkcionális lezárás nem általános objektum-újraazonosítási vagy
+detektor-pontossági állítás. [Eredmények és források](analysis/20261223_m2_m3_lezaras.md).
 
 ## M1 — megvalósítás és fizikai elfogadás
 
@@ -198,17 +234,17 @@ feladatban kapott kifejezett mozgásengedéllyel indulhat; a jelen előkészít�
 ilyet nem tartalmaz. Enélkül az implementáció és motormentes ellenőrzés
 elkészíthető, a fizikai elfogadás nyitott marad.
 
-### Következő session: M2
+### Következő session: M4
 
-> Olvasd az AGENTS.md-t és ezt a roadmapet. Az M1 fizikailag teljesült;
-> a következő mérföldkő M2: kikapcsolásálló térképi ismeretek és célpontnavigáció.
-> A meglévő SLAM-mentés/visszatöltés, lokalizáció és helytanító API-k aktív
-> bekötéséből indulj, source-first és replay/simulator-first módon.
-> Új fizikai mozgáshoz új, az adott próbára szóló engedély szükséges.
+> Olvasd az AGENTS.md-t és ezt a roadmapet. Az M1–M3 funkcionálisan teljesült;
+> a következő mérföldkő M4: előre nem programozott műveletsor összeállítása és
+> biztonságos végrehajtása a meglévő skillekből, térbeli/tárgymemóriából és SDK-ból.
+> A forrásból és a meglévő bizonyítékból indulj; új általános agentframework
+> vagy második memória/térkép nem alapkövetelmény.
 > Az RC/FP elfogadott alapállapot, a korábbi infrastruktúra-program felfüggesztve.
 > Válaszd meg önállóan a legkisebb teljes megoldást és a célzott motormentes
 > validációt; fizikai mozgást külön, erre a feladatra szóló engedély nélkül ne indíts.
 >
-> Az M2 helytanító/célpont skillje és a `navigate_place` behavior már implementált.
-> Ne építs új tárolót vagy SLAM-ot: a fenti M2 szakaszból és a két skill leírásából
-> indulj. A fizikai elfogadást csak az adott próbára kapott mozgásengedéllyel zárd.
+> Az M2/M3 lezárási határai a fenti szakaszokban és a mérési jegyzetben vannak;
+> ezeket csak konkrét új képesség vagy bizonyított működési probléma miatt nyisd újra.
+> A meglévő HRI-skillek használhatók, de önmagukban nem zárják le az M4/M5-öt.

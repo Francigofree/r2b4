@@ -3,7 +3,7 @@
 [Magyar áttekintés](../README.hu.md) · [English overview](../README.md) ·
 [Agent belépő](../AGENTS.md)
 
-**Aktív irány, 2026-12-21:** [agentikus képességek, M1 fizikai elfogadás és M2-kezdőpont](AGENTIKUS_KEPESSEGEK.md).
+**Aktív irány, 2026-12-23:** [agentikus képességek, M1–M3 elfogadás és M4-kezdőpont](AGENTIKUS_KEPESSEGEK.md).
 A jelenlegi RC/FP elfogadott funkcionális alapállapot. A korábbi architektúra-,
 decentralizációs, mozgásoptimalizálási és infrastruktúra-program felfüggesztve;
 csak konkrét képesség vagy bizonyított működési/biztonsági hiba nyithatja újra.
@@ -16,7 +16,7 @@ le, nem új live elfogadást. A konkrét plugin, algoritmus, tuning, processzsz�
 
 | Kérdés | Első olvasás | Következő source |
 | --- | --- | --- |
-| Mi a következő fejlesztés, honnan induljon az új session? | [Aktív roadmap és M2-kezdőpont](AGENTIKUS_KEPESSEGEK.md), [agent belépő](../AGENTS.md) | [SLAM lifecycle](../tools/slam_toolbox.py), [SDK](../r2b4_orchestration/robot_sdk.py) |
+| Mi a következő fejlesztés, honnan induljon az új session? | [Aktív roadmap és M4-kezdőpont](AGENTIKUS_KEPESSEGEK.md), [agent belépő](../AGENTS.md) | [Skillek](../robot_skills/README.md), [SDK](../r2b4_orchestration/robot_sdk.py) |
 | Mi maradt meg a decentralizálásból? | [Megőrzött állapot és felfüggesztett lezárási lista](DECENTRALIZACIO.md) | [Motion Core](../r2b4_motion/core.py), [producer](../r2b4_hardware/peripheral_owner.py) |
 | Mi ez a robot? | [README](../README.hu.md) | [konfiguráció/hardver](CONFIGURATION.md) |
 | Mi a Motion Core határa? | [Motion Core](MOTION_CORE.md) | [core](../r2b4_motion/core.py), [production adapter](../v3/composition/native_control.py) |

@@ -3,9 +3,9 @@
 [Dokumentációs térkép](../docs/README.md) · [SDK és futtatás](../docs/ROBOT_SDK_AND_SKILLS.md) ·
 [mért fejlesztés](../docs/SKILL_DEVELOPMENT.md)
 
-**Aktív fejlesztés:** [M2, tartós térbeli memória](../docs/AGENTIKUS_KEPESSEGEK.md).
-Az M1 [patrol_greet](patrol_greet.md) rövidített fizikai demonstrációja teljesült.
-A helytanítást és a mentett célpontnavigációt az alábbi két skill teszi elérhetővé.
+**Következő mérföldkő:** [M4, agentikus feladatvégrehajtás](../docs/AGENTIKUS_KEPESSEGEK.md).
+Az M1 [patrol_greet](patrol_greet.md) rövidített fizikai demonstrációja, valamint
+az M2 hely-/célpontmemória és az M3 tárgymemória funkcionális elfogadása teljesült.
 A jelenlegi RC/FP elfogadott alapállapot.
 
 A skill egy `NAME.py` modul, rendszerint `async def run(robot, **parameters)`

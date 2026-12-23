@@ -4,9 +4,11 @@ Egyszemélyes hobbi K+F projekt: működő, érthető, jó robotikai minőségű
 kevés fejlesztési kvótával és karbantartási teherrel. Ipari minőségbiztosítás,
 formális bizonyítás és minden elképzelhető hibamód lefedése nem alapkövetelmény.
 
-**Aktív fejlesztési irány (2026-12-21): agentikus robotikai képességek.**
+**Aktív fejlesztési irány (2026-12-23): agentikus robotikai képességek.**
 A jelenlegi RC/FP elfogadott funkcionális alapállapot. Az M1 `patrol_greet`
-összetett skill 30 s / 5 s fizikai demonstrációval teljesült; a következő mérföldkő M2.
+összetett skill 30 s / 5 s fizikai demonstrációval teljesült. Az M2 tartós térbeli
+memória és az M3 szemantikus tárgymemória közös funkcionális lezárása 2026-12-23-án,
+élő futásokkal és felhasználói fizikai elfogadással megtörtént; a következő mérföldkő M4.
 A [roadmap és session-kezdőpont](docs/AGENTIKUS_KEPESSEGEK.md) rögzíti a célt,
 a forrásbelépőket és az elfogadás mérési korlátait. Architektúra-, decentralizációs,
 mozgásoptimalizálási és infrastruktúra-fejlesztés felfüggesztve, eredményeik megőrzendők.
