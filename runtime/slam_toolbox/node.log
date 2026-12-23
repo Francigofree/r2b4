@@ -8000,3 +8000,93 @@ Registering sensor: [Custom Described Lidar]
 [INFO] [1798044228.926284552] [slam_toolbox]: LocalizePoseCallback: Localizing to: (0.85 -0.32), theta=-3.05
 [INFO] [1798044234.955808916] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 Unregistering sensor: Custom Described Lidar
+[WARN] [1798044564.956396630] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798044564.956446150] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798044564.974612529] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1798044565.620039574] [slam_toolbox]: Configuring
+[INFO] [1798044565.647999094] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1798044565.648273416] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1798044565.648303879] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1798044565.677554654] [slam_toolbox]: Activating
+Load From File /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.posegraph 
+Mapper <- Module
+Mapper <- m_pSequentialScanMatcher
+Mapper <- m_pGraph
+MapperGraph <- Graph; Graph <- m_Edges; Graph <- m_Vertices
+MapperGraph <- m_pMapper; MapperGraph <- m_pLoopScanMatcher; MapperGraph <- m_pTraversal
+Mapper <- m_pMapperSensorManager
+MapperSensorManager <- m_ScanManagers; MapperSensorManager <- m_Scans
+Mapper <- m_Listeners
+**Finished serializing Mapper**
+Load From File
+**Serializing Dataset**
+Dataset <- m_SensorNameLookup
+Dataset <- m_Data
+Dataset <- m_Lasers
+Dataset <- m_pDatasetInfo
+**Finished serializing Dataset**
+Registering sensor: [Custom Described Lidar]
+[WARN] [1798044572.642369897] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[INFO] [1798044611.494288155] [slam_toolbox]: LocalizePoseCallback: Localizing to: (0.85 -0.31), theta=-3.04
+[INFO] [1798044620.156517728] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar
+[WARN] [1798045484.330222325] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798045484.330265343] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798045484.351774951] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1798045484.987362060] [slam_toolbox]: Configuring
+[INFO] [1798045485.051571885] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1798045485.051787791] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1798045485.051811162] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1798045485.094842563] [slam_toolbox]: Activating
+Load From File /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.posegraph 
+Mapper <- Module
+Mapper <- m_pSequentialScanMatcher
+Mapper <- m_pGraph
+MapperGraph <- Graph; Graph <- m_Edges; Graph <- m_Vertices
+MapperGraph <- m_pMapper; MapperGraph <- m_pLoopScanMatcher; MapperGraph <- m_pTraversal
+Mapper <- m_pMapperSensorManager
+MapperSensorManager <- m_ScanManagers; MapperSensorManager <- m_Scans
+Mapper <- m_Listeners
+**Finished serializing Mapper**
+Load From File
+**Serializing Dataset**
+Dataset <- m_SensorNameLookup
+Dataset <- m_Data
+Dataset <- m_Lasers
+Dataset <- m_pDatasetInfo
+**Finished serializing Dataset**
+Registering sensor: [Custom Described Lidar]
+[WARN] [1798045491.815398236] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[INFO] [1798045536.405769096] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar
+[WARN] [1798046041.867840395] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798046041.867882617] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798046041.886511228] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1798046042.416999647] [slam_toolbox]: Configuring
+[INFO] [1798046042.461837324] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1798046042.462139547] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1798046042.462171232] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1798046042.497753687] [slam_toolbox]: Activating
+Load From File /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.posegraph 
+Mapper <- Module
+Mapper <- m_pSequentialScanMatcher
+Mapper <- m_pGraph
+MapperGraph <- Graph; Graph <- m_Edges; Graph <- m_Vertices
+MapperGraph <- m_pMapper; MapperGraph <- m_pLoopScanMatcher; MapperGraph <- m_pTraversal
+Mapper <- m_pMapperSensorManager
+MapperSensorManager <- m_ScanManagers; MapperSensorManager <- m_Scans
+Mapper <- m_Listeners
+**Finished serializing Mapper**
+Load From File
+**Serializing Dataset**
+Dataset <- m_SensorNameLookup
+Dataset <- m_Data
+Dataset <- m_Lasers
+Dataset <- m_pDatasetInfo
+**Finished serializing Dataset**
+Registering sensor: [Custom Described Lidar]
+[WARN] [1798046049.353099388] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[INFO] [1798046077.918894216] [slam_toolbox]: LocalizePoseCallback: Localizing to: (2.78 -1.34), theta=2.20
