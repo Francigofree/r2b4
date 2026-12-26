@@ -275,8 +275,52 @@ python3 -m tools.golden_life JOURNAL.ndjson --output tmp/EGYEDI/s1.json
 ./r execute skill.stop --parameters '{"run_id":"ID"}' --json
 ```
 
-Következő függő szelet: **S2**, az együttműködő képességek és fázisátmenetek;
-utána S3/S4 adja a memória-/környezetfüggő változatosságot és adaptív terveket.
+### S2 részstátusz — párhuzamos megfigyelés és memória
+
+A főskill alapértelmezésben saját `objects()` sessiont tart az életablak és
+a navigáció mellett. A meglévő kamera–LiDAR tracker eredeti állapotát a host
+a World/Spatial memóriába vetíti; a Brain a képesség állapotát és forrásait
+követi. Kamerahiba külön degradáció, nem egészséges navigációs hiba.
+A kliens visszavonása nem vár constructorra, szolgáltatásindításra vagy
+adatra: a saját cleanup külön PENDING/CLOSED/FAILED; a késői eredmény nem
+vetíthető vissza a megszűnt sessionből. Más fogyasztó megmarad.
+
+Célzott production SDK/worker teszt igazolja a mozgó canonical provider melletti
+megfigyelést és tartós mentést, STOP-ot blokkolt háttérolvasás alatt,
+a független fogyasztót és a kamerahiba izolálását. A kliens-/demand-,
+SDK/memória/lifecycle ellenőrzés **131 passed**; core **24**, release **34**.
+Ez kontrollált, motormentes bizonyíték.
+
+Az első natív állópróba
+([MCAP](../runtime/captures/v3_20261226_181544_16417_capture.mcap))
+felfedte, hogy a Following bridge kezeletlen `sendto` hibával kilépett egy
+lezárt observer válaszánál. A production reply-handler javult; valódi Unix
+socketes regresszió védi a másik fogyasztó túlélését. A második próba
+([MCAP](../runtime/captures/v3_20261226_181948_16417_capture.mcap))
+`NAV2_LIFECYCLE_STATUS_STALE` megszakítással zárt. Ez nyitott megbízhatósági
+eset; a lifecycle-frissességi küszöb nem változott, a későbbi siker nem törli.
+
+A harmadik, profilozott állópróba `999b4e6f7f75416ca54633e04a475b24`
+([eredeti MCAP](../runtime/captures/v3_20261226_182312_16417_capture.mcap),
+SHA-256 `16b2852f6c534e7205689e860506ec4316d8bb71be4c9cea3c5eeb6dba03af52`)
+25 s életablakkal SUCCEEDED. A külön megfigyelő 51 megújítása között legfeljebb
+0,732 s volt; a főskill lezárása után azonos tracker/vision azonossággal
+olvasható maradt. Utolsó saját release után a korábban nem futó Following
+leállt, a motion runtime kikapcsolt, a user voice megmaradt.
+A 321 FULL/5 Hz minta teljes; [DIAG](../tmp/gs2_native_stationary3/motion_diag.json)
+szerint végig inaktív mission és 0 m becsült út volt. Ez nem mozgásos S2-elfogadás.
+
+A 47 saját percepciós snapshotból 43 már natív vision-forrást jelzett;
+18 pillanatkép két tárgyat tartalmazott. Eredeti idejű, ODOM_LOCAL scope-ú
+tárgytények mentődtek, de új stabil térképi landmark nem keletkezett.
+A [memória-replay](../tmp/gs2_native_stationary3/object_memory_assessment.json)
+6 bemenet / 0 landmark-kimenet miatt **INCONCLUSIVE**. A
+[külön S1 értékelés](../tmp/gs2_native_stationary3/assessment.json) PASS,
+22 lánc / 23 MATCH, kizárólag a saját deklarált döntési határán.
+A teljes 85 s-os CPU2 mérés 70,53% átlagot mutatott warmup/leállítás mellett,
+nem 300 s-os K12-bizonyíték; fizikai párhuzamos mozgás, HRI/követés, a nyitott
+lifecycle-eset és a fázisátmenetek még S2 feladatok. S3/S4 adja majd a
+memória-/környezetfüggő változatosságot és adaptív terveket.
 
 ## Kötelező GOLDEN kilépési kritériumok
 
