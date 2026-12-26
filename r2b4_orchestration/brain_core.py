@@ -952,7 +952,7 @@ class BrainCore:
                 skill="hyperactive_life", skill_run_id=run_id, skill_source_hash=source_hash,
                 life=tuple(sorted(life.items())), reason="LOCAL_POLICY_STARTED").to_jsonable()
 
-    def next_life_activity(self, run_id, status=None):
+    def next_life_activity(self, run_id, status=None, memory_context=None):
         from .life_policy import choose_activity, require_ready, navigation_readiness
         with self._lock:
             goal = self._life_goal(run_id)
@@ -963,6 +963,8 @@ class BrainCore:
             readiness = require_ready(status, now) if life["exercise_motion"] else None
             if life["exercise_motion"]:
                 life["navigation_readiness"] = navigation_readiness(status)
+            if memory_context is not None:
+                life["memory_context"] = memory_context
             life["decision_time_ns"] = now
             self._change(goal.goal_id, "LIFE_ACTIVITY_INPUT", life=tuple(sorted(life.items())))
             activity = {**choose_activity(life, now), "activity_id": uuid.uuid4().hex,
@@ -1054,6 +1056,31 @@ class BrainCore:
                 "observed_monotonic_ns": state.get("observed_monotonic_ns"),
                 "fresh_object_ids": [obj["object_id"] for obj in objects[:32]],
                 "world_revision": getattr(self.memory, "revision", None)}
+            from .person_identity import _context, _fresh_tracks, _source_values
+            try:
+                context, measured, _, tracks = _context(dict(state, schema="R2B4_PERSON_STATE_V1"), now)
+                people = _fresh_tracks(tracks, measured, now, 350_000_000, context[0])
+                environment["people"] = [{"track_id": track["track_id"],
+                    "measurement_time_ns": track["measurement_monotonic_ns"],
+                    "expires_ns": track["prediction_valid_until_ns"], **_source_values(context)}
+                    for track in people.values()]
+            except ValueError:
+                environment["people"] = []
+            activity = life.get("activity") or {}
+            if life["phase"] == "ACTIVE" and activity.get("skill") == "observe_objects" and ready and not failure:
+                image_ns = (state.get("processed_image") or {}).get("measurement_ns")
+                new_objects = [obj for obj in objects
+                    if type(obj.get("image_measurement_ns")) is int
+                    and activity["selected_ns"] <= obj["image_measurement_ns"] <= now
+                    and activity["selected_ns"] <= obj["range_scan_ns"]]
+                if new_objects or (type(image_ns) is int and activity["selected_ns"] <= image_ns <= now
+                                   and now-image_ns < 500_000_000):
+                    target = activity.get("target_evidence") or {}
+                    life["pending_object_evidence"] = {**environment,
+                        "image_measurement_ns": image_ns,
+                        "target_observed": any(obj.get("object_id") == target.get("track_id") for obj in new_objects),
+                        "objects": [{k: obj.get(k) for k in ("object_id", "label", "range_scan_ns", "image_measurement_ns")}
+                                    for obj in new_objects[:16]]}
             life["environment"] = environment
             self._change(goal.goal_id, "LIFE_ENVIRONMENT_OBSERVED", life=tuple(sorted(life.items())),
                 reason="BACKGROUND_PERCEPTION_DEGRADED" if failure else "BACKGROUND_PERCEPTION_OBSERVED")
@@ -1067,7 +1094,8 @@ class BrainCore:
                 return
             life = dict(goal.life)
             activity = life.get("activity")
-            if (life["phase"] == "ACTIVE" and activity and activity["skill"] == state.name
+            names = {"go_to_place": "navigate_place", "approach_object": "navigate_object", "search_person": "search_any_person"}
+            if (life["phase"] == "ACTIVE" and activity and names.get(activity["skill"], activity["skill"]) == state.name
                     and state.started_ns is not None and state.started_ns >= activity["selected_ns"]):
                 life["activity"] = {**activity, "behavior_id": state.behavior_id}
                 self._change(goal.goal_id, "LIFE_BEHAVIOR_BOUND", life=tuple(sorted(life.items())))
@@ -1093,20 +1121,49 @@ class BrainCore:
                     self.clock_ns(), activity["selected_ns"])
                 life["sensor_evidence"] = evidence
                 life.pop("recovery_pending", None)
+            elif activity["skill"] == "observe_objects":
+                evidence = life.pop("pending_object_evidence", None)
+                if evidence is None or not 0 <= self.clock_ns()-evidence["observed_monotonic_ns"] < 500_000_000:
+                    raise RuntimeError("LIFE_OBJECT_INSPECTION_UNPROVEN")
             else:
                 state = self.behaviors.snapshot()
                 if (state.behavior_id != activity.get("behavior_id")
-                        or state.lifecycle is not BehaviorLifecycle.COMPLETED
-                        or state.reason != "REQUESTED_DURATION_REACHED"
-                        or state.execution_started_ns is None):
+                        or state.lifecycle is not BehaviorLifecycle.COMPLETED):
                     raise RuntimeError("LIFE_BEHAVIOR_COMPLETION_UNPROVEN")
+                if activity["skill"] in {"room_cruise", "follow_person"}:
+                    if (state.reason != "REQUESTED_DURATION_REACHED" or state.execution_started_ns is None
+                            or state.measurement_time_ns-state.execution_started_ns < int(activity["parameters"]["duration_s"]*1e9)):
+                        raise RuntimeError("LIFE_BEHAVIOR_COMPLETION_UNPROVEN")
+                elif activity["skill"] in {"go_to_place", "approach_object"}:
+                    if dict(state.result).get("entity_id") != activity["target"]:
+                        raise RuntimeError("LIFE_NAVIGATION_TARGET_UNPROVEN")
+                elif activity["skill"] == "search_person" and state.reason != "PERSON_FOUND":
+                    raise RuntimeError("LIFE_PERSON_SEARCH_UNPROVEN")
                 evidence = {"behavior_id": state.behavior_id, "mission_id": state.mission_id,
                             "execution_started_ns": state.execution_started_ns,
                             "measurement_time_ns": state.measurement_time_ns, "reason": state.reason}
+                if state.result:
+                    evidence["result"] = dict(state.result)
                 life["consecutive_blocked"] = 0
+            self._remember_life_outcome(goal, life, activity, evidence, "COMPLETED")
             life.update(phase="READY", activity={**activity, "outcome": evidence})
             return self._change(goal.goal_id, "LIFE_ACTIVITY_COMPLETED",
                 life=tuple(sorted(life.items())), reason="OWNER_OUTCOME_OBSERVED").to_jsonable()
+
+    def _remember_life_outcome(self, goal, life, activity, evidence, status):
+        if activity["skill"] == "measure_sensors":
+            return
+        fact = self.memory.read("life:experience", "activities")
+        episodes = list(fact.to_jsonable().get("value", {}).get("episodes", ())) if fact.observation else []
+        episode = {"type": activity["type"], "target": activity.get("target"),
+            "status": status, "time_ns": self.clock_ns(), "clock_epoch": self.memory.clock_epoch,
+            "activity_id": activity["activity_id"], "reason": evidence.get("reason"),
+            "target_observed": evidence.get("target_observed")}
+        event = self.memory.observe("life:experience", "activities", {"episodes": (episodes+[episode])[-16:]},
+            domain="task_experience", measurement_time_ns=episode["time_ns"], confidence=1,
+            source="brain.life", lineage=(f"goal:{goal.goal_id}", f"activity:{activity['activity_id']}",
+                                          f"decision:{goal.decision_id}"))
+        life["experience_revision"] = event.world_revision
 
     def blocked_life_activity(self, run_id, activity_id, status):
         """Observe a stopped finite cruise failure; never renew its mission or claim success."""
@@ -1117,16 +1174,16 @@ class BrainCore:
             life = dict(goal.life)
             activity = life.get("activity")
             if (life["phase"] != "ACTIVE" or not activity
-                    or activity["activity_id"] != activity_id or activity["skill"] != "room_cruise"):
+                    or activity["activity_id"] != activity_id or activity["skill"] not in {"room_cruise", "search_person"}):
                 raise RuntimeError("LIFE_ACTIVITY_IDENTITY_MISMATCH")
             state = self.behaviors.snapshot()
-            if (state.behavior_id != activity.get("behavior_id")
-                    or state.lifecycle is not BehaviorLifecycle.FAILED
-                    or state.reason != "REQUESTED_EXECUTION_UNPROVEN"
-                    or not state.completion_on_duration
+            cruise = activity["skill"] == "room_cruise"
+            if (state.behavior_id != activity.get("behavior_id") or state.lifecycle is not BehaviorLifecycle.FAILED
+                    or state.reason != ("REQUESTED_EXECUTION_UNPROVEN" if cruise else "SEARCH_VIEWS_EXHAUSTED")
+                    or cruise and (not state.completion_on_duration
                     or type(state.requested_duration_ns) is not int or state.requested_duration_ns <= 0
                     or state.execution_started_ns is None
-                    or state.measurement_time_ns < state.execution_started_ns + state.requested_duration_ns):
+                    or state.measurement_time_ns < state.execution_started_ns + state.requested_duration_ns)):
                 raise RuntimeError("LIFE_BLOCKED_OUTCOME_UNPROVEN")
             stopped = require_ready(status, self.clock_ns())
             generation = activity["readiness"].get("generation")
@@ -1141,6 +1198,7 @@ class BrainCore:
                 "execution_started_ns": state.execution_started_ns,
                 "measurement_time_ns": state.measurement_time_ns, "reason": state.reason,
                 "stop_evidence": stopped}
+            self._remember_life_outcome(goal, life, activity, outcome, "BLOCKED")
             life.update(phase="READY", activity={**activity, "outcome": outcome},
                 recovery_pending=True, consecutive_blocked=life.get("consecutive_blocked", 0) + 1)
             return self._change(goal.goal_id, "LIFE_ACTIVITY_BLOCKED",

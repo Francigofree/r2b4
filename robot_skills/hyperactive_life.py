@@ -1,7 +1,7 @@
 """Continuous local robot life using Brain policy and existing capability owners.
 
-S1: native self-check, context-qualified exploration or stationary sensor watch,
-observed outcome, then a fresh decision. No evaluator, fixed demonstration order
+Native self-check, memory/environment-qualified activities, observed outcome,
+then a fresh decision. No evaluator, fixed demonstration order
 or automatic rearm. duration_s bounds a measurement window, not normal life.
 """
 import asyncio
@@ -41,16 +41,24 @@ async def run(robot, duration_s=None, activity_s=20, exercise_motion=True, annou
         choice = await robot.call("brain.life.next")
         if choice["wait_s"]:
             await asyncio.sleep(choice["wait_s"])
+        work = [asyncio.create_task(robot.skill.invoke(choice["skill"], **choice["parameters"]))]
+        if announce and choice.get("speech"):
+            work.append(asyncio.create_task(robot.hri.speak(choice["speech"])))
         try:
-            await robot.skill.invoke(choice["skill"], **choice["parameters"])
+            # Speech is a separate owned audio request, never a motion preempt.
+            await asyncio.gather(*work)
         except RuntimeError as exc:
-            if (choice["skill"] != "room_cruise"
-                    or str(exc) != "ROOM_CRUISE_FAILED:REQUESTED_EXECUTION_UNPROVEN"):
-                raise
-            # Only the host's bound terminal behavior and newer canonical STOP
-            # can classify this outcome. Cancellation and faults still abort.
+            allowed = {"room_cruise": "ROOM_CRUISE_FAILED:REQUESTED_EXECUTION_UNPROVEN",
+                       "search_person": "BEHAVIOR_FAILED:SEARCH_VIEWS_EXHAUSTED"}
+            if str(exc) != allowed.get(choice["skill"]):
+                raise exc
             await robot.call("brain.life.blocked", activity_id=choice["activity_id"])
             return
+        finally:
+            for task in work:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*work, return_exceptions=True)
         await robot.call("brain.life.complete", activity_id=choice["activity_id"])
 
     failure = None
@@ -75,6 +83,8 @@ async def run(robot, duration_s=None, activity_s=20, exercise_motion=True, annou
                     raise
             # Revoke the motion phase before waiting for background cleanup.
             await robot.call("brain.life.finish")
+            if announce:
+                await robot.hri.speak("A megadott önálló életablak véget ért. A mozgást leállítottam.")
         except Exception as exc:
             failure = exc
         finally:

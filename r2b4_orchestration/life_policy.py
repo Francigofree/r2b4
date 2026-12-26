@@ -1,7 +1,7 @@
 """Small local activity policy; Brain owns decisions and the worker's lifecycle.
 
 No evaluator thresholds, motion authority, sensor owner or scheduler lives here.
-The first slice uses native health observation and the existing RoomCruise skill.
+SpatialService qualifies remembered targets; perception retains native source time.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from collections.abc import Mapping
 
 
 def policy_identity():
-    return {"policy_version": "R2B4_LOCAL_LIFE_S1_V1",
+    return {"policy_version": "R2B4_LOCAL_LIFE_S3_V1",
             "policy_source_hash": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
 
 
@@ -100,9 +100,107 @@ def choose_activity(life, now):
                     "parameters": {"timeout_s": 2, "after_ns": now},
                     "wait_s": min(1., life["activity_s"]),
                     "purpose": "Await qualified localization; recheck fresh owner status before requesting exploration."}
+        opportunity = choose_opportunity(life, now)
+        if opportunity is not None:
+            return opportunity
         return {"type": "exploration", "skill": "room_cruise",
                 "parameters": {"duration_s": life["activity_s"]}, "wait_s": 0,
+                "speech": "Folytatom a környezet felfedezését.",
                 "purpose": "Explore the available space with the existing navigation and obstacle avoidance."}
     return {"type": "sensor_watch", "skill": "measure_sensors",
             "parameters": {"timeout_s": 2, "after_ns": now}, "wait_s": life["activity_s"],
             "purpose": "Observe native sensor health again after the declared monitoring interval; motion is disabled."}
+
+
+def spatial_opportunities(spatial, context, now):
+    """Close a small decision input from the spatial owner's qualified view."""
+    result = {"places": [], "objects": [], "revision": spatial.get("revision"), "qualified": False}
+    context = context or {}
+    persistent, pose = context.get("persistent_map") or {}, context.get("global_pose") or {}
+    stamp = context.get("status_time_ns")
+    if (spatial.get("truncated") or persistent.get("localized") is not True
+            or persistent.get("mode") != "localization" or type(stamp) is not int
+            or not 0 <= now-stamp < 500_000_000
+            or any(type(pose.get(k)) not in (int, float) or not math.isfinite(pose[k]) for k in ("x_m", "y_m"))):
+        return result
+    result["qualified"] = True
+    for entity in spatial.get("entities", ()):
+        for fact in entity.get("facts", ()):
+            scope, value = fact.get("validity_scope") or {}, fact.get("value") or {}
+            if (fact.get("freshness") != "FRESH" or fact.get("state") != "KNOWN" or fact.get("conflicts")
+                    or scope.get("map_id") != persistent.get("map_id")
+                    or scope.get("map_revision") != persistent.get("map_revision")
+                    or scope.get("frame_id") != "R2B4_BOOT_ROBOT_MAP"
+                    or any(type(value.get(k)) not in (int, float) or not math.isfinite(value[k]) for k in ("x_m", "y_m"))):
+                continue
+            domain = fact.get("domain")
+            if domain == "room_topology" and fact.get("source") in {"place_teaching:HUMAN", "place_memory:AUTONOMOUS"}:
+                bucket = "places"
+            elif domain == "object_landmark" and fact.get("source") == "object_memory" and value.get("state") == "STATIONARY":
+                bucket = "objects"
+            else:
+                continue
+            result[bucket].append({"entity_id": entity["entity_id"], "label": value.get("label"),
+                "track_id": value.get("track_id"), "world_revision": fact.get("world_revision"),
+                "measurement_time_ns": fact.get("measurement_time_ns"),
+                "distance_m": math.hypot(value["x_m"]-pose["x_m"], value["y_m"]-pose["y_m"]),
+                "map_id": scope["map_id"], "map_revision": scope["map_revision"]})
+    return result
+
+
+def choose_opportunity(life, now):
+    """Prefer fresh people and unexamined knowledge; cooldowns come from memory.
+
+    Scores describe needs, not a demonstration sequence or validation counters.
+    Historical coordinates can only propose an owner-revalidated navigation skill.
+    """
+    memory = life.get("memory_context") or {}
+    episodes = memory.get("episodes", ())
+    def recent(kind, target=None, seconds=90):
+        return any(e.get("type") == kind and (target is None or e.get("target") == target)
+            and (0 <= now-e["time_ns"] < int(seconds*1e9) if e.get("clock_epoch") == memory.get("clock_epoch")
+                 else now-life["started_ns"] < min(seconds, 30)*1e9)
+            for e in episodes if type(e.get("time_ns")) is int)
+
+    candidates = []
+    def offer(score, kind, skill, parameters, purpose, speech, target=None, evidence=None, wait_s=0):
+        candidates.append((score, {"type": kind, "skill": skill, "parameters": parameters,
+            "wait_s": wait_s, "purpose": purpose, "speech": speech,
+            "target": target, "target_evidence": evidence}))
+
+    env = life.get("environment") or {}
+    stamp = env.get("observed_monotonic_ns")
+    seeing = (env.get("state") == "OBSERVING" and type(stamp) is int and 0 <= now-stamp < 500_000_000)
+    people = [p for p in env.get("people", ()) if type(p.get("measurement_time_ns")) is int
+              and 0 <= now-p["measurement_time_ns"] < 350_000_000
+              and now < p.get("expires_ns", 0)] if seeing else []
+    if people and not recent("person_interaction", seconds=75):
+        person = sorted(people, key=lambda p: p["track_id"])[0]
+        offer(100, "person_interaction", "follow_person",
+            {"duration_s": min(25, life["activity_s"]), "target_track_id": person["track_id"]},
+            "A fresh anonymous person is available; approach and follow using the existing bound tracker.",
+            "Szia! Embert érzékelek. Követlek egy rövid ideig.", person["track_id"], person)
+    if seeing and not people and any(e.get("type") == "person_interaction" for e in episodes) and not recent("person_search", seconds=120):
+        offer(65, "person_search", "search_person", {"timeout_s": 25, "max_views": 2, "acquisition_duration_s": 3},
+            "A previously encountered person is no longer visible; inspect nearby viewpoints with fresh perception.",
+            "Most nem látom az előbbi embert. Körülnézek.", "anonymous_person")
+
+    for obj in memory.get("objects", ()):
+        target = obj["entity_id"]
+        visible = seeing and obj.get("track_id") in env.get("fresh_object_ids", ())
+        if visible and not recent("object_inspection", target, 180) and obj["distance_m"] <= 1.8:
+            offer(85, "object_inspection", "observe_objects", {"timeout_s": 5},
+                "Examine a nearby remembered object using a new camera/LiDAR observation.",
+                "Megvizsgálom a közelben észlelt tárgyat.", target, obj, wait_s=1)
+        elif obj["distance_m"] > 1.2 and not recent("object_approach", target, 180) and not recent("object_inspection", target, 180):
+            offer(70-min(obj["distance_m"], 10), "object_approach", "approach_object",
+                {"entity_id": target, "timeout_s": 45, "localization_timeout_s": 3},
+                "Revisit qualified last-known stationary object knowledge; navigation revalidates its map and pose.",
+                "Egy megjegyzett tárgy utolsó ismert helyéhez indulok.", target, obj)
+    for place in memory.get("places", ()):
+        if place["distance_m"] >= .75 and not recent("place_return", place["entity_id"], 150):
+            offer(50-min(place["distance_m"], 10), "place_return", "go_to_place",
+                {"entity_id": place["entity_id"], "timeout_s": 45, "localization_timeout_s": 3},
+                "Return to a qualified remembered place with the existing semantic navigation owner.",
+                "Visszatérek egy megjegyzett helyre.", place["entity_id"], place)
+    return max(candidates, key=lambda row: row[0])[1] if candidates else None

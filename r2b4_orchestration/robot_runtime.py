@@ -683,6 +683,9 @@ class PublicRobotRuntime:
             if invocation is not None and not self.skills.accepts(invocation):
                 self.hri_audio.close_invocation(invocation)
                 raise RuntimeError("SKILL_INVOCATION_REVOKED")
+            if invocation is not None and (action == "hri.speak" or action == "hri.job" and result.get("status") in {"PLAYED", "FAILED", "TIMEOUT"}):
+                self._queue_evidence("skill_audio", {"run_id": invocation, "action": action,
+                    "parameters": dict(params), "result": result})
             return result
         if self.measurements is not None and action in self.measurements.capability_names:
             result = self.measurements.call(action, dict(params), invocation_id=invocation)
@@ -776,7 +779,35 @@ class PublicRobotRuntime:
                         raise RuntimeError("SKILL_INVOCATION_REVOKED")
                     if action == "brain.life.ready":
                         return self.brain.ready_life(run_id, status, self._localization_search)
-                    choice = self.brain.next_life_activity(run_id, status)
+                    from .life_policy import spatial_opportunities
+                    spatial = self.spatial.query(SpatialQuery(require_current=True, limit=64)).to_jsonable()
+                    context = self.spatial.context_snapshot()
+                    memory = spatial_opportunities(spatial, context, self.clock_ns())
+                    fact = self.world.read("life:experience", "activities")
+                    memory.update(clock_epoch=self.world.clock_epoch,
+                        episodes=fact.to_jsonable()["value"].get("episodes", []) if fact.observation else [])
+                    # Remember an anchor only at an idle, qualified decision boundary,
+                    # after self-check. SpatialService remains the sole pose/map owner.
+                    life = dict(self.brain._life_goal(run_id).life)
+                    from v3.resident_status import stop_is_acknowledged
+                    if (life.get("autonomous_started_ns") and memory["qualified"]
+                            and life["exercise_motion"] and stop_is_acknowledged(status)):
+                        pose = context["global_pose"]
+                        stamp = context.get("status_time_ns")
+                        if (type(stamp) is int and 0 <= self.clock_ns()-stamp < 500_000_000
+                                and not any(p["distance_m"] < .75 for p in memory["places"])
+                                and not spatial.get("truncated")):
+                            key = (context["persistent_map"]["map_id"], round(pose["x_m"]), round(pose["y_m"]))
+                            identifier = "place:life:"+hashlib.sha256(repr(key).encode()).hexdigest()[:16]
+                            anchor = self.spatial.remember_place(entity_id=identifier,
+                                name="Önállóan megjegyzett hely", request_id=identifier)
+                            self._queue_evidence("life_place", {"run_id": run_id, "place": anchor,
+                                "context": context})
+                            spatial = self.spatial.query(SpatialQuery(require_current=True, limit=64)).to_jsonable()
+                            memory.update(spatial_opportunities(spatial, context, self.clock_ns()))
+                    self._queue_evidence("life_memory_input", {"run_id": run_id, "spatial": spatial,
+                        "context": context, "experience": fact.to_jsonable()})
+                    choice = self.brain.next_life_activity(run_id, status, memory)
                     self._skill_goals[run_id] = {"goal_id": choice["goal_id"],
                         "subtask_id": choice["goal_id"] + ":activity:" + choice["activity_id"],
                         "decision_id": choice["decision_id"]}

@@ -1,4 +1,4 @@
-"""Independent, offline S1 journal assessment. No robot runtime is imported.
+"""Independent, offline life journal assessment. No robot runtime is imported.
 
 This verifies the selected activity -> native/behavior outcome -> next decision
 boundary only. Every full GOLDEN criterion stays NOT PROVEN in this first slice.
@@ -15,6 +15,7 @@ def evaluate(records):
     selected, completed, closed, terminal, started, seen, sequences = {}, {}, set(), set(), set(), {}, {}
     cancelled, windows = set(), set()
     measurements, behaviors, stop_inputs, failures, missing, chains, runs = [], [], [], [], [], [], set()
+    perceptions, memory_inputs, verified_activities, memory_uses = [], [], [], []
     blocked, recovering = [], set()
     for row in records:
         producer, sequence = row.get("producer_id"), row.get("event_sequence")
@@ -40,6 +41,10 @@ def evaluate(records):
             measurements.append(row)
         if row.get("kind") == "behavior":
             behaviors.append(row)
+        if row.get("kind") == "life_perception":
+            perceptions.append(row)
+        if row.get("kind") == "life_memory_input":
+            memory_inputs.append(row)
         if row.get("kind") == "life_input" and value.get("action") == "brain.life.blocked":
             stop_inputs.append(row)
         if row.get("kind") != "brain" or value.get("skill") != "hyperactive_life":
@@ -115,7 +120,35 @@ def evaluate(records):
                         matching.append(device)
                 if matching and matching == outcome.get("devices"):
                     witnesses.append(record)
-        elif choice["skill"] == "room_cruise":
+        elif choice["skill"] == "observe_objects" and not is_blocked:
+            for record in perceptions:
+                source = record["value"]
+                raw = source.get("snapshot") or {}
+                stamp = raw.get("observed_monotonic_ns", -1)
+                if (record.get("clock_epoch") != identity[0] or source.get("run_id") != identity[-1]
+                        or not begin <= stamp <= end or end-stamp >= 500_000_000
+                        or raw.get("running") is not True or raw.get("error")
+                        or any(raw.get(k) != outcome.get(k) for k in (
+                            "vision_generation", "tracker_generation", "odometry_epoch", "observed_monotonic_ns"))):
+                    continue
+                objects = outcome.get("objects", ())
+                if any(not begin <= obj.get("range_scan_ns", -1) <= end
+                       or not begin <= obj.get("image_measurement_ns", -1) <= end
+                       or not any(all(obj.get(k) == candidate.get(k) for k in obj)
+                                  and candidate.get("range_status") == "FRESH"
+                                  and end < candidate.get("range_valid_until_ns", 0)
+                                  for candidate in raw.get("objects", ())) for obj in objects):
+                    continue
+                if not objects:
+                    image = (raw.get("processed_image") or {}).get("measurement_ns", -1)
+                    if not begin <= image <= end or end-image >= 500_000_000:
+                        continue
+                target = (choice.get("target_evidence") or {}).get("track_id")
+                if outcome.get("target_observed") != any(obj.get("object_id") == target for obj in objects):
+                    failures.append("Inspection target claim contradicts original perception")
+                    continue
+                witnesses.append(record)
+        elif choice["skill"] in {"room_cruise", "follow_person", "go_to_place", "approach_object", "search_person"}:
             for record in behaviors:
                 source = record["value"]
                 if (record.get("clock_epoch") == identity[0]
@@ -123,12 +156,18 @@ def evaluate(records):
                         and source.get("behavior_id") == activity.get("behavior_id")
                         and source.get("goal_id") == identity[-2]
                         and source.get("decision_id") == start["value"]["decision_id"]):
+                    timed = choice["skill"] in {"room_cruise", "follow_person"}
+                    reason = ("REQUESTED_EXECUTION_UNPROVEN" if timed else "SEARCH_VIEWS_EXHAUSTED") if is_blocked else (
+                        "REQUESTED_DURATION_REACHED" if timed else "PERSON_FOUND" if choice["skill"] == "search_person" else None)
                     if (source.get("lifecycle") != ("FAILED" if is_blocked else "COMPLETED")
-                            or source.get("reason") != ("REQUESTED_EXECUTION_UNPROVEN" if is_blocked else "REQUESTED_DURATION_REACHED")
-                            or type(source.get("execution_started_ns")) is not int
-                            or not begin <= source["execution_started_ns"] <= source.get("measurement_time_ns", -1) <= end
-                            or source["measurement_time_ns"] - source["execution_started_ns"]
-                               < int(choice["parameters"]["duration_s"] * 1e9)
+                            or reason is not None and source.get("reason") != reason
+                            or not begin <= source.get("measurement_time_ns", -1) <= end
+                            or timed and (type(source.get("execution_started_ns")) is not int
+                                or not begin <= source["execution_started_ns"] <= source["measurement_time_ns"]
+                                or source["measurement_time_ns"] - source["execution_started_ns"]
+                                   < int(choice["parameters"]["duration_s"] * 1e9))
+                            or choice["skill"] in {"go_to_place", "approach_object"}
+                                and source.get("result", {}).get("entity_id") != choice.get("target")
                             or any(source.get(k) != outcome.get(k) for k in (
                                 "behavior_id", "mission_id", "execution_started_ns", "measurement_time_ns", "reason"))):
                         failures.append("Life outcome contradicts the behavior owner")
@@ -168,6 +207,24 @@ def evaluate(records):
             missing.append("Independent source missing for activity " + choice["activity_id"])
         else:
             completed[identity] = sequence
+            verified_activities.append({"type": choice["type"], "activity_id": choice["activity_id"],
+                "target": choice.get("target"), "begin_ns": begin, "end_ns": end,
+                "target_observed": outcome.get("target_observed"), "source_events": [w["event_sequence"] for w in witnesses]})
+        if choice["skill"] in {"go_to_place", "approach_object", "observe_objects"}:
+            matching = []
+            for record in reversed(memory_inputs):
+                raw = record["value"]
+                if raw.get("run_id") == identity[-1] and record.get("clock_epoch") == identity[0] and record["event_sequence"] < start["event_sequence"]:
+                    matching = [fact for entity in raw.get("spatial", {}).get("entities", ())
+                        if entity.get("entity_id") == choice.get("target") for fact in entity.get("facts", ())
+                        if fact.get("world_revision") == (choice.get("target_evidence") or {}).get("world_revision")
+                        and fact.get("state") == "KNOWN" and fact.get("freshness") == "FRESH" and not fact.get("conflicts")]
+                    break
+            if not matching:
+                missing.append("Qualified original memory input missing for target " + str(choice.get("target")))
+            else:
+                memory_uses.append({"activity_id": choice["activity_id"], "target": choice["target"],
+                                    "source_event": record["event_sequence"]})
     if cancelled - windows:
         missing.append("Life root was revoked without a completed measurement window")
     verdict = "FAIL" if failures else "NOT PROVEN" if missing or not chains else "PASS"
@@ -176,7 +233,11 @@ def evaluate(records):
             "s1_scope": {"verdict": verdict, "scope": "host decision/outcome/reselection boundary only",
                 "verified_chains": chains, "verified_blocked_outcomes": blocked,
                 "run_ids": sorted(run for run in runs if run),
-                "reasons": list(dict.fromkeys(failures + missing))}}
+                "reasons": list(dict.fromkeys(failures + missing))},
+            "s3_scope": {"verdict": "FAIL" if failures else "NOT PROVEN",
+                "verified_activities": verified_activities, "verified_memory_uses": memory_uses,
+                "types": sorted({a["type"] for a in verified_activities}),
+                "reason": "Activity boundaries only; physical outcome, perception ground truth and controlled restart require separate evidence."}}
 
 
 def replay_policy(records):

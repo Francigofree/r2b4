@@ -469,7 +469,7 @@ class SpatialService:
                 return replace(fact, state=KnowledgeState.STALE, freshness="MAP_LOCALIZATION_REQUIRED", age_ns=age)
             # Fixed places and last-known stationary object knowledge can
             # outlive a session. Live object/person measurements keep their TTL.
-            if (fact.domain == "room_topology" and observation.source == "place_teaching:HUMAN"
+            if (fact.domain == "room_topology" and observation.source in {"place_teaching:HUMAN", "place_memory:AUTONOMOUS"}
                     or fact.domain == "object_landmark" and observation.source == "object_memory"):
                 current = self.world.read(fact.entity_id, fact.attribute, now_ns=now)
                 if (scope.frame_id != "R2B4_BOOT_ROBOT_MAP" or scope.runtime_pid is not None
@@ -558,6 +558,13 @@ class SpatialService:
 
     def teach_place(self, *, entity_id, name, request_id):
         """Bind a human-named fixed place to the currently localized saved map."""
+        return self._store_place(entity_id=entity_id, name=name, request_id=request_id, source="place_teaching:HUMAN")
+
+    def remember_place(self, *, entity_id, name, request_id):
+        """Record an autonomous anchor through the same map/pose owner."""
+        return self._store_place(entity_id=entity_id, name=name, request_id=request_id, source="place_memory:AUTONOMOUS")
+
+    def _store_place(self, *, entity_id, name, request_id, source):
         entity_id, name, request_id = (_text(entity_id, "entity_id"), _text(name, "name", 96),
                                        _text(request_id, "request_id"))
         with self._lock:
@@ -575,7 +582,7 @@ class SpatialService:
             observations = [fact.observation for fact in self.world.snapshot().facts.values()]
             observations.extend(event.observation for event in self.world.history() if event.accepted)
             for observation in observations:
-                if (observation is not None and observation.source == "place_teaching:HUMAN"
+                if (observation is not None and observation.source == source
                         and isinstance(observation.value, Mapping)
                         and observation.value.get("request_id") == request_id):
                     if (observation.entity_id != entity_id or observation.value.get("name") != name
@@ -589,8 +596,8 @@ class SpatialService:
                      "x_m": pose["x_m"], "y_m": pose["y_m"], "yaw_rad": pose["yaw_rad"],
                      "motion_authority": False}
             event = self.world.observe(entity_id, "location", value, domain="room_topology",
-                measurement_time_ns=context["status_time_ns"], confidence=1, source="place_teaching:HUMAN",
-                lineage=(f"human:{request_id}", f"map:{persistent['map_id']}:{persistent['map_revision']}",
+                measurement_time_ns=context["status_time_ns"], confidence=1, source=source,
+                lineage=(f"request:{source}:{request_id}", f"map:{persistent['map_id']}:{persistent['map_revision']}",
                          f"runtime:{context['runtime_pid']}:tick:{context['tick_id']}"),
                 validity_scope=ValidityScope(frame_id=pose["frame_id"], map_id=persistent["map_id"],
                                              map_revision=persistent["map_revision"]))

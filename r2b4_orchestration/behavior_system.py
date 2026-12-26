@@ -262,6 +262,7 @@ class _PlaceNavigation(_MissionProgram):
 
     domain = "room_topology"
     source = "place_teaching:HUMAN"
+    sources = ("place_teaching:HUMAN", "place_memory:AUTONOMOUS")
 
     def __init__(self):
         super().__init__("v3.command.navigate", "NAVIGATE")
@@ -275,7 +276,7 @@ class _PlaceNavigation(_MissionProgram):
             SpatialQuery(entity_id=self.entity_id)).entities
             for fact in entity.facts if fact.attribute == "location"
             and fact.domain == self.domain and fact.observation is not None
-            and fact.observation.source == self.source]
+            and fact.observation.source in (self.sources if self.domain == "room_topology" else (self.source,))]
         if len(facts) != 1:
             raise ValueError("PLACE_LOCATION_UNQUALIFIED")
         fact = facts[0]
