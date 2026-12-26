@@ -233,6 +233,27 @@ def test_brain_proposal_runs_actual_worker_and_preserves_full_goal(tmp_path):
     asyncio.run(scenario())
 
 
+def test_running_skill_status_and_stop_do_not_depend_on_catalog_discovery(tmp_path, monkeypatch):
+    async def scenario():
+        async with robot_service(tmp_path) as (owner, backend, sdk):
+            await sdk.skill.create("waiting", "import asyncio\nasync def run(robot):\n    await asyncio.sleep(30)\n")
+            run = await sdk.skill.run("waiting")
+            def unavailable_catalog(*args, **kwargs):
+                raise OSError("unrelated catalog storage is unavailable")
+            monkeypatch.setattr(owner.skill_library, "list", unavailable_catalog)
+            # This is the injected production RobotInterface used by Brain,
+            # rather than the SDK's direct host dispatch.
+            state = await asyncio.to_thread(owner.program_interface.execute,
+                                            "skill.status", run_id=run["run_id"])
+            assert state["run_id"] == run["run_id"]
+            assert state["state"] in {"STARTING", "RUNNING"}
+            stopped = await asyncio.to_thread(owner.program_interface.execute,
+                                              "skill.stop", run_id=run["run_id"])
+            assert stopped["state"] == "CANCELLED"
+            assert not backend.active
+    asyncio.run(scenario())
+
+
 def test_stop_precedes_blocked_motion_unwind_and_rejects_late_invocation(tmp_path):
     async def scenario():
         async with robot_service(tmp_path) as (owner, backend, sdk):

@@ -167,6 +167,29 @@ def test_local_v3_action_survives_public_world_service_failure(monkeypatch, comp
     assert [name for name, _ in composed.controller.calls] == ["stop", "forward"]
 
 
+def test_targeted_action_descriptor_keeps_current_owner_admission(tmp_path):
+    class Adapter:
+        name = "test"
+        capability_names = frozenset({"test.action"})
+        available = True
+        calls = 0
+        def action_capability(self, name):
+            return {"kind": "action", "supported": True, "available": self.available,
+                    "reason": "OWNER_UNAVAILABLE"}
+        def capabilities(self):
+            raise AssertionError("fixed action must not discover unrelated capabilities")
+        def execute(self, action, **parameters):
+            self.calls += 1
+            return self.calls
+    adapter = Adapter()
+    robot = RobotInterface(tmp_path, controller=object(), adapters=(adapter,))
+    assert robot.execute("test.action") == 1
+    adapter.available = False
+    with pytest.raises(RobotInterfaceError, match="OWNER_UNAVAILABLE"):
+        robot.execute("test.action")
+    assert adapter.calls == 1
+
+
 def test_default_interface_stop_does_not_read_capability_or_world_state(monkeypatch, composed):
     def unavailable():
         raise AssertionError("STOP cannot depend on observation or capability reads")

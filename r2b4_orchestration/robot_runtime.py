@@ -1491,7 +1491,7 @@ class PublicRobotInterfaceAdapter:
     def read_capability(self, resource: str):
         # These host-state reads are available independently of V3/vision.
         # Skill and other dynamic reads retain live library discovery.
-        if resource not in READS | QUERIES:
+        if resource not in READS | QUERIES or resource == "hri.state":
             return None
         return {"kind": "read", "supported": True, "available": True, "ready": True,
                 "owner": "host", "reason": "V3_INDEPENDENT_PUBLIC_STATE"}
@@ -1569,6 +1569,15 @@ class PublicRobotStateAdapter:
 
     def __init__(self, runtime: PublicRobotRuntime):
         self.runtime = runtime
+
+    def action_capability(self, name):
+        # Fixed host operations do not inspect saved Python sources. In
+        # particular the executive polls skill.status on every relevant event;
+        # rebuilding the whole catalog here starves native ROS computations.
+        # Invocation admission/revocation is still checked by execute().
+        if name in SKILL_ACTIONS:
+            return skill_capabilities().get(name)
+        return None
 
     def capabilities(self):
         result = {name: {"kind": "read" if name in READS | QUERIES | SKILL_READS else "action",
