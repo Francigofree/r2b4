@@ -47,6 +47,7 @@ ACTIONS = (HriAudioAdapter.capability_names - {"hri.state"}) | frozenset({"world
 SKILL_ACTIONS = frozenset({"skill.create", "skill.update", "skill.test", "skill.run", "skill.stop", "skill.revoke",
                            "skill.status", "skill.source", "skill.describe", "skill.copy"})
 SKILL_READS = frozenset({"skill.list"})
+LIFE_ACTIONS = frozenset({"brain.life.start", "brain.life.next", "brain.life.complete", "brain.life.finish"})
 
 
 def skill_capabilities(library=None):
@@ -687,6 +688,8 @@ class PublicRobotRuntime:
             if invocation is not None and not self.skills.accepts(invocation):
                 self.measurements.close_invocation(invocation)
                 raise RuntimeError("SKILL_INVOCATION_REVOKED")
+            if invocation is not None and action == "measurements.snapshot":
+                self.brain.life_measurement(invocation, result)
             return result
         if action in self.object_observation.capability_names:
             result = self.object_observation.call(action, dict(params), invocation_id=invocation)
@@ -705,6 +708,8 @@ class PublicRobotRuntime:
             return self.software.execute(action, **params)
         if action == "hri.report":
             return self.execute(action, params)
+        if action in LIFE_ACTIONS:
+            return self._life_action(invocation, action, dict(params))
         if invocation is not None and action.startswith("behavior."):
             return self._skill_action(invocation, action, params)
         if action in ACTIONS | SKILL_ACTIONS or action.startswith("skill."):
@@ -734,6 +739,34 @@ class PublicRobotRuntime:
                 return result
         return self.interface.execute(action, **params)
 
+    def _life_action(self, run_id, action, params):
+        # A policy request has the same revocable invocation as its child skills.
+        # The worker cannot provide readiness, outcomes or another owner's ID.
+        with self._action_lock:
+            if self.skills is None or run_id is None or not self.skills.accepts(run_id):
+                raise RuntimeError("LIFE_REQUIRES_ACTIVE_SKILL_INVOCATION")
+            invocation = self.skills.status(run_id)
+            if invocation.get("name") != "hyperactive_life":
+                raise RuntimeError("LIFE_REQUIRES_HYPERACTIVE_SKILL")
+            if action == "brain.life.start":
+                if set(params) - {"exercise_motion", "activity_s"}:
+                    raise ValueError("unknown life parameters")
+                return self.brain.start_life(run_id, invocation.get("source_hash"), **params)
+            if action == "brain.life.next":
+                if params:
+                    raise ValueError("life.next accepts no parameters")
+                goal = self.brain._life_goal(run_id)
+                status = self.interface.read("v3.status") if dict(goal.life)["exercise_motion"] else None
+                self._queue_evidence("life_input", {"run_id": run_id, "status": status})
+                return self.brain.next_life_activity(run_id, status)
+            if action == "brain.life.complete":
+                if set(params) != {"activity_id"}:
+                    raise ValueError("life.complete requires activity_id")
+                return self.brain.complete_life_activity(run_id, **params)
+            if params:
+                raise ValueError("life.finish accepts no parameters")
+            return self.brain.finish_life(run_id)
+
     def _skill_action(self, run_id, action, parameters):
         physical = action.startswith(("v3.command.", "operator.", "behavior.", "motion."))
         with self._action_lock:
@@ -762,6 +795,7 @@ class PublicRobotRuntime:
                     state = self.behaviors.start(name, params, max_duration_s=duration,
                                                  completion_on_duration=completion_on_duration,
                                                  lineage=self._skill_goals.get(run_id))
+                    self.brain.life_behavior(run_id, state)
                     if not self.skills.accepts(run_id):
                         self.behaviors.revoke("SKILL_INVOCATION_REVOKED")
                         self.interface.stop()

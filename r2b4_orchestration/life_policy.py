@@ -1,0 +1,69 @@
+"""Small local activity policy; Brain owns decisions and the worker's lifecycle.
+
+No evaluator thresholds, motion authority, sensor owner or scheduler lives here.
+The first slice uses native health observation and the existing RoomCruise skill.
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+
+
+def life_parameters(exercise_motion, activity_s):
+    if type(exercise_motion) is not bool:
+        raise ValueError("exercise_motion must be bool")
+    if (type(activity_s) not in (int, float) or not math.isfinite(activity_s)
+            or not .1 <= activity_s <= 120):
+        raise ValueError("activity_s must be finite and in [0.1, 120]")
+    return {"exercise_motion": exercise_motion, "activity_s": activity_s}
+
+
+def require_ready(status, now):
+    stamp = status.get("monotonic_ns") if isinstance(status, Mapping) else None
+    if type(stamp) is not int or not 0 <= now - stamp < 500_000_000:
+        raise RuntimeError("LIFE_STATUS_STALE")
+    if status.get("state") != "RUNNING" or status.get("fault_layer"):
+        raise RuntimeError("LIFE_RUNTIME_FAULT")
+    decision, reason = status.get("safety_decision"), status.get("safety_reason")
+    if decision != "ALLOW" and not (decision == "STOP" and reason == "NOT_ACTIVE"):
+        raise RuntimeError("LIFE_SAFETY_STOP:" + str(reason))
+    return {"monotonic_ns": stamp, "safety_decision": decision, "safety_reason": reason}
+
+
+def measurement_evidence(snapshot, now, after_ns):
+    """Keep original native provenance; a fresh envelope cannot renew old data."""
+    if (not isinstance(snapshot, Mapping) or snapshot.get("schema") != "R2B4_MEASUREMENTS_V1"
+            or snapshot.get("state") != "AVAILABLE" or not snapshot.get("generation")
+            or not snapshot.get("config_id")):
+        raise RuntimeError("LIFE_SENSOR_EVIDENCE_UNAVAILABLE")
+    rows = []
+    for row in snapshot.get("devices", ()):
+        if not isinstance(row, Mapping):
+            continue
+        stamp = row.get("measurement_time_ns") if isinstance(row, Mapping) else None
+        if (row.get("valid") is True and row.get("state") == "FRESH"
+                and type(stamp) is int and after_ns <= stamp <= now
+                and now - stamp < 500_000_000 and type(row.get("sequence")) is int):
+            rows.append({key: row.get(key) for key in (
+                "device_id", "kind", "sequence", "measurement_time_ns", "generation")})
+    if not rows:
+        raise RuntimeError("LIFE_SENSOR_DATA_STALE_OR_INVALID")
+    return {"generation": snapshot["generation"], "config_id": snapshot["config_id"],
+            "devices": rows[:32]}
+
+
+def choose_activity(life, now):
+    """Choose from actual readiness, never from a demonstration counter."""
+    observed = life.get("sensor_evidence")
+    last_sample = max((row["measurement_time_ns"] for row in observed["devices"]), default=0) if observed else 0
+    if not observed or now - last_sample >= 2_000_000_000:
+        return {"type": "self_check" if not observed else "sensor_watch", "skill": "measure_sensors",
+                "parameters": {"timeout_s": 2}, "wait_s": 0 if not observed else life["activity_s"],
+                "purpose": "Acquire new native sensor evidence before reconsidering activity."}
+    if life["exercise_motion"]:
+        return {"type": "exploration", "skill": "room_cruise",
+                "parameters": {"duration_s": life["activity_s"]}, "wait_s": 0,
+                "purpose": "Explore the available space with the existing navigation and obstacle avoidance."}
+    return {"type": "sensor_watch", "skill": "measure_sensors",
+            "parameters": {"timeout_s": 2}, "wait_s": life["activity_s"],
+            "purpose": "Observe native sensor health again after the declared monitoring interval; motion is disabled."}

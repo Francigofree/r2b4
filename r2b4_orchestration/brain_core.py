@@ -117,6 +117,7 @@ class GoalSnapshot:
     skill_parameters: tuple[tuple[str, object], ...] = ()
     skill_run_id: str | None = None
     skill_source_hash: str | None = None
+    life: tuple[tuple[str, object], ...] = ()
 
     @property
     def steps(self):
@@ -159,6 +160,7 @@ class GoalSnapshot:
                 "motion_dispatched": self.motion_dispatched,
                 "skill": self.skill, "skill_parameters": dict(self.skill_parameters),
                 "skill_run_id": self.skill_run_id, "skill_source_hash": self.skill_source_hash,
+                "life": dict(self.life),
                 "failure_code": None if self.failure_code is None else self.failure_code.value,
                 "origin": None if self.origin is None else self.origin.to_jsonable()}
 
@@ -924,6 +926,122 @@ class BrainCore:
     def goal(self, goal_id):
         with self._lock:
             return self._goals[goal_id].to_jsonable()
+
+    def _life_goal(self, run_id):
+        goal = self._goals.get(self._primary_id)
+        if (goal is None or goal.lifecycle not in _RUNNING or goal.skill != "hyperactive_life"
+                or goal.skill_run_id != run_id or not goal.life):
+            raise RuntimeError("LIFE_INVOCATION_REVOKED")
+        return goal
+
+    def start_life(self, run_id, source_hash, *, exercise_motion=True, activity_s=20):
+        from .life_policy import life_parameters
+        config = life_parameters(exercise_motion, activity_s)
+        with self._lock:
+            goal = self._goals.get(self._primary_id)
+            if goal is not None and goal.lifecycle in _RUNNING:
+                if goal.skill != "hyperactive_life" or goal.skill_run_id != run_id:
+                    raise RuntimeError("LIFE_GOAL_CONFLICT")
+                if goal.life:
+                    raise RuntimeError("LIFE_ALREADY_STARTED")
+            else:
+                goal = self._register_goal("Helyi autonóm robotélet", "AUTONOMOUS", None)
+                self._primary_id = goal.goal_id
+            life = {**config, "phase": "READY", "started_ns": self.clock_ns(), "activity": None}
+            return self._change(goal.goal_id, "LIFE_STARTED", lifecycle=GoalLifecycle.ACTIVE,
+                skill="hyperactive_life", skill_run_id=run_id, skill_source_hash=source_hash,
+                life=tuple(sorted(life.items())), reason="LOCAL_POLICY_STARTED").to_jsonable()
+
+    def next_life_activity(self, run_id, status=None):
+        from .life_policy import choose_activity, require_ready
+        with self._lock:
+            goal = self._life_goal(run_id)
+            life = dict(goal.life)
+            if life["phase"] != "READY":
+                raise RuntimeError("LIFE_ACTIVITY_STILL_PENDING")
+            now = self.clock_ns()
+            readiness = require_ready(status, now) if life["exercise_motion"] else None
+            activity = {**choose_activity(life, now), "activity_id": uuid.uuid4().hex,
+                        "selected_ns": now, "readiness": readiness,
+                        "world_revision": getattr(self.memory, "revision", None)}
+            life.update(phase="ACTIVE", activity=activity)
+            selected = self._change(goal.goal_id, "LIFE_ACTIVITY_SELECTED",
+                life=tuple(sorted(life.items())), reason=activity["purpose"])
+            return {**activity, "goal_id": goal.goal_id, "decision_id": selected.decision_id}
+
+    def life_measurement(self, run_id, snapshot):
+        """Consume only a completed native-owner response, never a worker success flag."""
+        from .life_policy import measurement_evidence
+        with self._lock:
+            try:
+                goal = self._life_goal(run_id)
+            except RuntimeError:
+                return  # Unrelated measurement consumers retain their own lifecycle.
+            life = dict(goal.life)
+            activity = life.get("activity")
+            if not activity or activity["skill"] != "measure_sensors" or life["phase"] != "ACTIVE":
+                return
+            try:
+                evidence = measurement_evidence(snapshot, self.clock_ns(), activity["selected_ns"])
+            except RuntimeError:
+                return  # The eventual completion remains unproven.
+            life["pending_sensor_evidence"] = evidence
+            self._change(goal.goal_id, "LIFE_SENSOR_OBSERVED", life=tuple(sorted(life.items())))
+
+    def life_behavior(self, run_id, state):
+        with self._lock:
+            try:
+                goal = self._life_goal(run_id)
+            except RuntimeError:
+                return
+            life = dict(goal.life)
+            activity = life.get("activity")
+            if (life["phase"] == "ACTIVE" and activity and activity["skill"] == state.name
+                    and state.started_ns is not None and state.started_ns >= activity["selected_ns"]):
+                life["activity"] = {**activity, "behavior_id": state.behavior_id}
+                self._change(goal.goal_id, "LIFE_BEHAVIOR_BOUND", life=tuple(sorted(life.items())))
+
+    def complete_life_activity(self, run_id, activity_id):
+        from .life_policy import measurement_evidence
+        with self._lock:
+            goal = self._life_goal(run_id)
+            life = dict(goal.life)
+            activity = life.get("activity")
+            if life["phase"] != "ACTIVE" or not activity or activity["activity_id"] != activity_id:
+                raise RuntimeError("LIFE_ACTIVITY_IDENTITY_MISMATCH")
+            if self.clock_ns() < activity["selected_ns"] + int(activity["wait_s"] * 1e9):
+                raise RuntimeError("LIFE_OBSERVATION_INTERVAL_UNPROVEN")
+            if activity["skill"] == "measure_sensors":
+                evidence = life.pop("pending_sensor_evidence", None)
+                if evidence is None:
+                    raise RuntimeError("LIFE_SENSOR_COMPLETION_UNPROVEN")
+                # Revalidate original source times at completion, not just receipt.
+                measurement_evidence({"schema": "R2B4_MEASUREMENTS_V1", "state": "AVAILABLE",
+                    **evidence, "devices": [{**row, "valid": True, "state": "FRESH"}
+                                              for row in evidence["devices"]]},
+                    self.clock_ns(), activity["selected_ns"])
+                life["sensor_evidence"] = evidence
+            else:
+                state = self.behaviors.snapshot()
+                if (state.behavior_id != activity.get("behavior_id")
+                        or state.lifecycle is not BehaviorLifecycle.COMPLETED
+                        or state.reason != "REQUESTED_DURATION_REACHED"
+                        or state.execution_started_ns is None):
+                    raise RuntimeError("LIFE_BEHAVIOR_COMPLETION_UNPROVEN")
+                evidence = {"behavior_id": state.behavior_id, "mission_id": state.mission_id,
+                            "execution_started_ns": state.execution_started_ns,
+                            "measurement_time_ns": state.measurement_time_ns, "reason": state.reason}
+            life.update(phase="READY", activity={**activity, "outcome": evidence})
+            return self._change(goal.goal_id, "LIFE_ACTIVITY_COMPLETED",
+                life=tuple(sorted(life.items())), reason="OWNER_OUTCOME_OBSERVED").to_jsonable()
+
+    def finish_life(self, run_id):
+        with self._lock:
+            goal = self._life_goal(run_id)
+            life = dict(goal.life)
+            life["phase"] = "WINDOW_ENDED"
+            return self._change(goal.goal_id, "LIFE_WINDOW_ENDED",
+                life=tuple(sorted(life.items())), reason="MEASUREMENT_WINDOW_ENDED").to_jsonable()
 
     def _start_skill(self, generation):
         goal = self._current(generation)
