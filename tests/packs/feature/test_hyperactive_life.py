@@ -27,6 +27,10 @@ class LifeBackend(FakeCanonicalOwner):
         result = super().read(resource)
         if resource == "v3.status":
             result["safety_reason"] = "ALLOW" if self.active else "NOT_ACTIVE"
+            result["estimate"] = {"frame_id": "R2B4_ODOM_LOCAL", "map_to_odom": {},
+                "localization_quality": {"local_translation": "GOOD", "heading": "GOOD",
+                    "global_position": "LOST" if self.bad_status == "localization" else "GOOD",
+                    "local_pose_continuous": True}}
             if self.bad_status == "stale":
                 result["monotonic_ns"] -= 2_000_000_000
             elif self.bad_status == "fault":
@@ -187,4 +191,22 @@ def test_missing_required_voice_fails_before_preparing_motion(tmp_path):
             assert result["state"] == "FAILED" and "VOICE_SERVICE_UNAVAILABLE" in result["error"]
             assert not backend.calls and not owner.measurements.handles
             assert not owner.brain.history()
+    asyncio.run(scenario())
+
+
+def test_missing_localization_observes_then_uses_fresh_owner_readiness(tmp_path):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=LifeBackend) as (owner, backend, sdk):
+            await configure(owner)
+            backend.bad_status = "localization"
+            run = await sdk.skill.run("hyperactive_life", duration_s=2,
+                activity_s=.1, announce=False)
+            await eventually(lambda: len([e for e in owner.brain.history()
+                if e.kind == "LIFE_ACTIVITY_COMPLETED"]) >= 2)
+            assert not backend.calls
+            assert "localization" in owner.brain.snapshot()["primary_goal"]["reason"]
+            backend.bad_status = None
+            await eventually(lambda: backend.active)
+            await sdk.skill.stop(run["run_id"])
+            assert not backend.active
     asyncio.run(scenario())

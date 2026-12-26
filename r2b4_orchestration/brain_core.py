@@ -953,7 +953,7 @@ class BrainCore:
                 life=tuple(sorted(life.items())), reason="LOCAL_POLICY_STARTED").to_jsonable()
 
     def next_life_activity(self, run_id, status=None):
-        from .life_policy import choose_activity, require_ready
+        from .life_policy import choose_activity, require_ready, navigation_readiness
         with self._lock:
             goal = self._life_goal(run_id)
             life = dict(goal.life)
@@ -961,6 +961,8 @@ class BrainCore:
                 raise RuntimeError("LIFE_ACTIVITY_STILL_PENDING")
             now = self.clock_ns()
             readiness = require_ready(status, now) if life["exercise_motion"] else None
+            if life["exercise_motion"]:
+                life["navigation_readiness"] = navigation_readiness(status)
             life["decision_time_ns"] = now
             self._change(goal.goal_id, "LIFE_ACTIVITY_INPUT", life=tuple(sorted(life.items())))
             activity = {**choose_activity(life, now), "activity_id": uuid.uuid4().hex,

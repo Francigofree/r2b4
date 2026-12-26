@@ -37,6 +37,24 @@ def require_ready(status, now):
     return {"monotonic_ns": stamp, "safety_decision": decision, "safety_reason": reason}
 
 
+def navigation_readiness(status):
+    """Consume the same localization capability contract as canonical Nav2 admission."""
+    from r2b4_motion.contracts import LocalizationQuality, LocalizationRequirement, QualityState
+    estimate = status.get("estimate") or {}
+    fields = dict(estimate.get("localization_quality") or {})
+    try:
+        fields.pop("__type__", None)
+        for key in ("local_translation", "heading", "global_position"):
+            fields[key] = QualityState(fields[key])
+        quality = LocalizationQuality(**fields)
+        ready = (quality.supports(LocalizationRequirement(True, True, True))
+                 and estimate.get("map_to_odom") is not None
+                 and estimate.get("frame_id") == "R2B4_ODOM_LOCAL")
+    except (KeyError, TypeError, ValueError):
+        ready = False
+    return {"ready": ready, "reason": None if ready else "NAV2_LOCALIZATION_HOLD"}
+
+
 def measurement_evidence(snapshot, now, after_ns):
     """Keep original native provenance; a fresh envelope cannot renew old data."""
     if (not isinstance(snapshot, Mapping) or snapshot.get("schema") != "R2B4_MEASUREMENTS_V1"
@@ -69,6 +87,11 @@ def choose_activity(life, now):
                 "wait_s": 0 if not observed or life["exercise_motion"] else life["activity_s"],
                 "purpose": "Acquire new native sensor evidence before reconsidering activity."}
     if life["exercise_motion"]:
+        if not life.get("navigation_readiness", {}).get("ready"):
+            return {"type": "sensor_watch", "skill": "measure_sensors",
+                    "parameters": {"timeout_s": 2, "after_ns": now},
+                    "wait_s": min(1., life["activity_s"]),
+                    "purpose": "Await qualified localization; recheck fresh owner status before requesting exploration."}
         return {"type": "exploration", "skill": "room_cruise",
                 "parameters": {"duration_s": life["activity_s"]}, "wait_s": 0,
                 "purpose": "Explore the available space with the existing navigation and obstacle avoidance."}
