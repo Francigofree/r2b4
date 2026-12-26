@@ -142,7 +142,7 @@ def test_navigation_and_following_have_independent_demands(tmp_path, monkeypatch
         states[service].update(running=False, state="STOPPED", ready=False)
         return dict(states[service])
     monkeypatch.setattr(nav2_planner, "_paths", paths)
-    monkeypatch.setattr(nav2_planner, "status", lambda root, service="navigation": dict(states[service]))
+    monkeypatch.setattr(nav2_planner, "status", lambda root, service="navigation", **kwargs: dict(states[service]))
     monkeypatch.setattr(nav2_planner, "_start_locked", start)
     monkeypatch.setattr(nav2_planner, "_stop_locked", stop)
     navigation = nav2_planner.acquire(tmp_path)

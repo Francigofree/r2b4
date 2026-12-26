@@ -13,7 +13,7 @@ vezetik. A hiperaktivitás tevékenységsűrűséget, kíváncsiságot, kezdemé
 kommunikációt jelent, harmonikus mozgással. A cél jó robotikai minőségű hobbi
 K+F rendszer, kis fenntartási és RPi5-költséggel.
 
-**2026-12-26: az S1 első helyi életciklusa implementálva; rövid élő próbákon még hibás.**
+**2026-12-26: az S1 helyi életciklusa 60 s-os cold élő ablakon végigfutott; S2 fejlesztés folyamatban.**
 A Brain-owned választás → eredeti szenzor-/behavior-eredmény → új választás
 az SDK/worker production útján fut. Részletek és evidence az S1-státuszban lent.
 Motormentes SDK/worker ellenőrzés és explicit indított, FULL capture-ös élő
@@ -163,7 +163,7 @@ beszédnél a voice owner hiánya még a runtime előkészítése előtt hiba.
 | `measure_sensors` → invocation-owned Measurements → Brain `life_measurement` | Valódi SDK/socket/worker, kontrollált natív producer; friss eredmény, stale/invalid és epochváltás esetei a [célzott tesztben](../tests/packs/feature/test_hyperactive_life.py). | NOT PROVEN |
 | `room_cruise` → BehaviorSystem → canonical RobotInterface | Ugyanazon worker alsó skillje; eredeti behavior-id, kezdés, időtartam, mission-id és döntési lineage alapján ellenőrzött eredmény; fizikai kimenet nélküli provider. | NOT PROVEN |
 | Brain helyi választás → [külön offline értékelő/replay](../tools/golden_life.py) | [25 s-os, valódi szenzoros állóhelyzeti futás eredeti journal-kivonata és SHA-256](../tmp/gs1_native_stationary_current/assessment.json): **S1-scope PASS**, 23 igazolt eredmény→új választás lánc, 24 helyi policy-döntés **MATCH**. Ez nem Nav2/Core/MCU/fizika replay vagy mozgásbizonyítás. | NOT PROVEN |
-| STOP, worker-lifecycle, readiness és erőforrás-release | Life/SDK/interface regresszió: **67 passed**; STOP/finite-navigation/lifecycle: **130 passed**; `./r test`: **24 passed**, `./r test release`: **34 passed**. A STOP-olt főskill késői kérése nem ad új mozgást; a saját mérési demand megszűnik. | NOT PROVEN |
+| STOP, worker-lifecycle, readiness és erőforrás-release | S1 life/behavior/SDK/interface/STOP/státusz regresszió: **212 passed**; `./r test`: **24 passed**, `./r test release`: **34 passed**. A STOP-olt főskill késői kérése nem ad új mozgást; a saját mérési demand megszűnik. | NOT PROVEN |
 
 A külön értékelő minden K01–K15-re NOT PROVEN-t ad; a főskill nem minősíti magát.
 A negatív esetek eredeti journaljai az egyedi `tmp/` tesztkönyvtárakban maradnak.
@@ -243,6 +243,27 @@ helyreállítás után a következő hiba megszakítja az életet. Fault, cancel
 epochváltás és egyéb hiba ezen az úton nem helyreállítható. A külön offline
 értékelő a blocked eredményt eredeti behavior- és STOP-tanúból ellenőrzi,
 és elkülöníti a sikeres tevékenységláncoktól.
+
+A következő cold futás `6adf739a0d40411bac3da5d9a5ba152d`
+([eredeti MCAP](../runtime/captures/v3_20261226_175618_12754_capture.mcap),
+SHA-256 `d516475c558623cd04487d760b0c3272b52b831cdcbf9e2dfbd503996c8c1725`)
+teljes 60 s autonóm ablakot teljesített, SUCCEEDED és callback-hiba nélküli
+lezárással; a saját motion runtime leállt. Két RC egyenként 20,020 s-os
+végrehajtási intervallummal COMPLETED lett. A
+[külön értékelő](../tmp/gs1_cold_live6/assessment.json) **S1-scope PASS**,
+6 igazolt láncot és 7 **MATCH** policy-döntést talált. A FULL 5 Hz capture
+430 mintája teljes; ez továbbra sem folytonos Core-replay vagy natív
+dinamikai bizonyíték. A [DIAG](../tmp/gs1_cold_live6/motion_diag.json)
+9,833 m becsült utat és 36,80 s aktív végkimenetet mér.
+
+A felhasználó sok méter haladást, több megtorpanást látott, és kérte, hogy
+e hiba nyitva tartása mellett haladjon tovább a fejlesztés. A
+[navigációs DIAG](../tmp/gs1_cold_live6/navigation_diag.json) legfeljebb 5,20 s-os
+HOLD-ot mutat; a nulla kérésből 9,06 s `NAV2_PENDING`, 3,67 s lokalizációs
+HOLD, 0,16 s `NAV2_STALE`. A korábbi többmásodperces, térkép-ciklushoz kötött
+STALE ablakok nem ismétlődtek; a fázisátmenetek mozgásminősége nyitott.
+A `BLOCKED` út ezen a futáson nem aktiválódott, fizikai recovery-PASS nincs;
+annak bizonyítéka jelenleg célzott production SDK/worker teszt.
 A végleges boot, 300 s, natív dinamika, archívum és teljes képességlefedés
 még nincs bizonyítva. Autostart nem lett bekapcsolva.
 
