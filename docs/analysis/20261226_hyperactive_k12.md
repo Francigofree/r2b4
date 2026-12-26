@@ -92,15 +92,78 @@ p95 kora 0,467 s; a magas CPU még nem szűnt meg.
 [Eredeti álló artifactok](../../tmp/k12_20261226_resume/),
 [stationary7 natív kivonat](../../tmp/k12_20261226_resume/stationary7/native_assessment.json).
 
-A következő élő próbák részletes eredménye az alábbi aktuális státuszban kerül
-rögzítésre. A különbségek eltérő terhelésű ablakok, nem randomizált A/B kísérlet;
-a legújabb fix hatását új élő ablakon kell megmérni.
+## Új élő futások és a hosszú megállás
+
+A `608afcd546344bc29cba735e919ead0e` futás aktív 10,16 s-a **92,88%** host
+CPU-t használt. A lifecycle aktív és a query-timeout nulla volt, de a négy
+sensor HOLD és három natív TF_ERROR ismét megszakította a helyre navigálást.
+Az [eredeti kivonat](../../tmp/k12_20261226_resume/live2/nav2_timeline.json)
+a megmaradt rejtett `.partial` MCAP pontos útját/hashét őrzi: strukturálisan
+COMPLETE, canonical néven az ACK-verseny miatt nem publikálódott.
+A külön megfigyelő azonos tracker-generációval túlélte a főskill release-ét;
+ez kizárólag erre a fogyasztói határra bizonyíték.
+
+A belső read-fix utáni `8bca8d7b71ff4928905da73d6cceeb09` futás még az
+autonóm ablak előtt globális lokalizációs timeouttal állt meg. Az AMCL-jelölt
+illeszkedése 0,367 volt a változatlan 0,45 kapuhoz. Az ezt követő motormentes
+startup-izoláció 28 s körül elérte a READY-t. Ez nem bizonyítja, hogy minden
+startuphiba CPU-eredetű. [Invokáció](../../tmp/k12_20261226_resume/live3/result.json),
+[izoláció](../../tmp/k12_20261226_resume/startup_isolation/).
+
+A `2512611f1f254b2f9928efc6a37b99c3` futás **144,17 s autonóm életet** ért el.
+Négy emlékezett helyre visszatérést jelentett a behavior owner, közben egy RC
+`REQUESTED_EXECUTION_UNPROVEN` eredménnyel megállt. A hiányos journal miatt a
+negyedik visszatérés önálló forrása nincs lezárva. A felhasználó ehhez a futáshoz
+**sokkal jobb, hosszabban stabil működést**, de középen több másodperces megállást
+jelzett. Ez felülírja a korábbi próbákra vonatkozó rossz minősítést kizárólag az
+új futás összehasonlító fizikai megítélésében; nem ötperces elfogadás.
+
+A hosszú megállás közvetlen adatlánca az eredeti LIFE_READY-hoz viszonyítva:
+
+- 63,45–94,6 s között a SLAM elfogadott pózainak száma 136-on maradt.
+  Új eredmények érkeztek, de eredeti méréskoruk többnyire 0,55–0,98 s volt,
+  így a változatlan **0,5 s** kapu helyesen elutasította őket.
+- A scan-publikálás → natív pose-küldés ideje 0,44–0,83 s-ra nőtt;
+  a DDS/callback szakasz sokkal kisebb. A késés a natív feldolgozás és
+  ütemezés szakaszára szűkül, nem újracímkézett mérési időre.
+- 64,8 s-tól hét TF_ERROR gyűlt össze; az RC 72,6 s körül befejezte a bounded
+  próbát. A Brain ezután új natív mérést és ismét minősített lokalizációt várt,
+  nem indította újra a visszavont mozgást. 99 s körül új helyre navigálás indult.
+- A 64–93 s ablakban a SLAM főszála 10,76 s CPU-futás mellett 14,55 s futási
+  sorra várást gyűjtött. Ez közvetlen ütemezési torlódás, de az egyes LiDAR/Pico
+  hibákra továbbra sem általános oksági bizonyítás.
+
+A teljes 144,17 s súlyozott CPU-átlaga **83,69%**, csúcsa **95,96%**.
+Ezt **nem** tekintjük funkciómegőrző javulásnak: a vision/Following észlelés
+93 s körül `camera frame completion lag exceeded configured bound` hibával
+kiesett. Működő párhuzamos ownerekkel az ablakok **89,76–90,91%**, a kiesés
+után 100–140 s között 70,81% volt. A host orchestration részesedése 3,29%;
+eltérő terhelésű futásokból nem számolunk kontrollált megtakarítási százalékot.
+
+Az utolsó megszakadás külön **lezárási versenyhiba**: 3574835682947 ns-kor a life
+már befejezettnek látta a behavior-t; a következő döntés még 3574780152031 ns
+idejű, NAVIGATE/ACTIVE/ACTUATION_REVOKED státuszt olvasott. A canonical STOP
+csak 3574954749900 ns-kor tért vissza. A BehaviorSystem most a STOP idejére
+visszatartja a látható COMPLETED állapotot és az új startot; explicit revoke
+elsőbbségét a késői completion sem írhatja felül. A STOP nem tart lifecycle-lockot,
+az olvasó nem blokkolódik. Két determinisztikus konkurens teszt védi a sikert és
+a revoke elsőbbségét; a meglévő stophiba-teszt továbbra is kizárja a sikert.
+
+Az eredeti MCAP rejtett `.partial` fájlban megmaradt, strukturálisan COMPLETE;
+a sidecar véglegesítési timeout miatt nincs canonical publikáció. A journalban
+22 jelzett evidence-drop és forráshiány van. Ez nem teljes capture-bizonyíték.
+[Invokáció/source-hash](../../tmp/k12_20261226_resume/live4/result.json),
+[CPU-ablak](../../tmp/k12_20261226_resume/live4/cpu_active.json),
+[natív eredeti kivonat és hash](../../tmp/k12_20261226_resume/live4/native_timeline.json),
+[független minősítés](../../tmp/k12_20261226_resume/live4/assessment.json): **S1/S3 FAIL**.
 
 ## Ellenőrzés és nyitott bizonyítás
 
 Célzott life/perception/audio: 43; külön lidar/Pico: 185; Nav2/localization:
 142 sikeres teszt. A belső read/release módosítás után 86 érintett regresszió
-és az új célzott read-teszt sikeres; `./r test`: 24, `./r test release`: 34.
+és az új célzott read-teszt sikeres. A lezárási barrier után life/behavior/
+perception/memória/release: **79 passed**; a megerősített subprocessz release-pack
+külön **4 passed**; `./r test`: **24**, `./r test release`: **34 passed**.
 A fizikai követés/újrakeresés, landmark-változás, kontrollált restart,
 fázisátmeneti minőség és a teljes 300 s/CPU-követelmény ettől még nem PASS.
 

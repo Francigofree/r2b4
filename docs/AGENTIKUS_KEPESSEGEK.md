@@ -369,13 +369,19 @@ Az aktív helyre navigálás külön bizonyított host-hotspotja is javult: a
 behavior belső World/Spatial olvasása nem jár többé minden fordulóban teljes
 skillkönyvtár-parse-zal és nem kapcsolódó eszközfelderítéssel. A cél eredeti
 owneri scope-/frissesség-ellenőrzése továbbra is minden fordulóban lefut.
+Az új élő ablak 144,17 s-ig jutott, jobb fizikai minőséggel, de hosszú megállással.
+A megálláskor 31 s-ig nem volt az eredeti 0,5 s kapun átjutó SLAM-póz.
+A működő párhuzamos ownerek mellett a CPU továbbra is ~90%; az észlelés
+kiesése utáni alacsonyabb terhelés nem elfogadási bizonyíték. A végső megszakadás
+külön completion/STOP versenyhibája célzottan javult: a behavior csak a canonical
+STOP után látható befejezettnek, késői completion nem írhat felül revoke-ot.
 
 | Nyitott eset / képesség | Állapot és még szükséges bizonyíték |
 | --- | --- |
 | Visszatérő `NAV2_LIFECYCLE_STATUS_STALE` | Az eredeti S2 hiba megmarad; a frissebb, query-timeout nélküli futás nem törli. Tartós, párhuzamos élő próba kell. |
 | LiDAR/Pico/SLAM/Nav2 frissesség és magas CPU | A scheduler-torlódás és CPU-csúcs mért; nem minden kiesés bizonyított közös gyökérok. Az egyes forrás-/feldolgozási-/TF-késéseket külön kell követni. |
 | Helyre visszatérés közbeni Nav2 sensor HOLD | Az első összevont próba négy HOLD-epizód után `PLACE_NAVIGATION_FAILED:NAV2_FAILED`; az eredeti hibahatár megmaradt. Fizikai folytonosság nincs elfogadva. |
-| RC/FP és fázisátmenetek minősége | A felhasználó tényleges haladást és ismételt megtorpanásokat jelzett. Mozgás melletti beszéd hallható volt; ez nem 300 s folytonosság- vagy követés-PASS. |
+| RC/FP és fázisátmenetek minősége | Az új 144,17 s-os ablakot a felhasználó sokkal jobbnak és stabilabbnak találta, középen hosszú megállással. A SLAM-frissességi megállás és a completion/STOP race külön ok; az utóbbi javítva, új fizikai bizonyításra vár. Beszéd hallható; ez nem 300 s vagy követés-PASS. |
 | Párhuzamos megfigyelés, landmark, keresés/követés | Álló natív és kontrollált SDK-bizonyíték van; a teljes fizikai változatosság, landmark-frissítés és elvesztett személy újrakeresése nyitott. A korábbi landmark-replay INCONCLUSIVE marad. |
 | K12 és S3 restart | A 300 s stabilitás, 80%-os cél, teljes funkcióminőség és kontrollált restart utáni következetes memóriahasználat még nem bizonyított. |
 
