@@ -156,8 +156,7 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   és egy host-behavior fut; ez implementációs kiindulópont. A GOLDEN-hez szükséges
   párhuzamos érzékelés/beszéd/memória/tervezés a meglévő ownerekben rendezendő,
   az SDK, fogyasztók és tesztek együttes átvezetésével, második motor-owner nélkül.
-  A részskill
-  ugyanazt az invokációt és SDK-t használja; normál fázisváltás a saját behavior
+  A részskill ugyanazt az invokációt és SDK-t használja; normál fázisváltás a saját behavior
   cancelje, nem az egész invokációt visszavonó globális STOP.
 - A helyi skill külön interpreterben fut, a felügyelet azon kívül marad.
   Ez hiba-/GIL-izoláció, nem sandbox. Discovery nem futtat skillkódot;

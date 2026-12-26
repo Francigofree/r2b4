@@ -7,6 +7,13 @@ A capture passzív fogyasztó, nem control/safety/mission authority.
 A szabályokat a [robotalkotmány](../ROBOT_ALKOTMANY.md)
 tartalmazza.
 
+A [GOLDEN K13](AGENTIKUS_KEPESSEGEK.md) a meglévő 5 Hz FULL útra épül,
+eseményalapú teljes feladatnyommal és a gyors mozgáshoz szükséges natív adattal.
+Ez cél, nem a jelenlegi capture általános teljességi állítása. Zstandard
+archiválás és automatikus összegzés még fejlesztendő; capture-hiba továbbra sem
+blokkolhat működést vagy hardver-release-t. A lossless archívum külön garancia
+a felvétel hiánytalanságától; mérési definíció és kilépés csak a roadmapben van.
+
 ## Production felvétel
 
 ```text

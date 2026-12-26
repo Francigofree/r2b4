@@ -1,7 +1,8 @@
 # V3 runtime és alrendszerek
 
-[Dokumentációs térkép](README.md). Pico/lokalizáció: 2026-12-09-i
-source/config állapot. A tartós végrehajtási és safety-garanciákat a
+[Dokumentációs térkép](README.md) · [GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md).
+Aktív Core/legacy határ ellenőrzése: 2026-12-26; ez source/config, nem új fizikai mérés.
+A tartós végrehajtási és safety-garanciákat a
 [robotalkotmány](../ROBOT_ALKOTMANY.md) rögzíti; ez a lap a jelenlegi
 implementációt írja le.
 
@@ -10,24 +11,31 @@ implementációt írja le.
 ```text
 r / RobotInterface / host behavior → canonical CommandGateway
                                             ↓
-device/compute edge → input closure → TickInputs → L1…L12 → motor writer
+device/compute edge → input closure → TickInputs → Motion Core / FinalSafetyGate → Pico
                               completed értékek → observation → sidecar/MCAP
 ```
 
 A tényleges resident belépő a [v3_process_runtime.py](../v3_process_runtime.py).
 Ez oldja fel a konfigurációt, építi az async command gatewayt, status- és
-capture-sidecart, processzes IMU/LiDAR éleket, majd a
+capture-sidecart, majd a
 [hardver-ownert](../v3_hardware_runtime.py) és a
-[resident futtatót](../v3_runtime.py) hívja. Az aktív encoder és final port
-ugyanazon `PicoDriveProcess` ownert használja; a GPIO/RP1 külön alternatíva.
+[resident futtatót](../v3_runtime.py) hívja. Aktív Pico + robot_localization
+mellett a [native peripheral owner](../r2b4_hardware/peripheral_owner.py)
+birtokolja a kerék/IMU/LiDAR/EKF adatútját; a resident kliens. Az encoder és
+final port ugyanazon Pico-ownert használja; az aktív configban nincs RP1 fallback.
 
 A [ResidentLiveControlComposition](../v3/composition/resident_live_control.py)
 végzi a preflight/lifecycle és a tick inputjainak lezárását. A
-[NativeControlComposition](../v3/composition/native_control.py) állítja össze a
-[TickEngine](../v3/engine.py) rétegeit. L0 az inputzárás fogalma; nincs külön
+[NativeControlComposition](../v3/composition/native_control.py) full-Nav2 ága a
+[MotionCore](../r2b4_motion/core.py) egyetlen példányát komponálja. A megmaradt
+V3 komponenshandle-ök ugyanarra az állapotra mutatnak. L0 az inputzárás fogalma; nincs külön
 `l0.py`-re vagy mindenkori egyetlen fájlra vonatkozó követelmény.
 
-## Rétegenkénti forrástérkép
+## Rétegenkénti forrástérkép és kompatibilitási trace
+
+Az aktív Core trace `L1,L2,L3,L5,L6,L7,L8,L9,L10,L11,L12`, **L4 nélkül**.
+Az alábbi V3-nevek logikai határokat és régi explicit módokat is jelölnek;
+a Core owning implementációit a [Motion Core](MOTION_CORE.md) írja le.
 
 | Határ | Jelenlegi felelősség | Forrás |
 | --- | --- | --- |
@@ -35,7 +43,7 @@ végzi a preflight/lifecycle és a tick inputjainak lezárását. A
 | L1 | Acquisition frame és I/O health | [l1_acquisition](../v3/layers/l1_acquisition.py) |
 | L2 | Idő/sorrend/trust admission | [l2_admission](../v3/layers/l2_admission.py) |
 | L3 | Külső lokális odometria elfogadása, globális LiDAR-fix és map–odom viszony | [l3_state_estimation](../v3/layers/l3_state_estimation.py) |
-| L4 | World snapshot; natív módban lokális tér/temporal memória | [l4_world_model](../v3/layers/l4_world_model.py) |
+| L4 | Aktív full-Nav2 Core-ban nincs; régi explicit natív mód/replay lokális tér/temporal memóriája | [l4_world_model](../v3/layers/l4_world_model.py) |
 | L5 | Parancsvalidáció és mission lifecycle | [l5_command_mission](../v3/layers/l5_command_mission.py) |
 | L6 | Navigációs eredmény elfogadása, progress; módfüggő natív tervezés | [l6_navigation](../v3/layers/l6_navigation.py), [Nav2 acceptance](../v3/layers/_l6_nav2.py) |
 | L7 | Egy kiválasztott objective és annak időbeli érvényessége | [l7_motion_selection](../v3/layers/l7_motion_selection.py) |
@@ -51,10 +59,9 @@ mellett is mérés; motortranzakcióhoz külön permission-qualified `latest()` 
 Az aktív `robot_localization` külön ROS EKF-je közvetlen acquisition-adatot kap;
 L3 ezen az ágon nem futtat natív lokális EKF-et. [Megőrzött bekötési állapot](DECENTRALIZACIO.md).
 
-Teljes Nav2 módban a composition `mapping_enabled=False` értékkel építi L4-et,
-és nem engedélyezi a régi L6 rollout backendet. L4 ekkor bounded health/person
-trackinget tart, gridet/structural memoryt nem épít. L6 NAVIGATE/EXPLORE/STOP
-esetén a Nav2 acceptance-et hívja; más módot, például FOLLOW-t a natív ágra ad.
+Az aktív teljes Nav2 Core nem épít L4-et, helyi rolloutot vagy második
+FP-controllert. A navigáció és Following külön ROS-ownertől érkező, eredeti
+időhöz és missionhöz kötött guidance-ot ad a közös admission/motion/final útnak.
 A ROS map/costmap/path nem épül újra a control interpreterben. A natív map/rollout
 más explicit konfigurációhoz és régi replayhez megmaradt; nem automatikus
 Nav2-fallback. Részletek: [Nav2](NAV2_PLANNER.md).

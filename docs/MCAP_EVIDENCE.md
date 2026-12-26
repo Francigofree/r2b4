@@ -7,6 +7,14 @@ közvetlenül ebből szolgáltat üzeneteket, diagnosztikai nézeteket és keres
 Nincs EVI compiler, külön `.evidence` könyvtár, NDJSON-export vagy SQLite-előfeltétel.
 A production shutdown elengedi a device-ownereket; a capture külön bounded lezárást kap. Diagnosztikai backlog vagy hiányos artifact nem akadályozhat recoveryt. Automatikus offline elemzés nincs.
 
+A [GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md) K13 célja a veszteségmentes
+Zstandard-archívum, replay és automatikus összegzés. A jelenlegi
+[writer](../v3/mcap_writer.py) tömörítetlen chunkot készít; az olvasó opcionális
+zstd-dekódere nem kész archiválási workflow. Lezárt eredeti MCAP archiválása és
+byte-azonos visszaállítása elegendő megoldás lehet; az eredeti/hash megőrzendő,
+round-trip/verify és a deklarált határ replayje szükséges. A független GOLDEN
+validátor szintén fejlesztési cél; a meglévő MATCH csak saját határát bizonyítja.
+
 A processzes capture control-oldali tapja csak a lezárt, immutable rekord
 referenciáját teszi egy korlátos helyi C `SimpleQueue`-ba. A passzív CPU-kra
 indított relay thread végzi a projectiont, döntésváltozás-felismerést,

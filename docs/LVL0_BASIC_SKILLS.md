@@ -8,6 +8,12 @@ elérhetővé a jelenlegi robotikai műveleteket. A meglévő RC/FP, hang-, hely
 tárgymemória-skillek eredeti neve és implementációja megmaradt. A katalógus
 forrásból fedezhető fel; nem új behavior-engine, világmodell vagy motorút.
 
+A [GOLDEN / LVL3 HYPERACTIVE LIFE](AGENTIKUS_KEPESSEGEK.md) erre a készletre
+épít. A library jelenleg a védett LVL0-t különbözteti meg a nem besorolt user
+skillektől; teljes LVL1–LVL3 hierarchiát nem publikál. A K14 coverage matrix
+a releváns basic és további képességek tényleges használatát is bizonyítsa;
+a forrásból elérhető katalógus önmagában nem funkcionális PASS.
+
 ## Képességleltár és production bekötés
 
 | Aktív képesség | LVL0 belépők | Forrás / működési és bizonyítási határ |

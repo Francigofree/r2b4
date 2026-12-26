@@ -1,7 +1,7 @@
 # R2B4
 
-Az R2B4 Raspberry Pi alapú, differenciális hajtású kutatórobot. A natív V3
-vezérléshez ROS 2 térképezés/navigáció, helyi kognitív végrehajtó (LCE), Python
+Az R2B4 Raspberry Pi alapú, differenciális hajtású kutatórobot. A natív Motion Core
+vezérléshez V3 ingress, ROS 2 térképezés/navigáció, helyi kognitív végrehajtó (LCE), Python
 skillek és opcionális nyelvi/képi modellkapcsolat tartozik.
 
 [English overview](README.md) · [Dokumentációs térkép](docs/README.md) ·
@@ -26,7 +26,7 @@ bekötésének ellenőrzése: **2026-12-09**.
 
 | Terület | Jelenlegi megvalósítás | Részletek |
 | --- | --- | --- |
-| Fizikai vezérlés | Névleges 50 Hz V3 L0–L12; L12-engedélyezett Pico 2 W kerékcélok; helyi encoder/FF/PI/PWM és lease az MCU-n | [V3 runtime](docs/V3_RUNTIME.md) |
+| Fizikai vezérlés | Névleges 50 Hz Motion Core, V3 ingress; egy FinalSafetyGate engedélyezi a Pico 2 W kerékcéljait; helyi encoder/FF/PI/PWM és lease az MCU-n | [Motion Core](docs/MOTION_CORE.md), [runtime](docs/V3_RUNTIME.md) |
 | Lokalizáció/navigáció | ROS 2 Jazzy robot_localization EKF, SLAM Toolbox és Nav2 Smac/RPP; Room Cruise frontier- és lefedettségi célokkal | [ROS-komponensek](docs/ROS2_COMPONENTS.md) |
 | Helyi kogníció | PublicRobotRuntime, BrainCore célok/feladatgráfok, behaviorök, szemantikus/térbeli memória, felügyelt Python-workerek | [LCE és agent](docs/PUBLIC_ROBOT_SYSTEM.md) |
 | Skill/SDK | Mentett Python-modulok, közös async SDK, observer/media sessionök, motormentes tanulási próbák | [SDK](docs/ROBOT_SDK_AND_SKILLS.md), [skillkönyvtár](robot_skills/README.md) |

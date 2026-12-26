@@ -3,6 +3,11 @@
 [Dokumentációs térkép](README.md) · [LCE](PUBLIC_ROBOT_SYSTEM.md) ·
 [SDK observer/media](ROBOT_SDK_AND_SKILLS.md)
 
+A [GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md) K05–K08 követelményei a meglévő
+közös vision/tracker/voice és memória-ownerekre épülnek. A helyi proaktív
+kommunikáció, kontrollált felismerési arány, követési pontosság és integrált
+HYPERACTIVE interakció még bizonyítandó; a lenti bekötés nem GOLDEN PASS.
+
 ## Kamera és vision
 
 A [CameraVisionOwner](../r2b4_perception/vision_owner.py) V3-tól független, igényvezérelt
@@ -70,7 +75,9 @@ motion-configgal, fake kamerával és detektorral végigjárja a
 STATUS/PERSON/IMAGE/PHOTO/SKILL utakat és a valódi ffmpeg clip-encodingot,
 majd ellenőrzi a fogyasztói igények elengedését. Ez motormentes szoftverbizonyíték;
 az élő képalkotás és követési mozgásminőség külön ellenőrzés.
-A [natív cold-owner próba](../tmp/decentralization_20261217/vision_native_independence_result.json)
+A natív cold-owner próba (korabeli összesítő:
+`tmp/decentralization_20261217/vision_native_independence_result.json`,
+a 2026-12-26-i checkoutban nem elérhető)
 V3-import tiltása mellett a production default socketen indította az ownert:
 23 darab, 5 Hz-es minta, 20 érvényes detector-frame, 90,5 ms medián és
 117,8 ms maximális észleléskor, 43 680 bájtos SDK-JPEG. A PERSON/IMAGE

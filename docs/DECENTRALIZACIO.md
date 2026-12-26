@@ -98,6 +98,10 @@ olvasót vagy hibarögzítést emiatt nem távolítunk el.
 
 ## Friss ellenőrzés, 2026-12-19
 
+Az alábbi eredmények korabeli állítások. A hivatkozott `tmp/` összesítők a
+2026-12-26-i checkoutban nem érhetők el; a megőrzött útvonal provenance,
+nem újraellenőrzött evidence vagy GOLDEN PASS.
+
 - `./r test`: **24 PASS**; `./r test release`: **34 PASS**.
 - SDK/producer, időzített behavior, blokkolt writer/state-storage és
   resource-release célzott ellenőrzés: **90 PASS**. A motormentes skill-/recorded
@@ -110,8 +114,8 @@ olvasót vagy hibarögzítést emiatt nem távolítunk el.
   **449 sampled Core-döntés MATCH**, köztes tick vagy külső ROS-újrafuttatás nélkül.
 - Mind a hat scenario azonos aktuális source-lenyomathoz kötött. Az eredeti
   MCAP-ek, configok, invocationök, replay-scope-ok és tesztlogok a
-  [tömör iterációs eredményből](../tmp/decentralizacio_20261219_f7n4k0ae/summary.json)
-  érhetők el. Ez a kiválasztott funkcionális scope elfogadása; a koordinátor
+  `tmp/decentralizacio_20261219_f7n4k0ae/summary.json` összesítőben szerepeltek.
+  Ez a kiválasztott funkcionális scope korabeli elfogadása; a koordinátor
   teljes rendszerszintű verdictje továbbra is **INCONCLUSIVE**.
 
 Az előző fejlesztési iteráció nem indított fizikai robotmozgást vagy motormentes
@@ -137,10 +141,11 @@ folytatja az eredeti frame-ek fogadását. A szimulátor virtuális vision-socke
 nem indíthat fizikai ownert, ha a virtuális szolgáltatás hiányzik.
 A végleges forráson ez a funkcionális scope **PASS**, final STOP és virtuális
 megállás teljesült; a kért capture-scope teljes, **127 Core-minta MATCH**.
-Forrás/config/invokáció és eredeti MCAP: [szimulációs eredmény](../tmp/decentralizacio_live_h43yg8h1/cmp4/run/result.json).
+Forrás/config/invokáció és eredeti MCAP korabeli összesítője:
+`tmp/decentralizacio_live_h43yg8h1/cmp4/run/result.json`.
 Ellenőrzés: `./r test` **24 PASS**, `./r test release` **34 PASS**, a kapcsolódó
 célzott ellenőrzések **75 PASS**. A forráslenyomat és a logok az
-[iterációs összesítésben](../tmp/decentralizacio_live_h43yg8h1/summary.json) szerepelnek.
+`tmp/decentralizacio_live_h43yg8h1/summary.json` iterációs összesítésben szerepeltek.
 
 A három beküldött élő MCAP kért 5 Hz-es capture-scope-ja teljes; **921 független
 Core-minta MATCH** a jelenlegi Core implementációval. A `212329` és `230252`
@@ -151,7 +156,8 @@ ez nem sikeres követési elfogadás. Localization holdok, stale guidance
 egyetlen gyökérokot. A teljes eredeti source-lenyomat hiányzik; a mentett
 RC-skill hash-e egyezik az aktuális fájléval. Az 5 Hz-es minták nem bizonyítanak
 folytonos kimenetet, fizikai stop-latenciát vagy capture utáni resource-release-t.
-Az eredeti MCAP-ekhez kötött tömör eredmény: [élő összesítés](../tmp/decentralizacio_live_h43yg8h1/live_summary.json).
+Az eredeti MCAP-ekhez kötött korabeli élő összesítés:
+`tmp/decentralizacio_live_h43yg8h1/live_summary.json`.
 
 Nyitott: drive/safety részskill, kalibrált pixellekérés, célzott target-/epoch-
 és observer-hibamátrix teljes részskill-integrációja; az R5 motormentes

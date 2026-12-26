@@ -1,7 +1,7 @@
 # R2B4
 
 R2B4 is a Raspberry Pi differential-drive research robot. It combines a native
-V3 controller, ROS 2 mapping/navigation, a local cognitive executive (LCE), Python
+Motion Core with V3 ingress, ROS 2 mapping/navigation, a local cognitive executive (LCE), Python
 skills and optional language/vision model interaction.
 
 [Magyar áttekintés](README.hu.md) · [Documentation map](docs/README.md) ·
@@ -27,7 +27,7 @@ Pico and localization wiring was checked on **9 December 2026**.
 
 | Area | Current implementation | Read next |
 | --- | --- | --- |
-| Physical control | Nominal 50 Hz V3 L0–L12; L12 permits Pico 2 W wheel targets; local encoder/FF/PI/PWM and lease on the MCU | [V3 runtime](docs/V3_RUNTIME.md) |
+| Physical control | Nominal 50 Hz Motion Core through V3 ingress; one FinalSafetyGate permits Pico 2 W wheel targets; local encoder/FF/PI/PWM and lease on the MCU | [Motion Core](docs/MOTION_CORE.md), [runtime](docs/V3_RUNTIME.md) |
 | Localization/navigation | ROS 2 Jazzy robot_localization EKF, SLAM Toolbox and Nav2 Smac/RPP; Room Cruise frontier and coverage goals | [ROS components](docs/ROS2_COMPONENTS.md) |
 | Local cognition | PublicRobotRuntime, BrainCore goals/task graphs, behaviors, semantic/spatial memory and supervised Python workers | [LCE and agent](docs/PUBLIC_ROBOT_SYSTEM.md) |
 | Skills/SDK | Saved Python modules, common async SDK, observer/media sessions and motor-free learning trials | [SDK](docs/ROBOT_SDK_AND_SKILLS.md), [skill library](robot_skills/README.md) |

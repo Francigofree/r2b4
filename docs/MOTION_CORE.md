@@ -1,8 +1,10 @@
 # Motion Core
 
-2026-12-23. Az aktív full-Nav2 production kompozíció a
+2026-12-26-i source-check. Az aktív full-Nav2 production kompozíció a
 [`MotionCore`](../r2b4_motion/core.py) osztályt használja. Ez valódi vezérlési
-átkötés; a régi runtime/resolver/CLI burkolatok teljes kivezetése még folyamatban van.
+átkötés; V3 runtime/resolver/CLI kompatibilitási burkolatok megmaradtak.
+A [GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md) szerint csak igazolt K-kritérium
+vagy működési/safety-hiba miatt változtatandók; teljes kivezetésük nem külön feladat.
 
 A Core lezárt immutable `TickInputs`-ot fogyaszt, `TickResult`-ot állít elő,
 és a `FinalSafetyGate` egyszer hívja a befecskendezett final portot. A modul

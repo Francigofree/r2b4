@@ -200,7 +200,8 @@ canonical replayjük összesen 2100 tickre MATCH:
 
 Mindegyik futás végső STOP-pal és megállt virtuális testtel zárult. Az új prior
 előtti konfigurációval rögzített első MCAP az új forrással is MATCH. A
-[helyi összesítő](../tmp/slam_memory_refactor/summary.json) az eredeti MCAP-okra,
-forráshash-ekre és natív térképverziókra mutat; ezek ideiglenes helyi artifactok.
+korabeli `tmp/slam_memory_refactor/summary.json` összesítő az eredeti MCAP-okra,
+forráshash-ekre és natív térképverziókra mutatott. Ez az ideiglenes összesítő a
+2026-12-26-i checkoutban nem elérhető; a fenti számok nem újraellenőrzött eredmények.
 A szemantikus host restartot célzott teszt bizonyítja, a ROS-szimulátor a
 geometriai és V3-integrációs útvonalat futtatja. Fizikai robotmozgás nem indult.
