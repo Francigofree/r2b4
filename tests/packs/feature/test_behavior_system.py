@@ -614,6 +614,49 @@ def test_requested_duration_never_reports_success_when_canonical_stop_fails():
     assert system.history()[-1].kind == "BEHAVIOR_FAILED"
 
 
+@pytest.mark.parametrize("revoke", [False, True])
+def test_completion_is_visible_only_after_canonical_stop_and_late_stop_cannot_revive_cancel(revoke):
+    _, robot, system = setup_system()
+    state = system.start("room_cruise")
+    robot.observe(state)
+    active = system.step()
+    robot.observe(active, navigation="COMPLETE")
+    entered, release = threading.Event(), threading.Event()
+    results = []
+
+    def blocked_stop():
+        robot.stops += 1
+        entered.set()
+        assert release.wait(2)
+
+    robot.stop = blocked_stop
+    worker = threading.Thread(target=lambda: results.append(system.step()))
+    worker.start()
+    try:
+        assert entered.wait(1)
+        # Native completion is observed, but the canonical mission may still
+        # be ACTIVE/ACTUATION_REVOKED until its STOP acknowledgement arrives.
+        assert system.snapshot() is active
+        assert system.step() is active
+        assert not any(event.kind == "BEHAVIOR_COMPLETED" for event in system.history())
+        if revoke:
+            cancelled = system.revoke("USER_STOP")
+            assert cancelled.lifecycle is BehaviorLifecycle.CANCELLED
+            assert system.snapshot() is cancelled
+        with pytest.raises(RuntimeError, match="preempted"):
+            system.start("follow_person")
+        assert len(robot.actions) == 1
+    finally:
+        release.set()
+        worker.join(timeout=2)
+    assert not worker.is_alive()
+    expected = BehaviorLifecycle.CANCELLED if revoke else BehaviorLifecycle.COMPLETED
+    assert results[0].lifecycle is expected
+    assert system.snapshot().lifecycle is expected
+    assert sum(event.kind == "BEHAVIOR_COMPLETED" for event in system.history()) == (0 if revoke else 1)
+    assert system.start("follow_person").lifecycle is BehaviorLifecycle.STARTING
+
+
 def test_follow_duration_starts_with_target_execution_and_cannot_finish_without_acquisition():
     clock, robot, system = setup_system()
     state = system.start("follow_person", max_duration_s=50, completion_on_duration=True)

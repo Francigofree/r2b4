@@ -534,6 +534,8 @@ class BehaviorSystem:
         now = self._clock_ns()
         self._state = BehaviorSnapshot(measurement_time_ns=now, observation_time_ns=now)
         self._generation = self._sequence = 0
+        self._completion: tuple[BehaviorSnapshot, BehaviorSnapshot] | None = None
+        self._stopping = 0
         self._world_revision = self._world_epoch = None
         self._world_queries: list[BehaviorWorldQueryReference] = []
         self._program: BehaviorProgram | None = None
@@ -565,6 +567,11 @@ class BehaviorSystem:
 
     def snapshot(self) -> BehaviorSnapshot:
         with self._lock:
+            if self._completion is not None and self._state is self._completion[1]:
+                # Completion has revoked the old program, but its canonical
+                # STOP is still in flight. Polling clients must not dispatch
+                # the next activity before that stop has completed.
+                return self._completion[0]
             return self._state
 
     def history(self) -> tuple[BehaviorEvent, ...]:
@@ -607,7 +614,7 @@ class BehaviorSystem:
                 return self._state
             if name not in self._factories:
                 raise ValueError(f"unknown behavior: {name}")
-            if self._state.lifecycle in _RUNNING:
+            if self._state.lifecycle in _RUNNING or self._stopping:
                 raise RuntimeError("active behavior must be explicitly preempted")
             now = self._clock_ns()
             requested_duration_ns = int(max_duration_s * 1e9)
@@ -676,6 +683,8 @@ class BehaviorSystem:
     def step(self, now_ns: int | None = None) -> BehaviorSnapshot:
         now = self._clock_ns() if now_ns is None else now_ns
         with self._lock:
+            if self._stopping:
+                return self.snapshot()
             state, generation, program = self._state, self._generation, self._program
         if state.lifecycle not in _RUNNING:
             return state
@@ -811,15 +820,21 @@ class BehaviorSystem:
                 result: tuple[tuple[str, object], ...] | None = None) -> BehaviorSnapshot:
         with self._lock:
             if (generation is not None and generation != self._generation
-                    or self._state.lifecycle not in _RUNNING):
-                return self._state
+                    or self._state.lifecycle not in _RUNNING and not (
+                        self._completion is not None and self._state is self._completion[1])):
+                return self.snapshot()
             self._generation += 1
             now = self._clock_ns()
+            previous = self._state
             self._state = replace(self._state, lifecycle=lifecycle, reason=reason,
                                   measurement_time_ns=now if measurement_ns is None else measurement_ns,
                                   observation_time_ns=now, revision=self._state.revision + 1,
                                   result=self._state.result if result is None else result)
             completed = self._state if stop and lifecycle is BehaviorLifecycle.COMPLETED else None
+            if completed is not None:
+                self._completion = (previous, completed)
+            if stop:
+                self._stopping += 1
             context = BehaviorEvent(0, "BEHAVIOR_COMPLETED", self._state,
                                     world_revision=self._world_revision, clock_epoch=self._world_epoch,
                                     world_queries=tuple(self._world_queries)) if completed is not None else None
@@ -839,10 +854,18 @@ class BehaviorSystem:
                     event = self._record("BEHAVIOR_FAILED", state=failed, intent=context)
             raise
         finally:
-            if event is None:
-                with self._lock:
-                    event = self._record("BEHAVIOR_COMPLETED", state=completed, intent=context)
-            self._emit(event)
+            with self._lock:
+                if stop:
+                    self._stopping -= 1
+                if completed is not None:
+                    # A concurrent explicit cancellation wins over a late
+                    # successful stop; neither state nor evidence resurrects it.
+                    if event is None and self._state is completed:
+                        event = self._record("BEHAVIOR_COMPLETED", state=completed, intent=context)
+                    if self._completion is not None and self._completion[1] is completed:
+                        self._completion = None
+            if event is not None:
+                self._emit(event)
         return self.snapshot()
 
     def _record(self, kind: str, *, action: str | None = None,
