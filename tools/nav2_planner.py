@@ -335,12 +335,13 @@ def start(root, *, ros_domain_id=74, service="navigation"):
         return demand.manual_start(paths, lambda: _start_locked(root, ros_domain_id=ros_domain_id, service=service))
 
 
-def acquire(root, *, consumer_pid=None, consumer_process_start=None, service="navigation"):
+def acquire(root, *, consumer_pid=None, consumer_process_start=None, service="navigation", cancel_event=None):
     paths = _paths(root, service)
     with _lock(paths):
         return demand.acquire(paths, lambda: status(root, service=service, include_observation=False), lambda: _start_locked(root, service=service),
                               lambda: _stop_locked(root, service=service), consumer_pid=consumer_pid,
-                              consumer_process_start=consumer_process_start)
+                              consumer_process_start=consumer_process_start,
+                              cancelled=None if cancel_event is None else cancel_event.is_set)
 
 
 def release(root, lease, *, service="navigation"):

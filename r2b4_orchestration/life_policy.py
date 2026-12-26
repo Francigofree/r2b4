@@ -16,13 +16,14 @@ def policy_identity():
             "policy_source_hash": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
 
 
-def life_parameters(exercise_motion, activity_s):
-    if type(exercise_motion) is not bool:
-        raise ValueError("exercise_motion must be bool")
+def life_parameters(exercise_motion, activity_s, observe_environment=False):
+    if type(exercise_motion) is not bool or type(observe_environment) is not bool:
+        raise ValueError("exercise_motion and observe_environment must be bool")
     if (type(activity_s) not in (int, float) or not math.isfinite(activity_s)
             or not .1 <= activity_s <= 120):
         raise ValueError("activity_s must be finite and in [0.1, 120]")
-    return {"exercise_motion": exercise_motion, "activity_s": activity_s}
+    return {"exercise_motion": exercise_motion, "activity_s": activity_s,
+            "observe_environment": observe_environment}
 
 
 def require_ready(status, now):

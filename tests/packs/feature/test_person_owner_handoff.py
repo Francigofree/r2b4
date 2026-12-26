@@ -227,7 +227,7 @@ def test_person_client_uses_existing_endpoint_without_motion_or_capture(owner, t
         calls.append("read_only_peripherals")
         return SimpleNamespace(close=lambda: calls.append("peripherals_release"))
     monkeypatch.setattr(peripheral_client, "NativePeripheralClient", peripherals)
-    monkeypatch.setattr(following_server, "acquire", lambda root: (calls.append("following_acquire") or
+    monkeypatch.setattr(following_server, "acquire", lambda root, **kwargs: (calls.append("following_acquire") or
         dict(token="lease", identity=[10, "start"])))
     monkeypatch.setattr(following_server, "release", lambda root, lease: calls.append("following_release"))
     def respond():
@@ -236,7 +236,10 @@ def test_person_client_uses_existing_endpoint_without_motion_or_capture(owner, t
             request = json.loads(data)
             calls.append(request["operation"])
             result = consumers.request(request, 1_030_000_000)
-            server.sendto(json.dumps(dict(request_id=request["request_id"], person=result)).encode(), address)
+            try:
+                server.sendto(json.dumps(dict(request_id=request["request_id"], person=result)).encode(), address)
+            except ConnectionRefusedError:
+                assert request["operation"] == "PERSON_RELEASE"
     receiver = threading.Thread(target=respond)
     receiver.start()
     client = PersonClient(ROOT, endpoint=endpoint, manage_service=manage_service)
@@ -245,12 +248,14 @@ def test_person_client_uses_existing_endpoint_without_motion_or_capture(owner, t
     finally:
         client.close()
         receiver.join(1.)
+        assert client._cleanup_done.wait(1.)
         server.close()
     expected = ["PERSON_ACQUIRE", "PERSON_RELEASE"]
     if manage_service:
         expected = ["read_only_peripherals", "following_acquire", *expected,
             "following_release", "peripherals_release"]
-    assert calls == expected
+    assert sorted(calls) == sorted(expected)
+    assert client.cleanup_state == {"state": "CLOSED", "error": None}
 
 
 def test_person_identity_and_tracking_import_without_v3_or_capture():

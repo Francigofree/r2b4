@@ -38,7 +38,7 @@ class ObjectObservationAdapter:
                 del self._sessions[handle]
         if action == "objects.close":
             client.close()
-            return {"status": "CLOSED"}
+            return {"status": "CLOSED", "cleanup": getattr(client, "cleanup_state", {"state": "CLOSED"})}
         if action != "objects.snapshot":
             raise KeyError(action)
         state = client.snapshot()

@@ -934,9 +934,9 @@ class BrainCore:
             raise RuntimeError("LIFE_INVOCATION_REVOKED")
         return goal
 
-    def start_life(self, run_id, source_hash, *, exercise_motion=True, activity_s=20):
+    def start_life(self, run_id, source_hash, *, exercise_motion=True, activity_s=20, observe_environment=False):
         from .life_policy import life_parameters, policy_identity
-        config = {**life_parameters(exercise_motion, activity_s), **policy_identity()}
+        config = {**life_parameters(exercise_motion, activity_s, observe_environment), **policy_identity()}
         with self._lock:
             goal = self._goals.get(self._primary_id)
             if goal is not None and goal.lifecycle in _RUNNING:
@@ -1023,6 +1023,40 @@ class BrainCore:
             life.pop("sensor_error", None)
             life["pending_sensor_evidence"] = evidence
             self._change(goal.goal_id, "LIFE_SENSOR_OBSERVED", life=tuple(sorted(life.items())))
+            return True
+
+    def life_environment(self, run_id, snapshot=None, error=None):
+        """Record background capability state; object knowledge stays in World/Spatial."""
+        with self._lock:
+            try:
+                goal = self._life_goal(run_id)
+            except RuntimeError:
+                return False
+            life = dict(goal.life)
+            if not life.get("observe_environment") or life["phase"] == "WINDOW_ENDED":
+                return False
+            state = snapshot if isinstance(snapshot, Mapping) else {}
+            now = self.clock_ns()
+            stamp = state.get("observed_monotonic_ns")
+            ready = bool(state.get("running") and state.get("vision_generation") and state.get("odometry_epoch")
+                         and type(stamp) is int and 0 <= now-stamp < 500_000_000)
+            failure = error or state.get("error")
+            objects = [obj for obj in state.get("objects", ())
+                if isinstance(obj, Mapping) and isinstance(obj.get("object_id"), str)
+                and obj.get("range_status") == "FRESH"
+                and type(obj.get("range_scan_ns")) is int and 0 <= now-obj["range_scan_ns"] < 500_000_000
+                and type(obj.get("range_valid_until_ns")) is int and now < obj["range_valid_until_ns"]]
+            environment = {"state": "DEGRADED" if failure else "OBSERVING" if ready else "STARTING",
+                "error": str(failure)[:256] if failure else None,
+                "vision_generation": state.get("vision_generation"),
+                "tracker_generation": state.get("tracker_generation"),
+                "odometry_epoch": state.get("odometry_epoch"),
+                "observed_monotonic_ns": state.get("observed_monotonic_ns"),
+                "fresh_object_ids": [obj["object_id"] for obj in objects[:32]],
+                "world_revision": getattr(self.memory, "revision", None)}
+            life["environment"] = environment
+            self._change(goal.goal_id, "LIFE_ENVIRONMENT_OBSERVED", life=tuple(sorted(life.items())),
+                reason="BACKGROUND_PERCEPTION_DEGRADED" if failure else "BACKGROUND_PERCEPTION_OBSERVED")
             return True
 
     def life_behavior(self, run_id, state):

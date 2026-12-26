@@ -135,7 +135,7 @@ def test_local_life_observes_outcomes_then_reselects_on_production_worker(tmp_pa
             done = asyncio.Event()
             polling = asyncio.create_task(poll(owner, done))
             try:
-                run = await sdk.skill.run("hyperactive_life", duration_s=1.6,
+                run = await sdk.skill.run("hyperactive_life", observe_environment=False, duration_s=1.6,
                     activity_s=.15, exercise_motion=motion, announce=False)
                 await eventually(lambda: not owner.skills.active)
                 result = await sdk.skill.status(run["run_id"])
@@ -210,7 +210,7 @@ def test_invalid_original_data_or_runtime_fault_never_starts_exploration(tmp_pat
         async with robot_service(tmp_path, backend_factory=LifeBackend) as (owner, backend, sdk):
             await configure(owner, stale=bad == "sensor")
             backend.bad_status = bad
-            run = await sdk.skill.run("hyperactive_life", duration_s=.2, activity_s=.1, announce=False)
+            run = await sdk.skill.run("hyperactive_life", observe_environment=False, duration_s=.2, activity_s=.1, announce=False)
             await eventually(lambda: not owner.skills.active)
             result = await sdk.skill.status(run["run_id"])
             assert result["state"] == "FAILED", result
@@ -223,7 +223,7 @@ def test_stop_revokes_life_and_late_choice_cannot_start_new_motion(tmp_path):
     async def scenario():
         async with robot_service(tmp_path, backend_factory=LifeBackend) as (owner, backend, sdk):
             await configure(owner)
-            run = await sdk.skill.run("hyperactive_life", activity_s=10, announce=False)
+            run = await sdk.skill.run("hyperactive_life", observe_environment=False, activity_s=10, announce=False)
             await eventually(lambda: backend.active)
             await sdk.stop()
             await eventually(lambda: not owner.skills.active)
@@ -243,7 +243,7 @@ def test_native_epoch_change_stops_life_without_automatic_recovery(tmp_path):
         async with robot_service(tmp_path, backend_factory=LifeBackend) as (owner, backend, sdk):
             await configure(owner)
             owner.measurements.change_epoch = True
-            run = await sdk.skill.run("hyperactive_life", duration_s=1,
+            run = await sdk.skill.run("hyperactive_life", observe_environment=False, duration_s=1,
                 activity_s=.1, exercise_motion=False, announce=False)
             await eventually(lambda: not owner.skills.active)
             result = await sdk.skill.status(run["run_id"])
@@ -256,7 +256,7 @@ def test_missing_required_voice_fails_before_preparing_motion(tmp_path):
     async def scenario():
         async with robot_service(tmp_path, backend_factory=LifeBackend) as (owner, backend, sdk):
             await configure(owner)
-            run = await sdk.skill.run("hyperactive_life", duration_s=.2, activity_s=.1)
+            run = await sdk.skill.run("hyperactive_life", observe_environment=False, duration_s=.2, activity_s=.1)
             await eventually(lambda: not owner.skills.active)
             result = await sdk.skill.status(run["run_id"])
             assert result["state"] == "FAILED" and "VOICE_SERVICE_UNAVAILABLE" in result["error"]
@@ -270,7 +270,7 @@ def test_missing_localization_observes_then_uses_fresh_owner_readiness(tmp_path)
         async with robot_service(tmp_path, backend_factory=LifeBackend) as (owner, backend, sdk):
             await configure(owner)
             backend.bad_status = "localization"
-            run = await sdk.skill.run("hyperactive_life", duration_s=2,
+            run = await sdk.skill.run("hyperactive_life", observe_environment=False, duration_s=2,
                 activity_s=.1, announce=False)
             await eventually(lambda: any(e.kind == "LIFE_READINESS_WAIT" for e in owner.brain.history()))
             assert not backend.calls
@@ -289,7 +289,7 @@ def test_stopped_blocked_cruise_observes_new_sensors_then_selects_new_mission(tm
             done = asyncio.Event()
             polling = asyncio.create_task(poll(owner, done))
             try:
-                run = await sdk.skill.run("hyperactive_life", duration_s=2.4,
+                run = await sdk.skill.run("hyperactive_life", observe_environment=False, duration_s=2.4,
                     activity_s=.15, announce=False)
                 await eventually(lambda: not owner.skills.active)
                 result = await sdk.skill.status(run["run_id"])
@@ -336,7 +336,7 @@ def test_blocked_cruise_requires_new_valid_same_epoch_stop(tmp_path, problem):
             done = asyncio.Event()
             polling = asyncio.create_task(poll(owner, done))
             try:
-                run = await sdk.skill.run("hyperactive_life", duration_s=2, activity_s=.15, announce=False)
+                run = await sdk.skill.run("hyperactive_life", observe_environment=False, duration_s=2, activity_s=.15, announce=False)
                 await eventually(lambda: not owner.skills.active)
                 result = await sdk.skill.status(run["run_id"])
                 assert result["state"] == "FAILED", result
@@ -356,7 +356,7 @@ def test_repeated_blocked_cruise_has_bounded_recovery(tmp_path):
             done = asyncio.Event()
             polling = asyncio.create_task(poll(owner, done))
             try:
-                run = await sdk.skill.run("hyperactive_life", activity_s=.15, announce=False)
+                run = await sdk.skill.run("hyperactive_life", observe_environment=False, activity_s=.15, announce=False)
                 await eventually(lambda: not owner.skills.active)
                 result = await sdk.skill.status(run["run_id"])
                 assert result["state"] == "FAILED" and "RECOVERY_EXHAUSTED" in result["error"], result
@@ -375,9 +375,13 @@ def test_stop_during_blocked_recovery_revokes_late_outcome_and_new_motion(tmp_pa
             done = asyncio.Event()
             polling = asyncio.create_task(poll(owner, done))
             try:
-                run = await sdk.skill.run("hyperactive_life", activity_s=.15, announce=False)
+                run = await sdk.skill.run("hyperactive_life", observe_environment=False, activity_s=1, announce=False)
                 await eventually(lambda: any(e.kind == "LIFE_ACTIVITY_BLOCKED" for e in owner.brain.history()))
                 blocked = next(e.to_jsonable() for e in owner.brain.history() if e.kind == "LIFE_ACTIVITY_BLOCKED")
+                await eventually(lambda: any(e.kind == "LIFE_ACTIVITY_SELECTED"
+                    and e.sequence > blocked["sequence"]
+                    and e.to_jsonable()["life"]["activity"]["skill"] == "measure_sensors"
+                    for e in owner.brain.history()))
                 await sdk.stop()
                 await eventually(lambda: not owner.skills.active)
                 await asyncio.sleep(.2)

@@ -694,10 +694,18 @@ class PublicRobotRuntime:
                     self._queue_evidence("life_measurement", {"run_id": invocation, "snapshot": result})
             return result
         if action in self.object_observation.capability_names:
-            result = self.object_observation.call(action, dict(params), invocation_id=invocation)
+            try:
+                result = self.object_observation.call(action, dict(params), invocation_id=invocation)
+            except (OSError, RuntimeError, ValueError) as exc:
+                if invocation is not None and self.brain.life_environment(invocation, error=str(exc)):
+                    self._queue_evidence("life_perception", {"run_id": invocation, "error": str(exc)[:256]})
+                raise
             if invocation is not None and not self.skills.accepts(invocation):
                 self.object_observation.close_invocation(invocation)
                 raise RuntimeError("SKILL_INVOCATION_REVOKED")
+            if invocation is not None and action == "objects.snapshot":
+                if self.brain.life_environment(invocation, result):
+                    self._queue_evidence("life_perception", {"run_id": invocation, "snapshot": result})
             return result
         if self.skill_observation is not None and action in self.skill_observation.capability_names:
             result = self.skill_observation.call(action, dict(params), invocation_id=invocation)
@@ -751,7 +759,7 @@ class PublicRobotRuntime:
             if invocation.get("name") != "hyperactive_life":
                 raise RuntimeError("LIFE_REQUIRES_HYPERACTIVE_SKILL")
             if action == "brain.life.start":
-                if set(params) - {"exercise_motion", "activity_s"}:
+                if set(params) - {"exercise_motion", "activity_s", "observe_environment"}:
                     raise ValueError("unknown life parameters")
                 with self._state_lock:
                     if not self.skills.accepts(run_id):

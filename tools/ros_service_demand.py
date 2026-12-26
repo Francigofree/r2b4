@@ -58,7 +58,9 @@ def _save(paths, demand):
         temporary.unlink(missing_ok=True)
 
 
-def acquire(paths, status, start, stop, *, consumer_pid=None, consumer_process_start=None):
+def acquire(paths, status, start, stop, *, consumer_pid=None, consumer_process_start=None, cancelled=None):
+    if cancelled is not None and cancelled():
+        raise RuntimeError("ROS consumer revoked before startup")
     before = status()
     demand = _load(paths, before)
     if len(demand["consumers"]) >= 32:
@@ -78,6 +80,8 @@ def acquire(paths, status, start, stop, *, consumer_pid=None, consumer_process_s
                   if consumer_pid is not None and owner == {"pid": pid, "process_start": process_start}), uuid.uuid4().hex)
     demand["consumers"][token] = {"pid": pid, "process_start": process_start}
     try:
+        if cancelled is not None and cancelled():
+            raise RuntimeError("ROS consumer revoked during startup")
         if _process_start(pid) != process_start:
             raise RuntimeError("ROS consumer exited during startup")
         _save(paths, demand)
