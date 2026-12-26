@@ -301,11 +301,11 @@ class SkillClient:
         self.robot = robot
 
     async def list(self, search="", *, level=None, category=None):
-        """Discover without importing; level=0 selects protected basic skills."""
+        """Discover without importing; repository skill levels range from 0 to 3."""
         if not isinstance(search, str) or len(search) > 512:
             raise ValueError("skill search must be a bounded string")
-        if level is not None and (type(level) is not int or level != 0):
-            raise ValueError("the supported basic level is 0")
+        if level is not None and (type(level) is not int or not 0 <= level <= 3):
+            raise ValueError("skill level must be an integer in [0, 3]")
         rows = await self.robot.read("skill.list")
         return [row for row in rows if (level is None or row.get("level") == level)
                 and (category is None or row.get("category") == category)

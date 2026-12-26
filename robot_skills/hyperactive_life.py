@@ -1,0 +1,48 @@
+"""Continuous local robot life using Brain policy and existing capability owners.
+
+S1: native self-check, context-qualified exploration or stationary sensor watch,
+observed outcome, then a fresh decision. No evaluator, fixed demonstration order
+or automatic rearm. duration_s bounds a measurement window, not normal life.
+"""
+import asyncio
+import math
+
+from r2b4_orchestration.life_policy import life_parameters
+
+
+async def run(robot, duration_s=None, activity_s=20, exercise_motion=True, announce=True):
+    life_parameters(exercise_motion, activity_s)
+    if duration_s is not None and (type(duration_s) not in (int, float)
+            or not math.isfinite(duration_s) or not 0 < duration_s <= 3600):
+        raise ValueError("duration_s must be None or finite and in (0, 3600]")
+    if type(announce) is not bool:
+        raise ValueError("announce must be bool")
+    if exercise_motion:
+        await robot.call("motion.prepare", navigation=True, capture_mode="full", capture_hz=5)
+    started = await robot.call("brain.life.start", exercise_motion=exercise_motion, activity_s=activity_s)
+
+    async def activity():
+        choice = await robot.call("brain.life.next")
+        if choice["wait_s"]:
+            await asyncio.sleep(choice["wait_s"])
+        await robot.skill.invoke(choice["skill"], **choice["parameters"])
+        await robot.call("brain.life.complete", activity_id=choice["activity_id"])
+
+    # Preparation and the actual native self-check do not consume the life window.
+    await activity()
+    if announce:
+        await robot.hri.speak("A helyi érzékelési önellenőrzés kész. " +
+            ("Elindulok felfedezni." if exercise_motion else "Álló helyzetben figyelem az érzékelőimet."))
+    window = asyncio.timeout(duration_s)
+    try:
+        async with window:
+            while True:
+                await activity()
+    except TimeoutError:
+        if not window.expired():
+            raise
+    # Child cancellation uses its own phase cancel; an external STOP propagates
+    # CancelledError and the host revokes/cleans the entire invocation.
+    await robot.call("brain.life.finish")
+    return {"status": "COMPLETED", "reason": "MEASUREMENT_WINDOW_ENDED",
+            "goal_id": started["goal_id"], "goal_satisfaction": "UNASSESSED"}

@@ -45,8 +45,17 @@ class SkillLibrary:
         for name, metadata in self._basic.items():
             self._path(name)
             if (not isinstance(metadata, dict) or set(metadata) - {
-                    "category", "requires_motion", "capabilities", "summary", "result_description"}):
+                    "category", "requires_motion", "capabilities", "summary", "result_description", "level"}):
                 raise ValueError("invalid basic skill metadata")
+            if type(metadata.get("level", 0)) is not int or not 0 <= metadata.get("level", 0) <= 3:
+                raise ValueError("skill level must be an integer in [0, 3]")
+
+    def _catalog_metadata(self, name):
+        protected = name in self._basic
+        level = self._basic[name].get("level", 0) if protected else None
+        return {**self._basic.get(name, {}), "level": level,
+                "origin": ("basic" if level == 0 else "repository") if protected else "user",
+                "read_only": protected}
 
     def _path(self, name: str) -> Path:
         if (not isinstance(name, str) or not name.isidentifier() or keyword.iskeyword(name)
@@ -150,9 +159,7 @@ class SkillLibrary:
                         descriptor["test_source_hash"] = hashlib.sha256(test_source.encode("utf-8")).hexdigest()
                     except (OSError, ValueError, UnicodeError) as exc:
                         descriptor["test_error"] = f"{type(exc).__name__}:{exc}"[:1024]
-            basic = name in self._basic
-            descriptor.update(self._basic.get(name, {}), level=0 if basic else None,
-                              origin="basic" if basic else "user", read_only=basic)
+            descriptor.update(self._catalog_metadata(name))
             return SkillSource(name, path, source, digest, descriptor)
 
     def list(self, search: str = "") -> list[dict[str, object]]:
@@ -170,8 +177,7 @@ class SkillLibrary:
                     # Editing a broken entry must not hide every other saved skill.
                     descriptor = {"name": name, "description": "", "parameters": {}, "result": None,
                                   "availability": {"supported": True, "available": False, "ready": False},
-                                  **self._basic.get(name, {}), "level": 0 if name in self._basic else None,
-                                  "origin": "basic" if name in self._basic else "user", "read_only": name in self._basic,
+                                  **self._catalog_metadata(name),
                                   "error": f"{type(exc).__name__}:{exc}"[:1024]}
                 if not search or search.casefold() in str(descriptor).casefold():
                     result.append(descriptor)
