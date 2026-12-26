@@ -123,18 +123,51 @@ def evaluate(records):
                 "reasons": list(dict.fromkeys(failures + missing))}}
 
 
+def replay_policy(records):
+    """Replay only the declared closed local choice boundary, using predecision input."""
+    from r2b4_orchestration.life_policy import choose_activity, policy_identity
+    inputs, matched = {}, 0
+    current_source = policy_identity()
+    for row in records:
+        value = row.get("value", {})
+        if row.get("kind") != "brain":
+            continue
+        key = value.get("producer_id"), value.get("goal_id"), value.get("skill_run_id")
+        if value.get("kind") == "LIFE_ACTIVITY_INPUT":
+            inputs[key] = value["life"]
+        if value.get("kind") != "LIFE_ACTIVITY_SELECTED":
+            continue
+        before = inputs.pop(key, None)
+        if before is None or any(before.get(k) != v for k, v in current_source.items()):
+            return {"verdict": "NOT PROVEN", "reason": "Predecision input or matching policy source is missing"}
+        expected = choose_activity(before, before["decision_time_ns"])
+        actual = value["life"]["activity"]
+        if any(actual.get(k) != v for k, v in expected.items()):
+            return {"verdict": "MISMATCH", "decision_id": value["decision_id"],
+                    "fields": [k for k, v in expected.items() if actual.get(k) != v]}
+        matched += 1
+    return {"verdict": "MATCH" if matched else "NOT PROVEN", "matched_decisions": matched,
+            "scope": "local activity choice only; excludes readiness, worker, navigation, MCU and physics"}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("journal", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     digest = hashlib.sha256()
+    policy_records = []
     def records():
         with args.journal.open("rb") as source:
             for line in source:
                 digest.update(line)
-                yield json.loads(line)
+                row = json.loads(line)
+                if row.get("kind") == "brain" and row.get("value", {}).get("kind") in {
+                        "LIFE_ACTIVITY_INPUT", "LIFE_ACTIVITY_SELECTED"}:
+                    policy_records.append(row)
+                yield row
     result = evaluate(records())
+    result["policy_replay"] = replay_policy(policy_records)
     result["source"] = {"journal": str(args.journal.resolve()), "sha256": digest.hexdigest()}
     output = json.dumps(result, ensure_ascii=False, indent=2) + "\n"
     if args.output:
@@ -142,7 +175,7 @@ def main(argv=None):
         with args.output.open("x") as target:
             target.write(output)
     print(output, end="")
-    return 0 if result["s1_scope"]["verdict"] == "PASS" else 1
+    return 0 if result["s1_scope"]["verdict"] == "PASS" and result["policy_replay"]["verdict"] == "MATCH" else 1
 
 
 if __name__ == "__main__":

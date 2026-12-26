@@ -13,13 +13,14 @@ vezetik. A hiperaktivitás tevékenységsűrűséget, kíváncsiságot, kezdemé
 kommunikációt jelent, harmonikus mozgással. A cél jó robotikai minőségű hobbi
 K+F rendszer, kis fenntartási és RPi5-költséggel.
 
-**A 2026-12-26-i átvezetés dokumentációs előkészítés.** A forrásból ellenőrzött
-kiindulópontokat és a végrehajtási sorrendet rögzíti; nem implementálja a
-HYPERACTIVE LIFE-ot, nem új live mérés, és nem ad fizikai mozgásengedélyt.
+**2026-12-26: az S1 első helyi életciklusa implementálva, motormentesen ellenőrizve.**
+A Brain-owned választás → eredeti szenzor-/behavior-eredmény → új választás
+az SDK/worker production útján fut. Részletek és evidence az S1-státuszban lent.
+Ez nem teljes HYPERACTIVE LIFE, automatikus boot vagy új fizikai mérés.
 A GOLDEN egészének és valamennyi K01–K15 kritériumának jelenlegi minősítése
 **NOT PROVEN**. A következő fejlesztő session feladata az alábbi szeletek
 **implementálása és ellenőrzése**, nem újabb általános audit vagy terv készítése.
-A dokumentációs átvezetés lezárása nem a robotfejlesztés lezárása.
+Az első szoftveres szelet lezárása nem a robotfejlesztés lezárása.
 
 Ez a lap helyben váltja fel a korábbi M1→M5 roadmapet; nincs második aktív terv.
 M4/M5 és ARL0/1/2 az egyesített munka képességcímkéi. A korábbi decentralizációs,
@@ -71,9 +72,9 @@ családszintű kezdőmátrix önmagában nem K14 PASS.
 
 | Képesség / owner és aktív source-lánc | Meglévő működés, GOLDEN-hiány és következő bizonyítás | K |
 | --- | --- | --- |
-| Skill-katalógus: [basic.json](../robot_skills/basic.json) → [SkillLibrary](../r2b4_orchestration/skill_library.py) → host; [skillkönyvtár](../robot_skills/README.md) | 33 védett LVL0 belépő; a többi `level=None`, `origin=user`. LVL1–LVL3 még nem egységes katalogizált hierarchia. A főskill elhelyezéséhez szükséges minimális metaadat/szerződés kell, új skillmotor nélkül. Minden releváns saved skill és publikus capability legyen lefedve. | K02, K09, K14 |
-| [AsyncRobotSDK/SkillClient](../r2b4_orchestration/robot_sdk.py) → [PublicRobotRuntime](../r2b4_orchestration/robot_runtime.py) → [RobotInterface](../v3/robot_interface.py), [adapter-composition](../v3/interface_adapters.py) | `invoke` azonos SDK/invokáció; `sequence` soros. A level-szűrés csak 0-t fogad. A public host komponálja a providert; az SDK nem motor-owner. Egységes eredmény-, cancel-, timeout- és preempt-szerződés a fogyasztókkal együtt ellenőrzendő. | K09–K11, K14 |
-| [LCE/BrainCore](../r2b4_orchestration/brain_core.py) → [TaskGraph](../r2b4_orchestration/task_graph.py), [LocalTaskPlanner](../r2b4_orchestration/local_task_planner.py) → host | Meglévő cél-, prioritás-, binding-, taskgráf- és outcome-owner. Action/world_wait/branch/report, bounded retry; nem általános párhuzamos skill-gráf. ARL0/1/2 és HYPERACTIVE LIFE nincs ezen a production úton bekötve. Adaptív tevékenységválasztás/tervezés ide integrálandó, második executive/planner nélkül. | K01, K02, K08–K10 |
+| Skill-katalógus: [basic.json](../robot_skills/basic.json) → [SkillLibrary](../r2b4_orchestration/skill_library.py) → host; [skillkönyvtár](../robot_skills/README.md) | A 33 védett LVL0 megmaradt; a katalógus 0–3 szintet fogad. A `hyperactive_life` védett LVL3, `origin=repository`; a nem besorolt user-skillek változatlanok. Célzott SDK/discovery teszt: S1-státusz. A többi releváns képesség teljes használati bizonyítása még hiányzik. | K02, K09, K14 |
+| [AsyncRobotSDK/SkillClient](../r2b4_orchestration/robot_sdk.py) → [PublicRobotRuntime](../r2b4_orchestration/robot_runtime.py) → [RobotInterface](../v3/robot_interface.py), [adapter-composition](../v3/interface_adapters.py) | `invoke` azonos SDK/invokáció; `sequence` soros, a level-szűrés 0–3. A public host komponálja a providert; az SDK nem motor-owner. Az S1 activity csak aktív, azonosított főskillinvokációból kérhető; STOP után késői kérés elutasítva. | K09–K11, K14 |
+| [LCE/BrainCore](../r2b4_orchestration/brain_core.py) → [helyi life policy](../r2b4_orchestration/life_policy.py), [TaskGraph](../r2b4_orchestration/task_graph.py), [LocalTaskPlanner](../r2b4_orchestration/local_task_planner.py) → host | Az S1 `start_life/next_life_activity/complete_life_activity` a meglévő skill-goalon tartja az élet és az activity állapotát. Readiness és natív evidence alapján választ; az eredményt host-mérésből vagy kötött behavior-példányból ellenőrzi. Az adaptív többlépéses élet és memóriafüggő választás S3/S4 feladat. | K01, K02, K08–K10 |
 | [SkillRuntime/worker](../r2b4_orchestration/skill_runtime.py), [worker](../r2b4_orchestration/skill_worker.py), [BehaviorSystem](../r2b4_orchestration/behavior_system.py), [subsystems](../r2b4_orchestration/subsystems.py) → host | Egy aktív workerinvokáció és egy aktív host-behavior; új start explicit preemptet kíván. Saját observer/media/demand-release van. Érzékelés/beszéd/memória párhuzamát a globális műveleti zár és a STOP-ot kérő részskillek korlátozhatják; ezt mért funkcionális igény szerint kell rendezni, nem több motor-ownerrel. | K03, K05, K09–K12 |
 | [MotionInterfaceAdapter](../v3/adapters/motion_interface.py) → [canonical resident gateway](../v3/adapters/resident_command.py) → [composition](../v3/composition/native_control.py) → [MotionCore](../r2b4_motion/core.py)/[FinalSafetyGate](../r2b4_motion/safety.py) → [Pico](../v3/adapters/pico_drive.py) | Full-Nav2 ágon Motion Core, egy final pozitív hostengedély és helyi Pico FF/PI/PWM/lease. [vezerles](../conf/vezerles.json), [hardver](../conf/hardver.json), [fizika](../conf/fizika.json), [speed map](../conf/speed_map.json). RC/FP minőségmegőrzés, natív dinamika és hibaesetek külön bizonyítandók. | K03, K06, K11, K14 |
 | [Periféria-owner](../r2b4_hardware/peripheral_owner.py) → [robot_localization bridge](../r2b4_hardware/robot_localization.py) → L3/Core/SLAM; [BNO055 device](../r2b4_hardware/bno055_device.py), [adapter](../r2b4_hardware/bno055_imu.py) | Kerék/IMU/LiDAR mérés eredeti idővel; aktív lokális EKF a [ROS YAML](../conf/robot_localization.yaml) szerint kerék-vx/vy és gyro-wz, nem abszolút IMU-yaw fúzió. A meglévő fused heading/calibration felhasználását és quality/freshness láncát célzottan vizsgálni kell. Az IMU a hoston marad. | K03, K07, K11, K12 |
@@ -141,6 +142,41 @@ maradjon. A validátor és az adatlefödés a képességgel együtt fejlődjön.
 S2 után a kommunikáció/észlelési kontrollmérés, a passzív archívum/validátor és
 a boot motormentes kialakítása elkülöníthető párhuzamos munka. Ugyanazt az ownert
 ne refaktorálja több agent, és a kezdőmátrixot ne auditálják újra egymástól függetlenül.
+
+### S1 végrehajtási státusz — 2026-12-26
+
+Érintett: **K01, K02, K09–K14**, csak a helyi szoftveres határon.
+A [hyperactive_life](../robot_skills/hyperactive_life.py) alapértelmezésben
+végtelen; előkészítés és natív önellenőrzés után a Brain policy választ.
+Jelenleg natív szenzormegfigyelés és meglévő RoomCruise használható; ez nem
+a nyolc tevékenységtípus kész megvalósítása. A `measure_sensors(after_ns=...)`
+eredeti időbélyegű új mintára várhat. A host mérési generáció-/configváltást,
+régi/hibás adatot és nem igazolt behavior-lezárást nem fogad el sikerként.
+A worker STOP-ja a meglévő revocation/cleanup út; nincs automatikus rearm.
+
+| Konkrét képesség / aktív út | S1 evidence és eredmény | GOLDEN verdict |
+| --- | --- | --- |
+| `measure_sensors` → invocation-owned Measurements → Brain `life_measurement` | Valódi SDK/socket/worker, kontrollált natív producer; friss eredmény, stale/invalid és epochváltás esetei a [célzott tesztben](../tests/packs/feature/test_hyperactive_life.py). | NOT PROVEN |
+| `room_cruise` → BehaviorSystem → canonical RobotInterface | Ugyanazon worker alsó skillje; eredeti behavior-id, kezdés, időtartam, mission-id és döntési lineage alapján ellenőrzött eredmény; fizikai kimenet nélküli provider. | NOT PROVEN |
+| Brain helyi választás → [külön offline értékelő/replay](../tools/golden_life.py) | [Eredeti host-journal és SHA-256, külön értékelés](../tmp/golden_s1_20261226_final/s1_exploration_assessment.json): 4 igazolt eredmény→új választás lánc; **S1-scope PASS**, 5 helyi policy-döntés **MATCH**. Ez nem Nav2/Core/MCU/fizika replay. | NOT PROVEN |
+| STOP, worker-lifecycle és erőforrás-release | Célzott SDK/Brain/lifecycle/resource/katalógus regresszió: **61 passed**. A STOP-olt főskill késői kérése nem ad új mozgást; a saját mérési demand megszűnik. | NOT PROVEN |
+
+A külön értékelő minden K01–K15-re NOT PROVEN-t ad; a főskill nem minősíti magát.
+A negatív esetek eredeti journaljai ugyanebben az egyedi `tmp/` tesztkönyvtárban
+maradnak. A végleges boot, hallható/fizikai minőség, 300 s és FULL MCAP mérés,
+natív dinamika, archívum és a teljes képességlefedés még nincs bizonyítva.
+Az S1 nem kapcsolt be autostartot és nem indított fizikai mozgást.
+
+```bash
+# Meglévő, külön S1 offline értékelés; új outputfájl szükséges:
+python3 -m tools.golden_life JOURNAL.ndjson --output tmp/EGYEDI/s1.json
+# Explicit futtatás, nem boot/elfogadási parancs; alapértelmezésben folyamatos:
+./r skill hyperactive_life --parameters '{"duration_s":30}' --json
+./r execute skill.stop --parameters '{"run_id":"ID"}' --json
+```
+
+Következő függő szelet: **S2**, az együttműködő képességek és fázisátmenetek;
+utána S3/S4 adja a memória-/környezetfüggő változatosságot és adaptív terveket.
 
 ## Kötelező GOLDEN kilépési kritériumok
 
@@ -312,7 +348,8 @@ A végső élő út **előkészítési szerződése**, még nem létező GOLDEN 
 1. S6 végén legyen konkrét ellenőrzött boot/deploy/letiltási és STOP-parancs,
    független validator/archiváló parancs, rögzített mérési definíció és elérhető
    artifact-cél. A fejlesztő ezeket ugyanitt frissítse a tényleges implementációra;
-   jelenleg sem `hyperactive_life`, sem `golden validate` parancsot nem feltételezünk.
+   A `hyperactive_life` S1 skill már létezik; teljes boot/GOLDEN CLI és
+   `golden validate` még nincs. Az S1 journal-értékelő nem helyettesíti ezeket.
 2. Külön fizikai engedély rögzítse a három 300 s próbát, a területet, emberi
    jelenlétet, STOP lehetőségét és a szükséges kontrollméréseket. Mozgásos autostart
    telepítése/engedélyezése vagy rebootja csak e keretben történhet.

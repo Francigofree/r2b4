@@ -13,8 +13,15 @@ Az [egyetlen GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md) a LVL3 HYPERACTIVE LIFE
 igényeiből vezeti le a következő munkát: eredmény/cancel/timeout/preempt,
 igény-release és mozgás melletti érzékelés/beszéd/memória. Ezek célok;
 a jelenlegi egy worker / egy behavior és a soros `sequence` nem általános
-párhuzamos skill-gráf. A katalógus most LVL0-t és nem besorolt user skillt kezel;
-LVL1–LVL3 szerződés a szükséges legkisebb bővítéssel alakítandó ki.
+párhuzamos skill-gráf. A katalógus 0–3 szintet és nem besorolt user skillt kezel;
+a védett LVL3 [hyperactive_life](../robot_skills/hyperactive_life.py) az első
+helyi S1-szelet. `brain.life.start/next/complete/finish` csak az aktív főskill
+invokációjából kérhető. A Brain a saját goalján tartja az activityt, eredeti
+host-méréshez/behavior-idhez köti a lezárást; a worker nem szolgáltat sikerflaget.
+A `measure_sensors(after_ns=...)` új, eredeti monotonic mintára várhat;
+timeoutnál visszaadott adat nem lesz igazolt siker. A külön
+[S1-értékelő](../tools/golden_life.py) a journalból ellenőriz, és a helyi
+policy-bemeneti határt visszajátssza; minden teljes GOLDEN-kritérium NOT PROVEN.
 A [patrol_greet](../robot_skills/patrol_greet.md) ugyanazon SDK/invokációban
 hívja az RC, pontos trackhez kötött FP és hangos üdvözlés részskilleket.
 Az M1 rövidített fizikai elfogadása teljesült; az SDK fejlesztését konkrét képességigény vezesse.

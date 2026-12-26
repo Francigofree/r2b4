@@ -9,7 +9,9 @@ saját parser/source tartozik. A diagnosztikai név nem garantál motormentessé
 Az aktív [GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md) a meglévő eszközökből választ
 a funkcionális célhoz. A K01–K15 független validátora és az automatikus lossless
 archiválás/összegzés még fejlesztési feladat; a lenti programok nem kész GOLDEN CLI.
-Teljes új infrastruktúra vagy általános audit nem előfeltétel.
+Az első [S1 offline értékelő](../tools/golden_life.py) a host-journalból vizsgálja
+a döntés/eredmény/új választás láncot és a helyi policy replayjét; nem a teljes
+K01–K15 minősítés. Teljes új infrastruktúra vagy általános audit nem előfeltétel.
 
 ## Elsődleges eszközök
 

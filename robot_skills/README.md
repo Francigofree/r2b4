@@ -11,8 +11,12 @@ eredeti runtime-ban nem módosítható és nem törölhető; másolata szerkeszt
 A meglévő `invoke` és az SDK `sequence` ugyanabban az invokációban kombinálja őket.
 
 **Egyetlen aktív fejlesztés:** [GOLDEN / LVL3 HYPERACTIVE LIFE](../docs/AGENTIKUS_KEPESSEGEK.md).
-Az autonóm főskill és a LVL1–LVL3 katalógusszerződés még fejlesztési cél;
-az alábbi meglévő skilllista nem a GOLDEN képességlefedettség bizonyítéka.
+Az S1 [hyperactive_life](hyperactive_life.py) védett LVL3 katalóguselem,
+`origin=repository`; az SDK `list(level=0..3)` szűrést ad. A Brain választ és
+eredeti host-mérésből/behaviorből ellenőrzi az activityt, az alsó skill ugyanazt
+az SDK-t és invokációt használja. Az alapértelmezés folyamatos; `duration_s`
+csak külön mérési ablak. Szenzorfigyelés és RC az első képességkészlet;
+ez és az alábbi lista nem teljes GOLDEN képességlefedettség.
 Az M1 [patrol_greet](patrol_greet.md) rövidített fizikai demonstrációja, valamint
 az M2 hely-/célpontmemória és az M3 tárgymemória funkcionális elfogadása teljesült.
 A jelenlegi RC/FP elfogadott alapállapot.
@@ -37,6 +41,7 @@ A könyvtár nem automatikusan jóváhagyott vagy bizonyított viselkedések lis
 
 | Skill | Szerep / bizonyítási határ |
 | --- | --- |
+| [hyperactive_life](hyperactive_life.py) | S1 helyi élet: natív önellenőrzés, Brain-owned választás, szenzorfigyelés/RC, megfigyelt eredmény és új döntés; a boot és a teljes életszerű viselkedés még feladat. |
 | [room_cruise](room_cruise.py) | Véges Room Cruise behavior. Az aktív időablak nem teljes szobabejárási bizonyíték. |
 | [follow_person](follow_person.py) | Véges követés, friss detektorral és kamera-demanddel; nem név szerinti felismerés. |
 | [patrol_greet](patrol_greet.md) | Feltételes RC → kötött FP → hallható üdvözlés → hátralévő RC; egy találkozás, friss közelségi végfeltétel. |

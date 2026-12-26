@@ -6,7 +6,14 @@ The first slice uses native health observation and the existing RoomCruise skill
 from __future__ import annotations
 
 import math
+import hashlib
+from pathlib import Path
 from collections.abc import Mapping
+
+
+def policy_identity():
+    return {"policy_version": "R2B4_LOCAL_LIFE_S1_V1",
+            "policy_source_hash": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
 
 
 def life_parameters(exercise_motion, activity_s):
@@ -58,7 +65,7 @@ def choose_activity(life, now):
     last_sample = max((row["measurement_time_ns"] for row in observed["devices"]), default=0) if observed else 0
     if not observed or now - last_sample >= 2_000_000_000:
         return {"type": "self_check" if not observed else "sensor_watch", "skill": "measure_sensors",
-                "parameters": {"timeout_s": 2},
+                "parameters": {"timeout_s": 2, "after_ns": now},
                 "wait_s": 0 if not observed or life["exercise_motion"] else life["activity_s"],
                 "purpose": "Acquire new native sensor evidence before reconsidering activity."}
     if life["exercise_motion"]:
@@ -66,5 +73,5 @@ def choose_activity(life, now):
                 "parameters": {"duration_s": life["activity_s"]}, "wait_s": 0,
                 "purpose": "Explore the available space with the existing navigation and obstacle avoidance."}
     return {"type": "sensor_watch", "skill": "measure_sensors",
-            "parameters": {"timeout_s": 2}, "wait_s": life["activity_s"],
+            "parameters": {"timeout_s": 2, "after_ns": now}, "wait_s": life["activity_s"],
             "purpose": "Observe native sensor health again after the declared monitoring interval; motion is disabled."}

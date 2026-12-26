@@ -7,7 +7,7 @@ import time
 import pytest
 
 from tests.packs.feature.test_robot_skill_sdk import FakeCanonicalOwner, robot_service, eventually
-from tools.golden_life import evaluate
+from tools.golden_life import evaluate, replay_policy
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -42,10 +42,11 @@ class LifeBackend(FakeCanonicalOwner):
 class Measurements:
     capability_names = {"measurements.open", "measurements.snapshot", "measurements.close"}
 
-    def __init__(self, *, stale=False):
+    def __init__(self, *, stale=False, change_epoch=False):
         self.handles = set()
         self.sequence = 0
         self.stale = stale
+        self.change_epoch = change_epoch
 
     def call(self, action, params, *, invocation_id):
         if action == "measurements.open":
@@ -56,7 +57,8 @@ class Measurements:
             return {"closed": True}
         self.sequence += 1
         return {"schema": "R2B4_MEASUREMENTS_V1", "state": "AVAILABLE",
-                "generation": "native-test-epoch", "config_id": "controlled-native-input-v1",
+                "generation": "new-epoch" if self.change_epoch and self.sequence > 1 else "native-test-epoch",
+                "config_id": "controlled-native-input-v1",
                 "devices": [{"device_id": "lidar", "kind": "lidar_scan", "sequence": self.sequence,
                     "measurement_time_ns": time.monotonic_ns() - (2_000_000_000 if self.stale else 0),
                     "valid": True, "state": "FRESH"}]}
@@ -112,6 +114,11 @@ def test_local_life_observes_outcomes_then_reselects_on_production_worker(tmp_pa
     assessment = evaluate(records)
     assert assessment["s1_scope"]["verdict"] == "PASS", assessment["s1_scope"]
     assert all(row["verdict"] == "NOT PROVEN" for row in assessment["criteria"].values())
+    assert replay_policy(records)["verdict"] == "MATCH"
+    changed_choice = json.loads(json.dumps(records))
+    next(row for row in changed_choice if row["kind"] == "brain"
+         and row["value"]["kind"] == "LIFE_ACTIVITY_SELECTED")["value"]["life"]["activity"]["skill"] = "other"
+    assert replay_policy(changed_choice)["verdict"] == "MISMATCH"
     # Removing a source cannot be repaired by the Brain's own success claims.
     omitted = [row for row in records if row["kind"] != ("behavior" if motion else "life_measurement")]
     assert evaluate(omitted)["s1_scope"]["verdict"] == "NOT PROVEN"
@@ -153,4 +160,18 @@ def test_stop_revokes_life_and_late_choice_cannot_start_new_motion(tmp_path):
             with pytest.raises(RuntimeError, match="REVOKED"):
                 await type(sdk)(sdk.socket_path, root=tmp_path, invocation_id=run["run_id"]).call("brain.life.next")
             assert owner.brain.snapshot()["primary_goal"]["lifecycle"] == "CANCELLED"
+    asyncio.run(scenario())
+
+
+def test_native_epoch_change_stops_life_without_automatic_recovery(tmp_path):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=LifeBackend) as (owner, backend, sdk):
+            await configure(owner)
+            owner.measurements.change_epoch = True
+            run = await sdk.skill.run("hyperactive_life", duration_s=1,
+                activity_s=.1, exercise_motion=False, announce=False)
+            await eventually(lambda: not owner.skills.active)
+            result = await sdk.skill.status(run["run_id"])
+            assert result["state"] == "FAILED" and "EPOCH_CHANGED" in result["error"]
+            assert not backend.calls and not owner.measurements.handles
     asyncio.run(scenario())

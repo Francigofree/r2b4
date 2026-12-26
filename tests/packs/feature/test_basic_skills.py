@@ -72,6 +72,9 @@ def test_sdk_discovery_copy_and_nested_basic_sequence_cross_real_worker(tmp_path
             assert all(row["availability"]["ready"] for row in basic)
             assert await sdk.skill.list("speak", level=0, category="hri")
             assert not await sdk.skill.list("speak", level=0, category="motion")
+            life = await sdk.skill.list(level=3)
+            assert any(row["name"] == "hyperactive_life" and row["origin"] == "repository" for row in life)
+            assert all(row["level"] == 3 for row in life)
             description = await sdk.skill.describe("turn_by")
             assert description["requires_motion"] and description["parameters"]["angle_deg"]["required"]
             source = await sdk.skill.source("turn_by")

@@ -27,10 +27,12 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   A világmodell megfigyeléseket és ismereteket szolgáltat, nem közvetlen
   mozgásparancsokat. A geometriai térkép ownere továbbra is a SLAM Toolbox;
   a szemantikus memória nem második geometriai térkép vagy motion-authority.
-- A HYPERACTIVE LIFE tervezett LVL3 viselkedés az alsóbb képességeket használja,
+- A HYPERACTIVE LIFE LVL3 viselkedés az alsóbb képességeket használja,
   nem birtokolja őket. A meglévő cél-/terv-/lifecycle-/memória-ownerek fejlődnek;
   párhuzamos executive vagy planner nem épülhet melléjük. Az automatikus élet
-  nem igényelhet külső magas szintű LLM-et. PASSIVE/ACTIVE/CUSTOM későbbi lehetőség.
+  nem igényelhet külső magas szintű LLM-et. Az S1 helyi policy és activity-állapot
+  a Brain skill-goalján él; a worker azonos invokációban hívja az alsó skilleket.
+  A további autonóm képességek még célok. PASSIVE/ACTIVE/CUSTOM későbbi lehetőség.
 - Egy állapottartó felelősségnek egy ownere van. Az owner saját feladatának
   megfelelő esemény-, aszinkron vagy periodikus végrehajtást használhat.
 - Szenzor, hajtás, lokalizáció, navigáció, vision, hang és skill önálló
@@ -148,7 +150,7 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
 
 ## SDK, skillek és lifecycle
 
-- A repository által kijelölt LVL0 basic skill normál robotműködésben csak
+- A repository által kijelölt katalóguselem (LVL0 basic vagy LVL1–LVL3) normál robotműködésben csak
   olvasható és másolható: runtime mentés nem írhatja felül, törlő API nincs.
   A másolat önálló, szerkeszthető user skill. A level/origin metaadatot a
   könyvtári katalógus adja, nem a skill saját állítása. Ez nem Python sandbox.

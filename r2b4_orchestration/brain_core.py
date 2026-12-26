@@ -935,8 +935,8 @@ class BrainCore:
         return goal
 
     def start_life(self, run_id, source_hash, *, exercise_motion=True, activity_s=20):
-        from .life_policy import life_parameters
-        config = life_parameters(exercise_motion, activity_s)
+        from .life_policy import life_parameters, policy_identity
+        config = {**life_parameters(exercise_motion, activity_s), **policy_identity()}
         with self._lock:
             goal = self._goals.get(self._primary_id)
             if goal is not None and goal.lifecycle in _RUNNING:
@@ -961,6 +961,8 @@ class BrainCore:
                 raise RuntimeError("LIFE_ACTIVITY_STILL_PENDING")
             now = self.clock_ns()
             readiness = require_ready(status, now) if life["exercise_motion"] else None
+            life["decision_time_ns"] = now
+            self._change(goal.goal_id, "LIFE_ACTIVITY_INPUT", life=tuple(sorted(life.items())))
             activity = {**choose_activity(life, now), "activity_id": uuid.uuid4().hex,
                         "selected_ns": now, "readiness": readiness,
                         "world_revision": getattr(self.memory, "revision", None)}
