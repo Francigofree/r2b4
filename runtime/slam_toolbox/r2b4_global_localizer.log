@@ -3154,3 +3154,102 @@
 [INFO] [1798321240.209452012] [r2b4_global_localizer]: Cleaning up
 [INFO] [1798321240.223028457] [r2b4_global_localizer]: Destroying bond (r2b4_global_localizer) to lifecycle manager.
 [INFO] [1798321240.272873626] [r2b4_global_localizer]: Destroying
+[WARN] [1798321464.127390432] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798321464.127434080] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798321464.178110044] [r2b4_global_localizer]: 
+	r2b4_global_localizer lifecycle node launched. 
+	Waiting on external lifecycle transitions to activate
+	See https://design.ros2.org/articles/node_lifecycle.html for more information.
+[INFO] [1798321464.182145750] [r2b4_global_localizer]: Creating
+[INFO] [1798321467.155172181] [r2b4_global_localizer]: Configuring
+[INFO] [1798321467.155264533] [r2b4_global_localizer]: initTransforms
+[INFO] [1798321467.197432768] [r2b4_global_localizer]: initPubSub
+[INFO] [1798321467.228671651] [r2b4_global_localizer]: Subscribed to map topic.
+[INFO] [1798321467.242178794] [r2b4_global_localizer]: Received a 276 X 87 map @ 0.050 m/pix
+[INFO] [1798321467.244891882] [r2b4_global_localizer]: Activating
+[INFO] [1798321467.244954494] [r2b4_global_localizer]: initialPoseReceived
+[INFO] [1798321467.245037346] [r2b4_global_localizer]: Setting pose (1798321467.245037): 0.000 0.000 0.000
+[INFO] [1798321467.246713447] [r2b4_global_localizer]: Creating bond (r2b4_global_localizer) to lifecycle manager.
+[INFO] [1798321470.714494503] [r2b4_global_localizer]: createLaserObject
+[INFO] [1798321470.815861413] [r2b4_global_localizer]: Initializing with uniform distribution
+[INFO] [1798321470.832384405] [r2b4_global_localizer]: Global initialisation done!
+[INFO] [1798321470.834566564] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321471.844035479] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321472.848254536] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321473.852635837] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321474.855699819] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321475.858340153] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321476.873550555] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321477.865922156] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321478.868603888] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321479.886162273] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321480.882729126] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321481.883212502] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321482.890209062] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321483.889188639] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321484.893602747] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321485.897471521] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321486.900564423] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321487.898934007] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321488.906395177] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321489.910605982] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321490.914787363] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321491.017736823] [r2b4_global_localizer]: initialPoseReceived
+[INFO] [1798321491.017984528] [r2b4_global_localizer]: Setting pose (1798321491.017984): 2.260 -0.982 2.512
+[INFO] [1798321493.208851858] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798321493.208985600] [r2b4_global_localizer]: Running Nav2 LifecycleNode rcl preshutdown (r2b4_global_localizer)
+[INFO] [1798321493.209146304] [r2b4_global_localizer]: Deactivating
+[INFO] [1798321493.209217786] [r2b4_global_localizer]: Destroying bond (r2b4_global_localizer) to lifecycle manager.
+[INFO] [1798321493.219862119] [r2b4_global_localizer]: Cleaning up
+[INFO] [1798321493.263496939] [r2b4_global_localizer]: Destroying bond (r2b4_global_localizer) to lifecycle manager.
+[INFO] [1798321493.346258387] [r2b4_global_localizer]: Destroying
+[WARN] [1798321575.825117056] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798321575.825658726] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798321575.888492156] [r2b4_global_localizer]: 
+	r2b4_global_localizer lifecycle node launched. 
+	Waiting on external lifecycle transitions to activate
+	See https://design.ros2.org/articles/node_lifecycle.html for more information.
+[INFO] [1798321575.891103948] [r2b4_global_localizer]: Creating
+[INFO] [1798321576.022470894] [r2b4_global_localizer]: Configuring
+[INFO] [1798321576.022592728] [r2b4_global_localizer]: initTransforms
+[INFO] [1798321576.063411392] [r2b4_global_localizer]: initPubSub
+[INFO] [1798321576.096095716] [r2b4_global_localizer]: Subscribed to map topic.
+[INFO] [1798321576.105513618] [r2b4_global_localizer]: Activating
+[INFO] [1798321576.105578341] [r2b4_global_localizer]: initialPoseReceived
+[INFO] [1798321576.105651323] [r2b4_global_localizer]: Setting pose (1798321576.105650): 0.000 0.000 0.000
+[INFO] [1798321576.107323350] [r2b4_global_localizer]: Creating bond (r2b4_global_localizer) to lifecycle manager.
+[INFO] [1798321576.110964907] [r2b4_global_localizer]: Received a 276 X 87 map @ 0.050 m/pix
+[INFO] [1798321581.954076125] [r2b4_global_localizer]: createLaserObject
+[INFO] [1798321582.023539833] [r2b4_global_localizer]: Initializing with uniform distribution
+[INFO] [1798321582.048107354] [r2b4_global_localizer]: Global initialisation done!
+[INFO] [1798321582.050105291] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321583.050234342] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321584.055065346] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321585.056612353] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321586.062820090] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321587.078114044] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321588.078600291] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321589.081326367] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321590.081925414] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321591.088395994] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321592.092273192] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321593.096401838] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321594.105437863] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321595.103477997] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321596.107033163] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321597.109796844] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321598.114216759] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321599.116259458] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321600.117483877] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321601.119385487] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321602.121350765] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321603.124439828] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798321603.160354115] [r2b4_global_localizer]: initialPoseReceived
+[INFO] [1798321603.160580839] [r2b4_global_localizer]: Setting pose (1798321603.160580): 2.253 -0.975 2.521
+[INFO] [1798321605.770806727] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798321605.770992672] [r2b4_global_localizer]: Running Nav2 LifecycleNode rcl preshutdown (r2b4_global_localizer)
+[INFO] [1798321605.771173748] [r2b4_global_localizer]: Deactivating
+[INFO] [1798321605.771239229] [r2b4_global_localizer]: Destroying bond (r2b4_global_localizer) to lifecycle manager.
+[INFO] [1798321605.781684805] [r2b4_global_localizer]: Cleaning up
+[INFO] [1798321605.804176223] [r2b4_global_localizer]: Destroying bond (r2b4_global_localizer) to lifecycle manager.
+[INFO] [1798321605.884451510] [r2b4_global_localizer]: Destroying

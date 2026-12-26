@@ -120,6 +120,11 @@ def run(args):
         sequence += 1
         last_estimate_ns = estimate_ns
     node.create_subscription(Odometry, "/r2b4/localization/filtered", output, 2)
+    # Keep the node registered while this bridge owns it. The convenience
+    # rclpy.spin_once(node) removes it after every turn, invalidating the ROS
+    # wait set even when no new measurement or callback arrived.
+    executor = rclpy.get_global_executor()
+    executor.add_node(node)
     try:
         child = subprocess.Popen([str(prefix / "lib/robot_localization/ekf_node"),
             "--ros-args", "-r", "__node:=r2b4_local_ekf", "--params-file", args.params,
@@ -204,7 +209,11 @@ def run(args):
                     imu_publisher.publish(message)
                 histories[kind].append(measured_ns)
                 last[kind] = revision, measured_ns, identity
-            rclpy.spin_once(node, timeout_sec=.002)
+            # Physical inputs and filtered odometry are 50 Hz. Poll the
+            # non-ROS input at least twice per source period while allowing
+            # ROS callbacks to wake us immediately. A 500 Hz idle wait-set
+            # rebuild spent acquisition CPU without producing newer data.
+            executor.spin_once(timeout_sec=.01)
     finally:
         if child is not None:
             child.terminate()
@@ -213,6 +222,7 @@ def run(args):
             except subprocess.TimeoutExpired:
                 child.kill()
                 child.wait(timeout=2)
+        executor.remove_node(node)
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()

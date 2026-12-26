@@ -222,8 +222,8 @@ def test_person_client_uses_existing_endpoint_without_motion_or_capture(owner, t
     calls = []
     from tools import following_server
     from r2b4_hardware import peripheral_client
-    def peripherals(root, *, motion):
-        assert manage_service and motion is False
+    def peripherals(root, *, motion, stream):
+        assert manage_service and motion is False and stream is False
         calls.append("read_only_peripherals")
         return SimpleNamespace(close=lambda: calls.append("peripherals_release"))
     monkeypatch.setattr(peripheral_client, "NativePeripheralClient", peripherals)

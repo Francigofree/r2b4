@@ -832,7 +832,11 @@ def run(args):
     try:
         while not stopped and rclpy.ok():
             spin_wall, spin_cpu = time.monotonic_ns(), time.thread_time_ns()
-            executor.spin_once(timeout_sec=.002)
+            # ROS callbacks wake immediately; the independent socket ingress
+            # is checked within 10 ms when ROS is idle (50 Hz motion demand,
+            # 10 Hz replies). Avoid rebuilding an idle wait set at 500 Hz in
+            # both navigation and Following. Canonical STOP is independent.
+            executor.spin_once(timeout_sec=.01)
             elapsed, used = time.monotonic_ns()-spin_wall, time.thread_time_ns()-spin_cpu
             spin_timing.update(count=spin_timing["count"]+1,
                 max_wall_ns=max(spin_timing["max_wall_ns"], elapsed),

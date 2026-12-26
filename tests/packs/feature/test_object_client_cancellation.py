@@ -20,8 +20,8 @@ def test_close_revokes_pending_observation_and_reports_cleanup_separately(tmp_pa
             entered.set()
             assert finish.wait(3)
 
-    def peripherals(root, *, motion):
-        assert motion is False
+    def peripherals(root, *, motion, stream):
+        assert motion is False and stream is False
         calls.append("native")
         wait("constructor")
         return SimpleNamespace(close=lambda: calls.append("native.close"))
