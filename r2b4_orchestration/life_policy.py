@@ -34,7 +34,9 @@ def require_ready(status, now):
     decision, reason = status.get("safety_decision"), status.get("safety_reason")
     if decision != "ALLOW" and not (decision == "STOP" and reason == "NOT_ACTIVE"):
         raise RuntimeError("LIFE_SAFETY_STOP:" + str(reason))
-    return {"monotonic_ns": stamp, "safety_decision": decision, "safety_reason": reason}
+    generation = ((status.get("estimate") or {}).get("localization_quality") or {}).get("generation")
+    return {"monotonic_ns": stamp, "safety_decision": decision, "safety_reason": reason,
+            "generation": generation}
 
 
 def navigation_readiness(status):
@@ -79,6 +81,11 @@ def measurement_evidence(snapshot, now, after_ns):
 
 def choose_activity(life, now):
     """Choose from actual readiness, never from a demonstration counter."""
+    if life.get("recovery_pending"):
+        return {"type": "sensor_watch", "skill": "measure_sensors",
+                "parameters": {"timeout_s": 2, "after_ns": now},
+                "wait_s": min(1., life["activity_s"]),
+                "purpose": "Observe new native evidence after a stopped, blocked exploration before choosing again."}
     observed = life.get("sensor_evidence")
     last_sample = max((row["measurement_time_ns"] for row in observed["devices"]), default=0) if observed else 0
     if not observed or now - last_sample >= 2_000_000_000:

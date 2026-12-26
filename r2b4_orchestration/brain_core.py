@@ -1058,6 +1058,7 @@ class BrainCore:
                                               for row in evidence["devices"]]},
                     self.clock_ns(), activity["selected_ns"])
                 life["sensor_evidence"] = evidence
+                life.pop("recovery_pending", None)
             else:
                 state = self.behaviors.snapshot()
                 if (state.behavior_id != activity.get("behavior_id")
@@ -1068,9 +1069,48 @@ class BrainCore:
                 evidence = {"behavior_id": state.behavior_id, "mission_id": state.mission_id,
                             "execution_started_ns": state.execution_started_ns,
                             "measurement_time_ns": state.measurement_time_ns, "reason": state.reason}
+                life["consecutive_blocked"] = 0
             life.update(phase="READY", activity={**activity, "outcome": evidence})
             return self._change(goal.goal_id, "LIFE_ACTIVITY_COMPLETED",
                 life=tuple(sorted(life.items())), reason="OWNER_OUTCOME_OBSERVED").to_jsonable()
+
+    def blocked_life_activity(self, run_id, activity_id, status):
+        """Observe a stopped finite cruise failure; never renew its mission or claim success."""
+        from .life_policy import require_ready
+        from v3.resident_status import stop_is_acknowledged
+        with self._lock:
+            goal = self._life_goal(run_id)
+            life = dict(goal.life)
+            activity = life.get("activity")
+            if (life["phase"] != "ACTIVE" or not activity
+                    or activity["activity_id"] != activity_id or activity["skill"] != "room_cruise"):
+                raise RuntimeError("LIFE_ACTIVITY_IDENTITY_MISMATCH")
+            state = self.behaviors.snapshot()
+            if (state.behavior_id != activity.get("behavior_id")
+                    or state.lifecycle is not BehaviorLifecycle.FAILED
+                    or state.reason != "REQUESTED_EXECUTION_UNPROVEN"
+                    or not state.completion_on_duration
+                    or type(state.requested_duration_ns) is not int or state.requested_duration_ns <= 0
+                    or state.execution_started_ns is None
+                    or state.measurement_time_ns < state.execution_started_ns + state.requested_duration_ns):
+                raise RuntimeError("LIFE_BLOCKED_OUTCOME_UNPROVEN")
+            stopped = require_ready(status, self.clock_ns())
+            generation = activity["readiness"].get("generation")
+            if (not stop_is_acknowledged(status)
+                    or stopped["monotonic_ns"] < state.measurement_time_ns
+                    or type(generation) is not int or generation <= 0
+                    or stopped["generation"] != generation):
+                raise RuntimeError("LIFE_BLOCKED_STOP_UNPROVEN")
+            if life.get("consecutive_blocked", 0) >= 3:
+                raise RuntimeError("LIFE_RECOVERY_EXHAUSTED")
+            outcome = {"behavior_id": state.behavior_id, "mission_id": state.mission_id,
+                "execution_started_ns": state.execution_started_ns,
+                "measurement_time_ns": state.measurement_time_ns, "reason": state.reason,
+                "stop_evidence": stopped}
+            life.update(phase="READY", activity={**activity, "outcome": outcome},
+                recovery_pending=True, consecutive_blocked=life.get("consecutive_blocked", 0) + 1)
+            return self._change(goal.goal_id, "LIFE_ACTIVITY_BLOCKED",
+                life=tuple(sorted(life.items())), reason=state.reason).to_jsonable()
 
     def finish_life(self, run_id):
         with self._lock:

@@ -27,7 +27,16 @@ async def run(robot, duration_s=None, activity_s=20, exercise_motion=True, annou
         choice = await robot.call("brain.life.next")
         if choice["wait_s"]:
             await asyncio.sleep(choice["wait_s"])
-        await robot.skill.invoke(choice["skill"], **choice["parameters"])
+        try:
+            await robot.skill.invoke(choice["skill"], **choice["parameters"])
+        except RuntimeError as exc:
+            if (choice["skill"] != "room_cruise"
+                    or str(exc) != "ROOM_CRUISE_FAILED:REQUESTED_EXECUTION_UNPROVEN"):
+                raise
+            # Only the host's bound terminal behavior and newer canonical STOP
+            # can classify this outcome. Cancellation and faults still abort.
+            await robot.call("brain.life.blocked", activity_id=choice["activity_id"])
+            return
         await robot.call("brain.life.complete", activity_id=choice["activity_id"])
 
     # Preparation and the actual native self-check do not consume the life window.

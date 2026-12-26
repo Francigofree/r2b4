@@ -33,7 +33,7 @@ from v3.adapters.resident_command import ResidentCommandClient, ResidentCommandM
 from v3.control_cli import RESIDENT_PROCESS_STATUS_SCHEMA, _read_status
 from v3.contracts import ExplorePreferences
 from v3.mcap_reader import McapReadError, McapReader
-from v3.resident_status import HOST_STATUS_MAX_AGE_NS, status_is_fresh
+from v3.resident_status import HOST_STATUS_MAX_AGE_NS, status_is_fresh, stop_is_acknowledged
 
 
 DEFAULT_CAPTURE_MODE = "full"
@@ -1880,20 +1880,7 @@ class OperatorController:
 
     @staticmethod
     def _stopped(status: Mapping[str, object]) -> bool:
-        mission = status.get("mission")
-        return (
-            status.get("safety_decision") == "STOP"
-            and status.get("fault_layer") is None
-            and status.get("enabled") is False
-            and status.get("left_output") == 0
-            and status.get("right_output") == 0
-            # STOP acknowledgement is independent of positive admission's
-            # sensor preflight. A held positive mission with zero output is
-            # not a STOP acknowledgement and must not survive this boundary.
-            and isinstance(mission, Mapping)
-            and mission.get("mode") == "STOP"
-            and mission.get("lifecycle") in {"IDLE", "CANCELLED"}
-        )
+        return stop_is_acknowledged(status)
 
     @staticmethod
     def _tick(status: Mapping[str, object]) -> int:

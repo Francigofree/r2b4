@@ -17,6 +17,11 @@ eredeti host-mérésből/behaviorből ellenőrzi az activityt, az alsó skill ug
 az SDK-t és invokációt használja. Az alapértelmezés folyamatos; `duration_s`
 csak külön mérési ablak. Szenzorfigyelés és RC az első képességkészlet;
 ez és az alábbi lista nem teljes GOLDEN képességlefedettség.
+Az elindult, de a végponti HOLD miatt sikertelen véges RC saját hibája
+megmarad. A Brain friss, ugyanazon mérési generációjú STOP-állapotból
+`BLOCKED` eredményt fogadhat el; új szenzormegfigyelés után választhat újra.
+Legfeljebb három egymást követő ilyen helyreállítás engedett; fault, STOP/cancel,
+régi adat és egyéb hiba lezárja az életet.
 Az M1 [patrol_greet](patrol_greet.md) rövidített fizikai demonstrációja, valamint
 az M2 hely-/célpontmemória és az M3 tárgymemória funkcionális elfogadása teljesült.
 A jelenlegi RC/FP elfogadott alapállapot.

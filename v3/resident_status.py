@@ -17,6 +17,16 @@ RESIDENT_PROCESS_STATUS_SCHEMA = "R2B4_V3_RESIDENT_PROCESS_STATUS_V1"
 HOST_STATUS_MAX_AGE_NS = 500_000_000
 
 
+def stop_is_acknowledged(status: Mapping[str, object]) -> bool:
+    """Negative output acknowledgement; freshness and process identity are caller-owned."""
+    mission = status.get("mission")
+    return (status.get("safety_decision") == "STOP" and status.get("fault_layer") is None
+            and status.get("enabled") is False
+            and status.get("left_output") == 0 and status.get("right_output") == 0
+            and isinstance(mission, Mapping) and mission.get("mode") == "STOP"
+            and mission.get("lifecycle") in {"IDLE", "CANCELLED"})
+
+
 def status_is_fresh(status: Mapping[str, object], *, observed_ns: int | None = None,
                     max_age_ns: int = HOST_STATUS_MAX_AGE_NS) -> bool:
     """One host observation-age rule; runtime safety remains independent."""

@@ -325,7 +325,8 @@ def test_status_sidecar_crash_is_observable_and_does_not_renew_last_tick(tmp_pat
         assert json.loads(publisher._config.path.read_text()) == last
         assert not status_is_fresh(last, observed_ns=clock.now + HOST_STATUS_MAX_AGE_NS)
     finally:
-        publisher.finish()
+        with pytest.raises(RuntimeError, match="status sidecar exited"):
+            publisher.finish()
 
 
 def test_status_file_error_is_reported_by_the_sidecar(tmp_path):
@@ -342,7 +343,8 @@ def test_status_file_error_is_reported_by_the_sidecar(tmp_path):
         assert publisher.failed
         assert "IsADirectoryError" in str(publisher.error)
     finally:
-        publisher.finish()
+        with pytest.raises(RuntimeError, match="IsADirectoryError"):
+            publisher.finish()
 
 
 def test_unexpected_clean_sidecar_exit_is_a_failure_before_first_tick(tmp_path):
@@ -355,7 +357,8 @@ def test_unexpected_clean_sidecar_exit_is_a_failure_before_first_tick(tmp_path):
         assert publisher.failed
         assert "status sidecar exited:0" in str(publisher.error)
     finally:
-        publisher.finish()
+        with pytest.raises(RuntimeError, match="status sidecar exited:0"):
+            publisher.finish()
 
 
 def test_status_encoding_failure_is_reported_without_throwing_through_completed_tick(tmp_path, monkeypatch):
@@ -372,7 +375,8 @@ def test_status_encoding_failure_is_reported_without_throwing_through_completed_
         assert "compact status exceeds mailbox bound" in str(publisher.error)
         assert json.loads(publisher._config.path.read_text())["state"] == "BOOTING"
     finally:
-        publisher.finish()
+        with pytest.raises(RuntimeError, match="compact status exceeds mailbox bound"):
+            publisher.finish()
 
 
 def test_status_mailbox_rejects_oversize_or_corrupt_values_without_partial_publication():

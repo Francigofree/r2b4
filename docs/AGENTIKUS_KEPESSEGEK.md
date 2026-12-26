@@ -205,17 +205,44 @@ azonos runtime-ból származó STOP-missiont és hibamentes, nulla, letiltott
 végkimenetet ellenőriz; a pozitív preflight változatlan. Az aktív pozitív
 mission HOLD-ja nem igazol STOP-ot. Szerződés: [robotalkotmány](../ROBOT_ALKOTMANY.md).
 
-Megmaradt hiba: natív SLAM-késések és Nav2 stale/HOLD megszakítások. A
-[natív 2.8.5 forrás](https://github.com/SteveMacenski/slam_toolbox/blob/2.8.5/src/slam_toolbox_common.cpp)
-alapján a mentett térkép rasterépítése osztozik a lokalizáció mutexén;
-lokalizációs módban a meglévő native `map_update_interval` 10 s upstream
-alapértéket kap, mappingben a 2 s megmarad. Ez célzott terheléscsökkentés,
-nem frissességi küszöblazítás. A korábbi 25 s-os, READY utáni állóhelyzeti mérés
-84/84 megfigyelt posteriort frissként fogadott el, maximum 0,305 s fixréssel,
-296 ms pose-latency p95-tel. Az előző 2 s-os rasterütemű állóhelyzeti mérésben
-77/84 volt friss, 1,196 s maximum fixréssel és 537 ms p95-tel. Ez két rövid
-mérés összevetése, nem fizikai minőség vagy általános CPU/GOLDEN bizonyítás;
-e két állóhelyzeti mérés ideiglenes bridge-kivonata már nem elérhető.
+A következő, 40 s-os élő próba `a863d10c25c24ace91c151391479194f`
+([eredeti MCAP](../runtime/captures/v3_20261226_173538_7369_capture.mcap))
+SUCCEEDED, callback-hiba nélkül; a saját motion runtime leállt. A
+[független journal-értékelés](../tmp/gs1_cold_live4/assessment.json) **S1-scope PASS**,
+4 igazolt eredmény→új választás lánccal és 5 **MATCH** policy-döntéssel.
+A 20,12 s-os RC befejeződött; a rögzített becsült út 5,214 m, az aktív
+végkimenet 18,60 s. A felhasználó több méter haladást, de ismételt, több
+másodperces megtorpanásokat látott; ez nem elfogadott mozgásminőség.
+
+A megállások egyik konkrét oka a közben kipróbált 10 s-os natív
+`map_update_interval` volt: ütközött a Nav2 meglévő 6 s-os térképfrissességi
+határával. A [diagnosztika](../tmp/gs1_cold_live4/navigation_diag.json)
+10,78 s `NAV2_STALE` miatti nulla-kérésű HOLD-ot mutat; a hosszú ablakok a
+térképfrissítés ciklusait követték. A végleges konfiguráció visszaállt az
+eredeti **2 s** térképfrissítésre, `.28/.50` scan/TF beállításokkal.
+A parancs-, szenzor- és lokalizációs frissességi határok változatlanok.
+Az eredeti SLAM-késések és az egyéb fázisátmeneti HOLD-ok külön ellenőrzendők.
+
+A referencia 2 s-os térképfrissítés új cold próbája
+`33c15606e4144a19b77aa7d94b8196b8`
+([eredeti MCAP](../runtime/captures/v3_20261226_174557_7369_capture.mcap))
+nem tartalmazott `NAV2_STALE` miatti HOLD-ot; a becsült út 4,553 m, az aktív
+végkimenet 15,00 s volt. A felhasználó a haladást rendben találta, de a futás
+rövid volt: a 20 s-os RC végpontján friss natív nulla sebesség mellett a
+szigorú behavior-szerződés `REQUESTED_EXECUTION_UNPROVEN` hibát adott.
+Ez az egész életet megszakította; az [értékelés](../tmp/gs1_cold_live5/assessment.json)
+**S1 FAIL**, a lezárás callback-hiba nélkül megtörtént.
+
+A Brain ezért külön `LIFE_ACTIVITY_BLOCKED` eredményt kezel a már elindult,
+időablakát elért, e konkrét okból sikertelen saját RC-hez. A worker csak az
+activity-id-t adja; a host eredeti behavior-hibát és annál újabb, friss,
+azonos mérési generációjú canonical STOP/zero állapotot követel. Az eredeti
+RC továbbra is FAILED, nem sikeres exploration. Új szenzormegfigyelés, majd
+új readiness alapján választható új mission; három egymást követő ilyen
+helyreállítás után a következő hiba megszakítja az életet. Fault, cancel,
+epochváltás és egyéb hiba ezen az úton nem helyreállítható. A külön offline
+értékelő a blocked eredményt eredeti behavior- és STOP-tanúból ellenőrzi,
+és elkülöníti a sikeres tevékenységláncoktól.
 A végleges boot, 300 s, natív dinamika, archívum és teljes képességlefedés
 még nincs bizonyítva. Autostart nem lett bekapcsolva.
 

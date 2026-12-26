@@ -31,7 +31,11 @@ class LifeBackend(FakeCanonicalOwner):
                 "local_pose": {"frame_id": "R2B4_ODOM_LOCAL"}, "map_to_odom": {},
                 "localization_quality": {"local_translation": "GOOD", "heading": "GOOD",
                     "global_position": "LOST" if self.bad_status == "localization" else "GOOD",
-                    "local_pose_continuous": True}}
+                    "local_pose_continuous": True, "generation": 1}}
+            result.update(enabled=self.active, left_output=.1 if self.active else 0,
+                          right_output=.1 if self.active else 0)
+            if not self.active:
+                result["mission"].update(mode="STOP", lifecycle="IDLE")
             if self.bad_status == "stale":
                 result["monotonic_ns"] -= 2_000_000_000
             elif self.bad_status == "fault":
@@ -73,6 +77,42 @@ class Measurements:
 
     def close(self):
         self.handles.clear()
+
+
+class HeldCruiseBackend(LifeBackend):
+    """The first finite cruise starts, then receives fresh native zero velocity."""
+    stop_problem = None
+    hold_every_cruise = False
+
+    def __init__(self, root):
+        super().__init__(root)
+        self.command_started = 0
+
+    def execute(self, action, **parameters):
+        result = super().execute(action, **parameters)
+        if action == "v3.command.explore":
+            self.command_started = time.monotonic()
+        return result
+
+    def read(self, resource):
+        result = super().read(resource)
+        if resource != "v3.status" or not self.calls:
+            return result
+        if self.active and (len(self.calls) == 1 or self.hold_every_cruise) and time.monotonic()-self.command_started > .08:
+            result.update(safety_decision="STOP", safety_reason="ACTUATION_REVOKED",
+                          enabled=False, left_output=0, right_output=0)
+        elif not self.active and self.stop_problem:
+            if self.stop_problem == "stale":
+                result["monotonic_ns"] -= 2_000_000_000
+            elif self.stop_problem == "epoch":
+                result["estimate"]["localization_quality"]["generation"] = 2
+            elif self.stop_problem == "output":
+                result["left_output"] = .1
+            elif self.stop_problem == "pending":
+                result["mission"].update(mode="EXPLORE", lifecycle="ACTIVE")
+            elif self.stop_problem == "fault":
+                result.update(fault_layer="PICO", safety_decision="FAULT")
+        return result
 
 
 async def configure(owner, *, stale=False):
@@ -239,4 +279,117 @@ def test_missing_localization_observes_then_uses_fresh_owner_readiness(tmp_path)
             await eventually(lambda: backend.active)
             await sdk.skill.stop(run["run_id"])
             assert not backend.active
+    asyncio.run(scenario())
+
+
+def test_stopped_blocked_cruise_observes_new_sensors_then_selects_new_mission(tmp_path):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=HeldCruiseBackend) as (owner, backend, sdk):
+            await configure(owner)
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run("hyperactive_life", duration_s=2.4,
+                    activity_s=.15, announce=False)
+                await eventually(lambda: not owner.skills.active)
+                result = await sdk.skill.status(run["run_id"])
+                assert result["state"] == "SUCCEEDED", result
+                events = [e.to_jsonable() for e in owner.brain.history()]
+                blocked = next(e for e in events if e["kind"] == "LIFE_ACTIVITY_BLOCKED")
+                later = [e for e in events if e["sequence"] > blocked["sequence"]]
+                selected = [e for e in later if e["kind"] == "LIFE_ACTIVITY_SELECTED"]
+                assert selected[0]["life"]["activity"]["skill"] == "measure_sensors"
+                assert any(e["life"]["activity"]["skill"] == "room_cruise" for e in selected[1:])
+                assert len(backend.calls) >= 2 and not backend.active
+                assert not owner.measurements.handles
+                # The original failed behavior remains failed, with its own identity.
+                history = [e.to_jsonable() for e in owner.behaviors.history()]
+                assert any(e["kind"] == "BEHAVIOR_FAILED" and e["reason"] == "REQUESTED_EXECUTION_UNPROVEN"
+                           and e["behavior_id"] == blocked["life"]["activity"]["behavior_id"] for e in history)
+            finally:
+                done.set()
+                await polling
+    asyncio.run(scenario())
+    records = [json.loads(line) for line in (tmp_path / "runtime/public_world/events.ndjson").read_text().splitlines()]
+    assessment = evaluate(records)
+    assert assessment["s1_scope"]["verdict"] == "PASS", assessment
+    assert len(assessment["s1_scope"]["verified_blocked_outcomes"]) == 1
+    assert replay_policy(records)["verdict"] == "MATCH"
+    # A host summary cannot replace the original STOP or failed-behavior source.
+    for kind in ("life_input", "behavior"):
+        changed = json.loads(json.dumps(records))
+        for row in changed:
+            value = row.get("value", {})
+            if kind == "life_input" and row.get("kind") == kind and value.get("action") == "brain.life.blocked":
+                value["status"]["left_output"] = .1
+            if kind == "behavior" and row.get("kind") == kind and value.get("kind") == "BEHAVIOR_FAILED":
+                value["reason"] = "RUNTIME_FAULT"
+        assert evaluate(changed)["s1_scope"]["verdict"] != "PASS"
+
+
+@pytest.mark.parametrize("problem", ["stale", "epoch", "output", "pending", "fault"])
+def test_blocked_cruise_requires_new_valid_same_epoch_stop(tmp_path, problem):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=HeldCruiseBackend) as (owner, backend, sdk):
+            await configure(owner)
+            backend.stop_problem = problem
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run("hyperactive_life", duration_s=2, activity_s=.15, announce=False)
+                await eventually(lambda: not owner.skills.active)
+                result = await sdk.skill.status(run["run_id"])
+                assert result["state"] == "FAILED", result
+                assert len(backend.calls) == 1 and not backend.active
+                assert not any(e.kind == "LIFE_ACTIVITY_BLOCKED" for e in owner.brain.history())
+            finally:
+                done.set()
+                await polling
+    asyncio.run(scenario())
+
+
+def test_repeated_blocked_cruise_has_bounded_recovery(tmp_path):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=HeldCruiseBackend) as (owner, backend, sdk):
+            await configure(owner)
+            backend.hold_every_cruise = True
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run("hyperactive_life", activity_s=.15, announce=False)
+                await eventually(lambda: not owner.skills.active)
+                result = await sdk.skill.status(run["run_id"])
+                assert result["state"] == "FAILED" and "RECOVERY_EXHAUSTED" in result["error"], result
+                assert len(backend.calls) == 4 and not backend.active
+                assert sum(e.kind == "LIFE_ACTIVITY_BLOCKED" for e in owner.brain.history()) == 3
+            finally:
+                done.set()
+                await polling
+    asyncio.run(scenario())
+
+
+def test_stop_during_blocked_recovery_revokes_late_outcome_and_new_motion(tmp_path):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=HeldCruiseBackend) as (owner, backend, sdk):
+            await configure(owner)
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run("hyperactive_life", activity_s=.15, announce=False)
+                await eventually(lambda: any(e.kind == "LIFE_ACTIVITY_BLOCKED" for e in owner.brain.history()))
+                blocked = next(e.to_jsonable() for e in owner.brain.history() if e.kind == "LIFE_ACTIVITY_BLOCKED")
+                await sdk.stop()
+                await eventually(lambda: not owner.skills.active)
+                await asyncio.sleep(.2)
+                assert len(backend.calls) == 1 and not backend.active
+                assert not owner.measurements.handles
+                assert (await sdk.skill.status(run["run_id"]))["state"] == "CANCELLED"
+                bound_sdk = type(sdk)(sdk.socket_path, root=tmp_path, invocation_id=run["run_id"])
+                with pytest.raises(RuntimeError, match="REVOKED|ACTIVE_SKILL"):
+                    await bound_sdk.call("brain.life.blocked",
+                        activity_id=blocked["life"]["activity"]["activity_id"])
+                await bound_sdk.close()
+            finally:
+                done.set()
+                await polling
     asyncio.run(scenario())

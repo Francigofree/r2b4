@@ -14,7 +14,8 @@ from pathlib import Path
 def evaluate(records):
     selected, completed, closed, terminal, started, seen, sequences = {}, {}, set(), set(), set(), {}, {}
     cancelled, windows = set(), set()
-    measurements, behaviors, failures, missing, chains, runs = [], [], [], [], [], set()
+    measurements, behaviors, stop_inputs, failures, missing, chains, runs = [], [], [], [], [], [], set()
+    blocked, recovering = [], set()
     for row in records:
         producer, sequence = row.get("producer_id"), row.get("event_sequence")
         key = producer, sequence
@@ -39,6 +40,8 @@ def evaluate(records):
             measurements.append(row)
         if row.get("kind") == "behavior":
             behaviors.append(row)
+        if row.get("kind") == "life_input" and value.get("action") == "brain.life.blocked":
+            stop_inputs.append(row)
         if row.get("kind") != "brain" or value.get("skill") != "hyperactive_life":
             continue
         identity = (row.get("clock_epoch"), value.get("producer_id"),
@@ -65,14 +68,22 @@ def evaluate(records):
             if identity in completed:
                 chains.append({"run_id": identity[-1], "goal_id": identity[-2],
                     "completed_event": completed.pop(identity), "next_event": sequence})
+            if identity in recovering:
+                if value.get("life", {}).get("activity", {}).get("skill") != "measure_sensors":
+                    failures.append("Blocked exploration was not followed by new sensor observation")
+                recovering.discard(identity)
             selected[identity] = row
             closed.discard(identity)
-        if kind != "LIFE_ACTIVITY_COMPLETED":
+        if kind not in {"LIFE_ACTIVITY_COMPLETED", "LIFE_ACTIVITY_BLOCKED"}:
             continue
+        is_blocked = kind == "LIFE_ACTIVITY_BLOCKED"
         start = selected.get(identity)
         activity = value.get("life", {}).get("activity", {})
         if start is None:
             missing.append("Completion has no selected activity")
+            continue
+        if identity in closed:
+            failures.append("Activity outcome was accepted more than once")
             continue
         closed.add(identity)
         choice = start["value"]["life"]["activity"]
@@ -83,7 +94,7 @@ def evaluate(records):
             continue
         outcome = activity.get("outcome", {})
         witnesses = []
-        if choice["skill"] == "measure_sensors":
+        if choice["skill"] == "measure_sensors" and not is_blocked:
             for record in measurements:
                 source = record["value"]
                 sample = source.get("snapshot", {})
@@ -108,11 +119,12 @@ def evaluate(records):
             for record in behaviors:
                 source = record["value"]
                 if (record.get("clock_epoch") == identity[0]
-                        and source.get("kind") == "BEHAVIOR_COMPLETED"
+                        and source.get("kind") == ("BEHAVIOR_FAILED" if is_blocked else "BEHAVIOR_COMPLETED")
                         and source.get("behavior_id") == activity.get("behavior_id")
                         and source.get("goal_id") == identity[-2]
                         and source.get("decision_id") == start["value"]["decision_id"]):
-                    if (source.get("lifecycle") != "COMPLETED" or source.get("reason") != "REQUESTED_DURATION_REACHED"
+                    if (source.get("lifecycle") != ("FAILED" if is_blocked else "COMPLETED")
+                            or source.get("reason") != ("REQUESTED_EXECUTION_UNPROVEN" if is_blocked else "REQUESTED_DURATION_REACHED")
                             or type(source.get("execution_started_ns")) is not int
                             or not begin <= source["execution_started_ns"] <= source.get("measurement_time_ns", -1) <= end
                             or source["measurement_time_ns"] - source["execution_started_ns"]
@@ -122,6 +134,36 @@ def evaluate(records):
                         failures.append("Life outcome contradicts the behavior owner")
                     else:
                         witnesses.append(record)
+        if is_blocked:
+            stopped = outcome.get("stop_evidence", {})
+            stop_witnesses = []
+            for record in stop_inputs:
+                raw = record["value"]
+                status = raw.get("status") or {}
+                mission = status.get("mission") or {}
+                stamp = status.get("monotonic_ns", -1)
+                generation = ((status.get("estimate") or {}).get("localization_quality") or {}).get("generation")
+                if (record.get("clock_epoch") == identity[0] and raw.get("run_id") == identity[-1]
+                        and raw.get("activity_id") == choice["activity_id"]
+                        and outcome.get("measurement_time_ns", end + 1) <= stamp <= end
+                        and end-stamp < 500_000_000 and status.get("state") == "RUNNING"
+                        and status.get("fault_layer") is None
+                        and status.get("safety_decision") == "STOP" and status.get("safety_reason") == "NOT_ACTIVE"
+                        and status.get("enabled") is False
+                        and status.get("left_output") == 0 and status.get("right_output") == 0
+                        and mission.get("mode") == "STOP" and mission.get("lifecycle") in {"IDLE", "CANCELLED"}
+                        and type(generation) is int and generation > 0
+                        and generation == (choice.get("readiness") or {}).get("generation")
+                        and stopped == {"monotonic_ns": stamp, "safety_decision": "STOP",
+                                        "safety_reason": "NOT_ACTIVE", "generation": generation}):
+                    stop_witnesses.append(record)
+            if witnesses and stop_witnesses:
+                blocked.append({"run_id": identity[-1], "activity_id": choice["activity_id"],
+                    "behavior_id": activity.get("behavior_id"), "blocked_event": sequence})
+                recovering.add(identity)
+            else:
+                missing.append("Independent failed-behavior or STOP source missing for blocked activity " + choice["activity_id"])
+            continue
         if not witnesses:
             missing.append("Independent source missing for activity " + choice["activity_id"])
         else:
@@ -132,7 +174,8 @@ def evaluate(records):
     return {"schema": "R2B4_GOLDEN_S1_ASSESSMENT_V1", "golden_verdict": "NOT PROVEN",
             "criteria": {f"K{i:02d}": {"verdict": "NOT PROVEN"} for i in range(1, 16)},
             "s1_scope": {"verdict": verdict, "scope": "host decision/outcome/reselection boundary only",
-                "verified_chains": chains, "run_ids": sorted(run for run in runs if run),
+                "verified_chains": chains, "verified_blocked_outcomes": blocked,
+                "run_ids": sorted(run for run in runs if run),
                 "reasons": list(dict.fromkeys(failures + missing))}}
 
 

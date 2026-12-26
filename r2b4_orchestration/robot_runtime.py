@@ -47,7 +47,7 @@ ACTIONS = (HriAudioAdapter.capability_names - {"hri.state"}) | frozenset({"world
 SKILL_ACTIONS = frozenset({"skill.create", "skill.update", "skill.test", "skill.run", "skill.stop", "skill.revoke",
                            "skill.status", "skill.source", "skill.describe", "skill.copy"})
 SKILL_READS = frozenset({"skill.list"})
-LIFE_ACTIONS = frozenset({"brain.life.start", "brain.life.ready", "brain.life.next", "brain.life.complete", "brain.life.finish"})
+LIFE_ACTIONS = frozenset({"brain.life.start", "brain.life.ready", "brain.life.next", "brain.life.complete", "brain.life.blocked", "brain.life.finish"})
 ACTIONS = ACTIONS | LIFE_ACTIONS
 
 
@@ -762,7 +762,7 @@ class PublicRobotRuntime:
                     raise ValueError("life.next accepts no parameters")
                 goal = self.brain._life_goal(run_id)
                 status = self.interface.read("v3.status") if dict(goal.life)["exercise_motion"] else None
-                self._queue_evidence("life_input", {"run_id": run_id, "status": status})
+                self._queue_evidence("life_input", {"run_id": run_id, "action": action, "status": status})
                 with self._state_lock:
                     if not self.skills.accepts(run_id):
                         raise RuntimeError("SKILL_INVOCATION_REVOKED")
@@ -773,12 +773,19 @@ class PublicRobotRuntime:
                         "subtask_id": choice["goal_id"] + ":activity:" + choice["activity_id"],
                         "decision_id": choice["decision_id"]}
                     return choice
-            if action == "brain.life.complete":
+            if action in {"brain.life.complete", "brain.life.blocked"}:
                 if set(params) != {"activity_id"}:
-                    raise ValueError("life.complete requires activity_id")
+                    raise ValueError("life outcome requires activity_id")
+                status = None
+                if action == "brain.life.blocked":
+                    status = self.interface.read("v3.status")
+                    self._queue_evidence("life_input", {"run_id": run_id, "action": action,
+                        "activity_id": params["activity_id"], "status": status})
                 with self._state_lock:
                     if not self.skills.accepts(run_id):
                         raise RuntimeError("SKILL_INVOCATION_REVOKED")
+                    if action == "brain.life.blocked":
+                        return self.brain.blocked_life_activity(run_id, status=status, **params)
                     return self.brain.complete_life_activity(run_id, **params)
             if params:
                 raise ValueError("life.finish accepts no parameters")
