@@ -41,6 +41,17 @@ helyet használja a közös navigációs lifecycle-lal, tárgy előtti megállá
 `snapshot()` a meglévő közös trackert olvassa. Kilépés/cancel a saját igényt engedi
 el. `world.save` a meglévő szemantikus tároló tartós mentését igazolja.
 
+A `hyperactive_life` alapértelmezésben a mozgási tevékenység mellett saját
+`objects()` sessiont tart és félmásodpercenként megfigyel. A host az eredeti
+trackerállapotot a közös World/Spatial memóriába vetíti; a Brain csak a képesség
+állapotát és forráshivatkozásait tartja. Kamerahiba külön degradált állapot,
+nem egy egészséges navigációs képesség hibája. Az `observe_environment=False`
+paraméter célzott, percepció nélküli ellenőrzésre használható.
+Az alacsony szintű `objects.close` válaszában a `CLOSED` a session visszavonása;
+a `cleanup` külön `PENDING/CLOSED/FAILED` állapotot adhat. A natív kliens a saját
+I/O-/szolgáltatás-release-ét a háttérben fejezi be, más fogyasztó igénye megmarad.
+A már lezárt peer válaszának elvesztése nem állíthatja le a Following ownert.
+
 A konkrét async API a [robot_sdk.py](../r2b4_orchestration/robot_sdk.py);
 a hostprotokoll és limitek a [robot_runtime.py](../r2b4_orchestration/robot_runtime.py)
 fájlban vannak. Az SDK hostkliens, nem control worker vagy motor-driver.

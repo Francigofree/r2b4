@@ -8979,3 +8979,67 @@ Registering sensor: [Custom Described Lidar]
 [WARN] [1798305354.866858036] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
 Registering sensor: [Custom Described Lidar]
 [INFO] [1798305372.160297787] [slam_toolbox]: LocalizePoseCallback: Localizing to: (0.49 0.18), theta=-0.33
+[INFO] [1798305421.882184435] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar
+[WARN] [1798305590.542093374] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798305590.542143578] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798305590.581320928] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1798305591.502214043] [slam_toolbox]: Configuring
+[INFO] [1798305591.572788001] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1798305591.573442065] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1798305591.573555345] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1798305591.652849759] [slam_toolbox]: Activating
+Load From File /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.posegraph 
+Mapper <- Module
+Mapper <- m_pSequentialScanMatcher
+Mapper <- m_pGraph
+MapperGraph <- Graph; Graph <- m_Edges; Graph <- m_Vertices
+MapperGraph <- m_pMapper; MapperGraph <- m_pLoopScanMatcher; MapperGraph <- m_pTraversal
+Mapper <- m_pMapperSensorManager
+MapperSensorManager <- m_ScanManagers; MapperSensorManager <- m_Scans
+Mapper <- m_Listeners
+**Finished serializing Mapper**
+Load From File
+**Serializing Dataset**
+Dataset <- m_SensorNameLookup
+Dataset <- m_Data
+Dataset <- m_Lasers
+Dataset <- m_pDatasetInfo
+**Finished serializing Dataset**
+Registering sensor: [Custom Described Lidar]
+[WARN] [1798305598.160763864] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[INFO] [1798305616.635262565] [slam_toolbox]: LocalizePoseCallback: Localizing to: (0.50 0.18), theta=-0.33
+[INFO] [1798305659.430547127] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar
+[WARN] [1798305795.139138005] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798305795.139170227] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798305795.200333703] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1798305796.262650398] [slam_toolbox]: Configuring
+[INFO] [1798305796.319602623] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1798305796.319890812] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1798305796.319932238] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1798305796.415171925] [slam_toolbox]: Activating
+Load From File /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.posegraph 
+Mapper <- Module
+Mapper <- m_pSequentialScanMatcher
+Mapper <- m_pGraph
+MapperGraph <- Graph; Graph <- m_Edges; Graph <- m_Vertices
+MapperGraph <- m_pMapper; MapperGraph <- m_pLoopScanMatcher; MapperGraph <- m_pTraversal
+Mapper <- m_pMapperSensorManager
+MapperSensorManager <- m_ScanManagers; MapperSensorManager <- m_Scans
+Mapper <- m_Listeners
+**Finished serializing Mapper**
+Load From File
+**Serializing Dataset**
+Dataset <- m_SensorNameLookup
+Dataset <- m_Data
+Dataset <- m_Lasers
+Dataset <- m_pDatasetInfo
+**Finished serializing Dataset**
+Registering sensor: [Custom Described Lidar]
+[WARN] [1798305802.872327501] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[INFO] [1798305820.602687810] [slam_toolbox]: LocalizePoseCallback: Localizing to: (0.49 0.19), theta=-0.32
+[INFO] [1798305871.570256453] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar

@@ -31,6 +31,21 @@ _REQUEST_IDENTITY = ("mission_id", "goal_id", "odom_generation", "mode", "goal",
                      "goal_tolerance_m", "yaw_tolerance_rad", "max_v_mps", "max_omega_rad_s")
 
 
+def reply_person_observation(channel, packet, address, consumers, now_ns):
+    """A departed observation peer cannot take down other consumers or navigation."""
+    try:
+        person = consumers.request(packet, now_ns)
+        key = "objects" if packet["operation"].startswith("OBJECT_") else "person"
+        output = {"request_id": packet.get("request_id"), key: person}
+    except (ValueError, RuntimeError) as exc:
+        output = {"request_id": packet.get("request_id"), "error": str(exc)[:256]}
+    try:
+        channel.sendto(encode_packet(output), address)
+        return True
+    except OSError:
+        return False
+
+
 @dataclass
 class NativeVelocityOrder:
     """One order across motion, stand-off and hard-zero native output ports."""
@@ -859,13 +874,8 @@ def run(args):
                     if packet.get("operation") in PERSON_OPERATIONS:
                         if person_consumers is None:
                             raise ValueError("person state belongs to Following service")
-                        try:
-                            person = person_consumers.request(packet, now)
-                            key = "objects" if packet["operation"].startswith("OBJECT_") else "person"
-                            output = {"request_id":packet.get("request_id"), key:person}
-                        except (ValueError, RuntimeError) as exc:
-                            output = dict(request_id=packet.get("request_id"), error=str(exc)[:256])
-                        ingress.sendto(encode_packet(output), address)
+                        if not reply_person_observation(ingress, packet, address, person_consumers, now):
+                            state["rejected"] += 1
                         continue
                     validate_request(packet, now)
                     if packet["operation"] != "CANCEL" and ((packet["mode"] in {"FOLLOW_PERSON", "FACE_PERSON"})

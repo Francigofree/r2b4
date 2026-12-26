@@ -22,6 +22,11 @@ megmarad. A Brain friss, ugyanazon mérési generációjú STOP-állapotból
 `BLOCKED` eredményt fogadhat el; új szenzormegfigyelés után választhat újra.
 Legfeljebb három egymást követő ilyen helyreállítás engedett; fault, STOP/cancel,
 régi adat és egyéb hiba lezárja az életet.
+Az S2 bekötés alapértelmezésben saját háttérbeli `objects()` sessionnel figyel
+navigáció közben is. Az eredeti észlelések a közös World/Spatial memóriába
+kerülnek; a kamera degradációja külön látszik, a saját session lezárása más
+megfigyelőt nem állít le. A beszéd, követés és az összes fázisátmenet integrált
+GOLDEN-minősítése még feladat.
 Az M1 [patrol_greet](patrol_greet.md) rövidített fizikai demonstrációja, valamint
 az M2 hely-/célpontmemória és az M3 tárgymemória funkcionális elfogadása teljesült.
 A jelenlegi RC/FP elfogadott alapállapot.

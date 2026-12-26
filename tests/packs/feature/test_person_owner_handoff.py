@@ -258,6 +258,38 @@ def test_person_client_uses_existing_endpoint_without_motion_or_capture(owner, t
     assert client.cleanup_state == {"state": "CLOSED", "error": None}
 
 
+def test_departed_observation_peer_does_not_interrupt_another_consumer(owner, tmp_path):
+    from r2b4_navigation.navigation_bridge import reply_person_observation
+    add_people(owner)
+    consumers = PersonConsumers(owner)
+    server, first, second = [socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) for _ in range(3)]
+    a, b = str(tmp_path/"a.sock"), str(tmp_path/"b.sock")
+    server.bind(str(tmp_path/"server.sock"))
+    first.bind(a)
+    second.bind(b)
+    first.settimeout(.3)
+    second.settimeout(.3)
+    def request(operation, consumer, address):
+        return reply_person_observation(server, dict(operation=operation, consumer=consumer, request_id=1),
+                                        address, consumers, 1_030_000_000)
+    try:
+        assert request("PERSON_ACQUIRE", "a", a)
+        first.recv(4096)
+        assert request("PERSON_ACQUIRE", "b", b)
+        second.recv(4096)
+        first.close()
+        assert not request("PERSON_RELEASE", "a", a)
+        assert set(consumers.leases) == {"b"} and owner.tracker is not None
+        assert request("PERSON_SNAPSHOT", "b", b)
+        assert json.loads(second.recv(4096))["person"]["running"] is True
+        assert request("PERSON_RELEASE", "b", b)
+        second.recv(4096)
+    finally:
+        first.close()
+        second.close()
+        server.close()
+
+
 def test_person_identity_and_tracking_import_without_v3_or_capture():
     script = '''
 import sys
