@@ -943,3 +943,10 @@
 [INFO] [1798289980.653652807] [map_io]: Read map /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.pgm: 276 X 87 map @ 0.05 m/cell
 [INFO] [1798289980.728857494] [r2b4_relocalization_map]: Activating
 [INFO] [1798289980.729450830] [r2b4_relocalization_map]: Creating bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1798290022.868311975] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798290022.881748144] [r2b4_relocalization_map]: Running Nav2 LifecycleNode rcl preshutdown (r2b4_relocalization_map)
+[INFO] [1798290022.893627156] [r2b4_relocalization_map]: Deactivating
+[INFO] [1798290022.893764508] [r2b4_relocalization_map]: Destroying bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1798290022.909772543] [r2b4_relocalization_map]: Cleaning up
+[INFO] [1798290022.909935693] [r2b4_relocalization_map]: Destroying bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1798290022.984698950] [r2b4_relocalization_map]: Destroying

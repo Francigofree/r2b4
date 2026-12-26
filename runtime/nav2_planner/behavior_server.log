@@ -4578,3 +4578,10 @@ terminate called after throwing an instance of 'rclcpp::exceptions::RCLError'
 [INFO] [1798289911.397133521] [behavior_server]: Destroying
 [WARN] [1798289990.328912700] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
 [WARN] [1798289990.334452232] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[WARN] [1798290065.221872468] [behavior_server]: [backup] [ActionServer] Stopping the thread per request.
+[WARN] [1798290065.966105622] [behavior_server]: [backup] [ActionServer] Aborting handle.
+[INFO] [1798290065.320215654] [behavior_server]: [backup] [ActionServer] Waiting for async process to finish.
+[ERROR] [1798290066.188558547] [behavior_server]: [backup] [ActionServer] Action callback is still running and missed deadline to stop
+[INFO] [1798290066.188626251] [behavior_server]: Destroying bond (behavior_server) to lifecycle manager.
+[ERROR] [1798290066.188645751] [behavior_server]: Failed to finish transition 4. Current state is now: inactive (Could not publish transition: publisher's context is invalid, at /home/runner/conda-bld/bld/rattler-build_ros2-rcl_1791449373/work/ros2-rcl/src/work/src/rcl/publisher.c:423, at /home/runner/conda-bld/bld/rattler-build_ros2-rcl-lifecycle_1791449383/work/ros2-rcl-lifecycle/src/work/src/rcl_lifecycle.c:368)
+[INFO] [1798290066.486991494] [behavior_server]: Destroying

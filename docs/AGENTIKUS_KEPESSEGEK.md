@@ -185,11 +185,16 @@ védi ezt a sorrendet. A hideg élő indulás már eljutott fizikai mozgásig:
   becsült út, 6,40 s aktív kimenet, ugyanaz a behavior-hiba. A ritkább scan-match
   próba önmagában nem oldotta meg; a referencia `.28/.50` ütemezés visszaállt.
 
-Megmaradt hiba: natív SLAM-késések és Nav2 stale/HOLD megszakítások. A forrás
+Megmaradt hiba: natív SLAM-késések és Nav2 stale/HOLD megszakítások. A
+[natív 2.8.5 forrás](https://github.com/SteveMacenski/slam_toolbox/blob/2.8.5/src/slam_toolbox_common.cpp)
 alapján a mentett térkép rasterépítése osztozik a lokalizáció mutexén;
 lokalizációs módban a meglévő native `map_update_interval` 10 s upstream
 alapértéket kap, mappingben a 2 s megmarad. Ez célzott terheléscsökkentés,
-nem frissességi küszöblazítás; a fizikai minőség további mérésre vár.
+nem frissességi küszöblazítás. A [25 s-os, READY utáni állóhelyzeti mérés](../tmp/gs1_idle_map10/bridge.ndjson)
+84/84 megfigyelt posteriort frissként fogadott el, maximum 0,305 s fixréssel,
+296 ms pose-latency p95-tel. Az előző 2 s-os rasterütemű állóhelyzeti mérésben
+77/84 volt friss, 1,196 s maximum fixréssel és 537 ms p95-tel. Ez két rövid
+mérés összevetése, nem fizikai minőség vagy általános CPU/GOLDEN bizonyítás.
 A végleges boot, 300 s, natív dinamika, archívum és teljes képességlefedés
 még nincs bizonyítva. Autostart nem lett bekapcsolva.
 

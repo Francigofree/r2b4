@@ -1765,3 +1765,10 @@
 [INFO] [1798290012.181938764] [r2b4_global_localizer]: Requesting no-motion update
 [INFO] [1798290012.281752312] [r2b4_global_localizer]: initialPoseReceived
 [INFO] [1798290012.299704414] [r2b4_global_localizer]: Setting pose (1798290012.299703): 0.738 -0.225 -0.232
+[INFO] [1798290022.863133205] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798290022.882164405] [r2b4_global_localizer]: Running Nav2 LifecycleNode rcl preshutdown (r2b4_global_localizer)
+[INFO] [1798290022.892299500] [r2b4_global_localizer]: Deactivating
+[INFO] [1798290022.894717495] [r2b4_global_localizer]: Destroying bond (r2b4_global_localizer) to lifecycle manager.
+[INFO] [1798290022.906202079] [r2b4_global_localizer]: Cleaning up
+[INFO] [1798290022.992877682] [r2b4_global_localizer]: Destroying bond (r2b4_global_localizer) to lifecycle manager.
+[INFO] [1798290023.048509497] [r2b4_global_localizer]: Destroying
