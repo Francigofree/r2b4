@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/alba/project_r2b4/r2b4_hardware/peripheral_owner.py", line 453, in <module>
+    main()
+  File "/home/alba/project_r2b4/r2b4_hardware/peripheral_owner.py", line 449, in main
+    run(args.project_root, manual=args.manual)
+  File "/home/alba/project_r2b4/r2b4_hardware/peripheral_owner.py", line 420, in run
+    pipeline = open_native_pipeline(root)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alba/project_r2b4/r2b4_hardware/peripheral_owner.py", line 243, in open_native_pipeline
+    localization = RobotLocalizationSource(estimation, project_root=root)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alba/project_r2b4/r2b4_hardware/robot_localization.py", line 118, in __init__
+    raise TimeoutError(f"localization owner startup timed out; see {self.log_path}")
+TimeoutError: localization owner startup timed out; see /home/alba/project_r2b4/tmp/robot_localization_rhm5_oif/owner.log
