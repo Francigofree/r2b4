@@ -69,11 +69,14 @@ def test_supervisor_releases_before_process_exit_and_preserves_new_pid_file(tmp_
 
 
 def test_wrong_process_incarnation_never_counts_as_release(tmp_path, monkeypatch):
+    import pytest
     from r2b4_orchestration import runtime_release
     monkeypatch.setattr(runtime_release, "_process_start", lambda pid: "new-incarnation")
     runtime_release._marker(tmp_path, os.getpid(), "old-incarnation").parent.mkdir(parents=True)
     runtime_release._marker(tmp_path, os.getpid(), "old-incarnation").touch()
     assert not runtime_release.released(tmp_path, os.getpid())
+    with pytest.raises(RuntimeError, match="identity changed"):
+        runtime_release.acknowledge(tmp_path, os.getpid(), "old-incarnation")
 
 
 def test_resident_exit_during_dependency_release_preserves_original_exit_status(tmp_path, monkeypatch):
@@ -83,18 +86,23 @@ def test_resident_exit_during_dependency_release_preserves_original_exit_status(
     controller = OperatorController(tmp_path)
     actual_popen = subprocess.Popen
     processes = []
+    allow_exit = tmp_path / "release-completed"
     monkeypatch.setattr(controller, "_runtime_dependencies", lambda: [])
 
     def popen(command, **kwargs):
         fd = kwargs["pass_fds"][0]
-        process = actual_popen([controller.python, "-c",
-            f"import os; os.write({fd},b'R'); raise SystemExit(7)"], **kwargs)
+        source = ("import os,time\nfrom pathlib import Path\n"
+                  f"os.write({fd},b'R')\n"
+                  f"while not Path({str(allow_exit)!r}).exists(): time.sleep(.005)\n"
+                  "raise SystemExit(7)\n")
+        process = actual_popen([controller.python, "-c", source], **kwargs)
         processes.append(process)
         return process
 
     def release(*args, **kwargs):
         # Force the observed live race: R was received, then the original
         # resident exits before the dependency release has completed.
+        allow_exit.touch()
         assert processes[0].wait(timeout=2) == 7
 
     monkeypatch.setattr(module.subprocess, "Popen", popen)
