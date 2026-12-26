@@ -118,9 +118,11 @@ def connect_owner(root, *, timeout_s=35., launch=True):
 class NativePeripheralClient:
     """One measurement demand, with an optional exclusive canonical final port."""
     def __init__(self, root=None, *, motion=False, config_id=None, timeout_s=35.,
-                 channel=None, launch=True):
-        if type(motion) is not bool:
-            raise TypeError("native peripheral motion demand must be bool")
+                 channel=None, launch=True, stream=True):
+        if type(motion) is not bool or type(stream) is not bool:
+            raise TypeError("native peripheral motion/stream demand must be bool")
+        if motion and not stream:
+            raise ValueError("motion requires the native measurement stream")
         self._closed = False
         self._error = None
         self._latest = {}
@@ -139,10 +141,12 @@ class NativePeripheralClient:
                                                 timeout_s=timeout_s, launch=launch)
         self._channel.settimeout(timeout_s)
         try:
-            self._channel.sendall(encode_packet(dict(operation="ATTACH", motion=motion, config_id=config_id)))
+            self._channel.sendall(encode_packet(dict(operation="ATTACH", motion=motion, config_id=config_id, stream=stream)))
             reply = decode_packet(self._channel.recv(MAX_PACKET_BYTES+1))
             if reply.get("schema") != SCHEMA or reply.get("operation") != "ATTACHED":
                 raise ValueError("native peripheral attach failed")
+            if reply.get("stream", True) is not stream:
+                raise ValueError("native peripheral stream demand was not acknowledged")
             self.generation = reply["generation"]
             self.config_id = reply["config_id"]
             if config_id is not None and config_id != self.config_id:
@@ -156,8 +160,10 @@ class NativePeripheralClient:
             self.sources = tuple(self._source_map[key] for key in CRITICAL_DEVICE_IDS)
             self.auxiliary_sources = (self._source_map["LOCAL_ODOMETRY"],)
             self._channel.setblocking(False)
-            self._collector = threading.Thread(target=self._collect, name="native-peripheral-client", daemon=True)
-            self._collector.start()
+            self._collector = None
+            if stream:
+                self._collector = threading.Thread(target=self._collect, name="native-peripheral-client", daemon=True)
+                self._collector.start()
         except BaseException:
             self._channel.close()
             raise
@@ -295,7 +301,8 @@ class NativePeripheralClient:
             self._channel.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
-        self._collector.join(timeout=1.)
+        if self._collector is not None:
+            self._collector.join(timeout=1.)
         self._channel.close()
-        if self._collector.is_alive():
+        if self._collector is not None and self._collector.is_alive():
             raise RuntimeError("native peripheral collector did not stop")

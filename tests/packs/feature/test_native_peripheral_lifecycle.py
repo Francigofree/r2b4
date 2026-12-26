@@ -118,6 +118,45 @@ def final(tick=0):
                           "CLEAR", wheel_servo=target)
 
 
+def test_demand_only_consumer_keeps_producers_without_unused_stream_or_motor_right(service):
+    import select
+    root, pipe, server = service
+    demand = NativePeripheralClient(root, motion=False, stream=False, launch=False)
+    motion = NativePeripheralClient(root, motion=True, launch=False)
+    try:
+        eventually(lambda: bool(motion._latest))
+        sequence = pipe.sequence
+        eventually(lambda: pipe.sequence > sequence+3)
+        # A demand-only connection receives no STATE packets. The independent
+        # motion consumer retains its original stream and final authority.
+        assert not select.select([demand._channel], [], [], 0)[0]
+        assert demand._latest == {} and demand._collector is None
+        with pytest.raises(PermissionError):
+            demand.write(final())
+        motion.close()
+        eventually(lambda: server.motion_client is None)
+        sequence = pipe.sequence
+        eventually(lambda: pipe.sequence > sequence+3)
+        assert not pipe.closed and len(server.clients) == 1
+    finally:
+        demand.close()
+        motion.close()
+    with pytest.raises(ValueError, match="requires"):
+        NativePeripheralClient(root, motion=True, stream=False, launch=False)
+
+
+def test_native_snapshot_projection_preserves_exact_wire_and_does_not_alias_containers():
+    from dataclasses import asdict
+    pipe = pipeline()
+    for snapshot in pipe.poll(time.monotonic_ns()):
+        wire = snapshot_to_wire(snapshot)
+        assert encode_packet(wire) == encode_packet(asdict(snapshot))
+        assert snapshot_from_wire(decode_packet(encode_packet(wire))) == snapshot
+        if wire["samples"]:
+            wire["samples"][0]["values"][0]["value"] = 999
+            assert snapshot.samples[0].values[0].value != 999
+
+
 def test_stop_serializes_with_final_transport_commit_and_retires_pending(service):
     root, pipe, server = service
     client = NativePeripheralClient(root, motion=True, launch=False)

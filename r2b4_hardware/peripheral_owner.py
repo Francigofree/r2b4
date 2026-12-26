@@ -307,14 +307,18 @@ class NativePeripheralServer:
             if value.get("config_id") is not None and value["config_id"] != self.pipeline.config_id:
                 raise ValueError("peripheral configuration differs from consumer")
             motion = value["motion"]
+            stream = value.get("stream", True)
+            if type(stream) is not bool or motion and not stream:
+                raise ValueError("motion requires a measurement stream; demand-only consumers cannot drive")
             if motion and self.motion_client is not None:
                 raise RuntimeError("native motion consumer already attached")
             if motion:
                 self.pipeline.revoke_motion()
                 self.motion_client = channel
-            self.clients[channel] = {"motion": motion, "revision": 0}
+            self.clients[channel] = {"motion": motion, "stream": stream, "revision": 0}
             channel.send(encode_packet(dict(schema=SCHEMA, operation="ATTACHED", generation=self.generation,
                 config_id=self.pipeline.config_id,
+                stream=stream,
                 device_ids=[source.device_id for source in self.pipeline.sources]+["LOCAL_ODOMETRY"],
                 odometry_source_identity=self.pipeline.odometry_source_identity)))
             return
@@ -382,7 +386,7 @@ class NativePeripheralServer:
             observed_ns=now_ns, snapshots=[snapshot_to_wire(item) for item in snapshots],
             error=self.pipeline.error, dropped=self.dropped))
         for channel, client in tuple(self.clients.items()):
-            if client is not None:
+            if client is not None and client["stream"]:
                 try:
                     channel.send(payload)
                 except BlockingIOError:

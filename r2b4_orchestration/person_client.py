@@ -81,7 +81,10 @@ class ObjectClient:
         if self._lease is None and self.manage_service:
             if self._peripherals is None:
                 from r2b4_hardware.peripheral_client import NativePeripheralClient
-                peripherals = NativePeripheralClient(self.root, motion=False)
+                # This client only keeps native odometry/SLAM alive for the
+                # Following owner. Geometry arrives directly there; decoding
+                # an unused 50 Hz measurement stream here wastes host CPU.
+                peripherals = NativePeripheralClient(self.root, motion=False, stream=False)
                 with self._state_lock:
                     revoked = self._closed.is_set()
                     if not revoked:

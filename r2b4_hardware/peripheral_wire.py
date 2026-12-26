@@ -5,7 +5,8 @@ Only the existing closed sensor samples and final approved actuation cross it.
 """
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, is_dataclass
+from enum import Enum
 import json
 
 from r2b4_hardware.live_inputs import LiveDeviceSnapshot
@@ -46,8 +47,23 @@ def decode_packet(payload):
 def snapshot_to_wire(snapshot):
     if not isinstance(snapshot, LiveDeviceSnapshot):
         raise TypeError("peripheral snapshot must be typed")
-    return dict(context=asdict(snapshot.context), health=asdict(snapshot.health),
-                samples=[asdict(sample) for sample in snapshot.samples])
+    # These are closed immutable contracts. asdict on Python 3.11 deep-copies
+    # every scalar (including all sector/DataField leaves) at producer rate.
+    # Copy only the containers; the resulting JSON and original source times
+    # are identical, with no cache that could retain changed/stale evidence.
+    return _snapshot_fields(snapshot)
+
+
+def _snapshot_fields(value):
+    if value is None or type(value) in (str, int, float, bool):
+        return value
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, tuple):
+        return [_snapshot_fields(item) for item in value]
+    if is_dataclass(value):
+        return {name: _snapshot_fields(getattr(value, name)) for name in value.__dataclass_fields__}
+    raise TypeError("unexpected native measurement wire field")
 
 
 def snapshot_from_wire(value):
