@@ -17,6 +17,8 @@ async def run(robot, duration_s=None, activity_s=20, exercise_motion=True, annou
         raise ValueError("duration_s must be None or finite and in (0, 3600]")
     if type(announce) is not bool:
         raise ValueError("announce must be bool")
+    if announce and (await robot.read("hri.state")).get("available") is not True:
+        raise RuntimeError("HRI_VOICE_SERVICE_UNAVAILABLE")
     if exercise_motion:
         await robot.call("motion.prepare", navigation=True, capture_mode="full", capture_hz=5)
     started = await robot.call("brain.life.start", exercise_motion=exercise_motion, activity_s=activity_s)

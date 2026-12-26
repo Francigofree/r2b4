@@ -12,7 +12,7 @@ from pathlib import Path
 
 
 def evaluate(records):
-    selected, completed, closed, terminal, seen, sequences = {}, {}, set(), set(), {}, {}
+    selected, completed, closed, terminal, started, seen, sequences = {}, {}, set(), set(), set(), {}, {}
     measurements, behaviors, failures, missing, chains, runs = [], [], [], [], [], set()
     for row in records:
         producer, sequence = row.get("producer_id"), row.get("event_sequence")
@@ -25,7 +25,7 @@ def evaluate(records):
                 failures.append("Conflicting journal identity")
             continue
         seen[key] = row
-        previous = sequences.get(producer, 0)
+        previous = sequences.get(producer, sequence - 1)
         if sequence <= previous:
             failures.append("Journal order regressed")
         elif sequence != previous + 1:
@@ -44,9 +44,13 @@ def evaluate(records):
                     value.get("goal_id"), value.get("skill_run_id"))
         runs.add(value.get("skill_run_id"))
         kind = value.get("kind")
+        if kind == "LIFE_STARTED":
+            started.add(identity)
         if kind in {"GOAL_CANCELLED", "GOAL_FAILED", "GOAL_COMPLETED", "GOAL_INTERRUPTED"}:
             terminal.add(identity)
         if kind == "LIFE_ACTIVITY_SELECTED":
+            if identity not in started:
+                missing.append("Life session start is missing from the journal window")
             if identity in terminal:
                 failures.append("Activity selected after goal revocation")
             if identity in selected and identity not in closed:
