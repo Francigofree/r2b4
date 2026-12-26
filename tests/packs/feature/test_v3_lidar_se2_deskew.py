@@ -152,6 +152,24 @@ def test_shared_history_keeps_invalid_samples_and_clears_on_local_generation_cha
     with pytest.raises(ValueError): history.publish(new)
 
 
+def test_shared_history_snapshots_preserve_source_times_across_reset_and_ring_wrap():
+    history = _shared_history(capacity=2)
+    first = _pose(START)
+    history.publish(first)
+    original = history.snapshot()
+    assert history.snapshot() == original == (first,)
+    # Both generations have sequence=1; a cached earlier history must expire.
+    reset = replace(first, monotonic_ns=START+1, generation=8, heading_valid=False)
+    history.publish(reset)
+    assert history.snapshot() == (reset,) and original == (first,)
+    newer = [replace(reset, monotonic_ns=START+i) for i in range(2, 6)]
+    for pose in newer:
+        history.publish(pose)
+    assert history.snapshot() == tuple(newer[-2:])
+    assert history.lookup(START+1) is None
+    assert history.snapshot()[-1].monotonic_ns == START+5
+
+
 def _raw(points):
     config = replace(resolved_config().lidar, matcher=replace(resolved_config().lidar.matcher,
         lidar_x_offset_m=OFFSET[0], lidar_y_offset_m=OFFSET[1]))

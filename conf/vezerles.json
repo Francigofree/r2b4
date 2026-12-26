@@ -595,6 +595,6 @@
     "maximum_feedback_age_ns": 100000000,
     "ready_timeout_s": 5.0,
     "stop_timeout_s": 1.0,
-    "poll_interval_s": 0.0001
+    "poll_interval_s": 0.001
   }
 }

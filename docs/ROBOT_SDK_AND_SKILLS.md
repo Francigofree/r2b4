@@ -15,12 +15,12 @@ igény-release és mozgás melletti érzékelés/beszéd/memória. Ezek célok;
 a jelenlegi egy worker / egy behavior és a soros `sequence` nem általános
 párhuzamos skill-gráf. A katalógus 0–3 szintet és nem besorolt user skillt kezel;
 a védett LVL3 [hyperactive_life](../robot_skills/hyperactive_life.py) az első
-helyi S1-szelet. `brain.life.start/ready/next/complete/finish` csak az aktív főskill
+helyi S1–S3-szelet. `brain.life.start/ready/next/complete/finish` csak az aktív főskill
 invokációjából kérhető. A Brain a saját goalján tartja az activityt, eredeti
 host-méréshez/behavior-idhez köti a lezárást; a worker nem szolgáltat sikerflaget.
 A `measure_sensors(after_ns=...)` új, eredeti monotonic mintára várhat;
 timeoutnál visszaadott adat nem lesz igazolt siker. A külön
-[S1-értékelő](../tools/golden_life.py) a journalból ellenőriz, és a helyi
+[külön értékelő](../tools/golden_life.py) a journalból ellenőriz, és a helyi
 policy-bemeneti határt visszajátssza; minden teljes GOLDEN-kritérium NOT PROVEN.
 A [patrol_greet](../robot_skills/patrol_greet.md) ugyanazon SDK/invokációban
 hívja az RC, pontos trackhez kötött FP és hangos üdvözlés részskilleket.
@@ -51,6 +51,17 @@ Az alacsony szintű `objects.close` válaszában a `CLOSED` a session visszavon�
 a `cleanup` külön `PENDING/CLOSED/FAILED` állapotot adhat. A natív kliens a saját
 I/O-/szolgáltatás-release-ét a háttérben fejezi be, más fogyasztó igénye megmarad.
 A már lezárt peer válaszának elvesztése nem állíthatja le a Following ownert.
+
+A Brain S3 policyja a friss anonim személytrack, a minősített térbeli memória
+és a saját korábbi eredmények alapján választ követést, elveszett személy
+keresését, tárgyvizsgálatot/megközelítést, helyre visszatérést vagy RC-t.
+A SpatialService a mentett térképhez és friss lokalizációhoz köti a célokat;
+a történeti tárgyhely továbbra is utolsó ismert hely. A közös World legfeljebb
+16 élet-epizódot őriz, és minősített, megállt helyzetből autonóm helyhorgony
+menthető. Nincs külön főskill-memória vagy rögzített bemutatósorrend.
+A szándékbeszéd saját audio-kérésként együtt fut az alsó skillel; cancelkor
+mindkét saját kérés lezárul. A teljes fizikai S3 és restart-konzisztencia
+minősítését a [roadmap](AGENTIKUS_KEPESSEGEK.md) tartja nyilván.
 
 A konkrét async API a [robot_sdk.py](../r2b4_orchestration/robot_sdk.py);
 a hostprotokoll és limitek a [robot_runtime.py](../r2b4_orchestration/robot_runtime.py)

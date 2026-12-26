@@ -13,7 +13,7 @@ vezetik. A hiperaktivitás tevékenységsűrűséget, kíváncsiságot, kezdemé
 kommunikációt jelent, harmonikus mozgással. A cél jó robotikai minőségű hobbi
 K+F rendszer, kis fenntartási és RPi5-költséggel.
 
-**2026-12-26: az S1 helyi életciklusa 60 s-os cold élő ablakon végigfutott; S2 fejlesztés folyamatban.**
+**2026-12-26: S3 szoftveres szelet implementálva; az összevont S1–S3 fizikai bizonyítás és a K12 stabilitás nyitott.**
 A Brain-owned választás → eredeti szenzor-/behavior-eredmény → új választás
 az SDK/worker production útján fut. Részletek és evidence az S1-státuszban lent.
 Motormentes SDK/worker ellenőrzés és explicit indított, FULL capture-ös élő
@@ -319,8 +319,61 @@ A [memória-replay](../tmp/gs2_native_stationary3/object_memory_assessment.json)
 22 lánc / 23 MATCH, kizárólag a saját deklarált döntési határán.
 A teljes 85 s-os CPU2 mérés 70,53% átlagot mutatott warmup/leállítás mellett,
 nem 300 s-os K12-bizonyíték; fizikai párhuzamos mozgás, HRI/követés, a nyitott
-lifecycle-eset és a fázisátmenetek még S2 feladatok. S3/S4 adja majd a
-memória-/környezetfüggő változatosságot és adaptív terveket.
+lifecycle-eset és a fázisátmenetek még S2 feladatok. Az S3 szoftveres
+memória-/környezetfüggő választása elkészült; adaptív többlépéses terv még S4.
+
+### S3 részstátusz és összevont fizikai validáció
+
+A [Brain policy](../r2b4_orchestration/life_policy.py) tényleges lehetőségeket
+pontoz: friss anonim személyhez kötött követés, korábbi találkozás utáni
+keresés, közeli tárgy új megfigyelése, minősített tárgyhely megközelítése,
+emlékezett helyre visszatérés, illetve RC. A SpatialService az eredeti
+frame/map/revision/frissesség alapján szűr; a geometriai owner továbbra is
+SLAM Toolbox. A történeti tárgyhely nem friss észlelés. Az eredmény ugyanazon
+World legfeljebb 16 élet-epizódjába kerül, a későbbi választást is befolyásolja;
+minősített, canonical megállt helyzetből autonóm helyhorgony menthető.
+Nincs bemutatószámláló vagy új memória-/mozgás-owner.
+
+A főskill a szándékbeszédet saját audio-kérésként együtt futtatja a választott
+alsó skillel, és cancelkor mindkettőt lezárja. A külön
+[értékelő](../tools/golden_life.py) az eredeti memória-bemenetet, célkötést,
+behavior-/percepciós eredményt és helyi döntési replayt ellenőrzi. Ez nem
+helyettesíti a fizikai eredményt vagy a kontrollált restartot.
+A production SDK/worker memória-teszt három esete, valamint az érintett
+life/perception/audio regresszió **43 passed**; teljes S3 verdict **NOT PROVEN**.
+
+A felhasználó kérésére **külön S2 élő lezárás helyett összevont S1–S3 fizikai
+validáció** következik: önellenőrzés és readiness után **300 s önálló élet**,
+FULL 5 Hz eredeti MCAP, zárt döntési journal és World-elő/utóállapot,
+egész host CPU- és health-idővonal. A választást a környezet vezesse;
+egyetlen környezetben hiányzó tevékenység nem lesz automatikusan PASS.
+A megfigyelés/beszéd tényleges párhuzamát, saját release-t és túlélő független
+fogyasztót külön kell ellenőrizni. A CPU-ablakot eredeti monotonic események
+határolják, warmup/idle nem hígíthatja. Az emberi mozgás-/hangvisszajelzés és
+a független offline minősítés szükséges. Ez még nem S7 vagy automatikus boot.
+
+### K12 elsőbbség és nyitott S2 hibák
+
+Az új fejlesztési cél **80% alatti teljes host CPU**, működési és észlelési
+minőségvesztés nélkül; a formális K12 **300 s / ≤85% átlag** küszöbe nem változott.
+Az [eredeti mérések és célzott javítások](analysis/20261226_hyperactive_k12.md)
+rögzítik a párhuzamos terhelést és a bizonyítási korlátokat.
+A Piper natív compute egy szálra korlátozott, a megfigyelő perifériaigénye
+nem dekódol többé nem használt 50 Hz-es adatfolyamot, a wire-projekció a
+konténereket másolja. A ROS-hidak indokolatlan üresjárati ébredése ritkult;
+a Pico hostoldali lekérdezése 1 ms, az MCU szabályozása változatlan.
+A LiDAR az azonos forrású, immutábilis odometriai előzményt újrahasználja,
+új mérés/generáció/ringváltozáskor friss másolat készül. Pozitív motorjog,
+STOP, lease, watchdog és frissességi küszöb nem lett lazítva.
+
+| Nyitott eset / képesség | Állapot és még szükséges bizonyíték |
+| --- | --- |
+| Visszatérő `NAV2_LIFECYCLE_STATUS_STALE` | Az eredeti S2 hiba megmarad; a frissebb, query-timeout nélküli futás nem törli. Tartós, párhuzamos élő próba kell. |
+| LiDAR/Pico/SLAM/Nav2 frissesség és magas CPU | A scheduler-torlódás és CPU-csúcs mért; nem minden kiesés bizonyított közös gyökérok. Az egyes forrás-/feldolgozási-/TF-késéseket külön kell követni. |
+| Helyre visszatérés közbeni Nav2 sensor HOLD | Az első összevont próba négy HOLD-epizód után `PLACE_NAVIGATION_FAILED:NAV2_FAILED`; az eredeti hibahatár megmaradt. Fizikai folytonosság nincs elfogadva. |
+| RC/FP és fázisátmenetek minősége | A felhasználó tényleges haladást és ismételt megtorpanásokat jelzett. Mozgás melletti beszéd hallható volt; ez nem 300 s folytonosság- vagy követés-PASS. |
+| Párhuzamos megfigyelés, landmark, keresés/követés | Álló natív és kontrollált SDK-bizonyíték van; a teljes fizikai változatosság, landmark-frissítés és elvesztett személy újrakeresése nyitott. A korábbi landmark-replay INCONCLUSIVE marad. |
+| K12 és S3 restart | A 300 s stabilitás, 80%-os cél, teljes funkcióminőség és kontrollált restart utáni következetes memóriahasználat még nem bizonyított. |
 
 ## Kötelező GOLDEN kilépési kritériumok
 

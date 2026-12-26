@@ -365,7 +365,8 @@ def _unwire_relative(value: object | None) -> LidarRelativeMotionReading | None:
 
 
 class _SharedPoseHistory:
-    __slots__ = ("_capacity", "_lock", "_sequence", "_times", "_values", "_lock_timeout_s")
+    __slots__ = ("_capacity", "_lock", "_sequence", "_times", "_values", "_lock_timeout_s",
+                 "_snapshot_key", "_snapshot")
 
     def __init__(self, capacity: int, lock: Any, sequence: Any, times: Any, values: Any, lock_timeout_s: float) -> None:
         self._capacity = capacity
@@ -374,6 +375,8 @@ class _SharedPoseHistory:
         self._sequence = sequence
         self._times = times
         self._values = values
+        self._snapshot_key = None
+        self._snapshot = ()
 
     def publish(self, pose: TimedPoseReference) -> None:
         if not isinstance(pose, TimedPoseReference):
@@ -406,6 +409,13 @@ class _SharedPoseHistory:
         """One coherent bounded copy, shared by every ray in a derived scan."""
         with self._lock:
             sequence = int(self._sequence.value)
+            last = ((sequence-1) % self._capacity) * 3
+            # The sequence restarts on a generation change. Original source
+            # time and generation also identify that reset, even after a
+            # complete ring wrap between reads. Never renew timestamps.
+            key = (sequence, self._times[last], self._times[last+1]) if sequence else (0,)
+            if key == self._snapshot_key:
+                return self._snapshot
             count = min(sequence, self._capacity)
             first = sequence - count
             poses = []
@@ -423,7 +433,8 @@ class _SharedPoseHistory:
                         bool(self._times[base+2] & 2),
                     )
                 )
-        return tuple(poses)
+            self._snapshot_key, self._snapshot = key, tuple(poses)
+            return self._snapshot
 
     def lookup(self, monotonic_ns: int) -> TimedPoseReference | None:
         if not isinstance(monotonic_ns, int) or isinstance(monotonic_ns, bool) or monotonic_ns < 0:

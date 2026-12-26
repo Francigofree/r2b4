@@ -140,6 +140,8 @@ A besorolás változásakor egy folyamat/thread több csoportszegmensben is
 szerepelhet, korábbi CPU-ját nem soroljuk visszamenőleg az új csoportba.
 A megtartott `runtime_*` mezők csak az induláskor opcionálisan kiválasztott
 resident identitását követik; hiányzó CPU/scheduler adatuk `null`.
+Az új minták `clock_epoch` és `monotonic_ns` mezője az eredeti életablakhoz
+igazítja a CPU-mérést; warmup/leállítás/idle nem hígíthatja az aktív átlagot.
 
 ## Egyéb fejlesztői eszközök
 
