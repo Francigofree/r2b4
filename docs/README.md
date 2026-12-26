@@ -3,10 +3,12 @@
 [Magyar áttekintés](../README.hu.md) · [English overview](../README.md) ·
 [Agent belépő](../AGENTS.md)
 
-**Aktív irány, 2026-12-23:** [agentikus képességek, M1–M3 elfogadás és M4-kezdőpont](AGENTIKUS_KEPESSEGEK.md).
-A jelenlegi RC/FP elfogadott funkcionális alapállapot. A korábbi architektúra-,
-decentralizációs, mozgásoptimalizálási és infrastruktúra-program felfüggesztve;
-csak konkrét képesség vagy bizonyított működési/biztonsági hiba nyithatja újra.
+**Aktív irány, 2026-12-26:** [GOLDEN / LVL3 HYPERACTIVE LIFE](AGENTIKUS_KEPESSEGEK.md).
+Ez az egyetlen terv és session-belépő: A1–A6, K01–K15, source-first kezdőmátrix,
+függő fejlesztési szeletek és független validáció. A GOLDEN jelenleg NOT PROVEN;
+az elfogadott RC/FP és M1–M3 alapállapot megmarad saját bizonyítási korlátaival.
+A korábbi programok nem külön feladatok; érintett változást K-kritérium vagy
+bizonyított működési/biztonsági hiba indokolhat.
 
 A működést leíró lapok saját dátumú production source/config állapotot írnak
 le, nem új live elfogadást. A konkrét plugin, algoritmus, tuning, processzszám
@@ -16,7 +18,7 @@ le, nem új live elfogadást. A konkrét plugin, algoritmus, tuning, processzsz�
 
 | Kérdés | Első olvasás | Következő source |
 | --- | --- | --- |
-| Mi a következő fejlesztés, honnan induljon az új session? | [Aktív roadmap és M4-kezdőpont](AGENTIKUS_KEPESSEGEK.md), [agent belépő](../AGENTS.md) | [Skillek](../robot_skills/README.md), [SDK](../r2b4_orchestration/robot_sdk.py) |
+| Mi a következő fejlesztés, honnan induljon az új session? | [GOLDEN roadmap, coverage matrix és S0–S7](AGENTIKUS_KEPESSEGEK.md), [agent belépő](../AGENTS.md) | [Skillek](../robot_skills/README.md), [SDK](../r2b4_orchestration/robot_sdk.py) |
 | Mi maradt meg a decentralizálásból? | [Megőrzött állapot és felfüggesztett lezárási lista](DECENTRALIZACIO.md) | [Motion Core](../r2b4_motion/core.py), [producer](../r2b4_hardware/peripheral_owner.py) |
 | Mi ez a robot? | [README](../README.hu.md) | [konfiguráció/hardver](CONFIGURATION.md) |
 | Mi a Motion Core határa? | [Motion Core](MOTION_CORE.md) | [core](../r2b4_motion/core.py), [production adapter](../v3/composition/native_control.py) |
@@ -51,7 +53,7 @@ Markdownot is megtalálhatja: a lap eleji státuszt mindig együtt kell olvasni 
 
 - **Egész-robot authority:** a [robotalkotmány](../ROBOT_ALKOTMANY.md).
   Ez rögzíti a végrehajtás, idő, lifecycle és bizonyítás tartós garanciáit is.
-- **Fejlesztési prioritás:** az [agentikus képességek roadmapje](AGENTIKUS_KEPESSEGEK.md).
+- **Egyetlen fejlesztési terv és GOLDEN mérési szerződés:** a [GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md).
   A régi lezárási listák megőrzött háttéranyagok, nem új feladatok.
 - **Jelenlegi implementáció:** a fenti célzott lapok, forrás/config hivatkozásokkal.
 - **Bizonyítási korlát:** a mérés/replay/test scope-ja; összefoglaló a
@@ -62,5 +64,5 @@ Markdownot is megtalálhatja: a lap eleji státuszt mindig együtt kell olvasni 
 A régi PLAN/korszerűsítés/javítás fájlnevek többnyire rövid átvezetők, hogy a
 korábbi hivatkozások célhoz érjenek. Az aktuális rendszerleírás nincs bennük
 megismételve. A korábbi fizikai refaktorterv és a decentralizáció eredményei
-megmaradnak, nyitott kapuik nem M1-előfeltételek. A typed servo-határ aktuális
+megmaradnak, nyitott kapuik nem automatikus GOLDEN-előfeltételek. A typed servo-határ aktuális
 authorityja a robotalkotmány; offline működése nem fizikai elfogadás.

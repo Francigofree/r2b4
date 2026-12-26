@@ -7,7 +7,9 @@ L12-engedélyt ad; a helyi encoder-becslés, FF/PI/PWM a Picón fut. A host fina
 duty mezői `None`; az MCU `applied_sequence/output_applied_us` és output-ppm
 adata alkalmazási evidence, nem független kerékmozgás- vagy chassis-mérés.
 A [megőrzött decentralizációs állapot](DECENTRALIZACIO.md) külön kezeli a korábbi
-fizikai elfogadást; a program felfüggesztve, az [aktív irány M1](AGENTIKUS_KEPESSEGEK.md).
+fizikai elfogadást; a program felfüggesztve, az [aktív irány GOLDEN](AGENTIKUS_KEPESSEGEK.md).
+K03 mozgásminőség és K06 követés az elfogadott RC/FP alapból indul; a natív
+dinamikai mérés és a független fizikai referencia mérési szerződése a roadmapben van.
 A fájlnévben megmaradt RP1 [korábbi mérései](history/20261116_19_pwm_encoder_validation.md)
 nem a Pico kalibrációs eredményei.
 

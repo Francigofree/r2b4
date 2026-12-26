@@ -33,8 +33,14 @@ teljes `runtime.nav2_navigation`, planner-only `runtime.nav2_planner=null`,
 `layers.estimation.local_provider=robot_localization`, `runtime_affinity.enabled=false`.
 Ez source/config, nem friss firmware/readiness ellenőrzés. A korábbi fizikai
 elfogadás és encoder-integritási hiányok a [megőrzött állapotban](DECENTRALIZACIO.md)
-szerepelnek; nem az [M1](AGENTIKUS_KEPESSEGEK.md) előfeltételei.
+szerepelnek; nem automatikus [GOLDEN](AGENTIKUS_KEPESSEGEK.md) előfeltételek.
 A processzekre bontás nem CPU-izoláció. Configmódosítás nem frissíti a futó snapshotot.
+
+A [GOLDEN célállapot](AGENTIKUS_KEPESSEGEK.md) automatikus HYPERACTIVE indulást
+kér; a meglévő wake systemd unit csak a voice service belépője. Telepített/enabled
+bootlánc és autonóm főskill ebből nem következik. Mozgó autostart deploy/enable/reboot
+fizikai engedélyhez kötött. PASSIVE/ACTIVE/CUSTOM profil és IMU Picóra költöztetése
+nem része a fejlesztésnek. Az IMU meglévő fúziós adatai hostoldalon maradnak.
 
 Az encoder kizárólag `X4_BOTH_EDGES`, **2652 X4 count /
 kerékfordulat**. A feloldott lépéshosszt a `fizika.json` és az oldalankénti

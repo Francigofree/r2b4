@@ -6,8 +6,10 @@ Aktuális discovery: `./r tools`, `./r commands --json`,
 `./r help PARANCS`. A fájl jelenléte nem live bekötés vagy érvényes elfogadási
 kapu. Az alábbi térkép az owning entrypointokat mutatja; az argumentumokhoz a
 saját parser/source tartozik. A diagnosztikai név nem garantál motormentességet.
-Az aktív [M1-fejlesztés](AGENTIKUS_KEPESSEGEK.md) a meglévő eszközökből választ
-a funkcionális célhoz; új infrastruktúra vagy teljes új audit nem előfeltétel.
+Az aktív [GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md) a meglévő eszközökből választ
+a funkcionális célhoz. A K01–K15 független validátora és az automatikus lossless
+archiválás/összegzés még fejlesztési feladat; a lenti programok nem kész GOLDEN CLI.
+Teljes új infrastruktúra vagy általános audit nem előfeltétel.
 
 ## Elsődleges eszközök
 

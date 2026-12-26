@@ -8,8 +8,13 @@ az aktív műveleteket egységes, paraméterezhető belépőkkel teszi elérhet�
 `robot.skill.list(level=0)`, `describe`, `source`, `copy` segíti a választást és
 újrafelhasználást; a basic eredetit a library írásvédetten kezeli.
 
-Az M2 tartós térbeli memória és az M3 tárgymemória funkcionálisan elfogadott;
-a következő mérföldkő az [M4 agentikus feladatvégrehajtás](AGENTIKUS_KEPESSEGEK.md).
+Az M2 tartós térbeli memória és az M3 tárgymemória funkcionálisan elfogadott.
+Az [egyetlen GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md) a LVL3 HYPERACTIVE LIFE
+igényeiből vezeti le a következő munkát: eredmény/cancel/timeout/preempt,
+igény-release és mozgás melletti érzékelés/beszéd/memória. Ezek célok;
+a jelenlegi egy worker / egy behavior és a soros `sequence` nem általános
+párhuzamos skill-gráf. A katalógus most LVL0-t és nem besorolt user skillt kezel;
+LVL1–LVL3 szerződés a szükséges legkisebb bővítéssel alakítandó ki.
 A [patrol_greet](../robot_skills/patrol_greet.md) ugyanazon SDK/invokációban
 hívja az RC, pontos trackhez kötött FP és hangos üdvözlés részskilleket.
 Az M1 rövidített fizikai elfogadása teljesült; az SDK fejlesztését konkrét képességigény vezesse.

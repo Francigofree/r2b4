@@ -1,7 +1,7 @@
 # C1 LiDAR és BNO055 — kézi próba hajtás nélkül
 
 Ez a korábbi P4/P5 refaktorhoz készült kézi szenzoros eljárás; nem következő
-feladat vagy az [M1](AGENTIKUS_KEPESSEGEK.md) előfeltétele. A meglévő
+feladat vagy automatikus [GOLDEN](AGENTIKUS_KEPESSEGEK.md) előfeltétel. A meglévő
 [`v3_sensor_measurement`](../tools/v3_sensor_measurement.py) `--lidar-port` módja
 ugyanazt a pinnelt SDK-t, scankonverziót, testkörvonal-geometriát és MCAP-írót
 használja, mint a production adatút. Külön szenzordiagnosztika: nincs V3 control,

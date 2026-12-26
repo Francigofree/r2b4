@@ -1,10 +1,10 @@
 # Decentralizálás: megőrzött állapot, felfüggesztett fejlesztés
 
-**2026-12-21: a fejlesztési program felfüggesztve.** Az aktív prioritás az
-[agentikus képességek és az M1](AGENTIKUS_KEPESSEGEK.md); a jelenlegi RC/FP
+**A korábbi program felfüggesztve; prioritás frissítve 2026-12-26.** Az egyetlen
+aktív terv a [GOLDEN / HYPERACTIVE LIFE](AGENTIKUS_KEPESSEGEK.md); a jelenlegi RC/FP
 elfogadott funkcionális alapállapot. Az alábbi 2026-12-19/20-i állapot, eredmény
 és hiány megmarad korabeli scope-jában. Az R0–R5 lista nem következő feladat és
-nem M1-kapu. Érintett része csak konkrét új képesség vagy bizonyított működési/
+nem automatikus GOLDEN-kapu. Érintett része csak konkrét K-kritérium vagy bizonyított működési/
 biztonsági probléma miatt nyitható újra. Ez nem írja át a régi futások verdictjét.
 
 2026-12-19. Authority: [robotalkotmány](../ROBOT_ALKOTMANY.md).

@@ -12,5 +12,5 @@ nem automatikus Nav2-fallback.
 
 A [korábbi fizikai refaktorterv](PICO2W_HAJTAS_INTEGRACIOS_TERV.md) történeti
 eredmény, a későbbi infrastruktúra-program is felfüggesztve.
-Az aktuális prioritást az [agentikus képességek roadmapje](AGENTIKUS_KEPESSEGEK.md)
-adja: elsőként M1 összetett skill, a meglévő RC/FP alapállapot megőrzésével.
+Az egyetlen aktuális terv a [GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md):
+HYPERACTIVE LIFE, az elfogadott RC/FP és M1–M3 alapállapot megőrzésével.

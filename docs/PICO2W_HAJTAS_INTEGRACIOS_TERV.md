@@ -5,7 +5,7 @@
 maradtak meg. Korabeli teendői és engedélyei nem aktuális utasítások.
 
 A későbbi [decentralizációs program](DECENTRALIZACIO.md) is felfüggesztve.
-Aktív irány: [agentikus képességek, elsőként M1](AGENTIKUS_KEPESSEGEK.md).
-Korábbi nyitott kapuk nem M1-előfeltételek; konkrét képesség vagy bizonyított
+Aktív irány: [GOLDEN / HYPERACTIVE LIFE](AGENTIKUS_KEPESSEGEK.md).
+Korábbi nyitott kapuk nem automatikus GOLDEN-előfeltételek; konkrét K-kritérium vagy bizonyított
 működési/biztonsági hiba indokolhat célzott újranyitást.
 Jelenlegi bekötés: [V3 runtime](V3_RUNTIME.md), [konfiguráció](CONFIGURATION.md).

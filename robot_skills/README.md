@@ -10,7 +10,9 @@ alapműveletet ad. Lekérdezés: `robot.skill.list(level=0)`, részlet:
 eredeti runtime-ban nem módosítható és nem törölhető; másolata szerkeszthető.
 A meglévő `invoke` és az SDK `sequence` ugyanabban az invokációban kombinálja őket.
 
-**Következő mérföldkő:** [M4, agentikus feladatvégrehajtás](../docs/AGENTIKUS_KEPESSEGEK.md).
+**Egyetlen aktív fejlesztés:** [GOLDEN / LVL3 HYPERACTIVE LIFE](../docs/AGENTIKUS_KEPESSEGEK.md).
+Az autonóm főskill és a LVL1–LVL3 katalógusszerződés még fejlesztési cél;
+az alábbi meglévő skilllista nem a GOLDEN képességlefedettség bizonyítéka.
 Az M1 [patrol_greet](patrol_greet.md) rövidített fizikai demonstrációja, valamint
 az M2 hely-/célpontmemória és az M3 tárgymemória funkcionális elfogadása teljesült.
 A jelenlegi RC/FP elfogadott alapállapot.

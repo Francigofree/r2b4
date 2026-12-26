@@ -8,8 +8,10 @@ SLAM Toolbox/Nav2 folyamatokat használ, Gazebo nélkül. Nem komponál fizikai
 motor/GPIO/szenzoradaptert. A source/config és a telepített ROS-prefix együtt
 szükséges; `doctor` ellenőrzi az előfeltételeket processzindítás nélkül.
 
-A szimulátor az [agentikus képességfejlesztés](AGENTIKUS_KEPESSEGEK.md) meglévő
-motormentes eszköze; a korábbi fizikai refaktor felfüggesztve. Az opcionális
+A szimulátor a [GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md) meglévő motormentes
+eszköze. HYPERACTIVE LIFE/GOLDEN scenario még nincs bekötve; ezt a production
+SDK/worker úton kell célzottan támogatni, független truth/validator mellett.
+A korábbi általános fizikai refaktor nem külön aktív program. Az opcionális
 [`--drive-model pico`](../tools/navigation_simulator/pico_servo.py) sink a firmware
 közös C-magját, motor-planjét és a meglévő host session/final-permit útját használja;
 a plant és truth ettől független marad. Az alapértelmezett `duty` mód megmarad.
