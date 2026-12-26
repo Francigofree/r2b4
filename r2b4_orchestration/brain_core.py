@@ -976,17 +976,18 @@ class BrainCore:
             try:
                 goal = self._life_goal(run_id)
             except RuntimeError:
-                return  # Unrelated measurement consumers retain their own lifecycle.
+                return False  # Unrelated consumers retain their own lifecycle.
             life = dict(goal.life)
             activity = life.get("activity")
             if not activity or activity["skill"] != "measure_sensors" or life["phase"] != "ACTIVE":
-                return
+                return False
             try:
                 evidence = measurement_evidence(snapshot, self.clock_ns(), activity["selected_ns"])
             except RuntimeError:
-                return  # The eventual completion remains unproven.
+                return True  # Preserve invalid source evidence too.
             life["pending_sensor_evidence"] = evidence
             self._change(goal.goal_id, "LIFE_SENSOR_OBSERVED", life=tuple(sorted(life.items())))
+            return True
 
     def life_behavior(self, run_id, state):
         with self._lock:

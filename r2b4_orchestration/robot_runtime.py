@@ -689,7 +689,8 @@ class PublicRobotRuntime:
                 self.measurements.close_invocation(invocation)
                 raise RuntimeError("SKILL_INVOCATION_REVOKED")
             if invocation is not None and action == "measurements.snapshot":
-                self.brain.life_measurement(invocation, result)
+                if self.brain.life_measurement(invocation, result):
+                    self._queue_evidence("life_measurement", {"run_id": invocation, "snapshot": result})
             return result
         if action in self.object_observation.capability_names:
             result = self.object_observation.call(action, dict(params), invocation_id=invocation)
@@ -751,21 +752,37 @@ class PublicRobotRuntime:
             if action == "brain.life.start":
                 if set(params) - {"exercise_motion", "activity_s"}:
                     raise ValueError("unknown life parameters")
-                return self.brain.start_life(run_id, invocation.get("source_hash"), **params)
+                with self._state_lock:
+                    if not self.skills.accepts(run_id):
+                        raise RuntimeError("SKILL_INVOCATION_REVOKED")
+                    return self.brain.start_life(run_id, invocation.get("source_hash"), **params)
             if action == "brain.life.next":
                 if params:
                     raise ValueError("life.next accepts no parameters")
                 goal = self.brain._life_goal(run_id)
                 status = self.interface.read("v3.status") if dict(goal.life)["exercise_motion"] else None
                 self._queue_evidence("life_input", {"run_id": run_id, "status": status})
-                return self.brain.next_life_activity(run_id, status)
+                with self._state_lock:
+                    if not self.skills.accepts(run_id):
+                        raise RuntimeError("SKILL_INVOCATION_REVOKED")
+                    return self.brain.next_life_activity(run_id, status)
             if action == "brain.life.complete":
                 if set(params) != {"activity_id"}:
                     raise ValueError("life.complete requires activity_id")
-                return self.brain.complete_life_activity(run_id, **params)
+                with self._state_lock:
+                    if not self.skills.accepts(run_id):
+                        raise RuntimeError("SKILL_INVOCATION_REVOKED")
+                    return self.brain.complete_life_activity(run_id, **params)
             if params:
                 raise ValueError("life.finish accepts no parameters")
-            return self.brain.finish_life(run_id)
+            if self._skill_motion_run == run_id:
+                self.behaviors.revoke("LIFE_WINDOW_ENDED")
+                self.interface.stop()
+                self._skill_motion_run = None
+            with self._state_lock:
+                if not self.skills.accepts(run_id):
+                    raise RuntimeError("SKILL_INVOCATION_REVOKED")
+                return self.brain.finish_life(run_id)
 
     def _skill_action(self, run_id, action, parameters):
         physical = action.startswith(("v3.command.", "operator.", "behavior.", "motion."))
