@@ -47,7 +47,7 @@ ACTIONS = (HriAudioAdapter.capability_names - {"hri.state"}) | frozenset({"world
 SKILL_ACTIONS = frozenset({"skill.create", "skill.update", "skill.test", "skill.run", "skill.stop", "skill.revoke",
                            "skill.status", "skill.source", "skill.describe", "skill.copy"})
 SKILL_READS = frozenset({"skill.list"})
-LIFE_ACTIONS = frozenset({"brain.life.start", "brain.life.next", "brain.life.complete", "brain.life.finish"})
+LIFE_ACTIONS = frozenset({"brain.life.start", "brain.life.ready", "brain.life.next", "brain.life.complete", "brain.life.finish"})
 ACTIONS = ACTIONS | LIFE_ACTIONS
 
 
@@ -757,7 +757,7 @@ class PublicRobotRuntime:
                     if not self.skills.accepts(run_id):
                         raise RuntimeError("SKILL_INVOCATION_REVOKED")
                     return self.brain.start_life(run_id, invocation.get("source_hash"), **params)
-            if action == "brain.life.next":
+            if action in {"brain.life.next", "brain.life.ready"}:
                 if params:
                     raise ValueError("life.next accepts no parameters")
                 goal = self.brain._life_goal(run_id)
@@ -766,6 +766,8 @@ class PublicRobotRuntime:
                 with self._state_lock:
                     if not self.skills.accepts(run_id):
                         raise RuntimeError("SKILL_INVOCATION_REVOKED")
+                    if action == "brain.life.ready":
+                        return self.brain.ready_life(run_id, status, self._localization_search)
                     choice = self.brain.next_life_activity(run_id, status)
                     self._skill_goals[run_id] = {"goal_id": choice["goal_id"],
                         "subtask_id": choice["goal_id"] + ":activity:" + choice["activity_id"],

@@ -973,6 +973,31 @@ class BrainCore:
                 life=tuple(sorted(life.items())), reason=activity["purpose"])
             return {**activity, "goal_id": goal.goal_id, "decision_id": selected.decision_id}
 
+    def ready_life(self, run_id, status=None, search=None):
+        from .life_policy import require_ready, navigation_readiness
+        with self._lock:
+            goal = self._life_goal(run_id)
+            life = dict(goal.life)
+            if life["phase"] != "READY" or not life.get("sensor_evidence"):
+                raise RuntimeError("LIFE_SELF_CHECK_UNPROVEN")
+            ready = True
+            if life["exercise_motion"]:
+                require_ready(status, self.clock_ns())
+                readiness = navigation_readiness(status)
+                life["navigation_readiness"] = readiness
+                ready = readiness["ready"]
+                if not ready and search and search.get("state") == "FAILED":
+                    raise RuntimeError("LIFE_LOCALIZATION_FAILED:" + str(search.get("error")))
+            if not ready:
+                if life.get("readiness_wait_reason") != "NAV2_LOCALIZATION_HOLD":
+                    life["readiness_wait_reason"] = "NAV2_LOCALIZATION_HOLD"
+                    self._change(goal.goal_id, "LIFE_READINESS_WAIT", life=tuple(sorted(life.items())))
+                return {"status": "WAITING", "reason": "NAV2_LOCALIZATION_HOLD"}
+            life.pop("readiness_wait_reason", None)
+            life["autonomous_started_ns"] = self.clock_ns()
+            self._change(goal.goal_id, "LIFE_READY", life=tuple(sorted(life.items())))
+            return {"status": "READY", "autonomous_started_ns": life["autonomous_started_ns"]}
+
     def life_measurement(self, run_id, snapshot):
         """Consume only a completed native-owner response, never a worker success flag."""
         from .life_policy import measurement_evidence

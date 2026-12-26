@@ -49,7 +49,7 @@ def navigation_readiness(status):
         quality = LocalizationQuality(**fields)
         ready = (quality.supports(LocalizationRequirement(True, True, True))
                  and estimate.get("map_to_odom") is not None
-                 and estimate.get("frame_id") == "R2B4_ODOM_LOCAL")
+                 and (estimate.get("local_pose") or estimate).get("frame_id") == "R2B4_ODOM_LOCAL")
     except (KeyError, TypeError, ValueError):
         ready = False
     return {"ready": ready, "reason": None if ready else "NAV2_LOCALIZATION_HOLD"}

@@ -15,7 +15,7 @@ igény-release és mozgás melletti érzékelés/beszéd/memória. Ezek célok;
 a jelenlegi egy worker / egy behavior és a soros `sequence` nem általános
 párhuzamos skill-gráf. A katalógus 0–3 szintet és nem besorolt user skillt kezel;
 a védett LVL3 [hyperactive_life](../robot_skills/hyperactive_life.py) az első
-helyi S1-szelet. `brain.life.start/next/complete/finish` csak az aktív főskill
+helyi S1-szelet. `brain.life.start/ready/next/complete/finish` csak az aktív főskill
 invokációjából kérhető. A Brain a saját goalján tartja az activityt, eredeti
 host-méréshez/behavior-idhez köti a lezárást; a worker nem szolgáltat sikerflaget.
 A `measure_sensors(after_ns=...)` új, eredeti monotonic mintára várhat;

@@ -89,6 +89,7 @@ class NativeGlobalRelocalizer:
         self.started_ns = time.monotonic_ns()
         self.stage, self.error = 'STARTING', None
         self.grid = self.gate = self.seed = None
+        self.amcl_map_ready_ns = None
         self.seeded_ns = self.confirmed_ns = None
         self.confirmations = 0
         self.last_update_ns = 0
@@ -111,11 +112,15 @@ class NativeGlobalRelocalizer:
                 map_topic='/r2b4/relocalization/map', min_particles=1000, max_particles=6000,
                 max_beams=60, laser_model_type='likelihood_field', laser_max_range=12.,
                 laser_min_range=.15, z_hit=.8, z_rand=.2, save_pose_rate=-1.,
-                set_initial_pose=False, transform_tolerance=.2)}}
+                # Bootstrap pose is private AMCL input only, never a SLAM seed.
+                # Its first scan-linked posterior acknowledges AMCL's own map
+                # receipt before the global request (1.3.13 has no map guard).
+                set_initial_pose=True, transform_tolerance=.2)}}
         directory = root/'runtime/slam_toolbox'
         config = directory/'global_relocalization.yaml'
         config.write_text(json.dumps(parameters))
         self.children, self.logs, self.lifecycle = [], [], []
+        self.child_failure = None
         self.stop_deadline_ns = None
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                          reliability=ReliabilityPolicy.RELIABLE)
@@ -142,7 +147,7 @@ class NativeGlobalRelocalizer:
                 self.children.append(subprocess.Popen(command, cwd=root, env=env,
                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                     preexec_fn=partial(_terminate_with_parent, os.getpid())))
-                self.lifecycle.append(dict(client=node.create_client(ChangeState, '/'+name+'/change_state'),
+                self.lifecycle.append(dict(name=name, client=node.create_client(ChangeState, '/'+name+'/change_state'),
                                            transition=1, future=None, active=False))
         except BaseException:
             self.close()
@@ -158,7 +163,7 @@ class NativeGlobalRelocalizer:
             self.grid = message
 
     def _pose(self, message):
-        if self.stage != 'SEARCHING' or self.grid is None:
+        if self.stage not in {'STARTING', 'SEARCHING'} or self.grid is None:
             return
         measured = message.header.stamp.sec*1_000_000_000+message.header.stamp.nanosec-self.ros_offset_ns
         source = self.scans.get(measured)
@@ -167,6 +172,10 @@ class NativeGlobalRelocalizer:
         p, q = message.pose.pose.position, message.pose.pose.orientation
         if abs(q.x)+abs(q.y) > .01 or abs(q.z*q.z+q.w*q.w-1) > .01:
             return
+        if self.stage == 'STARTING':
+            if self.started_ns <= measured <= time.monotonic_ns():
+                self.amcl_map_ready_ns = measured
+            return  # Bootstrap is an acknowledgement, never location evidence.
         pose = p.x, p.y, math.atan2(2*q.w*q.z, 1-2*q.z*q.z)
         covariance = [message.pose.covariance[i] for i in (0, 7, 35)]
         alignment = scan_alignment(self.grid, source, pose)
@@ -241,9 +250,12 @@ class NativeGlobalRelocalizer:
             self.stage = 'FAILED'
             self._finish_search(now_ns)
             return
-        if any(child.poll() is not None for child in self.children):
-            self.error, self.stage = 'GLOBAL_LOCALIZATION_CHILD_EXITED', 'FAILED'
-            return
+        for index, child in enumerate(self.children):
+            code = child.poll()
+            if code is not None:
+                self.child_failure = dict(name=self.lifecycle[index]['name'], pid=child.pid, returncode=code)
+                self.error, self.stage = 'GLOBAL_LOCALIZATION_CHILD_EXITED', 'FAILED'
+                return
         for state in self.lifecycle:
             if state['active']:
                 continue
@@ -258,7 +270,8 @@ class NativeGlobalRelocalizer:
                 request = self.ChangeState.Request()
                 request.transition.id = state['transition']
                 state['future'] = state['client'].call_async(request)
-        if not all(state['active'] for state in self.lifecycle) or self.grid is None:
+        if (not all(state['active'] for state in self.lifecycle) or self.grid is None
+                or self.amcl_map_ready_ns is None):
             return
         if self.global_future is None and self.global_client.service_is_ready():
             self.global_future = self.global_client.call_async(self.Empty.Request())
@@ -275,6 +288,8 @@ class NativeGlobalRelocalizer:
 
     def snapshot(self):
         return dict(enabled=True, state=self.stage, error=self.error, started_ns=self.started_ns,
+                    child_failure=getattr(self, 'child_failure', None),
+                    amcl_map_ready_ns=getattr(self, 'amcl_map_ready_ns', None),
                     candidate=self.last_candidate, seed=self.seed, seeded_ns=self.seeded_ns,
                     confirmations=self.confirmations, alignment=self.alignment,
                     relocation_required=self.relocation_required, motor_authority=False)

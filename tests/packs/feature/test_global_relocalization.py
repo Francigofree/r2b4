@@ -4,6 +4,32 @@ import asyncio
 import pytest
 
 from r2b4_hardware.global_relocalization import CandidateGate, NativeGlobalRelocalizer
+
+
+def test_global_request_waits_for_amcls_own_map_receipt_and_discards_bootstrap(monkeypatch):
+    from types import SimpleNamespace as S
+    import r2b4_hardware.global_relocalization as module
+    calls = []
+    future = S(done=lambda: True, exception=lambda: None)
+    client = S(service_is_ready=lambda: True, call_async=lambda request: calls.append(request) or future)
+    owner = NativeGlobalRelocalizer.__new__(NativeGlobalRelocalizer)
+    owner.stage, owner.error, owner.started_ns = 'STARTING', None, 100
+    owner.children, owner.lifecycle = [], [dict(active=True)]
+    owner.grid, owner.amcl_map_ready_ns = object(), None
+    owner.global_future, owner.global_client = None, client
+    owner.update_client, owner.update_future, owner.last_update_ns = client, None, 200
+    owner.Empty, owner.ros_offset_ns = S(Request=lambda: object()), 0
+    owner.scans, owner.metadata = {150: object()}, dict(frame_id='map')
+    owner.last_candidate, owner.seed, owner.gate = None, None, None
+    owner.poll(140)
+    assert calls == []  # Bridge map receipt + ACTIVE is insufficient.
+    monkeypatch.setattr(module.time, 'monotonic_ns', lambda: 160)
+    owner._pose(S(header=S(stamp=S(sec=0, nanosec=150), frame_id='map'),
+                  pose=S(pose=S(position=S(x=0, y=0), orientation=S(x=0, y=0, z=0, w=1)))))
+    assert owner.amcl_map_ready_ns == 150
+    assert owner.seed is None and owner.last_candidate is None and owner.stage == 'STARTING'
+    owner.poll(160)
+    assert len(calls) == 1 and owner.stage == 'SEARCHING' and owner.seed is None
 from r2b4_orchestration.localization_recovery import RelocationTrigger
 
 

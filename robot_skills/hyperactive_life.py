@@ -34,7 +34,10 @@ async def run(robot, duration_s=None, activity_s=20, exercise_motion=True, annou
     await activity()
     if announce:
         await robot.hri.speak("A helyi érzékelési önellenőrzés kész. " +
-            ("Elindulok felfedezni." if exercise_motion else "Álló helyzetben figyelem az érzékelőimet."))
+            ("Ellenőrzöm a navigációt, majd felfedezek." if exercise_motion else "Álló helyzetben figyelem az érzékelőimet."))
+    async with asyncio.timeout(90):
+        while (await robot.call("brain.life.ready"))["status"] != "READY":
+            await asyncio.sleep(.2)
     window = asyncio.timeout(duration_s)
     try:
         async with window:

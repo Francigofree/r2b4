@@ -27,7 +27,8 @@ class LifeBackend(FakeCanonicalOwner):
         result = super().read(resource)
         if resource == "v3.status":
             result["safety_reason"] = "ALLOW" if self.active else "NOT_ACTIVE"
-            result["estimate"] = {"frame_id": "R2B4_ODOM_LOCAL", "map_to_odom": {},
+            result["estimate"] = {"frame_id": "R2B4_BOOT_ROBOT_MAP",
+                "local_pose": {"frame_id": "R2B4_ODOM_LOCAL"}, "map_to_odom": {},
                 "localization_quality": {"local_translation": "GOOD", "heading": "GOOD",
                     "global_position": "LOST" if self.bad_status == "localization" else "GOOD",
                     "local_pose_continuous": True}}
@@ -201,10 +202,9 @@ def test_missing_localization_observes_then_uses_fresh_owner_readiness(tmp_path)
             backend.bad_status = "localization"
             run = await sdk.skill.run("hyperactive_life", duration_s=2,
                 activity_s=.1, announce=False)
-            await eventually(lambda: len([e for e in owner.brain.history()
-                if e.kind == "LIFE_ACTIVITY_COMPLETED"]) >= 2)
+            await eventually(lambda: any(e.kind == "LIFE_READINESS_WAIT" for e in owner.brain.history()))
             assert not backend.calls
-            assert "localization" in owner.brain.snapshot()["primary_goal"]["reason"]
+            assert "autonomous_started_ns" not in owner.brain.snapshot()["primary_goal"]["life"]
             backend.bad_status = None
             await eventually(lambda: backend.active)
             await sdk.skill.stop(run["run_id"])
