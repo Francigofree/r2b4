@@ -3606,3 +3606,28 @@
 [INFO] [1798323095.516363896] [r2b4_global_localizer]: Cleaning up
 [INFO] [1798323095.531321983] [r2b4_global_localizer]: Destroying bond (r2b4_global_localizer) to lifecycle manager.
 [INFO] [1798323095.649002817] [r2b4_global_localizer]: Destroying
+[WARN] [1798323186.629380689] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798323186.629532079] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798323186.704880777] [r2b4_global_localizer]: 
+	r2b4_global_localizer lifecycle node launched. 
+	Waiting on external lifecycle transitions to activate
+	See https://design.ros2.org/articles/node_lifecycle.html for more information.
+[INFO] [1798323186.708013833] [r2b4_global_localizer]: Creating
+[INFO] [1798323186.829397299] [r2b4_global_localizer]: Configuring
+[INFO] [1798323186.829615541] [r2b4_global_localizer]: initTransforms
+[INFO] [1798323186.888230716] [r2b4_global_localizer]: initPubSub
+[INFO] [1798323186.943641279] [r2b4_global_localizer]: Subscribed to map topic.
+[INFO] [1798323186.953593355] [r2b4_global_localizer]: Activating
+[INFO] [1798323186.953655282] [r2b4_global_localizer]: initialPoseReceived
+[INFO] [1798323186.953735838] [r2b4_global_localizer]: Setting pose (1798323186.953735): 0.000 0.000 0.000
+[INFO] [1798323186.955357329] [r2b4_global_localizer]: Creating bond (r2b4_global_localizer) to lifecycle manager.
+[INFO] [1798323186.959324037] [r2b4_global_localizer]: Received a 276 X 87 map @ 0.050 m/pix
+[INFO] [1798323193.499109330] [r2b4_global_localizer]: createLaserObject
+[INFO] [1798323193.569488055] [r2b4_global_localizer]: Initializing with uniform distribution
+[INFO] [1798323193.583115060] [r2b4_global_localizer]: Global initialisation done!
+[INFO] [1798323193.583986213] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798323194.592456939] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798323195.597607441] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798323196.599663777] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798323197.601052665] [r2b4_global_localizer]: Requesting no-motion update
+[INFO] [1798323198.604404046] [r2b4_global_localizer]: Requesting no-motion update
