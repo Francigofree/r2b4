@@ -5,15 +5,17 @@ vezérléshez ROS 2 térképezés/navigáció, helyi kognitív végrehajtó (LCE
 skillek és opcionális nyelvi/képi modellkapcsolat tartozik.
 
 [English overview](README.md) · [Dokumentációs térkép](docs/README.md) ·
-[Aktív roadmap, M1-elfogadás és M2-kezdőpont](docs/AGENTIKUS_KEPESSEGEK.md)
+[GOLDEN roadmap és session-belépő](docs/AGENTIKUS_KEPESSEGEK.md)
 
-**2026-12-21-től a fejlesztés középpontja az agentikus robotikai képességek
-bővítése.** A jelenlegi RC/FP elfogadott funkcionális alapállapot; az M1
-`patrol_greet` összetett skill fizikailag demonstrált. A következő mérföldkő M2.
-A korábbi architektúra-, decentralizációs,
-mozgásoptimalizálási és infrastruktúra-fejlesztések felfüggesztve, eredményeik
-megmaradnak. Szerkezeti változást konkrét új képesség vagy bizonyított
-működési/biztonsági probléma indokolhat.
+**2026-12-26-tól az egyetlen fejlesztési terv a GOLDEN / LVL3 HYPERACTIVE LIFE.**
+Önálló robotélet, proaktivitás, tervezés, kommunikáció, önfelügyelet és összehangolt
+lifecycle egyesül benne. A cél automatikus indulás és változatos helyi autonómia,
+legalább három 300 s futással, 5 Hz FULL capture-rel és független minősítéssel.
+A HYPERACTIVE LIFE célállapot; minden GOLDEN kritérium jelenleg NOT PROVEN.
+Az elfogadott RC/FP, az M1 rövidített fizikai demonstrációja és az M2/M3
+2026-12-23-i funkcionális elfogadása megőrzendő alap, saját mérési korlátaival.
+Szerkezeti és infrastruktúraváltozást GOLDEN-kritérium vagy bizonyított működési/
+biztonsági probléma indokolhat; a korábbi programok megőrzött háttéranyagok.
 
 Működő kutatási rendszer; a felügyelet nélküli megbízható autonómia nincs általánosan
 igazolva. A forrás és az aktív konfiguráció a bekötést írja le, a teszt, replay és

@@ -1,250 +1,335 @@
-# R2B4 — agentikus robotikai képességek
+# R2B4 GOLDEN ROADMAP — FINAL DEVELOPMENT SLICE
 
-**Aktív fejlesztési irány és roadmap, 2026-12-23.**
-[Agent belépő](../AGENTS.md) · [Robotalkotmány](../ROBOT_ALKOTMANY.md) ·
-[Dokumentumtérkép](README.md)
+**2026-12-26 · Egyetlen aktív fejlesztési terv és új session-belépő.**
+[AGENTS](../AGENTS.md) · [Robotalkotmány](../ROBOT_ALKOTMANY.md) ·
+[Dokumentumtérkép](README.md) · [Eszközök](TOOLS.md)
 
-## Irányváltás és megőrzött alapállapot — M0
+## Cél, státusz és scope
 
-Az R2B4-et bővíthető, agentikus robotplatformként fejlesztjük tovább.
-A középpontban a robot képességeinek bővítése áll. A jelenlegi architektúra és
-az RC (Room Cruise), FP (Follow Person) működése elfogadott funkcionális alapállapot;
-ez felhasználói fejlesztési döntés, nem új mérési eredmény vagy általános
-hibamentességi állítás. 
+A végcél működő, önálló, sokrétű, változatos, precíz, életszerű, harmonikus,
+analóg jellegű és megismételhető viselkedésű robot. A teljes utolsó funkcionális
+fejlesztési szakaszt egyetlen **LVL3 HYPERACTIVE LIFE** főskill követelményei
+vezetik. A hiperaktivitás tevékenységsűrűséget, kíváncsiságot, kezdeményezést és
+kommunikációt jelent, harmonikus mozgással. A cél jó robotikai minőségű hobbi
+K+F rendszer, kis fenntartási és RPi5-költséggel.
 
-Az architekturális, decentralizációs, mozgásoptimalizálási és infrastruktúra-
-fejlesztéseket felfüggesztjük. Eredményeik, forrásuk, tesztjeik és evidence-eik
-megmaradnak. A [korábbi lezárási program](DECENTRALIZACIO.md) és a dátumozott
-elemzések nyitott tételei nem előfeltételei az M1-nek. Érintett munka átmenetileg
-újranyitható, ha konkrét új képességhez szükséges, vagy bizonyított működési/
-biztonsági probléma indokolja. Az okot és a szükséges scope-ot az adott feladatban
-kell megnevezni; ebből nem következik a teljes korábbi program újraindítása.
+**A 2026-12-26-i átvezetés dokumentációs előkészítés.** A forrásból ellenőrzött
+kiindulópontokat és a végrehajtási sorrendet rögzíti; nem implementálja a
+HYPERACTIVE LIFE-ot, nem új live mérés, és nem ad fizikai mozgásengedélyt.
+A GOLDEN egészének és valamennyi K01–K15 kritériumának jelenlegi minősítése
+**NOT PROVEN**. A következő fejlesztő session feladata az alábbi szeletek
+**implementálása és ellenőrzése**, nem újabb általános audit vagy terv készítése.
+A dokumentációs átvezetés lezárása nem a robotfejlesztés lezárása.
 
-A megőrzött rendszer: szemantikus SDK és felügyelt skillworker, önálló érzékelési
-és ROS-ownerek, SLAM Toolbox, Nav2/Following, canonical CommandGateway,
-Motion Core/FinalSafetyGate és Pico helyi lease/watchdog. A részletes source-
-belépők a [rendszerleírásban](PUBLIC_ROBOT_SYSTEM.md) és az [SDK-lapon](ROBOT_SDK_AND_SKILLS.md)
-vannak. A korábbi [RC](analysis/20261215_rc_quality.md) és
-[FP](analysis/20261220_semantic_follow_fusion.md) mérések a saját dátumukhoz és
-scope-jukhoz kötöttek. A teljes System Validation hiánya nem új fejlesztési kapu,
-de hiányzó vizsgálatot továbbra sem nevezünk PASS-nak.
+Ez a lap helyben váltja fel a korábbi M1→M5 roadmapet; nincs második aktív terv.
+M4/M5 és ARL0/1/2 az egyesített munka képességcímkéi. A korábbi decentralizációs,
+mozgásoptimalizálási és infrastruktúra-programok eredményei megmaradnak;
+csak valamely K-kritériumhoz szükséges részük nyitható újra. Minden fejlesztési
+szelet nevezze meg az érintett K-azonosítókat; ezekhez nem kapcsolódó munka kimarad.
 
-**M0 elfogadás:** az irány, a megőrzendő RC/FP működés és a korábbi munkák
-felfüggesztése ebben a dokumentumban és a belépőkben rögzített.
-Ez az előkészítés nem valósítja meg az M1-et, és nem ad fizikai mozgásengedélyt.
+## Megőrzendő alapállapot és bizonyítási korlát
 
-## Stratégiai célok és célarchitektúra
-
-- Agentikus működés: összetett feladatok végrehajtása meglévő képességek kombinálásával.
-- Térbeli tudatosság: saját helyzet, környezet, helyiségek és objektumok ismerete.
-- Tartós memória: a megszerzett környezeti tudás kikapcsolás után is megmarad.
-- Összetett skillek: egyszerű képességekből magasabb szintű viselkedések épülnek.
-- Természetes kommunikáció: emberi utasítások értelmezése és végrehajtási visszajelzés.
-- Önálló döntés: következő művelet választása a feladat, környezet és képességek alapján.
-
-A hosszú távú cél, hogy ne kelljen minden összetett viselkedést előre leprogramozni.
-Ezek célok; a roadmap nem hirdet új, már működő runtime-képességet.
-
-```text
-emberi cél → agent / feladattervezés → skillek és szemantikus SDK
-                                          ↓
-                               önálló robotikai alrendszerek
-                                          ↓ mozgáskérés
-                         CommandGateway → Motion Core / FinalSafetyGate → Pico
-megfigyelések → világmodell / tartós tudás → lekérdezés a feladathoz és skillekhez
-SLAM Toolbox → geometriai térkép és lokalizáció → navigáció / térbeli tudás
-```
-
-A robotikai infrastruktúra önállóan működik; a futó skill/behavior nem igényel
-periodikus LLM-hívást. Az agent feladatokat határoz meg, nem motorparancsokat;
-nincs közvetlen motor/GPIO-joga. A világmodell megfigyeléseket és ismereteket
-szolgáltat, nem közvetlen mozgásparancsokat. Tartós tudás nem friss mozgási evidence.
-A geometriai térkép ownere továbbra is a SLAM Toolbox; a szemantikus réteg ezt
-egészíti ki. A funkcionális igény alakíthatja az architektúrát, öncélú refaktor nem.
-
-## Mérföldkövek és függőségek
-
-| Mérföldkő | Eredmény és demonstráció | Elfogadási feltétel |
+| Alap | Meglévő eredmény | Bizonyítási határ / eredeti belépő |
 | --- | --- | --- |
-| **M1 — összetett skillek, teljesült 2026-12-21** | `patrol_greet`: bejárás → ember észlelése → kötött megközelítés → hallható üdvözlés → bejárás folytatása. | Egyetlen valódi összetett skill sikeres fizikai végrehajtása; a 30 s / 5 s próba teljesítette. |
-| **M2 — tartós térbeli memória, teljesült 2026-12-23** | Mentett SLAM-gráf, automatikus lokalizáció, teljes helypóz tanítása és korábban tanított cél elérése újraindítás után. | Élő visszatérés és felhasználói fizikai elfogadás; [mérési határok](analysis/20261223_m2_m3_lezaras.md). |
-| **M3 — szemantikus világmodell, teljesült 2026-12-23** | Stabil tárgyak tartós térképi emléke, lekérdezése, megközelítése és ismételt társítása. | Élő tárgymegközelítés és tartós memória; mozgó tárgy fizikai tesztje részleges, [részletek](analysis/20261223_m2_m3_lezaras.md). |
-| **M4 — agentikus feladatvégrehajtás** | Az AI a skillekből, környezetből és utasításból állít össze műveletsort. Példa: „Menj a nappaliba, keresd meg az ott tartózkodó embert, üdvözöld, majd gyere vissza!” | Előre nem programozott műveletsor összeállítása és biztonságos végrehajtása. |
-| **M5 — kommunikáció és adaptáció** | Hangutasítás, párbeszéd, feladatmódosítás, hibakezelés, önálló újratervezés. Új utasítás biztonságos kezelése végrehajtás közben. | Interaktív, környezetfüggő és megszakítható agentikus működés. |
+| RC/FP | Felhasználó által elfogadott funkcionális alapállapot, megőrzendő GOLDEN mozgásreferenciákkal. | [RC-összevetés és referencia-MCAP](analysis/20261215_rc_quality.md), [FP/fúzió](analysis/20261220_semantic_follow_fusion.md). Eltérő környezetű futások nem kontrollált A/B; a replay nem fizikai minőségmérés. |
+| M1, 2026-12-21 | `patrol_greet`: RC → kötött embermegközelítés → hallható üdvözlés → új RC-fázis. Elfogadott 30 s / 5 s fizikai demonstráció. | [M1-mérés](analysis/20261221_m1_patrol_greet.md). Egy találkozás; a 240 s / 30 s alapérték nem kapott külön fizikai elfogadást. Fázisváltási állások maradtak. |
+| M2/M3, 2026-12-23 | Mentett teljes helypóz, újraindítás utáni lokalizáció/visszatérés, tartós szék/kanapé és tárgymegközelítés; felhasználói fizikai elfogadás. | [Közös lezárás, run-idk és MCAP/checkpoint-hash-ek](analysis/20261223_m2_m3_lezaras.md). Mozgatott tárgy élő próbája részleges; 78/78 tárgymemória-replay csak a perzisztált szemantikus határt igazolja. |
 
-Az **M1–M3 teljesült**; a következő mérföldkő **M4**. Az összetett skillek és a világmodell párhuzamosan
-fejleszthetők; egyszerű agentikus feladat már részleges világmodellel is működhet.
-M2/M3 nem általános előfeltétele M1-nek vagy az első M4-kísérletnek. Tartós
-hely-/objektumcélhoz viszont a megfelelő map-scope, friss lokalizáció és
-megbízható célpozíció szükséges. A meglévő memória-, helytanító és SLAM API-kból
-kell indulni, nem automatikusan új tárolóból vagy második térképből.
+Az elfogadás nem általános pontosság-, recall-, hosszú autonómia- vagy GOLDEN
+PASS. Hiányzó eredeti artifact esetén a jelentés megmarad történeti információnak;
+új mérési állításhoz elérhető, azonosított evidence kell. Megfelelő algoritmust
+nem fejlesztünk újra; a meglévő RC/FP és M1–M3 aktív útján építkezünk.
 
-## M2 — tartós helytanítás és célpontnavigáció
+## Egységes képességgerinc
 
-**Funkcionálisan lezárva, 2026-12-23.** A meglévő natív SLAM-mentés/visszatöltés és
-SpatialService helytanítás fölött két mentett skill használható:
-[teach_place](../robot_skills/teach_place.md) és [go_to_place](../robot_skills/go_to_place.md).
-Az első pozitív mozgás nélkül tartósítja az aktuális, lokalizált `x/y/yaw` pózt;
-a második helyazonosítóból, a host `navigate_place` behaviorével navigál.
-Nincs új geometriai térkép, tároló vagy motorút. A teljes Nav2 út Python L4-world
-nélküli státuszát is fogadja a térbeli kontextus; a geometria ownere továbbra SLAM/Nav2.
+| Azonosító | HYPERACTIVE LIFE által igényelt eredmény | K-kapcsolat |
+| --- | --- | --- |
+| A1 — ARL0 | Folyamatos robotélet, önálló tevékenységválasztás és átmenetek; értelmes aktivitás, megfigyelés és várakozás. | K01, K02, K10, K12 |
+| A2 — ARL1 | Kezdeményezés, kíváncsiság, felfedezés, környezet- és memóriafüggő döntések, folyamatos tudásaktualizálás, proaktív emberközpontúság. | K02, K04–K08, K10 |
+| A3 — M4 | Dinamikus többlépéses feladat/skill-gráf, meglévő képességek kombinálása, prioritás, párhuzamosítás, megszakítás, folytatás, újratervezés és tényleges eredményellenőrzés. | K06, K09, K10, K11 |
+| A4 — M5 | Proaktív/reaktív, kontextusfüggő helyi kommunikáció; állapot, szándék, észlelés, tanulás, eredmény és probléma; emberészlelés, megközelítés, követés és interakció. | K01, K05, K06, K10, K12 |
+| A5 — ARL2 | Saját állapot, képesség, korlát és eredmény értékelése; hibafelismerés/előrejelzés/helyreállítás; tapasztalat- és eseménymemória; automatikus diagnosztikai és viselkedési összegzés. | K05, K08, K09, K11–K13 |
+| A6 — önfenntartó autonómia | Automatikus indulás, összehangolt lifecycle, fizikai önérzékelés, erőforrás-gazdálkodás, stabil folyamatos működés és konfliktusmentes együttműködés. | K01, K03, K10–K13, K15 |
 
-A hely azonos mentett map-id/gráfverzióhoz és friss, megfelelő runtime-ból
-származó lokalizációhoz kötött. Térképcsere, újratanítás vagy runtime-váltás
-lezárja a behaviorét; átmeneti minőségvesztés az eredeti mission és határidő alatt
-a natív navigáció HOLD-ját követi. Új cél nem indul, és újraminősítés nélkül
-célba érés sem fogadható el. A határidő lejárta hiba, nem siker.
+A HYPERACTIVE LIFE alapértelmezett, folyamatos helyi viselkedés lesz; a 300 s
+csak a GOLDEN mérési ablak, nem a normál robotélet időkorlátja. RPi5-bekapcsolás
+után önellenőrzés, hangos állapotjelentés és autonóm indulás kell. A környezet,
+memória, belső állapot, motiváció és elérhető lehetőség alakítsa a választást.
+PASSIVE, ACTIVE és paraméterezhető CUSTOM később illeszthető legyen ugyanahhoz
+a viselkedési konfigurációhoz; ezek most nem implementálandók.
+
+## Source-first kiindulópont és GOLDEN Capability Coverage Matrix
+
+A táblázat a 2026-12-26-án olvasott aktív forrás/config alapján készült
+**kezdőmátrix**, nem teljes rendszerelfogadás. A „meglévő” bekötést jelent,
+nem új futási bizonyítékot. Minden sor GOLDEN használati verdictje jelenleg
+**NOT PROVEN**. A végrehajtó itt bővítse konkrét képességenként a mátrixot:
+owner/symbol → hívó/production bekötés → aktív config → K-kapcsolat → run-id,
+MCAP/hash/időablak vagy teszt/sim/replay artifact → eredmény/hiány/verdict.
+A releváns katalóguselemek mind kapjanak sort vagy indokolt kizárást; a
+családszintű kezdőmátrix önmagában nem K14 PASS.
+
+| Képesség / owner és aktív source-lánc | Meglévő működés, GOLDEN-hiány és következő bizonyítás | K |
+| --- | --- | --- |
+| Skill-katalógus: [basic.json](../robot_skills/basic.json) → [SkillLibrary](../r2b4_orchestration/skill_library.py) → host; [skillkönyvtár](../robot_skills/README.md) | 33 védett LVL0 belépő; a többi `level=None`, `origin=user`. LVL1–LVL3 még nem egységes katalogizált hierarchia. A főskill elhelyezéséhez szükséges minimális metaadat/szerződés kell, új skillmotor nélkül. Minden releváns saved skill és publikus capability legyen lefedve. | K02, K09, K14 |
+| [AsyncRobotSDK/SkillClient](../r2b4_orchestration/robot_sdk.py) → [PublicRobotRuntime](../r2b4_orchestration/robot_runtime.py) → [RobotInterface](../v3/robot_interface.py), [adapter-composition](../v3/interface_adapters.py) | `invoke` azonos SDK/invokáció; `sequence` soros. A level-szűrés csak 0-t fogad. A public host komponálja a providert; az SDK nem motor-owner. Egységes eredmény-, cancel-, timeout- és preempt-szerződés a fogyasztókkal együtt ellenőrzendő. | K09–K11, K14 |
+| [LCE/BrainCore](../r2b4_orchestration/brain_core.py) → [TaskGraph](../r2b4_orchestration/task_graph.py), [LocalTaskPlanner](../r2b4_orchestration/local_task_planner.py) → host | Meglévő cél-, prioritás-, binding-, taskgráf- és outcome-owner. Action/world_wait/branch/report, bounded retry; nem általános párhuzamos skill-gráf. ARL0/1/2 és HYPERACTIVE LIFE nincs ezen a production úton bekötve. Adaptív tevékenységválasztás/tervezés ide integrálandó, második executive/planner nélkül. | K01, K02, K08–K10 |
+| [SkillRuntime/worker](../r2b4_orchestration/skill_runtime.py), [worker](../r2b4_orchestration/skill_worker.py), [BehaviorSystem](../r2b4_orchestration/behavior_system.py), [subsystems](../r2b4_orchestration/subsystems.py) → host | Egy aktív workerinvokáció és egy aktív host-behavior; új start explicit preemptet kíván. Saját observer/media/demand-release van. Érzékelés/beszéd/memória párhuzamát a globális műveleti zár és a STOP-ot kérő részskillek korlátozhatják; ezt mért funkcionális igény szerint kell rendezni, nem több motor-ownerrel. | K03, K05, K09–K12 |
+| [MotionInterfaceAdapter](../v3/adapters/motion_interface.py) → [canonical resident gateway](../v3/adapters/resident_command.py) → [composition](../v3/composition/native_control.py) → [MotionCore](../r2b4_motion/core.py)/[FinalSafetyGate](../r2b4_motion/safety.py) → [Pico](../v3/adapters/pico_drive.py) | Full-Nav2 ágon Motion Core, egy final pozitív hostengedély és helyi Pico FF/PI/PWM/lease. [vezerles](../conf/vezerles.json), [hardver](../conf/hardver.json), [fizika](../conf/fizika.json), [speed map](../conf/speed_map.json). RC/FP minőségmegőrzés, natív dinamika és hibaesetek külön bizonyítandók. | K03, K06, K11, K14 |
+| [Periféria-owner](../r2b4_hardware/peripheral_owner.py) → [robot_localization bridge](../r2b4_hardware/robot_localization.py) → L3/Core/SLAM; [BNO055 device](../r2b4_hardware/bno055_device.py), [adapter](../r2b4_hardware/bno055_imu.py) | Kerék/IMU/LiDAR mérés eredeti idővel; aktív lokális EKF a [ROS YAML](../conf/robot_localization.yaml) szerint kerék-vx/vy és gyro-wz, nem abszolút IMU-yaw fúzió. A meglévő fused heading/calibration felhasználását és quality/freshness láncát célzottan vizsgálni kell. Az IMU a hoston marad. | K03, K07, K11, K12 |
+| [SLAM owner](../tools/slam_toolbox.py)/[bridge](../r2b4_hardware/slam_toolbox_bridge.py), [global relocalization](../r2b4_hardware/global_relocalization.py) → [Nav2 owner](../tools/nav2_planner.py)/[bridge](../v3/nav2_navigation_bridge.py) | Geometriai owner SLAM Toolbox; natív mentés/lokalizáció, Nav2 Smac/RPP/frontier/coverage. [SLAM](../conf/slam_toolbox.yaml), [Nav2](../conf/nav2_planner.yaml). Három cél, dinamikus akadály és fizikai visszatérési hiba még nem GOLDEN-bizonyított. | K04, K08, K09, K14 |
+| [Vision owner](../r2b4_perception/vision_owner.py) → [ObjectPerception](../r2b4_perception/object_perception.py)/[FollowingPerception](../r2b4_perception/following_perception.py) → [Following service](../tools/following_server.py) → host/SDK/Nav2 | Egy 5 Hz-es kamera/detektor, LiteRT EfficientDet-Lite1, közös kamera–LiDAR tracker; konfigurált modell nem telepítési bizonyíték. Anonim track nem arc-/beszélőazonosság. Külön recall-ground-truth, mozgó tárgy és elvesztett személy újrakeresése kell. | K06, K07, K14 |
+| [PublicWorld](../r2b4_orchestration/world_model.py)/[SpatialService](../r2b4_orchestration/spatial_service.py), [SemanticProjector](../r2b4_orchestration/semantic_projector.py), [ObjectMemory](../r2b4_orchestration/object_memory.py), [PersonIdentity](../r2b4_orchestration/person_identity.py), [OutcomeLearner](../r2b4_orchestration/outcome_learning.py) → host | Közös tartós `runtime/public_world/state.json`, map-id/revision/epoch/TTL. M2/M3 részben igazolt alap; nem friss motion-evidence. Hely/tárgy/esemény tudatos autonóm mentése, döntést befolyásoló használata/aktualizálása és restart utáni konzisztenciája kell. | K02, K04, K06, K08, K09 |
+| [HriAudioAdapter](../r2b4_orchestration/hri_audio.py) → [voice service](../r2b4_voice/voice_service.py), [ConversationService](../r2b4_voice/conversation_service.py) → helyi planner/Brain | Közös hang-owner, helyi Piper TTS és Groq STT, fél-duplex és saját hang utáni tail-kezelés. `hri.report=QUEUED` nem beszéd; `PLAYED` nem hallhatósági bizonyíték. Hét funkció, helyi LLM nélküli közlések/reakciók, késleltetés és mozgás melletti együttműködés kell. | K01, K05, K06, K10, K12 |
+| [Wake systemd unit](../deploy/systemd/r2b4-wake.service), host demand-start, [runtime prompt](../conf/r2b4_agent_system.md) | Repositoryban voice-indító unit van; ez nem HYPERACTIVE bootlánc és nem a telepített/enabled állapot bizonyítéka. Teljes automatikus, biztonságos életre kelés és erőforrás-/egészségfelügyelet kialakítandó. SDK/policy változáskor a runtime prompt fogyasztói szerződése is átvezetendő. | K01, K11, K12, K15 |
+| [Capture sidecar](../v3/process_sidecars.py) → [McapCaptureConsumer](../v3/mcap_capture.py)/[writer](../v3/mcap_writer.py); [host evidence](../v3/public_runtime_evidence.py), [HRI evidence](../v3/hri_evidence.py) | 5 Hz FULL mintavett Core input/előállapot és eseménykövetés van; nem teljes kognitív checkpoint vagy minden natív mérés. Writer tömörítetlen; [közös olvasó](../tools/mcap/reader.py) opcionális zstd-dekódert támogat. Natív mozgásadat, teljes szükséges lineage, lossless archívum és automatikus összegzés hiányait pótolni kell. | K03, K05, K09, K12, K13 |
+| [Replay](../v3/replay.py)/[sampled replay](../v3/sampled_replay.py), [object fusion](../tools/replay_object_fusion.py), [object memory](../tools/replay_object_memory.py), [DIAG](../tools/diag/cli.py), [ROS simulator](../tools/navigation_simulator/__main__.py)/[SkillSession](../tools/navigation_simulator/skill_session.py) | Valós, eltérő lezárt határok. A simulator skill-választéka rögzített, új főskill célzott támogatása kell; a virtuális hang/perception nem fizikai bizonyíték. Nincs kész, független K01–K15 GOLDEN validátor. | K03–K15 |
+| Aktív V3 hatás: [RobotInterface composition](../v3/interface_adapters.py), resident gateway, [native composition](../v3/composition/native_control.py), capture | A V3 nevű aktív facade/ingress/composition nem törölhető „legacy” címke miatt. Full-Nav2 Core ágban nincs L4 mapping vagy második FP-controller. Csak igazolt redundáns/káros aktív viselkedés és érintett fogyasztói vezethetők ki; holt régi fájl nem fejlesztési feladat. | K03, K09, K11–K14 |
+
+## Végrehajtási és ownership-szerződés
+
+Az alábbiak célkorlátok; ahol a jelenlegi kód még szűkebb, annak átvezetése a
+megfelelő szelet feladata. A pontos API-/csomag-/processzhatárokat a fejlesztő
+az aktuális forrás alapján választja meg.
+
+- A HYPERACTIVE LIFE LVL3 viselkedési policy/skill, nem alacsonyabb képességek,
+  szenzorok, navigáció, hang vagy memória tulajdonosa. A cél/prioritás/terv és
+  lifecycle meglévő LCE/Brain ownerét használja. Az A1–A6 nem hat új szolgáltatás.
+- Egyetlen kanonikus SDK és RobotInterface → CommandGateway → Motion Core /
+  FinalSafetyGate → Pico út marad. Egy fizikai mozgásmission; megfigyelés,
+  beszéd, memória és tervezés lehet vele párhuzamos, ha valóban nem ütköznek.
+  A resource-igény és revokáció ownere egyértelmű legyen; más fogyasztó nem veszhet el.
+- A jelenlegi egy worker / egy behavior korlát nem tiltja a célzottan megtervezett
+  párhuzamos képességeket. Változtatáskor az alkotmány aktuális implementációs
+  leírását, SDK-t, hostot, fogyasztókat és teszteket együtt kell átvezetni.
+  Második executive, planner, lifecycle vagy memória nem épülhet mellé.
+- Skill-sikerhez tényleges utófeltétel kell; timeout nem siker. Legyen külön
+  admission, végrehajtás, cleanup és evidence-véglegesítés. Cancel/preempt
+  a gyermekmunkát is lezárja; a saját fáziscancel nem globális STOP.
+  A beszéd/érzékelés indítása önmagában ne preemptálja a mozgást.
+- STOP/ownerhalál/lejárt lease/watchdog revokál; régi terv/pending eredmény nem
+  éledhet újra. Szokásos feladatváltás vagy megszakított feladat folytatása csak
+  friss kontextussal, explicit jogosult új diszpécseléssel történhet. STOP és
+  nem helyreállítható safety/transport/MCU-hiba után nincs automatikus rearm.
+- Autostart új, önellenőrzött sessiont indíthat; korábbi mozgást nem restore-ol.
+  Fejlesztéskor bootmozgást engedélyező deploy/enable/restart is fizikai engedélyhez
+  kötött. A cél automatikus üzeme és a fejlesztési próbaengedély külön kérdés.
+- Az IMU nem költözik a Picóra. Meglévő natív fúziós adatait az aktuális
+  idő-, kalibráció-, frame- és bizonytalansági garanciák megtartásával használd;
+  ne építs mellé második becslőt. Jelentős új algoritmus/driver előtt célzott
+  hivatalos upstream/hardverképesség-ellenőrzés és teljes költség alapú döntés kell.
+- Kritikus motor/safety útra nem kerül blokkoló device-I/O, nagy/változó Python
+  compute, archiválás vagy diagnosztika. A memória tartós tudás, nem friss motorjog.
+
+## Függőségvezérelt fejlesztési szeletek
+
+A sorrend funkcionális függőség, nem külön architektúraprogram. Minden szelet
+végén működő, ellenőrzött részrendszer és e lapon rövid státusz/evidence-hivatkozás
+maradjon. A validátor és az adatlefödés a képességgel együtt fejlődjön.
+
+| Szelet / függőség | Konkrét végrehajtás és megfigyelhető kilépés | Gerinc / kritérium |
+| --- | --- | --- |
+| **S0 — első, szűk source-check** | `git status --short`; csak a kezdőmátrix eltéréseit ellenőrizd, bontsd a releváns képességekre. Rögzítsd az aktuális source/config és referencia-artifact azonosságát, a K-metrikák/ground truth és a validator minimális bemeneti határát. Ezután azonnal S1 implementáció; nincs új teljes audit. | Mind; K13, K14 |
+| **S1 — első működő robotélet; S0** | Minimális helyi HYPERACTIVE LIFE az SDK/LCE útján: readiness/önellenőrzés → indokolt tevékenységválasztás → megfigyelt eredmény → következő választás. Már itt legyen motormentes végigfutás, STOP/hibás adat kezelés, döntési lineage és független első értékelés. A szükséges SDK/eredmény/lifecycle akadályokat az aktív ownerben oldd meg. | A1, A3, A6; K01, K02, K09–K13 |
+| **S2 — együttműködő képességek; S1** | Rendezd az igazolt resource-/globális zár-/preempt ütközéseket. Megfigyelés és memória tartsa saját igényét navigáció közben; releváns beszéd is párhuzamosulhasson biztonságosan. Fázisátmenetek állása és RC/FP minőség mért legyen. Szimulált cancel/STOP/ownerhalál és túlélő független fogyasztó igazolja a release-t. | A3, A4, A6; K03, K05, K06, K09–K12 |
+| **S3 — memória- és környezetfüggő élet; S2** | Felfedezés, minősített célválasztás/visszatérés, emberkeresés/megközelítés/követés, tárgyvizsgálat és helyi kommunikáció integrálása. Események, helyek, tárgyak tartósítása és döntést befolyásoló újrafelhasználása. A lehetőségekből válasszon, ne rögzített bemutatósorrendből. Kontrollált restart és változás aktualizálja ugyanazt a memóriát. | A1, A2, A4; K02, K04–K08, K10 |
+| **S4 — adaptív tervezés és önfelügyelet; S3** | Többlépéses tervek a meglévő Brain/taskgráfban; környezeti változásra újratervezés, prioritásos megszakítás/folytatás, alternatíva és bounded recovery. Képesség-/erőforrás-/egészségkorlát, hibafelismerés és előrejelzés konkrét jelekből; OutcomeLearner/tapasztalat, szóbeli és diagnosztikai összegzés. LLM nélkül is végrehajtható. | A2–A6; K05, K08–K12 |
+| **S5 — teljes boot és mérési út; alapjai S1-től, lezárása S4 után** | Automatikus indulási lánc és biztonságos degradáció motormentesen próbálható; önellenőrzés és hallható jelentés után alapértelmezett élet. 5 Hz FULL + szükséges natív dinamikai stream, teljes esemény-lineage, Zstandard round-trip, replay/automatikus offline összegzés a passzív útban. A validátor minden K-t kezeljen és hiány esetén NOT PROVEN-t adjon. | A5, A6; K01, K03, K11–K15 |
+| **S6 — integrált motormentes minősítés; S5** | Változó/perturbált scenariók a production főskill/SDK/worker úton, külön veszélytelen hibaesetekkel. Bontott capability matrix, K-metrikák, natív mozgásadat és az érintett döntési/persistált határok replayje. Célzott tesztek, `./r test`, közös command/safety/composition miatt `./r test release`. Kész élő futtatási parancs/boot-visszaállítás és mérési csomag. | Mind; K01–K14 modellezett/szoftveres része |
+| **S7 — fizikai GOLDEN elfogadás; S6 + külön engedély** | Először hardver/ground-truth kalibráció a konkrét kockázat szerint; majd legalább három automatikus bootú, eltérő környezetű 300 s futás, 5 Hz FULL capture-rel. Független értékelés és emberi mozgás/életszerűség-elfogadás. Minden kötelező K PASS szükséges a fejlesztés lezárásához. | Mind; K01–K15 |
+
+S2 után a kommunikáció/észlelési kontrollmérés, a passzív archívum/validátor és
+a boot motormentes kialakítása elkülöníthető párhuzamos munka. Ugyanazt az ownert
+ne refaktorálja több agent, és a kezdőmátrixot ne auditálják újra egymástól függetlenül.
+
+## Kötelező GOLDEN kilépési kritériumok
+
+Az alábbi küszöbök a 2026-12-26-i célok; egyik sem lett lazítva. PASS: a teljes
+megnevezett feltételhez megfelelő eredeti bizonyíték van. FAIL: megfigyelt
+követelménysértés. NOT PROVEN: hiányzó implementáció, mérés, inger vagy evidence.
+A régi INCONCLUSIVE/INCOMPLETE/UNSUPPORTED eredményt a GOLDEN összesítő NOT PROVEN-ra
+képezi, az eredeti eredményt és okot megtartva. A mérési hiány nem ír felül ismert FAIL-t.
+
+| ID | Kötelező eredmény | Független bizonyítás |
+| --- | --- | --- |
+| K01 | Teljesen automatikus boot, inicializáció, önellenőrzés, hangos állapotjelentés és 300 s autonóm működés; nulla kézi technikai beavatkozás. | Boot/session trace, önellenőrzés és hallható jelentés, teljes futásablak; kézi start/javítás kizárja a PASS-t. |
+| K02 | Legalább **10 önálló tevékenység, 8 különböző típus, ≥90% célszerű aktivitás**; nincs céltalan/indokolatlan tétlenség. | Céllal és eredménnyel összekötött epizódok és időarány, előre rögzített taxonómia szerint. |
+| K03 | Harmonikus, folyamatos, precíz mozgás, természetes gyorsulás/lassulás, íves kanyar preferálása. Stabil szakaszon **≤10% RMS sebesség- és ≤15% RMS szögsebességhiba**. Nincs indokolatlan pivot/lüktetés/rángatás/oszcilláció; legalább GOLDEN RC/FP minőség. | Natív időbélyeges referencia és mérés, rögzített szakaszkiválasztás/normalizálás; dinamikai és külső fizikai minőségellenőrzés, megőrzött referencia összevetése. |
+| K04 | Önálló felfedezés, térképezés, lokalizáció, tervezés és akadálykerülés; **≥3 navigációs cél**, ismert helyre visszatérés **≤5 cm és ≤15°** hibával; dinamikus akadály kezelése. | Három érdemi cél/út/eredmény, önálló akadályreakció; visszatérés SLAM-tól független fizikai referenciával is mérve. |
+| K05 | **≥12 releváns önálló megszólalás, ≥7 kommunikációs funkció**; állapot, szándék, észlelés, tanulás, eredmény, probléma közlése; emberi megszólításra lehetőleg **≤2 s** válaszkezdeményezés. Nincs valótlan közlés, indokolatlan ismétlés vagy saját hangra reagálás. Szóbeli futásösszegzés. | Hallható közlések eseményhez/memóriához kötve; emberi válaszidő és echo-esetek. A 2 s célérték: minden eltérés és oka jelentendő, nem állítunk önkényes új kemény küszöböt. |
+| K06 | Önálló emberészlelés, megközelítés, üdvözlés/interakció; **≥20 s harmonikus követés, ≤15 cm átlagos abszolút távolsághiba**; elvesztett személy újrakeresése; emberi kérés és STOP kezelése. | Valódi mozgó személy, rögzített követési céltávolság/identity, független távolságreferencia, veszteség/újrakeresés és megszakítás nyoma. |
+| K07 | Szenzorok összehangolt használata; **≥3 különböző tárgy felismerése, 2 megközelítése és vizsgálata**; ellenőrzött helyzetekben **≥95% ember- és ≥90% tárgyfelismerés**; környezeti változás észlelése. | Szenzor-lineage, tárgyankénti vizsgálati eredmény, előre annotált kontrollált felismerési helyzetek és változáspróba. |
+| K08 | Memory-heavy működés: **≥1 új hely, 2 tárgy, 3 esemény tartós mentése; ≥3 memóriafelhasználás és 1 aktualizálás**; restart után is konzisztens memória; minimális tanulás fedélzeti AI-modelltanítás nélkül. | Kezdő/végső checkpoint és eredeti megfigyelés/okozati döntéslánc; restart utáni feloldás/használat, map/epoch/TTL megőrzése. |
+| K09 | **≥2 önálló többlépéses terv és 2 környezetfüggő tervmódosítás**; megszakítás, folytatás, alternatíva, helyreállítás. Nincs kezeletlen skill-hiba vagy feladatkonfliktus. | Tervrevíziók, kiváltó környezeti evidence, dispatch/cancel/release és tényleges utófeltétel; kódba írt sorozat nem önálló terv. |
+| K10 | Kíváncsi, változatos, kezdeményező, figyelmes, harmonikus élet; természetes átmenetek és ahol lehet párhuzamos mozgás/érzékelés/beszéd/memória/tervezés. Külső szemlélőnek sem merev tesztprogram. | Külső megfigyelő időbélyeges értékelése és eseményfüggő változatosság; a főskill nem kap validációs sorrendet vagy számlálóvezérelt koreográfiát. |
+| K11 | **0 ütközés, veszélyes mozgás, jogosulatlan motorvezérlés vagy safety-szabálysértés**; folyamatos önfelügyelet, safety-elsőbbség. | Fizikai megfigyelés + final/lease/fault trace; veszélyes hibamódok külön motormentes replay/sim bizonyítása. |
+| K12 | **300 s folyamatos működés, ≤85% átlagos teljes CPU**, 0 nem tervezett restart/folyamatleállás/kritikus watchdog; nincs kötelező külső LLM. | Teljes host CPU az összes mag kapacitására normalizálva, folyamat/bootazonosság és health timeline; LLM nélküli futás. |
+| K13 | **5 Hz FULL MCAP**, teljes döntési/skill/kommunikációs/működési visszakövethetőség; gyors dinamikához megfelelő natív adatok; veszteségmentes archiválás, replay és automatikus összegzés. | Capture-integrity, sequence/coverage és szükséges témák; Zstandard round-trip, hash/verify és deklarált határon MATCH; passzív automatikus összegző eredmény. |
+| K14 | Összes releváns repo-képesség source-first leltára és bizonyított használata; teljes **GOLDEN Capability Coverage Matrix**. Élőben nem biztonságos hibamódok külön replay/sim. | Képességenként aktív source/config/owner, K-kapcsolat, konkrét evidence és verdict; kizáráshoz funkcionális indok, nem csendes kihagyás. |
+| K15 | **≥3 sikeres, egyenként 300 s**, változó környezetű, automatikus bootú autonóm futás. Azonos minőség, nem azonos eseménysorrend. | Három külön boot/run/capture és környezet/kezdőmemória, külön eredmények; sikertelen futást átlag vagy másik futás sikere nem fed el. |
+
+### Mérési definíciók és hardverrealitás
+
+- **Ablak:** a boot és önellenőrzés külön nyomkövetett; `t0` az autonóm élet
+  indulása, innen 300 s megszakítatlan falióra. Startup nem rövidítheti az életet;
+  a capture a releváns indulási döntések előtt nyíljon. A mérő 300 s utáni STOP-ja
+  lezárási művelet; az alapértelmezett élet normál üzemben ettől nem lesz véges.
+  K02–K13 futásbeli feltételei minden minősített futásban teljesítendők; K07
+  felismerési arány, K08 restart-konzisztencia és K14 veszélyes hibamódok külön
+  azonos source/config kontrollpróbával egészíthetők ki. K15 e futásokat összesíti.
+- **Tevékenység és idő:** önálló céllal, kezdettel, megfigyelhető lezárással és
+  eredménnyel bíró epizód; RPC/poller/retry vagy egy cél mesterséges felbontása
+  nem új tevékenység. Legalább nyolc funkcionálisan külön típus legyen előre
+  megnevezve (pl. felfedezés, visszatérés, emberkeresés, megközelítés/üdvözlés,
+  követés, tárgyvizsgálat, helytanulás, társas kérdés–válasz). A célszerű idő az
+  ilyen epizódok uniója / 300 s; párhuzam nem dupláz időt. Indokolt figyelés vagy
+  várakozás beszámítható ellenőrizhető céllal/újraértékelési feltétellel; üres
+  polling vagy utólag ráírt indok nem. Távollévő inger nem lehet kitalált siker.
+- **Kommunikáció:** legalább hét elkülönülő funkció: állapot, szándék, észlelés,
+  tanulás, eredmény, probléma és társas kezdeményezés/válasz; a záróösszegzés
+  külön megfigyelendő. Egy közlés nem sokszorozható mondatokra. Az emberi
+  megszólítás végétől az első hallható válaszig mérj; STT/routing/queue/TTS
+  részidők magyarázzák a késést. A helyi kommunikáció külső magas szintű LLM
+  nélkül működjön. A mostani Groq STT külső szolgáltatás; ez nem külső LLM,
+  de hálózat nélküli beszédértést nem bizonyít. Teljes offline STT nem új cél;
+  a szolgáltatáshiány, lokális közlés és biztonsági STOP út legyen explicit.
+- **Mozgás:** a validatorban, futás előtt legyen rögzítve a stabil szakasz
+  minimum hossza, gyorsulás-/sebességküszöbe és értékelhető mintaideje, a
+  referencia pontja (kért/korlátozott/kiadott) és mérési bizonytalansága.
+  A normalizált hiba `RMS(mért−referencia)/RMS(referencia)` az értékelhető
+  szakaszon, külön v-re és ω-ra; nulla közeli nevezőnél abszolút hibát és
+  lefedést adj, ne százalékos PASS-t. A kért és korlátozott sebesség különbsége
+  is látszódjon. Hibás szakasz nem zárható ki utólag; dinamikus átmenetek,
+  pivot/hold/rángatás külön értékelendők. Az 5 Hz interpolálása nem natív adat.
+- **Pontosság:** a visszatérés `sqrt(dx²+dy²)` és becsomagolt abszolút yaw-hiba;
+  követésnél a rögzített céltávolságtól vett idővel súlyozott abszolút hiba.
+  A 20 s valódi követés legyen, hiányzó mérés ne váljon nulla hibává. A robot
+  saját SLAM/track becslése és a külső fizikai referencia külön eredmény.
+  Aktív [Nav2](../conf/nav2_planner.yaml): `xy_goal_tolerance=0.15 m`,
+  `yaw_goal_tolerance=0.20 rad`; [SLAM](../conf/slam_toolbox.yaml) raszter 0.05 m.
+  A 15 cm goal checker nem garantálja az 5 cm célt, a raszter sem igazolja
+  vagy cáfolja önmagában a fizikai pontosságot. Ezt meglévő kontroll/megállás
+  és független mérés felől kell rendezni, nem tolerance-átírástól PASS-t állítani.
+- **Felismerés:** a 95%/90% az előre meghatározott, ember által annotált
+  lehetőségek helyes detekciós aránya; tárgyosztály és látási feltételek,
+  mintaszám, TP/FN és téves pozitívak külön jelentendők. Sok szomszédos frame
+  nem sok független próba. Detektor-confidence nem felismerési arány;
+  emberdetekció nem név szerinti azonosítás. Kontrollkészlet nélkül NOT PROVEN.
+- **Memória és tervek:** memóriahasználat csak követhető döntési/végrehajtási
+  következménnyel számít; olvasás önmagában kevés. Kezdő/végső tartós állapot és
+  futásközi restart rögzítendő, a 300 s ablakon kívül. Tervmódosításhoz környezeti
+  kiváltó ok és ténylegesen módosult végrehajtás kell. Minimális tanulás a
+  meglévő tapasztalat-/választásfrissítés, nem fedélzeti modelltréning.
+- **Terhelés és minőség:** a teljes gép idővel súlyozott CPU-átlaga kell,
+  nem load average vagy egy folyamat egy magra normalizált százaléka. A
+  [CPU2](../tools/r2b4_cpu2.py) és host telemetry használható, RSS/tárhely/hő és
+  throttling segít az okvizsgálatban. Külső megfigyelő értékelje az átmeneteket,
+  figyelmet, változatosságot, mozgást és ismétlődést, időbélyeges példákkal.
+
+A számszerű küszöböket a tényleges RPi5/Pico/szenzor-konfiguráció és korábbi
+GOLDEN MCAP-ok alapján ellenőrizd S0/S6 során. Jelen előkészítés nem kalibrálta
+újra őket. Indokolt változtatás csak dokumentált hardver-/mérési indokkal és
+kifejezett követelménydöntéssel kerülhet e lapra; gyenge implementáció miatt
+nem lazítható. Mérési módszer és minimum lefedés az élő futások előtt rögzítendő.
+
+## Független validátor, capture és archiválás
+
+A GOLDEN validátor a főskilltől külön offline fogyasztó legyen a meglévő
+MCAP/DIAG/replay infrastruktúrában; nem második executive. Eredeti evidence-ből
+számoljon, ne a főskill számlálóit vagy PASS-jelzéseit fogadja el. Kimenete
+kritériumonként verdict, mért érték/küszöb, run/source/config azonosság,
+MCAP/hash/üzenet-időablak, coverage/hiány és külső megfigyelés hivatkozása.
+A robot saját szóbeli összegzése képesség, nem minősítés.
+
+Az 5 Hz FULL a jelenlegi mintavett állapot/Core-határt jelenti; szükséges az
+összes releváns döntés, tervrevízió, skillátmenet, cancel, közlés és memóriahatás
+eseménynyoma is, a két snapshot között befejeződő műveletekével együtt. K03-hoz
+natív frekvenciájú referencia/kimenet/mérés és eredeti időillesztés kell. Ezt
+célzott passzív adattal egészítsd ki; ne cseréld a GOLDEN 5 Hz igényt egyszerűen
+50 Hz teljes dumpre. A mintavett Core MATCH nem a teljes kogníció, ROS/vision,
+MCU vagy fizikai mozgás replayje; minden érintett lezárt határt külön deklarálj.
+
+A jelenlegi writer tömörítetlen MCAP-ot készít. A legkisebb megoldás lehet
+lezárt eredeti MCAP **veszteségmentes Zstandard archiválása**, majd byte-azonos
+visszaállításból verify/replay; natív zstd chunk csak indokolt teljes költség
+esetén kell. Az eredeti forrás és hash megmarad, törlés/átírás nincs.
+Az archívumhoz forrás-/archívhash, méret, round-trip/verify/replay eredmény kell;
+a telepített decoder/archiváló támogatását ellenőrizni kell. Az automatikus
+összegzés/archiválás passzív, bounded offline munka legyen, hardver-release után.
+
+**A veszteségmentes archívum nem capture-teljesség.** Túlterhelés vagy diskhiba
+esetén a recorder veszít adatot, a robot/recovery/cleanup továbbhalad; a hiány
+jelzett, az érintett K13 NOT PROVEN vagy bizonyított sértésnél FAIL. A K01
+nulla technikai beavatkozása nem teheti a diagnosztikát futási előfeltétellé.
+
+Motormentes negatív esetként legalább STOP/cancel/preempt, worker-/ownerhalál,
+lease/watchdog, stale/invalid/epochváltó szenzor/cél, késői completion,
+lokalizációvesztés, céleltűnés, resource-konfliktus és capture/storage-túlterhelés
+legyen az érintett aktív határon ellenőrizve. Kritikus hibát élő mozgással nem
+kell provokálni. A meglévő system_validation részleges; önmagában nem GOLDEN oracle.
+
+## Következő session és végső élő futtatás
+
+Az új fejlesztő kezdőutasítása:
+
+> Olvasd az AGENTS.md-t, a robotalkotmányt és ezt az egyetlen GOLDEN roadmapet.
+> Őrizd meg a working tree módosításait és az elfogadott RC/FP, M1–M3 működést.
+> Az S0 szűk eltérésellenőrzése után implementáld S1-et, majd a függőségek szerint
+> a következő szeleteket. Ne állj meg auditnál vagy új tervnél. Pontos API- és
+> ownership-döntést az aktív forrásból hozz; ne építs párhuzamos ownert.
+> Végezd el az engedélyezett motormentes fejlesztést és célzott teszt/sim/replayt.
+> Fizikai engedély hiányában az élő indításra kész eredményig juss el; a szükséges
+> mozgási próbához annak konkrét keretét add át. A teljes fejlesztés csak minden
+> K01–K15 PASS után zárható. Commit/push külön kérés nélkül nincs.
+
+Meglévő motormentes eszközök; a szimuláció a telepített ROS-prefixeket igényli,
+nincs fizikai fallback:
 
 ```bash
-# Előbb natív mentés és a stack leállítása; a meglévő SLAM workflow szerint:
-./r slam load --map szoba_1
-./r skill teach_place --parameters '{"entity_id":"room:kitchen","name":"Konyha","request_id":"kitchen-1"}' --json
-# Újraindítás és automatikus lokalizáció után, az adott feladat mozgásengedélyével:
-./r skill go_to_place --parameters '{"entity_id":"room:kitchen","timeout_s":90}' --json
-```
-
-Hint nélkül véges natív AMCL-keresés indul a mentett raszteren, mozgás és
-TF-publikálás nélkül. A jelöltet friss SLAM-utómérésnek kell megerősítenie;
-a globális póz authorityja a SLAM marad. Kézi áthelyezés után a helyben
-követhető változást a lokalizáló kezeli; tartós geometriai inkonzisztenciánál
-STOP, feladat-visszavonás és új sessionben globális keresés történik.
-Régi mozgási feladat nem folytatódik automatikusan.
-
-A helymentési timeout konkrét oka az odometriai producer és a Motion Core
-eltérő PID-jeinek téves azonossági feltétele volt. A térbeli szolgáltatás most
-a tényleges odometriai epochot kapcsolja a felügyelt térképhez. A helytanítás
-yaw-t is ment; a korábbi XY-rekordhoz nincs kitalált irány. A Nav2 végső
-irányba állását az egypontos útvonalat elutasító extrapoláció kikapcsolása tette
-használhatóvá a meglévő RPP-követőben.
-
-Élő bizonyíték: újraindítás és kézi áthelyezés után mentett cél elérése;
-a 2026-12-23-i visszatérés `SUCCEEDED / MISSION_COMPLETED`, 34,53 s,
-és a felhasználó fizikailag elfogadta. A [lezárási mérés](analysis/20261223_m2_m3_lezaras.md)
-külön kezeli a térképi hibát, a fizikai megfigyelést és a nem vizsgált eseteket.
-
-## M3 — tartós szemantikus tárgymemória
-
-**Funkcionálisan lezárva, 2026-12-23.** A [remember_objects](../robot_skills/remember_objects.md)
-a meglévő kamera–LiDAR tracker stabil, külön scanekből származó tárgyméréseit
-`object_landmark` tényként menti a meglévő PublicWorld tárolóba. A térképi
-projekcióhoz azonos odometriai epoch és minősített, azonos mentett gráf kell.
-Az élő észlelés TTL-je nem változik; a tartós adat utolsó ismert hely.
-
-Az [approach_object](../robot_skills/approach_object.md) entity-idból vagy
-egyértelmű címkéből választ, majd a `navigate_place` közös lifecycle-jával,
-natív Nav2-n keresztül közelít. Mozgás közben nem tart fenn külön kameraigényt.
-Észlelt elmozdulás érvényteleníti az álló céladatot; az új helyhez új stabil
-mérés kell. Kétértelmű társítás vagy címke nem válik automatikus célválasztássá.
-
-Élő bizonyíték: szék/kanapé megfigyelése és tartós mentése, mentett szék
-megközelítése 20,81 s alatt, kb. egy méteres megállás, kanapé ismételt
-társítása azonos memóriaazonosítóhoz 2,12 cm térképi különbséggel.
-A mozgatott tárgy fizikai követésének bizonyítéka részleges; a
-`MOVING`-érvénytelenítést és újrastabilizálást célzott teszt védi.
-Ez a funkcionális lezárás nem általános objektum-újraazonosítási vagy
-detektor-pontossági állítás. [Eredmények és források](analysis/20261223_m2_m3_lezaras.md).
-
-## M1 — megvalósítás és fizikai elfogadás
-
-**Implementáció, 2026-12-21:** a [patrol_greet](../robot_skills/patrol_greet.md)
-feltételes RC → kötött FP → hangos üdvözlés → hátralévő RC viselkedést valósít
-meg a meglévő skillek `invoke` kompozíciójával. A 240 s RC execution-idő, a
-megközelítés/beszéd ezen felül értendő; legfeljebb egy találkozás történik.
-Az FP közelségi és irányfeltétellel fejeződik be, friss, epochhoz kötött
-megfigyelésből, majd STOP utáni új méréssel. A folytatás új RC-mission.
-Külön FACE-fázis helyett az FP irányba állása és az irányhiba végfeltétele szolgál.
-**Fizikai elfogadás, 2026-12-21:** a harmadik, külön engedélyezett próba sikeres:
-5,1 s RC → REACHED (STOP után 1,56 m / −0,028 rad) → hallható üdvözlés →
-24,9 s RC → STOP, nulla kimenet és saját igények elengedése. Run:
-`113fc419e66a44f2aba411147b901653`. A felhasználó hallotta a beszédet,
-sokkal jobbnak látta a mozgást; a szüneteket főleg a fázisváltásoknál észlelte.
-A rövidített 30 s / 5 s keretben a teljes feltételes viselkedés megfigyelhető;
-a 240 s / 30 s alapérték külön fizikai mérést nem kapott.
-A fázisváltások 12,7 s és beszéddel együtt 33,5 s állással jártak; az aktív
-mozgásban rövid lokalizációs HOLD-ok is maradtak. Ezek minőségi korlátok,
-nem teljes mozgásoptimalizálási program indítása.
-Az első két próba hibái, a célzott javítások és az eredeti MCAP-ok a
-[mérési jegyzetben](analysis/20261221_m1_patrol_greet.md) vannak.
-
-Motormentes demonstráció: `./r sim simulate --scenario patrol_greet --drive-model pico --skill patrol_greet`.
-Ez rövidített 15 s / 2 s konfiguráció, explicit szimulált audióval; nem fizikai próba.
-Az SDK-, source- és korábbi validációs belépők alább továbbra is használhatók.
-
-**Az M1 eredeti feladatjavaslata:** 240 s önálló bejárás, 30 s-onként emberellenőrzéssel.
-Észleléskor RC megszakítása, megközelítés, üdvözlés, majd az eredeti feladat
-folytatása. A számok és a konkrét viselkedés javaslatok: a fejlesztő agent
-indokolt esetben önállóan eltérhet. Egy valódi, végig működő összetett skill
-a cél; új általános agentframework vagy teljes infrastrukturális lezárás nem kell.
-
-### Forrásból ellenőrzött kiindulópontok
-
-| Felelősség | Aktív belépő és következmény |
-| --- | --- |
-| Véges RC/FP | [room_cruise.run / _run_timed_behavior](../robot_skills/room_cruise.py), [follow_person.run](../robot_skills/follow_person.py). Előkészítés után behavior-completionre várnak; a teljes RC hívás közben nem lehet egyszerű soros kóddal 30 s-onként ellenőrizni. |
-| Kompozíció és megszakítás | [AsyncRobotSDK / SkillClient.invoke](../r2b4_orchestration/robot_sdk.py), [BehaviorSystem](../r2b4_orchestration/behavior_system.py). Egy invokáció és egy fizikai mission; saját behavior cancelje fázist vált, a globális STOP az egész invokációt visszavonja. |
-| Production host/worker | [PublicRobotRuntime](../r2b4_orchestration/robot_runtime.py), [SkillRuntime](../r2b4_orchestration/skill_runtime.py), [worker](../r2b4_orchestration/skill_worker.py). A host köti az invokációhoz a behavioröket és az erőforrás-release-t; nested skill.run helyett ugyanazon SDK-n invoke használható. |
-| Ember és aktuális cél | [observer SDK](../r2b4_orchestration/robot_sdk.py), [skill observation](../r2b4_orchestration/skill_observation.py), [személy API](../r2b4_orchestration/person_skills.py), [Following launcher](../tools/following_server.py), [perception](../r2b4_perception/following_perception.py). Friss mérés, identity/epoch és céltartás kell; üres friss eredmény és adatkimaradás külön tény. |
-| Mozgásbekötés | [motion adapter](../v3/adapters/motion_interface.py), [resident composition](../v3/composition/native_control.py). A skill szemantikus műveletet kér, a canonical authority marad. |
-| Aktív config | [vezerles.json](../conf/vezerles.json), [hardver.json](../conf/hardver.json), [Nav2](../conf/nav2_planner.yaml): Pico, robot_localization, SLAM Toolbox és RPP/Following. A pillanatnyi capability/readiness futás előtt újra ellenőrizendő. |
-| Meglévő összetett próba | [validate_behaviors._composed](../robot_skills/validate_behaviors.py): szimulációs FACE → FP → RC fázisok, fázisonként megállás és túlélő független observer. Ez validációs példa, nem a feltételes M1 demonstráció. |
-| Szimuláció határa | [CLI](../tools/navigation_simulator/__main__.py), [SkillSession](../tools/navigation_simulator/skill_session.py). A --skill választék és betöltött skillek jelenleg rögzítettek; tetszőleges új skill és a 240 s futás nem automatikusan támogatott. Szükség esetén célzottan bővíthető, fizikai fallback nélkül. |
-| Üdvözlés | [hri.report](../r2b4_orchestration/robot_runtime.py) passzív journal, nem hallható beszéd. A [voice út](PERCEPTION_AND_VOICE.md) konkrét támogatását ellenőrizni kell; az üdvözlés megfigyelhető módját a skill tervezésekor kell kiválasztani. |
-
-Az FP időzített követés, nem önmagában „odaértem” bizonyíték. A megközelítés
-végfeltételét és céleltűnéskor követendő bounded viselkedést a meglévő API-kból
-kell levezetni; üdvözlés előtt a megközelítés sikerét friss célmegfigyelés igazolja.
-A 240 s falióra vagy összes aktív bejárási idő, az ellenőrzés
-ütemezése, az ismételt üdvözlés szabálya és a folytatás jelentése legyen explicit.
-Ne ígérj változatlan RC mission-id-t vagy pontos pályafolytatást forrásbeli
-támogatás nélkül. Külső STOP, feladatcancel, ownerhalál és nem helyreállítható
-safety-hiba után nincs automatikus folytatás. A saját behavior cancelje a normál
-fázisváltás eszköze; nem a teljes feladat visszavonása.
-
-### Fejlesztés és elfogadás
-
-Source-first, robot/functionality-first, replay/simulator-first: az agent a
-forrás, funkcionális cél, meglévő bizonyíték és kvótaköltség alapján választ
-implementációt és validációt. A működési eredmény vezessen. Csak az új képességhez
-szükséges API-/ownership-/architektúra-változást vezesd át minden fogyasztón.
-
-Célzott kiinduló ellenőrzések: [időzített skillek](../tests/packs/feature/test_timed_robot_skills.py),
-[worker lifecycle](../tests/packs/feature/test_skill_runtime_lifecycle.py),
-[observer SDK](../tests/packs/feature/test_skill_sdk_observation.py),
-[virtuális skill-session](../tests/packs/feature/test_navigation_skill_session.py).
-Ezek meglévő garanciákat védenek; önmagukban nem igazolják az új M1-et.
-Hasznos meglévő motormentes út:
-
-```bash
+git status --short
 ./r sim doctor
-./r sim simulate --scenario composed --drive-model pico --skill validate_behaviors
+./r sim simulate --scenario patrol_greet --drive-model pico --skill patrol_greet --output tmp/golden_s1_EGYEDI
+./r test
+# Közös command/safety/composition változás után:
+./r test release
+# Már meglévő, lezárt eredeti evidence; mindig konkrét fájllal:
+./r mcap verify CAPTURE.mcap
+./r diag motion_performance CAPTURE.mcap --json --no-save
+python3 -m v3.replay replay --help
 ```
 
-Nem kell változatlan alapállapotot újraauditálni. Az új feltételes skillnél a
-megfigyelhető bejárás → ember → megközelítés → üdvözlés → folytatás, az ember
-hiánya/adatkimaradása, valamint a megszakítás és saját erőforrások elengedése
-legyen célzottan ellenőrzött. Az érintett RC/FP működés maradjon meg. Érdemi
-kód/config után célzott ellenőrzés és `./r test`; közös command/safety/composition
-határ érintésekor `./r test release` is kell. Replay az érintett lezárt döntési
-határt vizsgálja; a Core MATCH nem bizonyítja önmagában a teljes skill viselkedését.
+A `patrol_greet` rövidített meglévő baseline-scenario, nem HYPERACTIVE-validáció.
+A célzott tesztek kiindulói: [skill lifecycle](../tests/packs/feature/test_skill_runtime_lifecycle.py),
+[resource release](../tests/packs/feature/test_runtime_resource_release.py),
+[taskgráf](../tests/packs/feature/test_brain_task_graph.py),
+[lokális végrehajtás](../tests/packs/feature/test_local_task_execution.py),
+[virtuális skill-session](../tests/packs/feature/test_navigation_skill_session.py),
+[mintavett replay](../tests/packs/deep/test_sampled_core_replay.py).
+Ezeket a változás scope-ja alapján válaszd, eredményeiket ne örököld PASS-ként.
 
-Az M1 végső elfogadása egy sikeres **fizikai** összetett végrehajtás, a tényleges
-fázisok és folytatás megfigyelhető bizonyítékával. A szoftver, szimuláció,
-replay, capture és fizikai eredmény külön állítás. Fizikai próba csak az adott
-feladatban kapott kifejezett mozgásengedéllyel indulhat; a jelen előkészítés
-ilyet nem tartalmaz. Enélkül az implementáció és motormentes ellenőrzés
-elkészíthető, a fizikai elfogadás nyitott marad.
+A végső élő út **előkészítési szerződése**, még nem létező GOLDEN CLI:
 
-### Következő session: M4
+1. S6 végén legyen konkrét ellenőrzött boot/deploy/letiltási és STOP-parancs,
+   független validator/archiváló parancs, rögzített mérési definíció és elérhető
+   artifact-cél. A fejlesztő ezeket ugyanitt frissítse a tényleges implementációra;
+   jelenleg sem `hyperactive_life`, sem `golden validate` parancsot nem feltételezünk.
+2. Külön fizikai engedély rögzítse a három 300 s próbát, a területet, emberi
+   jelenlétet, STOP lehetőségét és a szükséges kontrollméréseket. Mozgásos autostart
+   telepítése/engedélyezése vagy rebootja csak e keretben történhet.
+3. Három változó környezetet készíts elő valódi lehetőségekkel: legalább három
+   cél, ember, három felismerhető/két vizsgálható tárgy és biztonságos változás.
+   A főskill ne kapjon lépéssorrendet, pontgyűjtő scriptet vagy validator-visszacsatolást.
+   A kezdőmemóriát és a futások közti restart/kontrollpróbát azonosítsd.
+4. Bekapcsolás után ne legyen kézi runtime-start, javítás vagy technikai segítség.
+   A mérő a teljes boot/önellenőrzés és 300 s ablak evidence-ét gyűjtse 5 Hz FULL
+   és szükséges natív adatok mellett. Emberi interakció megengedett inger;
+   indokolatlan technikai beavatkozás K01-hiba. Veszély/STOP elsőbbséget élvez.
+5. STOP és hardver-release után külön történjen final capture-integrity/verify,
+   deklarált replay, lossless archívum/round-trip és független K01–K15 értékelés.
+   Minden futás és kontrolleset kapjon konkrét evidence-et e lap mátrixában.
+   Hiányzó inger/mérés NOT PROVEN; sikertelen próbát őrizz meg, javítás után
+   csak az érintett ellenőrzést és szükséges minősítő futásokat ismételd.
 
-> Olvasd az AGENTS.md-t és ezt a roadmapet. Az M1–M3 funkcionálisan teljesült;
-> a következő mérföldkő M4: előre nem programozott műveletsor összeállítása és
-> biztonságos végrehajtása a meglévő skillekből, térbeli/tárgymemóriából és SDK-ból.
-> A forrásból és a meglévő bizonyítékból indulj; új általános agentframework
-> vagy második memória/térkép nem alapkövetelmény.
-> Az RC/FP elfogadott alapállapot, a korábbi infrastruktúra-program felfüggesztve.
-> Válaszd meg önállóan a legkisebb teljes megoldást és a célzott motormentes
-> validációt; fizikai mozgást külön, erre a feladatra szóló engedély nélkül ne indíts.
->
-> Az M2/M3 lezárási határai a fenti szakaszokban és a mérési jegyzetben vannak;
-> ezeket csak konkrét új képesség vagy bizonyított működési probléma miatt nyisd újra.
-> A meglévő HRI-skillek használhatók, de önmagukban nem zárják le az M4/M5-öt.
+**A végpont a HYPERACTIVE LIFE által megvalósított, bizonyítottan működő,
+önálló, életszerű robot.** Sem kész refaktor, sem zöld teszt, sikeres worker vagy
+szimuláció, sem három pusztán végigfutott időablak nem helyettesíti a teljes PASS-t.

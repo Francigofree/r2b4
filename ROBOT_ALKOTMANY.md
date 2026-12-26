@@ -1,6 +1,6 @@
 # R2B4 robotalkotmány
 
-**Authority:** `R2B4_ROBOT_CONSTITUTION_V1`, 2026-12-21.
+**Authority:** `R2B4_ROBOT_CONSTITUTION_V1`, 2026-12-26.
 
 A cél minimális infrastruktúrával működő, moduláris, erőforrás-hatékony embodied
 AI robot. Az intelligencia önálló képességekből építhet viselkedést. A V3
@@ -9,12 +9,13 @@ futtatási modellje.
 
 ## Fejlesztési cél és alapállapot
 
-Az aktív irány az [agentikus robotikai képességek](docs/AGENTIKUS_KEPESSEGEK.md)
-bővítése; az M1 összetett skill fizikailag demonstrált, a következő M2. A jelenlegi RC/FP
-elfogadott funkcionális alapállapot. A korábbi architektúra-, decentralizációs,
-mozgásoptimalizálási és infrastruktúra-program felfüggesztve, eredményei megmaradnak.
-Csak konkrét új képesség vagy bizonyított működési/biztonsági probléma indokol
-érintett szerkezeti változást vagy átmeneti újranyitást.
+Az egyetlen aktív terv a [GOLDEN / LVL3 HYPERACTIVE LIFE](docs/AGENTIKUS_KEPESSEGEK.md).
+Az A1–A6 képességek integrált, önálló és életszerű robotot céloznak; a fejlesztés
+csak minden K01–K15 függetlenül bizonyított PASS eredményével zárható.
+Az elfogadott RC/FP, M1 rövidített fizikai demonstráció és M2/M3 funkcionális
+lezárás megőrzendő alap. A célállapot még nem implementációs vagy mérési állítás.
+Korábbi architektúra-, decentralizációs és infrastruktúra-program nem indul újra;
+érintett változást konkrét GOLDEN-kritérium vagy bizonyított működési/safety-hiba indokol.
 Source-first, robot/functionality-first és replay/simulator-first alapján a
 fejlesztő a célhoz és meglévő evidence-hez illő módszert önállóan választja.
 Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korlátait.
@@ -26,6 +27,10 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   A világmodell megfigyeléseket és ismereteket szolgáltat, nem közvetlen
   mozgásparancsokat. A geometriai térkép ownere továbbra is a SLAM Toolbox;
   a szemantikus memória nem második geometriai térkép vagy motion-authority.
+- A HYPERACTIVE LIFE tervezett LVL3 viselkedés az alsóbb képességeket használja,
+  nem birtokolja őket. A meglévő cél-/terv-/lifecycle-/memória-ownerek fejlődnek;
+  párhuzamos executive vagy planner nem épülhet melléjük. Az automatikus élet
+  nem igényelhet külső magas szintű LLM-et. PASSIVE/ACTIVE/CUSTOM későbbi lehetőség.
 - Egy állapottartó felelősségnek egy ownere van. Az owner saját feladatának
   megfelelő esemény-, aszinkron vagy periodikus végrehajtást használhat.
 - Szenzor, hajtás, lokalizáció, navigáció, vision, hang és skill önálló
@@ -75,6 +80,7 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
 - Fizikai mozgáshoz az aktuális feladatban adott felhasználói engedély kell.
   Technikai approval és skillparaméter ezt nem helyettesíti. Váratlan fizikai
   hiba után új próbát az ok vizsgálata előzzön meg.
+  Mozgó autostart engedélyezése, telepítése és rebootpróbája is ilyen művelet.
 
 
 ## Adatok, idő és erőforrás
@@ -108,6 +114,8 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   nem függhet megfigyelési fogyasztótól.
 - Hatékonyságot azonos feltételű CPU/RSS, folyamat/szál, tick/IO késés,
   adatméret és aktív képesség mérése igazol. Konfigurált szám nem mérési eredmény.
+- Az IMU hostoldalon marad; a meglévő hardveres fúziós adat felhasználása nem
+  adhat új mérési időt vagy második becslési authorityt.
 
 ## Döntés, recovery és konfiguráció
 
@@ -144,7 +152,11 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   olvasható és másolható: runtime mentés nem írhatja felül, törlő API nincs.
   A másolat önálló, szerkeszthető user skill. A level/origin metaadatot a
   könyvtári katalógus adja, nem a skill saját állítása. Ez nem Python sandbox.
-- Egyszerre egy fizikai mission és egy aktív skillinvokáció van. A részskill
+- Egyszerre egy fizikai mozgásmission van. Jelenleg egy aktív skillinvokáció
+  és egy host-behavior fut; ez implementációs kiindulópont. A GOLDEN-hez szükséges
+  párhuzamos érzékelés/beszéd/memória/tervezés a meglévő ownerekben rendezendő,
+  az SDK, fogyasztók és tesztek együttes átvezetésével, második motor-owner nélkül.
+  A részskill
   ugyanazt az invokációt és SDK-t használja; normál fázisváltás a saját behavior
   cancelje, nem az egész invokációt visszavonó globális STOP.
 - A helyi skill külön interpreterben fut, a felügyelet azon kívül marad.
@@ -172,9 +184,17 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
 - A funkcionális eredmény, safety-eset, capture-integrity, replay és
   diagnosztikai bizonyosság külön verdict. Hiányzó kötelező vizsgálat vagy
   evidence INCONCLUSIVE, nem PASS. Python SUCCEEDED nem rendszerelfogadás.
+  GOLDEN összesítőben a minősítések PASS / FAIL / NOT PROVEN; az INCONCLUSIVE
+  és más hiányos eredmény NOT PROVEN, eredeti okával. Ismert FAIL megmarad.
+  A GOLDEN validátor a főskilltől független fogyasztó; a robot saját szóbeli
+  összegzése nem minősítés. A célok és mérési definíciók egyedüli helye a roadmap.
 - Az eredeti MCAP marad a mérési forrás. Partial és final artifact különül;
   kért evidence elvesztése explicit integrity-hiány, nem automatikus robotikai
   hiba. Nem kért raw adat hiánya nem loss. Régi evidence automatikusan nem törölhető.
+- A GOLDEN 5 Hz FULL capture-jét a gyors mozgáshoz szükséges natív időbélyeges
+  adatok egészítik ki. Veszteségmentes Zstandard archiválás csak igazoltan
+  visszaállítható eredeti adatot jelent, nem capture-teljességet. Archiválás,
+  replay és automatikus összegzés passzív munka; cleanup/recovery nem várhat rá.
 - Replay a deklarált lezárt komponenshatáron, a tényleges inputból, configból
   és szükséges előállapotból a canonical implementációt futtatja. A megőrzött
   kimenet összehasonlítás, nem input. Async láthatóság és delayed feedback

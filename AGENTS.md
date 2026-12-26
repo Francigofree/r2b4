@@ -4,16 +4,18 @@ Egyszemélyes hobbi K+F projekt: működő, érthető, jó robotikai minőségű
 kevés fejlesztési kvótával és karbantartási teherrel. Ipari minőségbiztosítás,
 formális bizonyítás és minden elképzelhető hibamód lefedése nem alapkövetelmény.
 
-**Aktív fejlesztési irány (2026-12-23): agentikus robotikai képességek.**
-A jelenlegi RC/FP elfogadott funkcionális alapállapot. Az M1 `patrol_greet`
-összetett skill 30 s / 5 s fizikai demonstrációval teljesült. Az M2 tartós térbeli
-memória és az M3 szemantikus tárgymemória közös funkcionális lezárása 2026-12-23-án,
-élő futásokkal és felhasználói fizikai elfogadással megtörtént; a következő mérföldkő M4.
-A [roadmap és session-kezdőpont](docs/AGENTIKUS_KEPESSEGEK.md) rögzíti a célt,
-a forrásbelépőket és az elfogadás mérési korlátait. Architektúra-, decentralizációs,
-mozgásoptimalizálási és infrastruktúra-fejlesztés felfüggesztve, eredményeik megőrzendők.
-Csak konkrét új képesség vagy bizonyított működési/biztonsági probléma miatt
-nyisd újra az érintett részt; a korábbi lezárási listák nem M1-előfeltételek.
+**Aktív fejlesztési irány (2026-12-26): GOLDEN / LVL3 HYPERACTIVE LIFE.**
+Az [egyetlen aktív roadmap és session-belépő](docs/AGENTIKUS_KEPESSEGEK.md)
+egyesíti az A1–A6 képességeket és a K01–K15 kilépési kritériumokat. Az S0 szűk
+source-check után működő szeleteket implementálj; ne állj meg új auditnál/tervnél.
+A cél az automatikusan életre kelő, helyben működő, önálló és életszerű robot,
+három 300 s / 5 Hz FULL GOLDEN futással és független minősítéssel.
+Az elfogadott RC/FP, az M1 30 s / 5 s fizikai demonstrációja és a 2026-12-23-án
+funkcionálisan lezárt M2/M3 megőrzendő alap, saját mérési korlátaival.
+A HYPERACTIVE LIFE még célállapot; a GOLDEN jelenleg NOT PROVEN.
+Architektúra-, SDK-, lifecycle-, mozgás- és infrastruktúraváltozás csak konkrét
+K-kritériumhoz vagy bizonyított működési/biztonsági hibához szükséges scope-ban
+végezhető. A korábbi lezárási programok nem külön aktív feladatok.
 
 - Dolgozz az aktuális working tree-ben; kezdéskor `git status --short`.
   Őrizd meg a meglévő felhasználói módosításokat. Commit/push csak kifejezett kérésre.
@@ -32,6 +34,9 @@ nyisd újra az érintett részt; a korábbi lezárási listák nem M1-előfelté
   tesztek átvezetésével együtt módosítsd. A jelenlegi réteg-, processz- és
   csomaghatárok fejleszthetők.
 - Az agent feladatot és skillt választ, nem motorparancsot vagy motorjogot.
+  A HYPERACTIVE LIFE az alsóbb képességeket használja, nem birtokolja őket.
+  A meglévő LCE/Brain, planner, lifecycle és memória ownereit fejleszd;
+  párhuzamos implementációt ne építs. PASSIVE/ACTIVE/CUSTOM profil most nem készül.
   A világmodell megfigyelést/tudást ad; a geometriai térkép ownere a SLAM Toolbox.
   Egy állapottartó felelősségnek egy ownere legyen; a természetes adatfüggőségek
   maradhatnak. A kliens a saját igényét engedje el; más fogyasztó működését őrizze meg.
@@ -48,6 +53,8 @@ nyisd újra az érintett részt; a korábbi lezárási listák nem M1-előfelté
   Motor/GPIO kerülőút nincs.
 - Fizikai robotmozgást csak az adott feladatban megadott kifejezett felhasználói
   engedéllyel indíts. Technikai runtime approval ezt nem helyettesíti.
+  Mozgást indító autostart enable/deploy/reboot is ide tartozik. Az IMU nem
+  költözik a Picóra; a meglévő fúziós adatokból indulj.
 - A működés fontosabb a megfigyelésnél. Capture, journal és diagnosztika passzív
   fogyasztó: nem tarthatja fel a feladatot, cleanupot, erőforrás-release-t vagy
   recoveryt. Konfliktus esetén a rögzítés veszítsen adatot; a hiány legyen jelzett.
@@ -56,6 +63,8 @@ nyisd újra az érintett részt; a korábbi lezárási listák nem M1-előfelté
   helyben dolgozz fel; kontextusba csak szükséges mező, mérőszám és forrás kerüljön.
   Az eredeti MCAP marad a mérési forrás. Ideiglenes output a projekt `tmp/` alá,
   egyedi célba menjen. Kerüld a teljes dumpokat és az ismételt, változatlan auditot.
+  Az 5 Hz FULL nem gyors dinamikai mérés; ehhez natív adat kell. A lossless
+  Zstandard archívum külön garancia a capture-teljességtől, nem írhatja át a forrást.
 - Érdemi kód-/konfigváltozás után célzott ellenőrzés és `./r test`.
   Közös command/safety/composition határnál vagy kiadás előtt `./r test release`.
   További packot, ROS-szimulációt, replayt vagy live próbát az érintett kockázat
@@ -74,5 +83,8 @@ nyisd újra az érintett részt; a korábbi lezárási listák nem M1-előfelté
   újrahasználatával kíméld. Párhuzamos agentek elkülöníthető munkát végezzenek,
   ne ugyanazt az anyagot auditálják újra.
 - Záráskor röviden: mi változott, mivel ellenőrizted, mi maradt nyitva.
+  GOLDEN verdict: PASS / FAIL / NOT PROVEN; a főskill nem saját validátora.
+  A teljes fejlesztés csak minden K01–K15 bizonyított PASS után zárható.
+  Motormentes részmunka lezárása nem fizikai vagy teljes GOLDEN elfogadás.
   Teszt, sim, replay és live eredményét csak a tényleges scope-jában állítsd;
   hiányzó bizonyíték nem PASS. Csak a feladathoz tartozó korlátokat sorold fel.

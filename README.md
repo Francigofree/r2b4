@@ -5,14 +5,18 @@ V3 controller, ROS 2 mapping/navigation, a local cognitive executive (LCE), Pyth
 skills and optional language/vision model interaction.
 
 [Magyar áttekintés](README.hu.md) · [Documentation map](docs/README.md) ·
-[Active roadmap, M1 acceptance and M2 handoff (Hungarian)](docs/AGENTIKUS_KEPESSEGEK.md)
+[GOLDEN roadmap and session entry point (Hungarian)](docs/AGENTIKUS_KEPESSEGEK.md)
 
-**As of 21 December 2026, development focuses on agentic robot capabilities.**
-Current RC/FP behavior is the accepted functional baseline. M1's `patrol_greet`
-composite skill has been physically demonstrated; M2 is next.
-Architecture, decentralization, motion optimization and
-infrastructure programs are suspended with their results preserved. Structural
-changes require a concrete new capability or a demonstrated functional/safety issue.
+**As of 26 December 2026, the single development plan is GOLDEN / LVL3
+HYPERACTIVE LIFE.** It joins autonomous life, proactive behavior, planning,
+communication, self-supervision and lifecycle management. The target is automatic
+startup and varied local autonomy, independently validated over at least three
+300 s runs with 5 Hz FULL capture. HYPERACTIVE LIFE is a target, not an implemented
+or accepted capability; all GOLDEN criteria are currently NOT PROVEN.
+Accepted RC/FP, the shortened physical M1 demonstration and the M2/M3 functional
+acceptance on 23 December remain the baseline within their evidence limits.
+Structural and infrastructure work must serve a GOLDEN criterion or a demonstrated
+functional/safety issue; earlier programs are preserved background.
 
 The repository contains a working research system, not evidence of reliable
 unattended autonomy. Source and active configuration describe what is wired;
