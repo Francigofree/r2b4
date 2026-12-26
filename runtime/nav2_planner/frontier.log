@@ -5761,3 +5761,46 @@ Failed to publish log message to rosout: publisher's context is invalid, at /hom
 [INFO] [1798308715.922575052] [explore_node]: Exploration stopped.
 [INFO] [1798308716.019633971] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1798308716.020048122] [explore_node]: Exploration stopped.
+[WARN] [1798310873.148167936] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798310873.149821707] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798310873.662292490] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798310876.012745636] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1798310876.013048416] [explore_node]: Connected to move_base nav2 server
+[ERROR] [1798310876.215441058] [explore_node]: Extrapolation Error looking up robot pose: Lookup would require extrapolation into the future.  Requested time 1798310876.013236 but the latest data is at time 1798310875.832877, when looking up transform from frame [base_link] to frame [R2B4_BOOT_ROBOT_MAP]
+
+[WARN] [1798310876.217055514] [explore_node]: No frontiers found, stopping.
+[INFO] [1798310876.217212404] [explore_node]: Exploration stopped.
+[ERROR] [1798310876.233622448] [explore_node.rclcpp_action]: unknown cancel response, ignoring...
+[INFO] [1798310876.247289547] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798310876.247575179] [explore_node]: Exploration stopped.
+[WARN] [1798311391.056853334] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798311391.057812507] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798311391.337335021] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798311395.200304412] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1798311395.207173627] [explore_node]: Connected to move_base nav2 server
+[ERROR] [1798311395.417236547] [explore_node]: Extrapolation Error looking up robot pose: Lookup would require extrapolation into the future.  Requested time 1798311395.209409 but the latest data is at time 1798311395.180813, when looking up transform from frame [base_link] to frame [R2B4_BOOT_ROBOT_MAP]
+
+[WARN] [1798311395.417542345] [explore_node]: No frontiers found, stopping.
+[INFO] [1798311395.417644438] [explore_node]: Exploration stopped.
+[ERROR] [1798311395.937888973] [explore_node.rclcpp_action]: unknown cancel response, ignoring...
+[INFO] [1798311396.061707388] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798311396.156586583] [explore_node]: Exploration stopped.
+[WARN] [1798311439.179066176] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798311439.179666866] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798311439.633258340] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798311442.528808241] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1798311442.529168780] [explore_node]: Connected to move_base nav2 server
+[WARN] [1798311442.628581746] [explore_node]: No frontiers found, stopping.
+[INFO] [1798311442.628811581] [explore_node]: Exploration stopped.
+[ERROR] [1798311442.779303012] [explore_node.rclcpp_action]: unknown cancel response, ignoring...
+[INFO] [1798311442.980930945] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798311442.983625538] [explore_node]: Exploration stopped.
+[WARN] [1798312213.383355127] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798312213.385943497] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798312213.592561353] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798312221.213385522] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1798312221.213792062] [explore_node]: Connected to move_base nav2 server
+[WARN] [1798312221.319465781] [explore_node]: No frontiers found, stopping.
+[INFO] [1798312221.319770506] [explore_node]: Exploration stopped.
+[INFO] [1798312221.486686931] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798312221.491142703] [explore_node]: Exploration stopped.

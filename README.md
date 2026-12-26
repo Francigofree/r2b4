@@ -1,8 +1,10 @@
 # R2B4
 
-R2B4 is a Raspberry Pi differential-drive research robot. It combines a native
-Motion Core with V3 ingress, ROS 2 mapping/navigation, a local cognitive executive (LCE), Python
-skills and optional language/vision model interaction.
+R2B4 is a general-purpose cognitive autonomous mobile robot and an experimental robotics research platform. It combines autonomous navigation, multimodal environmental perception, persistent spatial and semantic memory, human–robot interaction, and local cognitive decision-making.
+
+The project aims to develop an agentic mobile robot capable of autonomous activity selection, proactive behavior, adaptive task planning, and self-monitoring.
+
+The system lies at the intersection of cognitive robotics, autonomous mobile robotics, and Embodied AI.
 
 [Magyar áttekintés](README.hu.md) · [Documentation map](docs/README.md) ·
 [GOLDEN roadmap and session entry point (Hungarian)](docs/AGENTIKUS_KEPESSEGEK.md)

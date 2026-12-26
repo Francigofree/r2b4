@@ -1,8 +1,10 @@
 # R2B4
 
-Az R2B4 Raspberry Pi alapú, differenciális hajtású kutatórobot. A natív Motion Core
-vezérléshez V3 ingress, ROS 2 térképezés/navigáció, helyi kognitív végrehajtó (LCE), Python
-skillek és opcionális nyelvi/képi modellkapcsolat tartozik.
+Az R2B4 egy általános célú, kognitív autonóm mobilrobot és kísérleti robotikai kutatási platform. Egyesíti az autonóm navigációt, a multimodális környezetérzékelést, a tartós térbeli és szemantikus memóriát, az ember–robot interakciót és a helyi kognitív döntéshozatalt.
+
+A projekt célja egy agentikus mobilrobot létrehozása, amely képes önálló tevékenységválasztásra, proaktív viselkedésre, adaptív feladattervezésre és saját működésének felügyeletére.
+
+A rendszer a kognitív robotika, az autonóm mobilrobotika és az Embodied AI metszetében helyezkedik el.
 
 [English overview](README.md) · [Dokumentációs térkép](docs/README.md) ·
 [GOLDEN roadmap és session-belépő](docs/AGENTIKUS_KEPESSEGEK.md)
