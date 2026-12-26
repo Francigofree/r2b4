@@ -8703,3 +8703,65 @@ Registering sensor: [Custom Described Lidar]
 [INFO] [1798292280.678829516] [slam_toolbox]: LocalizePoseCallback: Localizing to: (0.72 -0.22), theta=-0.20
 [ERROR] [1798292453.394677359] [slam_toolbox]: Transform from base_link to odom failed: Lookup would require extrapolation into the past.  Requested time 1798292447.682214 but the earliest data is at time 1798292447.778719, when looking up transform from frame [base_link] to frame [R2B4_ODOM_LOCAL]
 [ERROR] [1798292719.097437023] [slam_toolbox]: Transform from base_link to odom failed: Lookup would require extrapolation into the past.  Requested time 1798292707.796736 but the earliest data is at time 1798292713.958199, when looking up transform from frame [base_link] to frame [R2B4_ODOM_LOCAL]
+[WARN] [1798301812.642014434] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798301812.642058119] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798301812.803880734] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1798301813.963949330] [slam_toolbox]: Configuring
+[INFO] [1798301814.127263869] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1798301814.127491591] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1798301814.127520573] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1798301814.364599851] [slam_toolbox]: Activating
+Load From File /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.posegraph 
+Mapper <- Module
+Mapper <- m_pSequentialScanMatcher
+Mapper <- m_pGraph
+MapperGraph <- Graph; Graph <- m_Edges; Graph <- m_Vertices
+MapperGraph <- m_pMapper; MapperGraph <- m_pLoopScanMatcher; MapperGraph <- m_pTraversal
+Mapper <- m_pMapperSensorManager
+MapperSensorManager <- m_ScanManagers; MapperSensorManager <- m_Scans
+Mapper <- m_Listeners
+**Finished serializing Mapper**
+Load From File
+**Serializing Dataset**
+Dataset <- m_SensorNameLookup
+Dataset <- m_Data
+Dataset <- m_Lasers
+Dataset <- m_pDatasetInfo
+**Finished serializing Dataset**
+Registering sensor: [Custom Described Lidar]
+[WARN] [1798301820.626249934] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[INFO] [1798301841.883861907] [slam_toolbox]: LocalizePoseCallback: Localizing to: (0.49 0.18), theta=-0.33
+[INFO] [1798301864.132556848] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar
+[WARN] [1798301925.910907267] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798301925.910957081] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798301925.928820530] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1798301926.412649505] [slam_toolbox]: Configuring
+[INFO] [1798301926.447880570] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1798301926.448174200] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1798301926.448216552] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1798301926.485286949] [slam_toolbox]: Activating
+Load From File /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.posegraph 
+Mapper <- Module
+Mapper <- m_pSequentialScanMatcher
+Mapper <- m_pGraph
+MapperGraph <- Graph; Graph <- m_Edges; Graph <- m_Vertices
+MapperGraph <- m_pMapper; MapperGraph <- m_pLoopScanMatcher; MapperGraph <- m_pTraversal
+Mapper <- m_pMapperSensorManager
+MapperSensorManager <- m_ScanManagers; MapperSensorManager <- m_Scans
+Mapper <- m_Listeners
+**Finished serializing Mapper**
+Load From File
+**Serializing Dataset**
+Dataset <- m_SensorNameLookup
+Dataset <- m_Data
+Dataset <- m_Lasers
+Dataset <- m_pDatasetInfo
+**Finished serializing Dataset**
+Registering sensor: [Custom Described Lidar]
+[WARN] [1798301933.368847585] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[INFO] [1798301952.614194219] [slam_toolbox]: LocalizePoseCallback: Localizing to: (0.48 0.17), theta=-0.33
+[INFO] [1798301973.006965626] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar
