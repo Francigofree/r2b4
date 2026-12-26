@@ -66,10 +66,12 @@ minősítését a [roadmap](AGENTIKUS_KEPESSEGEK.md) tartja nyilván.
 A konkrét async API a [robot_sdk.py](../r2b4_orchestration/robot_sdk.py);
 a hostprotokoll és limitek a [robot_runtime.py](../r2b4_orchestration/robot_runtime.py)
 fájlban vannak. Az SDK hostkliens, nem control worker vagy motor-driver.
-Az ismert host-skill műveletek (például `skill.status` és `skill.stop`) célzott
-owneri action-leírót használnak; az állapotlekérdezés nem olvassa/parse-olja újra
-a teljes skillkönyvtárat. Explicit discovery továbbra is az aktuális katalógust
-adja. A művelet saját admission/revocation ellenőrzése változatlan.
+Az ismert host-skill műveletek (például `skill.status` és `skill.stop`) és a
+behavior belső World/Spatial olvasásai célzott owneri leírót használnak.
+A cél folyamatos újraminősítése nem olvassa/parse-olja újra a teljes
+skillkönyvtárat és nem kérdez nem kapcsolódó eszközállapotokat. Explicit
+discovery továbbra is az aktuális katalógust adja. Az olvasás saját
+frissesség-/scope-, a művelet admission/revocation ellenőrzése változatlan.
 
 A [robotalkotmány](../ROBOT_ALKOTMANY.md) szerint a szemantikus SDK a
 technológiafüggetlen klienshatár. Az SDK, a skill library/runtime/worker és az

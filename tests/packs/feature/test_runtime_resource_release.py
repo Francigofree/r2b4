@@ -76,6 +76,33 @@ def test_wrong_process_incarnation_never_counts_as_release(tmp_path, monkeypatch
     assert not runtime_release.released(tmp_path, os.getpid())
 
 
+def test_resident_exit_during_dependency_release_preserves_original_exit_status(tmp_path, monkeypatch):
+    import v3.operator_controller as module
+    from tools import nav2_planner
+
+    controller = OperatorController(tmp_path)
+    actual_popen = subprocess.Popen
+    processes = []
+    monkeypatch.setattr(controller, "_runtime_dependencies", lambda: [])
+
+    def popen(command, **kwargs):
+        fd = kwargs["pass_fds"][0]
+        process = actual_popen([controller.python, "-c",
+            f"import os; os.write({fd},b'R'); raise SystemExit(7)"], **kwargs)
+        processes.append(process)
+        return process
+
+    def release(*args, **kwargs):
+        # Force the observed live race: R was received, then the original
+        # resident exits before the dependency release has completed.
+        assert processes[0].wait(timeout=2) == 7
+
+    monkeypatch.setattr(module.subprocess, "Popen", popen)
+    monkeypatch.setattr(nav2_planner, "release_consumer", release)
+    assert controller.run_runtime_session(tmp_path / "capture.mcap", "nincs") == 7
+    assert not list((tmp_path / "runtime/released_residents").glob("*"))
+
+
 def test_resident_announces_release_before_a_blocked_capture_finalizer(tmp_path, monkeypatch):
     from rig import resolved_config
     from types import SimpleNamespace

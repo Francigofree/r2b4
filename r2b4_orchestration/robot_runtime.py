@@ -1616,6 +1616,19 @@ class PublicRobotStateAdapter:
     def __init__(self, runtime: PublicRobotRuntime):
         self.runtime = runtime
 
+    def read_capability(self, name):
+        # Behavior target revalidation reads spatial.context/query on every
+        # turn. Resolve that owned read without parsing every saved skill or
+        # probing unrelated camera/audio services. The actual read/query still
+        # qualifies current source scope and freshness in its existing owner.
+        if name == "hri.state" and self.runtime.hri_audio is not None:
+            return self.runtime.hri_audio.descriptors().get(name)
+        if name in SKILL_READS:
+            return skill_capabilities().get(name)
+        if name in READS | QUERIES:
+            return {"kind": "read", "supported": True, "available": True, "ready": True}
+        return None
+
     def action_capability(self, name):
         # Fixed host operations do not inspect saved Python sources. In
         # particular the executive polls skill.status on every relevant event;

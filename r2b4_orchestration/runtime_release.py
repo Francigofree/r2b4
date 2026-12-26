@@ -20,8 +20,15 @@ def released(root, pid):
 
 
 def acknowledge(root, pid, started):
-    if started is None or _process_start(pid) != started:
+    current = _process_start(pid)
+    if started is None or current is not None and current != started:
         raise RuntimeError("resident identity changed before release acknowledgement")
+    if current is None:
+        # The resident may finish its passive artifact drain while the
+        # supervisor releases ROS demands. No live owner then needs a marker;
+        # the caller still collects the original child exit status.
+        return False
     marker = _marker(root, pid, started)
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch(mode=0o600, exist_ok=False)
+    return True

@@ -365,6 +365,10 @@ a Pico hostoldali lekérdezése 1 ms, az MCU szabályozása változatlan.
 A LiDAR az azonos forrású, immutábilis odometriai előzményt újrahasználja,
 új mérés/generáció/ringváltozáskor friss másolat készül. Pozitív motorjog,
 STOP, lease, watchdog és frissességi küszöb nem lett lazítva.
+Az aktív helyre navigálás külön bizonyított host-hotspotja is javult: a
+behavior belső World/Spatial olvasása nem jár többé minden fordulóban teljes
+skillkönyvtár-parse-zal és nem kapcsolódó eszközfelderítéssel. A cél eredeti
+owneri scope-/frissesség-ellenőrzése továbbra is minden fordulóban lefut.
 
 | Nyitott eset / képesség | Állapot és még szükséges bizonyíték |
 | --- | --- |

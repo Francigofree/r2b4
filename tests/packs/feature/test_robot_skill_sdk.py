@@ -254,6 +254,25 @@ def test_running_skill_status_and_stop_do_not_depend_on_catalog_discovery(tmp_pa
     asyncio.run(scenario())
 
 
+def test_behavior_spatial_revalidation_does_not_discover_skills_or_probe_devices(tmp_path, monkeypatch):
+    from r2b4_orchestration.spatial_service import SpatialQuery
+
+    async def scenario():
+        async with robot_service(tmp_path) as (owner, backend, sdk):
+            def unavailable(*args, **kwargs):
+                raise OSError("unrelated discovery/device unavailable")
+            monkeypatch.setattr(owner.skill_library, "list", unavailable)
+            monkeypatch.setattr(owner.object_observation, "descriptors", unavailable)
+            interface = owner.program_interface
+            assert interface.read("behavior.state")["lifecycle"] == "IDLE"
+            assert interface.read("spatial.context") is None  # No fabricated live localization.
+            assert not interface.spatial_query(SpatialQuery()).entities
+            # Explicit discovery remains fresh and still calls its owners.
+            with pytest.raises(OSError, match="unrelated discovery"):
+                interface.capabilities()
+    asyncio.run(scenario())
+
+
 def test_stop_precedes_blocked_motion_unwind_and_rejects_late_invocation(tmp_path):
     async def scenario():
         async with robot_service(tmp_path) as (owner, backend, sdk):
