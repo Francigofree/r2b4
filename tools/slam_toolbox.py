@@ -408,12 +408,6 @@ def _supervise(root: Path) -> int:
                        "--output-dir", str(paths["work"]), "--map-id", state["map_id"],
                        "--slam-mode", state["slam_mode"]],
         }
-        if state["slam_mode"] == "localization":
-            # Native updateMap rebuilds the saved graph's occupancy raster
-            # under the same mapper mutex as scan localization. Use its 10 s
-            # upstream default for this static-map mode; live obstacles still
-            # feed Nav2 directly. Mapping keeps the configured 2 s updates.
-            commands["node"].extend(["-p", "map_update_interval:=10.0"])
         if selected:
             commands["bridge"].extend(["--restore-map", str(paths["maps"] / selected["name"]),
                 "--initial-pose", *map(str, selected["initial_pose"])])
