@@ -65,6 +65,11 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   Ismeretlen, stale vagy integritáshibás adatot nem értelmezünk egészséges
   mérésként. A motorengedély revokációja és a mérés integritása külön
   felelősség; a revokáció önmagában nem törli a friss, ép count-mérést.
+- A host STOP-visszaigazolása friss, azonos runtime-ból származó STOP-missiont,
+  hibamentes tiltó döntést és nulla, letiltott kimenetet igazol. Nem követel
+  új pozitív mozgáshoz szükséges szenzoros előellenőrzést. A nulla kimenetű,
+  HOLD-ban maradt pozitív mission nem STOP-visszaigazolás; az új mozgás
+  változatlanul a teljes admission/preflight úton indul.
 - A folyamatos encoder/count mérés külön felelősség a motorengedélytől.
   STOP, CLEAR, ARM vagy ACK nem hoz létre mérési időpontot és önmagában nem
   törölhet érvényes count-adatot. Mérési evidence önmagában nem motorjog.

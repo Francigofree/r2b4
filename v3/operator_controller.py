@@ -1755,7 +1755,7 @@ class OperatorController:
             if status.get("state") != "RUNNING" or status.get("fault_layer") or status.get("safety_decision") == "FAULT":
                 break
             self._transition_sleep(0.05)
-        raise OperatorError("runtime did not confirm ready IDLE with inactive outputs")
+        raise OperatorError("runtime did not confirm STOP mission with inactive outputs")
 
     def _wait_ready(self, timeout: float = 8.0) -> None:
         deadline = time.monotonic() + timeout
@@ -1880,12 +1880,19 @@ class OperatorController:
 
     @staticmethod
     def _stopped(status: Mapping[str, object]) -> bool:
+        mission = status.get("mission")
         return (
             status.get("safety_decision") == "STOP"
+            and status.get("fault_layer") is None
             and status.get("enabled") is False
             and status.get("left_output") == 0
             and status.get("right_output") == 0
-            and status.get("ready_for_active") is True
+            # STOP acknowledgement is independent of positive admission's
+            # sensor preflight. A held positive mission with zero output is
+            # not a STOP acknowledgement and must not survive this boundary.
+            and isinstance(mission, Mapping)
+            and mission.get("mode") == "STOP"
+            and mission.get("lifecycle") in {"IDLE", "CANCELLED"}
         )
 
     @staticmethod

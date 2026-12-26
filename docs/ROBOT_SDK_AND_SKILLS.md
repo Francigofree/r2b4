@@ -44,6 +44,10 @@ el. `world.save` a meglévő szemantikus tároló tartós mentését igazolja.
 A konkrét async API a [robot_sdk.py](../r2b4_orchestration/robot_sdk.py);
 a hostprotokoll és limitek a [robot_runtime.py](../r2b4_orchestration/robot_runtime.py)
 fájlban vannak. Az SDK hostkliens, nem control worker vagy motor-driver.
+Az ismert host-skill műveletek (például `skill.status` és `skill.stop`) célzott
+owneri action-leírót használnak; az állapotlekérdezés nem olvassa/parse-olja újra
+a teljes skillkönyvtárat. Explicit discovery továbbra is az aktuális katalógust
+adja. A művelet saját admission/revocation ellenőrzése változatlan.
 
 A [robotalkotmány](../ROBOT_ALKOTMANY.md) szerint a szemantikus SDK a
 technológiafüggetlen klienshatár. Az SDK, a skill library/runtime/worker és az

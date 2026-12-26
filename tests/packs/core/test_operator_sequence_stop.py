@@ -238,7 +238,7 @@ def test_followperson_admission_uses_own_active_mission_even_during_stop_hold(
     controller, status = roomcruise_ack_status
     stops = []
     preparations = []
-    monkeypatch.setattr(controller, "prepare_navigation", lambda: preparations.append(True))
+    monkeypatch.setattr(controller, "prepare_navigation", lambda **kwargs: preparations.append(kwargs))
     monkeypatch.setattr(controller, "ensure_runtime", lambda *args: 123)
     monkeypatch.setattr(controller, "stop", lambda **kwargs: stops.append(kwargs))
     monkeypatch.setattr(controller, "current_capture_mode", lambda: "nincs")
@@ -271,7 +271,7 @@ def test_followperson_admission_uses_own_active_mission_even_during_stop_hold(
             controller.followperson(capture=False, capture_mode="nincs")
         assert stops == [{}, {"wait_idle": False}]
     assert status["enabled"] is False and status["left_output"] == status["right_output"] == 0
-    assert preparations == [True]
+    assert preparations == [{"following": True}]
 
 
 def test_stop_cleanup_preserves_concurrent_stop_and_passive_clients(tmp_path, monkeypatch):
@@ -542,7 +542,7 @@ def test_runtime_start_reports_bounded_original_fault_without_diagnostic_authori
 
 
 @pytest.mark.parametrize("capture_result", ["PASS", "FAULT", "INCOMPLETE", "MISSING"])
-def test_shutdown_never_waits_for_capture_tail_and_verifies_only_after_native_close(tmp_path, monkeypatch, capture_result):
+def test_shutdown_returns_after_native_release_without_verifying_capture_tail(tmp_path, monkeypatch, capture_result):
     import v3.operator_controller as module
 
     events, stopped, verified = [], [], []
@@ -580,14 +580,9 @@ def test_shutdown_never_waits_for_capture_tail_and_verifies_only_after_native_cl
     monkeypatch.setattr(module.os, "kill", shutdown)
     monkeypatch.setattr(controller, "_verified_capture_final", verify)
     controller.runtime_stop()
-    warnings = [event.message for event in events if event.kind == "warning"]
-    if capture_result in {"PASS", "FAULT"}:
-        assert not warnings and verified == [capture]
-        assert any(f"runtime status {capture_result}" in event.message for event in events)
-    elif capture_result == "INCOMPLETE":
-        assert len(warnings) == 1 and "POST_WINDOW_INCOMPLETE" in warnings[0]
-    else:
-        assert len(warnings) == 1 and "not finalized after runtime shutdown" in warnings[0]
+    assert stopped == ["STOP"] and not running[0]
+    assert clock[0] == 0.0 and verified == []
+    assert any("finalization continues independently" in event.message for event in events)
 
 
 @pytest.mark.parametrize("termination", ["SHUTDOWN_SAFE_LOW", "FAULT_SAFE_LOW"])
@@ -612,6 +607,40 @@ def test_runtime_disappearance_during_stop_cannot_hide_unverified_close(tmp_path
     monkeypatch.setattr(controller, "_read_status_optional", lambda: None)
     with pytest.raises(OperatorError, match="without verified output-owner close"):
         controller.wait_idle()
+
+
+def test_stop_acknowledgement_does_not_require_positive_sensor_preflight(tmp_path, monkeypatch):
+    controller = OperatorController(tmp_path)
+    status = {"state": "RUNNING", "monotonic_ns": time.monotonic_ns(),
+              "safety_decision": "STOP", "safety_reason": "CRITICAL_DEVICE_DEGRADED",
+              "enabled": False, "left_output": 0., "right_output": 0.,
+              "ready_for_active": False, "fault_layer": None,
+              "mission": {"mode": "STOP", "lifecycle": "IDLE"}}
+    monkeypatch.setattr(controller, "_runtime_pid", lambda: 123)
+    monkeypatch.setattr(controller, "_read_status_optional", lambda: status)
+    controller.wait_idle()
+    # Positive admission still requires its own live preflight.
+    monkeypatch.setattr(controller, "live_runtime_status", lambda: status)
+    with pytest.raises(OperatorError, match="runtime not ready"):
+        controller._wait_ready(timeout=0.001)
+
+
+@pytest.mark.parametrize("patch", [
+    {"mission": {"mode": "EXPLORE", "lifecycle": "ACTIVE"}, "ready_for_active": True},
+    {"mission": {"mode": "STOP", "lifecycle": "FAILED"}},
+    {"mission": None}, {"enabled": True}, {"left_output": .01},
+    {"right_output": .01}, {"fault_layer": "L12"}, {"monotonic_ns": 1},
+])
+def test_stop_acknowledgement_rejects_pending_motion_or_unverified_outputs(tmp_path, monkeypatch, patch):
+    controller = OperatorController(tmp_path)
+    status = {"state": "RUNNING", "monotonic_ns": time.monotonic_ns(),
+              "safety_decision": "STOP", "enabled": False,
+              "left_output": 0., "right_output": 0., "ready_for_active": False,
+              "mission": {"mode": "STOP", "lifecycle": "IDLE"}, **patch}
+    monkeypatch.setattr(controller, "_runtime_pid", lambda: 123)
+    monkeypatch.setattr(controller, "_read_status_optional", lambda: status)
+    with pytest.raises(OperatorError, match="inactive outputs"):
+        controller.wait_idle(timeout=.001)
 
 
 @pytest.mark.parametrize("state", ["RUNNING", "STOPPED"])

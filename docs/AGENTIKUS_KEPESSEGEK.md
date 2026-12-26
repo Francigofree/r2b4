@@ -162,8 +162,8 @@ beszédnél a voice owner hiánya még a runtime előkészítése előtt hiba.
 | --- | --- | --- |
 | `measure_sensors` → invocation-owned Measurements → Brain `life_measurement` | Valódi SDK/socket/worker, kontrollált natív producer; friss eredmény, stale/invalid és epochváltás esetei a [célzott tesztben](../tests/packs/feature/test_hyperactive_life.py). | NOT PROVEN |
 | `room_cruise` → BehaviorSystem → canonical RobotInterface | Ugyanazon worker alsó skillje; eredeti behavior-id, kezdés, időtartam, mission-id és döntési lineage alapján ellenőrzött eredmény; fizikai kimenet nélküli provider. | NOT PROVEN |
-| Brain helyi választás → [külön offline értékelő/replay](../tools/golden_life.py) | [Eredeti host-journal és SHA-256, külön értékelés](../tmp/golden_s1_20261226_final/s1_exploration_assessment.json): 4 igazolt eredmény→új választás lánc; **S1-scope PASS**, 5 helyi policy-döntés **MATCH**. Ez nem Nav2/Core/MCU/fizika replay. | NOT PROVEN |
-| STOP, worker-lifecycle, readiness és erőforrás-release | Legutóbbi célzott life/SLAM/global-localization regresszió: **58 passed**; `./r test`: **24 passed**, `./r test release`: **34 passed**. A STOP-olt főskill késői kérése nem ad új mozgást; a saját mérési demand megszűnik. | NOT PROVEN |
+| Brain helyi választás → [külön offline értékelő/replay](../tools/golden_life.py) | [25 s-os, valódi szenzoros állóhelyzeti futás eredeti journal-kivonata és SHA-256](../tmp/gs1_native_stationary_current/assessment.json): **S1-scope PASS**, 23 igazolt eredmény→új választás lánc, 24 helyi policy-döntés **MATCH**. Ez nem Nav2/Core/MCU/fizika replay vagy mozgásbizonyítás. | NOT PROVEN |
+| STOP, worker-lifecycle, readiness és erőforrás-release | Life/SDK/interface regresszió: **67 passed**; STOP/finite-navigation/lifecycle: **130 passed**; `./r test`: **24 passed**, `./r test release`: **34 passed**. A STOP-olt főskill késői kérése nem ad új mozgást; a saját mérési demand megszűnik. | NOT PROVEN |
 
 A külön értékelő minden K01–K15-re NOT PROVEN-t ad; a főskill nem minősíti magát.
 A negatív esetek eredeti journaljai az egyedi `tmp/` tesztkönyvtárakban maradnak.
@@ -177,24 +177,45 @@ SLAM külön utóeredménye igazolja. A [regresszió](../tests/packs/feature/tes
 védi ezt a sorrendet. A hideg élő indulás már eljutott fizikai mozgásig:
 
 - `c87dd16a09364cdf82ceab41d9fba92e`: [eredeti MCAP](../runtime/captures/v3_20261226_134357_13148_capture.mcap),
-  [journal-értékelés](../tmp/gs1_cold_live1/assessment_corrected.json): **S1 FAIL**,
+  korábbi journal-értékelés: **S1 FAIL**,
   helyi választás-replay **3 MATCH**; 0,207 m becsült út, 1,00 s aktív kimenet,
   `REQUESTED_EXECUTION_UNPROVEN`. A felhasználó rövid, minimális elmozdulást látott.
 - `16237849530142aeab23f89b08e8d590`: [eredeti MCAP](../runtime/captures/v3_20261226_135331_13148_capture.mcap),
-  [journal-értékelés](../tmp/gs1_cold_live2/assessment.json): **S1 FAIL**; 1,783 m
+  korábbi journal-értékelés: **S1 FAIL**; 1,783 m
   becsült út, 6,40 s aktív kimenet, ugyanaz a behavior-hiba. A ritkább scan-match
   próba önmagában nem oldotta meg; a referencia `.28/.50` ütemezés visszaállt.
+- `0cf2438d2c964e7d81af72b25a1a37c6`: kézi áthelyezés utáni új natív keresés,
+  [eredeti MCAP](../runtime/captures/v3_20261226_135937_13148_capture.mcap). SLAM-megerősítés
+  létrejött, de a mozgás nem igazolt; a behavior-hiba mellett a STOP-ACK is
+  időtúllépett. A host shutdown után új mozgást reteszelt, nem rearmolt.
+  E hibás futások korábbi ideiglenes journal-kivonatai már nem érhetők el;
+  az eredeti MCAP-ok megmaradtak. A korábbi hiba nem változik PASS-ra.
+
+A későbbi motormentes vizsgálat két konkrét hibát javított. A Brain gyakori
+`skill.status` hívása a teljes skillkönyvtár újraolvasását és AST-parse-olását
+váltotta ki; a fix host-műveletek most célzott owneri leírót használnak. Az
+[előtte](../tmp/gs1_host_profile1/host.raw) / [utána](../tmp/gs1_host_profile3/host.raw)
+profilban a katalógusbejárás 118/443, illetve 0/260 mintában szerepel. Ez
+hotspot-igazolás, nem kontrollált teljes CPU-minősítés. A 25 s-os új állóhelyzeti
+futás `b09e66d4886e463dafb962e7ace9ca4d` SUCCEEDED, callback-hiba nélkül.
+
+A STOP-ACK korábban pozitív szenzoros preflightot (`ready_for_active`) is kért,
+ezért adatkimaradásnál a nulla, letiltott kimenetet sem fogadta el. Most friss,
+azonos runtime-ból származó STOP-missiont és hibamentes, nulla, letiltott
+végkimenetet ellenőriz; a pozitív preflight változatlan. Az aktív pozitív
+mission HOLD-ja nem igazol STOP-ot. Szerződés: [robotalkotmány](../ROBOT_ALKOTMANY.md).
 
 Megmaradt hiba: natív SLAM-késések és Nav2 stale/HOLD megszakítások. A
 [natív 2.8.5 forrás](https://github.com/SteveMacenski/slam_toolbox/blob/2.8.5/src/slam_toolbox_common.cpp)
 alapján a mentett térkép rasterépítése osztozik a lokalizáció mutexén;
 lokalizációs módban a meglévő native `map_update_interval` 10 s upstream
 alapértéket kap, mappingben a 2 s megmarad. Ez célzott terheléscsökkentés,
-nem frissességi küszöblazítás. A [25 s-os, READY utáni állóhelyzeti mérés](../tmp/gs1_idle_map10/bridge.ndjson)
+nem frissességi küszöblazítás. A korábbi 25 s-os, READY utáni állóhelyzeti mérés
 84/84 megfigyelt posteriort frissként fogadott el, maximum 0,305 s fixréssel,
 296 ms pose-latency p95-tel. Az előző 2 s-os rasterütemű állóhelyzeti mérésben
 77/84 volt friss, 1,196 s maximum fixréssel és 537 ms p95-tel. Ez két rövid
-mérés összevetése, nem fizikai minőség vagy általános CPU/GOLDEN bizonyítás.
+mérés összevetése, nem fizikai minőség vagy általános CPU/GOLDEN bizonyítás;
+e két állóhelyzeti mérés ideiglenes bridge-kivonata már nem elérhető.
 A végleges boot, 300 s, natív dinamika, archívum és teljes képességlefedés
 még nincs bizonyítva. Autostart nem lett bekapcsolva.
 

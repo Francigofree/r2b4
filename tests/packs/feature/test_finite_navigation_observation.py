@@ -74,7 +74,8 @@ class Controller:
                 assert self.observations, "completion wait began before passive admission publication"
                 self.order.append("WAIT")
             status.update(
-                mission={"mission_id": "mission-finite-1", "mode": "NAVIGATE", "lifecycle": "COMPLETED"},
+                mission={"mission_id": "mission-finite-1", "mode": "STOP" if self.stopped else "NAVIGATE",
+                         "lifecycle": "IDLE" if self.stopped else "COMPLETED"},
                 navigation={"mission_id": "mission-finite-1", "status": "COMPLETE", "reason": "COMPLETE"},
                 safety_decision="STOP", safety_reason="NOT_ACTIVE",
             )
