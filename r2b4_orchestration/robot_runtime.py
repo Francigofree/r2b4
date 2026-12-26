@@ -48,6 +48,7 @@ SKILL_ACTIONS = frozenset({"skill.create", "skill.update", "skill.test", "skill.
                            "skill.status", "skill.source", "skill.describe", "skill.copy"})
 SKILL_READS = frozenset({"skill.list"})
 LIFE_ACTIONS = frozenset({"brain.life.start", "brain.life.next", "brain.life.complete", "brain.life.finish"})
+ACTIONS = ACTIONS | LIFE_ACTIONS
 
 
 def skill_capabilities(library=None):
@@ -765,7 +766,11 @@ class PublicRobotRuntime:
                 with self._state_lock:
                     if not self.skills.accepts(run_id):
                         raise RuntimeError("SKILL_INVOCATION_REVOKED")
-                    return self.brain.next_life_activity(run_id, status)
+                    choice = self.brain.next_life_activity(run_id, status)
+                    self._skill_goals[run_id] = {"goal_id": choice["goal_id"],
+                        "subtask_id": choice["goal_id"] + ":activity:" + choice["activity_id"],
+                        "decision_id": choice["decision_id"]}
+                    return choice
             if action == "brain.life.complete":
                 if set(params) != {"activity_id"}:
                     raise ValueError("life.complete requires activity_id")
@@ -1558,7 +1563,7 @@ class PublicRobotInterfaceAdapter:
 class PublicRobotStateAdapter:
     """The behavior's injected RobotInterface reads the same owned world state."""
     name = "public_world_state"
-    capability_names = READS | QUERIES | HriAudioAdapter.capability_names | {"person.teach", "person.validate_target"} | SKILL_READS | SKILL_ACTIONS
+    capability_names = READS | QUERIES | HriAudioAdapter.capability_names | {"person.teach", "person.validate_target"} | SKILL_READS | SKILL_ACTIONS | LIFE_ACTIONS
 
     def __init__(self, runtime: PublicRobotRuntime):
         self.runtime = runtime

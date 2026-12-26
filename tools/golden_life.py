@@ -1,0 +1,149 @@
+"""Independent, offline S1 journal assessment. No robot runtime is imported.
+
+This verifies the selected activity -> native/behavior outcome -> next decision
+boundary only. Every full GOLDEN criterion stays NOT PROVEN in this first slice.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+
+def evaluate(records):
+    selected, completed, closed, terminal, seen, sequences = {}, {}, set(), set(), {}, {}
+    measurements, behaviors, failures, missing, chains, runs = [], [], [], [], [], set()
+    for row in records:
+        producer, sequence = row.get("producer_id"), row.get("event_sequence")
+        key = producer, sequence
+        if not producer or type(sequence) is not int:
+            missing.append("Journal identity is missing")
+            continue
+        if key in seen:
+            if seen[key] != row:
+                failures.append("Conflicting journal identity")
+            continue
+        seen[key] = row
+        previous = sequences.get(producer, 0)
+        if sequence <= previous:
+            failures.append("Journal order regressed")
+        elif sequence != previous + 1:
+            missing.append("Journal sequence gap")
+        sequences[producer] = sequence
+        if row.get("evidence_dropped", 0):
+            missing.append("Host reported evidence loss")
+        value = row.get("value", {})
+        if row.get("kind") == "life_measurement":
+            measurements.append(row)
+        if row.get("kind") == "behavior":
+            behaviors.append(row)
+        if row.get("kind") != "brain" or value.get("skill") != "hyperactive_life":
+            continue
+        identity = (row.get("clock_epoch"), value.get("producer_id"),
+                    value.get("goal_id"), value.get("skill_run_id"))
+        runs.add(value.get("skill_run_id"))
+        kind = value.get("kind")
+        if kind in {"GOAL_CANCELLED", "GOAL_FAILED", "GOAL_COMPLETED", "GOAL_INTERRUPTED"}:
+            terminal.add(identity)
+        if kind == "LIFE_ACTIVITY_SELECTED":
+            if identity in terminal:
+                failures.append("Activity selected after goal revocation")
+            if identity in selected and identity not in closed:
+                failures.append("New activity replaced an uncompleted activity")
+            if identity in completed:
+                chains.append({"run_id": identity[-1], "goal_id": identity[-2],
+                    "completed_event": completed.pop(identity), "next_event": sequence})
+            selected[identity] = row
+            closed.discard(identity)
+        if kind != "LIFE_ACTIVITY_COMPLETED":
+            continue
+        start = selected.get(identity)
+        activity = value.get("life", {}).get("activity", {})
+        if start is None:
+            missing.append("Completion has no selected activity")
+            continue
+        closed.add(identity)
+        choice = start["value"]["life"]["activity"]
+        begin, end = choice["selected_ns"], value["measurement_time_ns"]
+        if (identity in terminal or activity.get("activity_id") != choice["activity_id"]
+                or end < begin + int(choice["wait_s"] * 1e9)):
+            failures.append("Completion identity or time contradicts selection")
+            continue
+        outcome = activity.get("outcome", {})
+        witnesses = []
+        if choice["skill"] == "measure_sensors":
+            for record in measurements:
+                source = record["value"]
+                sample = source.get("snapshot", {})
+                if (record.get("clock_epoch") != identity[0] or source.get("run_id") != identity[-1]
+                        or sample.get("schema") != "R2B4_MEASUREMENTS_V1"
+                        or sample.get("state") != "AVAILABLE"
+                        or any(sample.get(k) != outcome.get(k) for k in ("generation", "config_id"))):
+                    continue
+                matching = []
+                for device in outcome.get("devices", ()):
+                    stamp = device.get("measurement_time_ns", -1)
+                    if not begin <= stamp <= end or end - stamp >= 500_000_000:
+                        continue
+                    if any(raw.get("valid") is True and raw.get("state") == "FRESH"
+                           and all(raw.get(k) == device.get(k) for k in (
+                               "device_id", "kind", "sequence", "measurement_time_ns", "generation"))
+                           for raw in sample.get("devices", ())):
+                        matching.append(device)
+                if matching and matching == outcome.get("devices"):
+                    witnesses.append(record)
+        elif choice["skill"] == "room_cruise":
+            for record in behaviors:
+                source = record["value"]
+                if (record.get("clock_epoch") == identity[0]
+                        and source.get("kind") == "BEHAVIOR_COMPLETED"
+                        and source.get("behavior_id") == activity.get("behavior_id")
+                        and source.get("goal_id") == identity[-2]
+                        and source.get("decision_id") == start["value"]["decision_id"]):
+                    if (source.get("lifecycle") != "COMPLETED" or source.get("reason") != "REQUESTED_DURATION_REACHED"
+                            or type(source.get("execution_started_ns")) is not int
+                            or not begin <= source["execution_started_ns"] <= source.get("measurement_time_ns", -1) <= end
+                            or source["measurement_time_ns"] - source["execution_started_ns"]
+                               < int(choice["parameters"]["duration_s"] * 1e9)
+                            or any(source.get(k) != outcome.get(k) for k in (
+                                "behavior_id", "mission_id", "execution_started_ns", "measurement_time_ns", "reason"))):
+                        failures.append("Life outcome contradicts the behavior owner")
+                    else:
+                        witnesses.append(record)
+        if not witnesses:
+            missing.append("Independent source missing for activity " + choice["activity_id"])
+        else:
+            completed[identity] = sequence
+    verdict = "FAIL" if failures else "NOT PROVEN" if missing or not chains else "PASS"
+    return {"schema": "R2B4_GOLDEN_S1_ASSESSMENT_V1", "golden_verdict": "NOT PROVEN",
+            "criteria": {f"K{i:02d}": {"verdict": "NOT PROVEN"} for i in range(1, 16)},
+            "s1_scope": {"verdict": verdict, "scope": "host decision/outcome/reselection boundary only",
+                "verified_chains": chains, "run_ids": sorted(run for run in runs if run),
+                "reasons": list(dict.fromkeys(failures + missing))}}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("journal", type=Path)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args(argv)
+    digest = hashlib.sha256()
+    def records():
+        with args.journal.open("rb") as source:
+            for line in source:
+                digest.update(line)
+                yield json.loads(line)
+    result = evaluate(records())
+    result["source"] = {"journal": str(args.journal.resolve()), "sha256": digest.hexdigest()}
+    output = json.dumps(result, ensure_ascii=False, indent=2) + "\n"
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        with args.output.open("x") as target:
+            target.write(output)
+    print(output, end="")
+    return 0 if result["s1_scope"]["verdict"] == "PASS" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

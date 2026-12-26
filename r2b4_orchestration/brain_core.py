@@ -981,10 +981,17 @@ class BrainCore:
             activity = life.get("activity")
             if not activity or activity["skill"] != "measure_sensors" or life["phase"] != "ACTIVE":
                 return False
+            life.pop("pending_sensor_evidence", None)
             try:
                 evidence = measurement_evidence(snapshot, self.clock_ns(), activity["selected_ns"])
-            except RuntimeError:
-                return True  # Preserve invalid source evidence too.
+                previous = life.get("sensor_evidence")
+                if previous and any(previous[key] != evidence[key] for key in ("generation", "config_id")):
+                    raise RuntimeError("LIFE_SENSOR_EPOCH_CHANGED")
+            except RuntimeError as exc:
+                life["sensor_error"] = str(exc)
+                self._change(goal.goal_id, "LIFE_SENSOR_REJECTED", life=tuple(sorted(life.items())))
+                return True
+            life.pop("sensor_error", None)
             life["pending_sensor_evidence"] = evidence
             self._change(goal.goal_id, "LIFE_SENSOR_OBSERVED", life=tuple(sorted(life.items())))
             return True
@@ -1015,7 +1022,7 @@ class BrainCore:
             if activity["skill"] == "measure_sensors":
                 evidence = life.pop("pending_sensor_evidence", None)
                 if evidence is None:
-                    raise RuntimeError("LIFE_SENSOR_COMPLETION_UNPROVEN")
+                    raise RuntimeError(life.get("sensor_error", "LIFE_SENSOR_COMPLETION_UNPROVEN"))
                 # Revalidate original source times at completion, not just receipt.
                 measurement_evidence({"schema": "R2B4_MEASUREMENTS_V1", "state": "AVAILABLE",
                     **evidence, "devices": [{**row, "valid": True, "state": "FRESH"}

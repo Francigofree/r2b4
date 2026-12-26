@@ -58,7 +58,8 @@ def choose_activity(life, now):
     last_sample = max((row["measurement_time_ns"] for row in observed["devices"]), default=0) if observed else 0
     if not observed or now - last_sample >= 2_000_000_000:
         return {"type": "self_check" if not observed else "sensor_watch", "skill": "measure_sensors",
-                "parameters": {"timeout_s": 2}, "wait_s": 0 if not observed else life["activity_s"],
+                "parameters": {"timeout_s": 2},
+                "wait_s": 0 if not observed or life["exercise_motion"] else life["activity_s"],
                 "purpose": "Acquire new native sensor evidence before reconsidering activity."}
     if life["exercise_motion"]:
         return {"type": "exploration", "skill": "room_cruise",
