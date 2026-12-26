@@ -11114,3 +11114,17 @@ terminate called after throwing an instance of 'rclcpp::exceptions::RCLError'
 [INFO] [1798288368.606726771] [planner_server]: Destroying
 [WARN] [1798289049.341280686] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
 [WARN] [1798289049.343042994] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[WARN] [1798289503.512397356] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798289503.515747080] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798289555.682911744] [global_costmap.global_costmap]: Destroying
+[INFO] [1798289555.732836430] [planner_server]: Destroying
+[WARN] [1798289622.414035321] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798289622.415213032] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798289661.427808466] [global_costmap.global_costmap]: Destroying
+[INFO] [1798289661.818185056] [planner_server]: Destroying
+[WARN] [1798289863.077637768] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798289863.078165512] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798289911.579601935] [global_costmap.global_costmap]: Destroying
+[INFO] [1798289911.707483536] [planner_server]: Destroying
+[WARN] [1798289990.328785273] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798289990.329042127] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.

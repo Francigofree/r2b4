@@ -13,6 +13,7 @@ from pathlib import Path
 
 def evaluate(records):
     selected, completed, closed, terminal, started, seen, sequences = {}, {}, set(), set(), set(), {}, {}
+    cancelled, windows = set(), set()
     measurements, behaviors, failures, missing, chains, runs = [], [], [], [], [], set()
     for row in records:
         producer, sequence = row.get("producer_id"), row.get("event_sequence")
@@ -46,6 +47,12 @@ def evaluate(records):
         kind = value.get("kind")
         if kind == "LIFE_STARTED":
             started.add(identity)
+        if kind == "LIFE_WINDOW_ENDED":
+            windows.add(identity)
+        if identity in started and kind == "GOAL_FAILED":
+            failures.append("Life root failed: " + str(value.get("reason", "UNKNOWN")))
+        if identity in started and kind in {"GOAL_CANCELLED", "GOAL_INTERRUPTED"}:
+            cancelled.add(identity)
         if kind in {"GOAL_CANCELLED", "GOAL_FAILED", "GOAL_COMPLETED", "GOAL_INTERRUPTED"}:
             terminal.add(identity)
         if kind == "LIFE_ACTIVITY_SELECTED":
@@ -119,6 +126,8 @@ def evaluate(records):
             missing.append("Independent source missing for activity " + choice["activity_id"])
         else:
             completed[identity] = sequence
+    if cancelled - windows:
+        missing.append("Life root was revoked without a completed measurement window")
     verdict = "FAIL" if failures else "NOT PROVEN" if missing or not chains else "PASS"
     return {"schema": "R2B4_GOLDEN_S1_ASSESSMENT_V1", "golden_verdict": "NOT PROVEN",
             "criteria": {f"K{i:02d}": {"verdict": "NOT PROVEN"} for i in range(1, 16)},

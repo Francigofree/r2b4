@@ -13,10 +13,11 @@ vezetik. A hiperaktivitás tevékenységsűrűséget, kíváncsiságot, kezdemé
 kommunikációt jelent, harmonikus mozgással. A cél jó robotikai minőségű hobbi
 K+F rendszer, kis fenntartási és RPi5-költséggel.
 
-**2026-12-26: az S1 első helyi életciklusa implementálva, motormentesen ellenőrizve.**
+**2026-12-26: az S1 első helyi életciklusa implementálva; rövid élő próbákon még hibás.**
 A Brain-owned választás → eredeti szenzor-/behavior-eredmény → új választás
 az SDK/worker production útján fut. Részletek és evidence az S1-státuszban lent.
-Ez nem teljes HYPERACTIVE LIFE, automatikus boot vagy új fizikai mérés.
+Motormentes SDK/worker ellenőrzés és explicit indított, FULL capture-ös élő
+próbák történtek; a teljes HYPERACTIVE LIFE és az automatikus boot még hiányzik.
 A GOLDEN egészének és valamennyi K01–K15 kritériumának jelenlegi minősítése
 **NOT PROVEN**. A következő fejlesztő session feladata az alábbi szeletek
 **implementálása és ellenőrzése**, nem újabb általános audit vagy terv készítése.
@@ -145,7 +146,7 @@ ne refaktorálja több agent, és a kezdőmátrixot ne auditálják újra egymá
 
 ### S1 végrehajtási státusz — 2026-12-26
 
-Érintett: **K01, K02, K09–K14**, csak a helyi szoftveres határon.
+Érintett: **K01–K04, K09–K14**, az S1 szoftveres határon és rövid fizikai próbákon.
 A [hyperactive_life](../robot_skills/hyperactive_life.py) alapértelmezésben
 végtelen; előkészítés és natív önellenőrzés után a Brain policy választ.
 Jelenleg natív szenzormegfigyelés és meglévő RoomCruise használható; ez nem
@@ -153,19 +154,44 @@ a nyolc tevékenységtípus kész megvalósítása. A `measure_sensors(after_ns=
 eredeti időbélyegű új mintára várhat. A host mérési generáció-/configváltást,
 régi/hibás adatot és nem igazolt behavior-lezárást nem fogad el sikerként.
 A worker STOP-ja a meglévő revocation/cleanup út; nincs automatikus rearm.
+A mérési ablak a natív önellenőrzés, beszéd és friss navigációs readiness után
+indul; a lokalizációra várás nem fogyasztja el az autonóm ablakot. Kötelező
+beszédnél a voice owner hiánya még a runtime előkészítése előtt hiba.
 
 | Konkrét képesség / aktív út | S1 evidence és eredmény | GOLDEN verdict |
 | --- | --- | --- |
 | `measure_sensors` → invocation-owned Measurements → Brain `life_measurement` | Valódi SDK/socket/worker, kontrollált natív producer; friss eredmény, stale/invalid és epochváltás esetei a [célzott tesztben](../tests/packs/feature/test_hyperactive_life.py). | NOT PROVEN |
 | `room_cruise` → BehaviorSystem → canonical RobotInterface | Ugyanazon worker alsó skillje; eredeti behavior-id, kezdés, időtartam, mission-id és döntési lineage alapján ellenőrzött eredmény; fizikai kimenet nélküli provider. | NOT PROVEN |
 | Brain helyi választás → [külön offline értékelő/replay](../tools/golden_life.py) | [Eredeti host-journal és SHA-256, külön értékelés](../tmp/golden_s1_20261226_final/s1_exploration_assessment.json): 4 igazolt eredmény→új választás lánc; **S1-scope PASS**, 5 helyi policy-döntés **MATCH**. Ez nem Nav2/Core/MCU/fizika replay. | NOT PROVEN |
-| STOP, worker-lifecycle és erőforrás-release | Célzott SDK/Brain/lifecycle/resource/katalógus regresszió: **61 passed**. A STOP-olt főskill késői kérése nem ad új mozgást; a saját mérési demand megszűnik. | NOT PROVEN |
+| STOP, worker-lifecycle, readiness és erőforrás-release | Legutóbbi célzott life/SLAM/global-localization regresszió: **58 passed**; `./r test`: **24 passed**, `./r test release`: **34 passed**. A STOP-olt főskill késői kérése nem ad új mozgást; a saját mérési demand megszűnik. | NOT PROVEN |
 
 A külön értékelő minden K01–K15-re NOT PROVEN-t ad; a főskill nem minősíti magát.
-A negatív esetek eredeti journaljai ugyanebben az egyedi `tmp/` tesztkönyvtárban
-maradnak. A végleges boot, hallható/fizikai minőség, 300 s és FULL MCAP mérés,
-natív dinamika, archívum és a teljes képességlefedés még nincs bizonyítva.
-Az S1 nem kapcsolt be autostartot és nem indított fizikai mozgást.
+A negatív esetek eredeti journaljai az egyedi `tmp/` tesztkönyvtárakban maradnak.
+A root `GOAL_FAILED` a korábbi sikeres szenzorláncok mellett is **S1 FAIL**;
+ablakvégi saját cancel nem írhat felül ismert hibát.
+
+Az előzetes `r rt start` nélküli coldstart natív AMCL map-receipt versenyét
+javítottuk: a saját első scanhez kötött bootstrap posterior csak map-nyugta,
+nem lokalizációs seed; a globális keresés utáni friss jelöltet továbbra is a
+SLAM külön utóeredménye igazolja. A [regresszió](../tests/packs/feature/test_global_relocalization.py)
+védi ezt a sorrendet. A hideg élő indulás már eljutott fizikai mozgásig:
+
+- `c87dd16a09364cdf82ceab41d9fba92e`: [eredeti MCAP](../runtime/captures/v3_20261226_134357_13148_capture.mcap),
+  [journal-értékelés](../tmp/gs1_cold_live1/assessment_corrected.json): **S1 FAIL**,
+  helyi választás-replay **3 MATCH**; 0,207 m becsült út, 1,00 s aktív kimenet,
+  `REQUESTED_EXECUTION_UNPROVEN`. A felhasználó rövid, minimális elmozdulást látott.
+- `16237849530142aeab23f89b08e8d590`: [eredeti MCAP](../runtime/captures/v3_20261226_135331_13148_capture.mcap),
+  [journal-értékelés](../tmp/gs1_cold_live2/assessment.json): **S1 FAIL**; 1,783 m
+  becsült út, 6,40 s aktív kimenet, ugyanaz a behavior-hiba. A ritkább scan-match
+  próba önmagában nem oldotta meg; a referencia `.28/.50` ütemezés visszaállt.
+
+Megmaradt hiba: natív SLAM-késések és Nav2 stale/HOLD megszakítások. A forrás
+alapján a mentett térkép rasterépítése osztozik a lokalizáció mutexén;
+lokalizációs módban a meglévő native `map_update_interval` 10 s upstream
+alapértéket kap, mappingben a 2 s megmarad. Ez célzott terheléscsökkentés,
+nem frissességi küszöblazítás; a fizikai minőség további mérésre vár.
+A végleges boot, 300 s, natív dinamika, archívum és teljes képességlefedés
+még nincs bizonyítva. Autostart nem lett bekapcsolva.
 
 ```bash
 # Meglévő, külön S1 offline értékelés; új outputfájl szükséges:

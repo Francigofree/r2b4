@@ -120,6 +120,36 @@ def test_local_life_observes_outcomes_then_reselects_on_production_worker(tmp_pa
     assert assessment["s1_scope"]["verdict"] == "PASS", assessment["s1_scope"]
     assert all(row["verdict"] == "NOT PROVEN" for row in assessment["criteria"].values())
     assert replay_policy(records)["verdict"] == "MATCH"
+    # Earlier successful sensor chains cannot hide a later root failure.
+    start = next(row for row in records if row["kind"] == "brain"
+                 and row["value"]["kind"] == "LIFE_STARTED")
+    def terminal_record(kind, offset=1):
+        row = json.loads(json.dumps(start))
+        row["event_sequence"] = max(r["event_sequence"] for r in records
+                                    if r["producer_id"] == start["producer_id"]) + offset
+        row["value"].update(kind=kind, reason="REQUESTED_EXECUTION_UNPROVEN")
+        return row
+    failed = records + [terminal_record("GOAL_FAILED")]
+    assert evaluate(failed)["s1_scope"]["verdict"] == "FAIL"
+    # An explicit window close never masks failure; an unrelated child failure
+    # does not revoke the root. External cancellation needs window evidence.
+    assert evaluate(records + [terminal_record("LIFE_WINDOW_ENDED"),
+                              terminal_record("GOAL_FAILED", 2)])["s1_scope"]["verdict"] == "FAIL"
+    child_failure = terminal_record("GOAL_FAILED")
+    child_failure["value"]["goal_id"] = "other-child-goal"
+    assert evaluate(records + [child_failure])["s1_scope"]["verdict"] == "PASS"
+    without_window = [r for r in json.loads(json.dumps(records))
+                      if r.get("value", {}).get("kind") != "LIFE_WINDOW_ENDED"]
+    # Preserve journal continuity when testing revocation rather than evidence loss.
+    for sequence, row in enumerate(without_window):
+        row["event_sequence"] = sequence
+    cancelled = terminal_record("GOAL_CANCELLED")
+    cancelled["event_sequence"] = len(without_window)
+    assert evaluate(without_window + [cancelled])["s1_scope"]["verdict"] == "NOT PROVEN"
+    ended = terminal_record("LIFE_WINDOW_ENDED")
+    ended["event_sequence"] = len(without_window)
+    cancelled["event_sequence"] += 1
+    assert evaluate(without_window + [ended, cancelled])["s1_scope"]["verdict"] == "PASS"
     changed_choice = json.loads(json.dumps(records))
     next(row for row in changed_choice if row["kind"] == "brain"
          and row["value"]["kind"] == "LIFE_ACTIVITY_SELECTED")["value"]["life"]["activity"]["skill"] = "other"

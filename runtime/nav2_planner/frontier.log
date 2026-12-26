@@ -5619,3 +5619,21 @@ terminate called after throwing an instance of 'rclcpp::exceptions::RCLError'
 [INFO] [1798289078.969383502] [explore_node]: Exploration stopped.
 [INFO] [1798289078.983201946] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1798289078.985101867] [explore_node]: Exploration stopped.
+[WARN] [1798289643.688317667] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798289643.689059986] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798289644.201126723] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798289646.399886166] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1798289646.401699417] [explore_node]: Connected to move_base nav2 server
+[WARN] [1798289646.479734043] [explore_node]: No frontiers found, stopping.
+[INFO] [1798289646.479961304] [explore_node]: Exploration stopped.
+[INFO] [1798289646.503847278] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798289646.509185568] [explore_node]: Exploration stopped.
+[WARN] [1798289648.580641443] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798289648.580690647] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798289648.675927356] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798289651.882862053] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1798289651.883580483] [explore_node]: Connected to move_base nav2 server
+[WARN] [1798289651.960174952] [explore_node]: No frontiers found, stopping.
+[INFO] [1798289651.964012179] [explore_node]: Exploration stopped.
+[INFO] [1798289652.051446785] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798289652.051762602] [explore_node]: Exploration stopped.
