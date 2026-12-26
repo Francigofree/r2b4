@@ -9,6 +9,7 @@ PcmWavePlayer. No network access is performed at runtime.
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import sys
 from dataclasses import dataclass
@@ -93,7 +94,21 @@ def _default_voice_loader(model_path: str) -> Any:
     except AttributeError as exc:
         raise PiperTtsError("installed Piper package has no PiperVoice API") from exc
     try:
-        voice = voice_class.load(model_path)
+        # PiperVoice.load creates an unrestricted ONNX pool (one native task
+        # per CPU). During parallel robot life this competes with sensor and
+        # command owners. Use Piper's public constructor with the same model,
+        # phonemizer and config, and an explicitly bounded CPU session.
+        from piper.config import PiperConfig
+        import onnxruntime
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = 1
+        options.inter_op_num_threads = 1
+        options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        options.add_session_config_entry("session.inter_op.allow_spinning", "0")
+        with open(model_path + ".json", encoding="utf-8") as source:
+            config = PiperConfig.from_dict(json.load(source))
+        voice = voice_class(config=config, session=onnxruntime.InferenceSession(
+            model_path, sess_options=options, providers=["CPUExecutionProvider"]))
         if inherited_cpus is not None:
             from v3.runtime_performance import apply_process_cpuset
             apply_process_cpuset(inherited_cpus, role="piper-native", set_task_name=False)

@@ -1,0 +1,2 @@
+{"action_mode":"PROPOSAL_ONLY","agent_core":true,"model":"gpt-5.6-Luna","monotonic_ns":11926804417,"prompt_version":"R2B4_AGENT_SYSTEM_V3","seq":1,"session_id":"voice_20261226_221738_964","type":"session_start"}
+{"monotonic_ns":782228280047,"seq":2,"session_id":"voice_20261226_221738_964","type":"session_stop","worker_alive":false}

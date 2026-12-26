@@ -88,6 +88,7 @@ class PlaceBackend(LifeBackend):
         state = super().read(resource)
         if resource == "v3.status":
             localized, _ = self.localization()
+            state.update(monotonic_ns=localized["monotonic_ns"], tick_id=localized["tick_id"])
             state["estimate"].update(localized["estimate"])
             state["world"] = localized["world"]
             if self.active and self.calls[-1][0] == "v3.command.navigate":

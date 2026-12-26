@@ -3425,3 +3425,6 @@
 [WARN] [1798312624.072126461] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
 [WARN] [1798312624.077545261] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
 [INFO] [1798312667.100216472] [lifecycle_manager_navigation]: Destroying lifecycle_manager_navigation
+[WARN] [1798320754.603755315] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798320754.610882934] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798320789.028994958] [lifecycle_manager_navigation]: Destroying lifecycle_manager_navigation

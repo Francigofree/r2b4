@@ -763,6 +763,7 @@ def run(root: Path, seconds: float, interval: float, *, output_dir: Path | None 
     prev_threads = _threads_of([p for p in prev_processes if p in memberships])
     prev_cores = read_cores()
     started = prev_time = time.monotonic()
+    clock_epoch = (Path("/proc/sys/kernel/random/boot_id").read_text().strip())
     argv_cache: dict[tuple[int, int], tuple[str, ...]] = {}
     proc_agg: dict[tuple[int, int, str], dict[str, Any]] = {}
     thread_agg: dict[tuple[int, int, int, int, str], dict[str, Any]] = {}
@@ -929,6 +930,7 @@ def run(root: Path, seconds: float, interval: float, *, output_dir: Path | None 
             sample = {
                 "schema": SAMPLE_SCHEMA, "extension_schema": EXTENSION_SCHEMA,
                 "timestamp": dt.datetime.now().isoformat(),
+                "clock_epoch": clock_epoch, "monotonic_ns": int(current_time * 1e9),
                 "t_s": last_duration, "interval_duration_s": duration,
                 "runtime_pid": runtime_pid if focus_alive else None,
                 "core_busy_pct": {str(k): v for k, v in sorted(busy.items())},

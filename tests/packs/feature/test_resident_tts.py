@@ -6,6 +6,36 @@ from pathlib import Path
 from types import SimpleNamespace
 
 
+def test_piper_model_uses_bounded_native_compute_without_changing_voice(monkeypatch, tmp_path):
+    import sys
+    from r2b4_voice import piper_tts
+    captured = {}
+    class Options:
+        def __init__(self):
+            self.entries = {}
+        def add_session_config_entry(self, name, value):
+            self.entries[name] = value
+    def session(model, *, sess_options, providers):
+        captured.update(model=model, options=sess_options, providers=providers)
+        return "native-session"
+    def voice(**parameters):
+        captured.update(parameters)
+        return "voice"
+    monkeypatch.setitem(sys.modules, "onnxruntime", SimpleNamespace(SessionOptions=Options, InferenceSession=session))
+    monkeypatch.setitem(sys.modules, "piper.config", SimpleNamespace(PiperConfig=SimpleNamespace(from_dict=lambda value: value)))
+    monkeypatch.setattr(piper_tts, "ensure_piper_importable", lambda: SimpleNamespace(PiperVoice=voice))
+    monkeypatch.setattr(piper_tts.os, "sched_getaffinity", lambda pid: {0})
+    from v3 import runtime_performance
+    monkeypatch.setattr(runtime_performance, "apply_process_cpuset", lambda *a, **k: None)
+    model = tmp_path/"voice.onnx"
+    Path(str(model)+".json").write_text('{"voice":"unchanged"}')
+    assert piper_tts._default_voice_loader(str(model)) == "voice"
+    assert captured["model"] == str(model) and captured["config"] == {"voice": "unchanged"}
+    assert captured["session"] == "native-session" and captured["providers"] == ["CPUExecutionProvider"]
+    assert 0 < captured["options"].intra_op_num_threads <= 2
+    assert captured["options"].entries["session.intra_op.allow_spinning"] == "0"
+
+
 def test_resident_tts_protocol_roundtrip(tmp_path):
     from r2b4_voice.gemini_tts import GeneratedSpeech
     from r2b4_voice.piper_tts import PiperTtsConfig
