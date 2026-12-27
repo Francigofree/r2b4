@@ -34,6 +34,23 @@ def _paths(root: Path) -> dict[str, Path]:
             "selection": work / "active_map.json"}
 
 
+def _node_executable(paths: dict[str, Path], mode: str) -> Path:
+    name = "localization_slam_toolbox_node" if mode == "localization" else "async_slam_toolbox_node"
+    overlay = paths["solver"] / "lib" / "slam_toolbox" / name
+    return (overlay if overlay.is_file() else paths["prefix"] / "lib" / "slam_toolbox" / name).resolve()
+
+
+def _node_artifacts(node: Path) -> dict:
+    artifacts = {}
+    for name, path in (("executable", node), ("common_library", node.parent.parent / "libtoolbox_common.so")):
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        artifacts[name] = {"path": str(path.resolve()), "sha256": digest.hexdigest()}
+    return artifacts
+
+
 MAP_SCHEMA = "R2B4_SLAM_MAP_V1"
 
 
@@ -296,9 +313,9 @@ def _start_locked(root: Path) -> dict:
     if _owned_supervisor(_read_json(paths["state"]), root):
         return status(root)
     selected = _selection(paths)
-    executable = "localization_slam_toolbox_node" if selected and selected["mode"] == "localization" else "async_slam_toolbox_node"
+    node = _node_executable(paths, selected["mode"] if selected else "mapping")
     for dependency in (paths["prefix"] / "bin" / "python",
-                       paths["prefix"] / "lib" / "slam_toolbox" / executable,
+                       node, node.parent.parent / "libtoolbox_common.so",
                        paths["solver"] / "lib" / "libr2b4_ceres_solver_plugin.so",
                        paths["params"]):
         if not dependency.is_file():
@@ -396,10 +413,11 @@ def _supervise(root: Path) -> int:
         state.update(map_id=selected["map_id"] if selected else "slam:" + uuid.uuid4().hex,
                      map_revision=selected["map_revision"] if selected else None,
                      slam_mode=selected["mode"] if selected else "mapping")
+        node = _node_executable(paths, state["slam_mode"])
+        state.update(node_executable=str(node), native_artifacts=_node_artifacts(node))
         _write_json(paths["state"], state)
-        executable = "localization_slam_toolbox_node" if state["slam_mode"] == "localization" else "async_slam_toolbox_node"
         commands = {
-            "node": [str(paths["prefix"] / "lib" / "slam_toolbox" / executable),
+            "node": [str(node),
                      "--ros-args", "--params-file", str(paths["params"]), "-p", "use_sim_time:=false",
                      "-p", "mode:=" + state["slam_mode"]],
             "bridge": [str(paths["prefix"] / "bin" / "python"), "-m", "r2b4_hardware.slam_toolbox_bridge",

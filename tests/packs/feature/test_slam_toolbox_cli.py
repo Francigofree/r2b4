@@ -2,12 +2,91 @@
 
 import math
 import json
+import hashlib
 from pathlib import Path
 import subprocess
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 from tools import slam_toolbox
+
+
+@pytest.mark.parametrize("mode", ["localization", "mapping"])
+@pytest.mark.parametrize("overlay", [False, True])
+def test_supervisor_selects_native_overlay_per_node_and_keeps_bridge_underlay(monkeypatch, tmp_path, mode, overlay):
+    from r2b4_orchestration.config import ConfigResolver
+
+    paths = slam_toolbox._paths(tmp_path)
+    paths["work"].mkdir(parents=True)
+    name = "localization_slam_toolbox_node" if mode == "localization" else "async_slam_toolbox_node"
+    for prefix in (paths["prefix"], paths["solver"]):
+        (prefix / "lib/slam_toolbox").mkdir(parents=True)
+        (prefix / "lib/libtoolbox_common.so").write_bytes(str(prefix).encode())
+    underlay = paths["prefix"] / "lib/slam_toolbox" / name
+    underlay.write_bytes(b"underlay node")
+    selected_node = paths["solver"] / "lib/slam_toolbox" / name if overlay else underlay
+    if overlay:
+        selected_node.write_bytes(b"overlay node")
+    selected = ({"mode": mode, "map_id": "slam:test", "map_revision": "revision",
+                 "name": "room", "initial_pose": [0., 0., 0.]}
+                if mode == "localization" else None)
+    monkeypatch.setattr(slam_toolbox, "_selection", lambda _: selected)
+    monkeypatch.setattr(slam_toolbox.os, "nice", lambda _: None)
+    monkeypatch.setattr(slam_toolbox.signal, "signal", lambda *args: None)
+    monkeypatch.setattr(slam_toolbox, "_apply_ros_affinity", lambda *args: [0, 1, 2, 3])
+    environment = {"CONDA_PREFIX": str(paths["prefix"]),
+                   "LD_LIBRARY_PATH": str(paths["prefix"] / "lib")}
+    monkeypatch.setattr(slam_toolbox, "_ros_environment", lambda *args: environment)
+    resolved = SimpleNamespace(runtime=SimpleNamespace(composition=SimpleNamespace(
+        live_control=SimpleNamespace(control=SimpleNamespace(admission=SimpleNamespace(
+            global_pose_max_age_ns=500_000_000))))))
+    monkeypatch.setattr(ConfigResolver, "for_project", lambda _: SimpleNamespace(resolve=lambda: resolved))
+    launched = []
+
+    class Child:
+        def __init__(self, command, **options):
+            self.pid = 1000 + len(launched)
+            self.returncode = 1
+            launched.append((command, options))
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, **kwargs):
+            return self.returncode
+
+    monkeypatch.setattr(slam_toolbox.subprocess, "Popen", Child)
+    # A simulated immediate child exit ends the actual supervisor launch path;
+    # neither ROS nor any device is started by this test.
+    assert slam_toolbox._supervise(tmp_path) == 1
+    assert launched[0][0][0] == str(selected_node.resolve())
+    assert launched[1][0][:3] == [str(paths["prefix"] / "bin/python"),
+                                 "-m", "r2b4_hardware.slam_toolbox_bridge"]
+    assert all(options["env"] == environment for _, options in launched)
+    state = slam_toolbox._read_json(paths["state"])
+    common = selected_node.parent.parent / "libtoolbox_common.so"
+    assert state["node_executable"] == str(selected_node.resolve())
+    assert state["native_artifacts"] == {
+        "executable": {"path": str(selected_node.resolve()),
+                       "sha256": hashlib.sha256(selected_node.read_bytes()).hexdigest()},
+        "common_library": {"path": str(common.resolve()),
+                           "sha256": hashlib.sha256(common.read_bytes()).hexdigest()},
+    }
+
+
+def test_start_rejects_incomplete_native_overlay_before_launch(monkeypatch, tmp_path):
+    paths = slam_toolbox._paths(tmp_path)
+    for path in (paths["prefix"] / "bin/python", paths["params"],
+                 paths["solver"] / "lib/slam_toolbox/async_slam_toolbox_node",
+                 paths["solver"] / "lib/libr2b4_ceres_solver_plugin.so"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"dependency")
+    monkeypatch.setattr(slam_toolbox.subprocess, "Popen",
+                        lambda *args, **kwargs: pytest.fail("incomplete overlay must not launch"))
+    with pytest.raises(RuntimeError, match="libtoolbox_common.so"):
+        slam_toolbox._start_locked(tmp_path)
 
 
 def test_map_export_keeps_ros_orientation_and_unknown_cells(tmp_path):
