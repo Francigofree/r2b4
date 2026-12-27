@@ -14,6 +14,7 @@ from tests.packs.feature.test_hyperactive_life_memory import PlaceBackend
 from tests.packs.feature.test_hyperactive_life_perception import SceneClient
 from tests.packs.feature.test_persistent_map_memory import MAP, REVISION, FRAME
 from tests.packs.feature.test_robot_skill_sdk import robot_service, eventually
+from tests.packs.feature.test_skill_audio import audio_stack
 from tools.golden_life import evaluate, replay_policy
 
 
@@ -124,6 +125,32 @@ def test_version_matched_owner_experience_changes_the_eligible_objective():
     assert choose_opportunity(life, now)["skill"] == "go_to_place"
     life["memory_context"]["learning"]["methods"][0][1] = "old-version"
     assert choose_opportunity(life, now)["skill"] == "approach_object"
+
+
+def test_repeated_exploration_reports_a_real_result_without_repeating_the_same_intent(tmp_path):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=PlanBackend) as (owner, backend, sdk):
+            await configure(owner)
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run("hyperactive_life", duration_s=2.6, activity_s=.15,
+                                          observe_environment=False, announce=True)
+                await eventually(lambda: not owner.skills.active)
+                result = await sdk.skill.status(run["run_id"])
+                assert result["state"] == "SUCCEEDED", result
+                assert len(backend.calls) >= 3
+            finally:
+                done.set()
+                await polling
+    with audio_stack(tmp_path, llm_enabled=False) as (_, _, calls):
+        asyncio.run(scenario())
+    spoken = [speech for kind, speech in calls if kind == "played"]
+    assert sum("Folytatom a környezet felfedezését" in s for s in spoken) == 1
+    assert sum("Az előző felfedező szakaszt befejeztem" in s for s in spoken) == 1
+    rows = journal(tmp_path)
+    assert evaluate(rows)["s1_scope"]["verdict"] == "PASS"
+    assert replay_policy(rows)["verdict"] == "MATCH"
 
 
 @pytest.mark.parametrize("target", ["object", "place"])

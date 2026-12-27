@@ -12,7 +12,7 @@ from collections.abc import Mapping
 
 
 def policy_identity():
-    return {"policy_version": "R2B4_LOCAL_LIFE_S4_V2",
+    return {"policy_version": "R2B4_LOCAL_LIFE_S4_V3",
             **{name + "_source_hash": hashlib.sha256(Path(__file__).with_name(filename).read_bytes()).hexdigest()
                for name, filename in (("policy", "life_policy.py"), ("planner", "local_task_planner.py"),
                                       ("learning", "outcome_learning.py"))}}
@@ -83,6 +83,53 @@ def measurement_evidence(snapshot, now, after_ns):
 
 
 def choose_activity(life, now):
+    activity = _choose_activity(life, now)
+    if activity["skill"] == "measure_sensors":
+        return activity  # Audio must not age a completed native self-check.
+    previous = life.get("communication") or {}
+    communication = dict(previous)
+    activity.pop("speech_context", None)
+    key = activity["type"] + ":" + str(activity.get("target") or "")
+    env = life.get("environment") or {}
+    issue = env.get("error") if env.get("state") == "DEGRADED" else None
+    memory = life.get("memory_context") or {}
+    last = next((e for e in reversed(memory.get("episodes", ()))
+        if e.get("clock_epoch") == memory.get("clock_epoch") and type(e.get("time_ns")) is int
+        and life["started_ns"] <= e["time_ns"] <= now), {})
+    outcome_key = last.get("type", "") + ":" + str(last.get("target") or "")
+    results = {"exploration": "Az előző felfedező szakaszt befejeztem.",
+        "place_return": "Elértem a megjegyzett helyet.",
+        "object_approach": "Elértem a tárgy utolsó ismert helyének megközelítési pontját.",
+        "object_inspection": "Új megfigyelést kaptam a vizsgált tárgyról.",
+        "environment_survey": "Friss megfigyelést kaptam az elért nézőpontból.",
+        "person_interaction": "Az előző követési szakaszt befejeztem.",
+        "person_search": "A keresés friss személyészlelést adott."}
+    result = (results.get(last.get("type")) if last.get("status") == "COMPLETED"
+              and previous.get("result_key") != outcome_key else None)
+    if issue and previous.get("environment_issue") != issue:
+        speech = "A környezeti megfigyelés megszakadt. A helyi navigációval folytatom a feladatomat."
+        communication.update(environment_issue=issue, environment_was_degraded=True)
+    elif (previous.get("environment_issue") and env.get("state") == "OBSERVING"
+            and type(env.get("observed_monotonic_ns")) is int
+            and 0 <= now-env["observed_monotonic_ns"] < 500_000_000):
+        speech = "Újra vannak friss környezeti megfigyeléseim."
+        communication["environment_issue"] = None
+    elif previous.get("intent_key") == key:
+        speech = result
+    else:
+        speech = ((result + " ") if result else "") + (activity.get("speech") or "")
+    if speech:
+        activity["speech"] = speech
+        communication.update(intent_key=key, last_request_ns=now)
+        if result and result in speech:
+            communication["result_key"] = outcome_key
+        activity["speech_context"] = communication
+    else:
+        activity.pop("speech", None)
+    return activity
+
+
+def _choose_activity(life, now):
     """Choose from actual readiness, never from a demonstration counter."""
     if life.get("recovery_pending"):
         return {"type": "sensor_watch", "skill": "measure_sensors",

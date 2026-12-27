@@ -11386,3 +11386,11 @@ terminate called after throwing an instance of 'rclcpp::exceptions::RCLError'
 [WARN] [1798398292.976266937] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
 [INFO] [1798398383.175543906] [global_costmap.global_costmap]: Destroying
 [INFO] [1798398383.223687283] [planner_server]: Destroying
+[WARN] [1798411555.005677099] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798411555.006126453] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798411586.867770998] [global_costmap.global_costmap]: Destroying
+[INFO] [1798411586.898617693] [planner_server]: Destroying
+[WARN] [1798411588.255549416] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798411588.255670157] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798411699.302185235] [global_costmap.global_costmap]: Destroying
+[INFO] [1798411699.393944725] [planner_server]: Destroying

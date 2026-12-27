@@ -988,6 +988,9 @@ class BrainCore:
                 activity.update(plan_id=life["plan"]["plan_id"], plan_revision=life["plan"]["revision"],
                                 node_id=goal.current_node_id)
             life.update(phase="ACTIVE", activity=activity)
+            if activity.get("speech_context"):
+                # This records a request, never a claim of audible delivery.
+                life["communication"] = activity["speech_context"]
             selected = self._change(goal.goal_id, "LIFE_ACTIVITY_SELECTED",
                 life=tuple(sorted(life.items())), reason=activity["purpose"])
             return {**activity, "goal_id": goal.goal_id, "decision_id": selected.decision_id}

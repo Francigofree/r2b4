@@ -117,7 +117,9 @@ async def run(robot, duration_s=None, activity_s=20, exercise_motion=True, annou
                 summary = finished["life"].get("summary") or {"completed": 0, "blocked": 0}
                 await robot.hri.speak("Az önálló életablak véget ért. "
                     f"{summary['completed']} tevékenységet fejeztem be, "
-                    f"{summary['blocked']} kísérlet akadályba ütközött. A mozgást leállítottam.")
+                    f"{summary['blocked']} kísérlet akadályba ütközött. A mozgást leállítottam." +
+                    (" A környezeti megfigyelés közben nem volt folyamatos." if
+                     (finished["life"].get("communication") or {}).get("environment_was_degraded") else ""))
         except Exception as exc:
             failure = exc
         finally:
