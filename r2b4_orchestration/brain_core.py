@@ -1006,6 +1006,22 @@ class BrainCore:
         # A safety observation may temporarily precede the next plan node.
         # It never consumes that node or restores old dispatch permission.
         if goal.task_graph is None and life.get("suspended_plan") and not life.get("recovery_pending"):
+            pending = life.get("priority_pending")
+            env = life.get("environment") or {}
+            stamp = env.get("observed_monotonic_ns")
+            if pending and (type(stamp) is not int or stamp < pending["observed_ns"]
+                    or not 0 <= now-stamp < 350_000_000 or env.get("state") != "OBSERVING"):
+                if now-pending["requested_ns"] < 2_000_000_000:
+                    life["awaiting_priority_context"] = True
+                    life.pop("plan_input", None)
+                    return goal
+                life.pop("suspended_plan")
+                life.pop("priority_pending")
+                life.pop("awaiting_priority_context", None)
+                return self._change(goal.goal_id, "LIFE_PLAN_DISCARDED", life=tuple(sorted(life.items())),
+                                    reason="PRIORITY_CONTEXT_UNAVAILABLE")
+            life.pop("priority_pending", None)
+            life.pop("awaiting_priority_context", None)
             priority = choose_opportunity(life, now)
             if priority is None or priority["type"] != "person_interaction":
                 saved = life.pop("suspended_plan")
@@ -1101,10 +1117,13 @@ class BrainCore:
                     raise RuntimeError("LIFE_SUSPENDED_PLAN_CONFLICT")
                 life["suspended_plan"] = {"graph": goal.task_graph.to_jsonable(),
                     "node_id": goal.current_node_id, "plan": life["plan"]}
+                life["priority_pending"] = {"requested_ns": request["requested_ns"],
+                    "observed_ns": (life.get("environment") or {}).get("observed_monotonic_ns", 0)}
             life["plan"] = {**life["plan"], "state": "SUSPENDED" if request["reason"] == "PERSON_PRIORITY" else "REVISED",
                             "revision": life["plan"]["revision"] + 1, "reason": request["reason"]}
-            outcome = {"behavior_id": state.behavior_id, "measurement_time_ns": state.measurement_time_ns,
-                       "reason": request["reason"], "stop_evidence": stopped}
+            outcome = {"behavior_id": state.behavior_id, "mission_id": state.mission_id,
+                       "execution_started_ns": state.execution_started_ns, "measurement_time_ns": state.measurement_time_ns,
+                       "reason": state.reason, "interruption_reason": request["reason"], "stop_evidence": stopped}
             life.pop("yield_request")
             life.pop("plan_input", None)
             life.update(phase="READY", activity={**activity, "outcome": outcome}, recovery_pending=True)
@@ -1136,7 +1155,7 @@ class BrainCore:
             self._change(goal.goal_id, "LIFE_READY", life=tuple(sorted(life.items())))
             return {"status": "READY", "autonomous_started_ns": life["autonomous_started_ns"]}
 
-    def life_measurement(self, run_id, snapshot):
+    def life_measurement(self, run_id, snapshot, activity_id=None):
         """Consume only a completed native-owner response, never a worker success flag."""
         from .life_policy import measurement_evidence
         with self._lock:
@@ -1146,7 +1165,8 @@ class BrainCore:
                 return False  # Unrelated consumers retain their own lifecycle.
             life = dict(goal.life)
             activity = life.get("activity")
-            if not activity or activity["skill"] != "measure_sensors" or life["phase"] != "ACTIVE":
+            if (not activity or activity["skill"] != "measure_sensors" or life["phase"] != "ACTIVE"
+                    or activity.get("activity_id") != activity_id):
                 return False
             life.pop("pending_sensor_evidence", None)
             try:
@@ -1384,7 +1404,7 @@ class BrainCore:
             goal = self._life_goal(run_id)
             life = dict(goal.life)
             life["phase"] = "WINDOW_ENDED"
-            for key in ("suspended_plan", "plan_input", "yield_request"):
+            for key in ("suspended_plan", "plan_input", "yield_request", "priority_pending", "awaiting_priority_context"):
                 life.pop(key, None)
             return self._change(goal.goal_id, "LIFE_WINDOW_ENDED",
                 task_graph=None, current_node_id=None,

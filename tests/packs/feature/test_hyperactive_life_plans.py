@@ -1,0 +1,267 @@
+"""S4 plans on the real SDK/socket/worker/Brain path; no physical devices."""
+import asyncio
+from copy import deepcopy
+import json
+import time
+
+import pytest
+
+from r2b4_orchestration.outcome_learning import read_learning_snapshot
+from r2b4_orchestration.robot_sdk import AsyncRobotSDK
+from r2b4_orchestration.world_model import ValidityScope
+from tests.packs.feature.test_hyperactive_life import configure, poll, ROOT
+from tests.packs.feature.test_hyperactive_life_memory import PlaceBackend
+from tests.packs.feature.test_hyperactive_life_perception import SceneClient
+from tests.packs.feature.test_persistent_map_memory import MAP, REVISION, FRAME
+from tests.packs.feature.test_robot_skill_sdk import robot_service, eventually
+from tools.golden_life import evaluate, replay_policy
+
+
+class PlanBackend(PlaceBackend):
+    actions = PlaceBackend.actions | {"v3.command.follow_person"}
+    capability_names = PlaceBackend.capability_names | actions
+
+    def __init__(self, root):
+        super().__init__(root)
+        self.person_visible = False
+        self.object_visible = True
+        self.block_first_nav = False
+        self.nav_duration = .35
+        self.stop_problem = None
+
+    def read(self, resource):
+        previous_x = self.x
+        state = super().read(resource)
+        if resource != "v3.status":
+            return state
+        if self.active:
+            action = self.calls[-1][0]
+            if action == "v3.command.follow_person":
+                state["mission"]["mode"] = "FOLLOW_PERSON"
+            if action == "v3.command.navigate" and (time.monotonic()-self.started < self.nav_duration
+                    or self.block_first_nav and len(self.calls) == 1):
+                state["navigation"]["status"] = "ACTIVE"
+                self.x = previous_x
+        elif self.person_visible and len(self.calls) == 1 and self.stop_problem:
+            if self.stop_problem == "epoch":
+                state["estimate"]["localization_quality"]["generation"] += 1
+            elif self.stop_problem == "fault":
+                state.update(fault_layer="PICO", safety_decision="FAULT")
+            elif self.stop_problem == "stale":
+                state["monotonic_ns"] -= 2_000_000_000
+            elif self.stop_problem == "output":
+                state["left_output"] = .1
+        return state
+
+
+class PlanScene(SceneClient):
+    def snapshot(self):
+        state = super().snapshot()
+        now = state["observed_monotonic_ns"]
+        state["processed_image"] = {"measurement_ns": now-20_000_000}
+        state["objects"][0]["object_id"] = "chair-1:tracker"
+        if not self.backend.object_visible:
+            state["objects"] = []
+        state["tracks"] = [dict(track_id="person-7:tracker", x_m=4., y_m=3., confidence=.9,
+            measurement_monotonic_ns=now, prediction_valid_until_ns=now+350_000_000,
+            estimate_status="OBSERVED")] if self.backend.person_visible else []
+        return state
+
+
+class PersonObserver:
+    """Only the detector demand is controlled; the installed follow skill runs."""
+    capability_names = {"observe.open", "observe.close"}
+
+    def __init__(self):
+        self.handles = set()
+
+    def call(self, action, params, *, invocation_id):
+        if action == "observe.open":
+            self.handles.add(invocation_id)
+            return {"status": "READY", "handle": invocation_id, "clock_domain": "host_monotonic"}
+        self.handles.discard(invocation_id)
+        return {"status": "CLOSED"}
+
+    def close_invocation(self, invocation):
+        self.handles.discard(invocation)
+
+    def close(self):
+        self.handles.clear()
+
+
+async def setup_plan(owner, backend, target):
+    await configure(owner)
+    for name in ("go_to_place", "approach_object", "follow_person"):
+        owner.skill_library.create(name, (ROOT/"robot_skills"/(name+".py")).read_text())
+    owner._slam_status_reader = lambda root: backend.localization()[1]
+    owner.ingest_status(backend.read("v3.status"), runtime_pid=123, slam_status=backend.localization()[1])
+    if target == "place":
+        owner.spatial.remember_place(entity_id="place:goal", name="Known viewpoint", request_id="goal")
+    else:
+        owner.world.observe("object_landmark:chair", "location",
+            dict(frame_id=FRAME, x_m=5., y_m=2., label="chair", state="STATIONARY",
+                 track_id="chair-1:tracker", motion_authority=False), domain="object_landmark",
+            measurement_time_ns=time.monotonic_ns(), confidence=1, source="object_memory",
+            validity_scope=ValidityScope(frame_id=FRAME, map_id=MAP, map_revision=REVISION))
+        owner.spatial.sync_world()
+    backend.x = 1.
+    owner.skill_observation = PersonObserver()
+    owner.object_observation.client_factory = lambda: PlanScene(backend)
+
+
+def journal(root):
+    return [json.loads(line) for line in (root/"runtime/public_world/events.ndjson").read_text().splitlines()]
+
+
+@pytest.mark.parametrize("target", ["object", "place"])
+def test_environment_objective_executes_multiple_verified_nodes_on_one_goal(tmp_path, target):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=PlanBackend) as (owner, backend, sdk):
+            await setup_plan(owner, backend, target)
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run("hyperactive_life", duration_s=1.7, activity_s=.2, announce=False)
+                await eventually(lambda: not owner.skills.active)
+                result = await sdk.skill.status(run["run_id"])
+                assert result["state"] == "SUCCEEDED", result
+                events = [e.to_jsonable() for e in owner.brain.history()]
+                chosen = [e["life"]["activity"] for e in events if e["kind"] == "LIFE_ACTIVITY_SELECTED"]
+                first = next(a for a in chosen if a["skill"] == ("approach_object" if target == "object" else "go_to_place"))
+                second = next(a for a in chosen if a.get("plan_id") == first["plan_id"] and a["node_id"] == "inspect")
+                assert second["skill"] == "observe_objects" and first["activity_id"] != second["activity_id"]
+                assert second.get("target") == ("object_landmark:chair" if target == "object" else None)
+                assert any(e["kind"] == "LIFE_PLAN_COMPLETED" and e["life"]["plan"]["plan_id"] == first["plan_id"] for e in events)
+                snapshot = read_learning_snapshot(owner.world)
+                assert any(row[0] == "life."+first["type"] and row[2] >= 2 for row in snapshot.methods)
+                assert not backend.active
+            finally:
+                done.set()
+                await polling
+    asyncio.run(scenario())
+    rows = journal(tmp_path)
+    assessment = evaluate(rows)
+    assert assessment["s1_scope"]["verdict"] == "PASS", assessment
+    assert assessment["s4_scope"]["verdict"] == "PASS", assessment
+    assert assessment["s4_scope"]["verified_multistep_plans"]
+    assert replay_policy(rows)["verdict"] == "MATCH"
+    altered = deepcopy(rows)
+    created = next(r for r in altered if r["kind"] == "brain" and r["value"]["kind"] == "LIFE_PLAN_CREATED")
+    created["value"]["task_graph"]["nodes"][0]["on_success"] = None
+    assert evaluate(altered)["s4_scope"]["verdict"] == "FAIL"
+
+
+def test_disappearing_object_revises_the_pending_inspection_instead_of_claiming_it(tmp_path):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=PlanBackend) as (owner, backend, sdk):
+            await setup_plan(owner, backend, "object")
+            backend.nav_duration = 1.1
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run("hyperactive_life", duration_s=2.2, activity_s=.2, announce=False)
+                await eventually(lambda: backend.active and backend.calls[-1][0] == "v3.command.navigate")
+                backend.object_visible = False
+                await eventually(lambda: not owner.skills.active)
+                result = await sdk.skill.status(run["run_id"])
+                assert result["state"] == "SUCCEEDED", result
+                events = [e.to_jsonable() for e in owner.brain.history()]
+                assert any(e["kind"] == "LIFE_PLAN_REVISED" and e["reason"] == "INSPECTION_TARGET_NOT_VISIBLE" for e in events)
+                assert not any(e["kind"] == "LIFE_ACTIVITY_COMPLETED" and e["life"]["activity"]["type"] == "object_inspection" for e in events)
+                revision = next(e for e in events if e["kind"] == "LIFE_PLAN_REVISED")
+                assert any(e["kind"] == "LIFE_ACTIVITY_SELECTED" and e["sequence"] > revision["sequence"]
+                           and e["life"]["activity"]["type"] != "object_inspection" for e in events)
+            finally:
+                done.set()
+                await polling
+    asyncio.run(scenario())
+    rows = journal(tmp_path)
+    assert replay_policy(rows)["verdict"] == "MATCH"
+    assert any(r["reason"] == "INSPECTION_TARGET_NOT_VISIBLE"
+               for r in evaluate(rows)["s4_scope"]["verified_environment_revisions"])
+
+
+def test_person_priority_cancels_then_resumes_with_fresh_dispatch_and_no_old_requests(tmp_path):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=PlanBackend) as (owner, backend, sdk):
+            await setup_plan(owner, backend, "place")
+            backend.block_first_nav = True
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run("hyperactive_life", duration_s=3.4, activity_s=.4, announce=False)
+                await eventually(lambda: backend.active and backend.calls[-1][0] == "v3.command.navigate")
+                previous = owner.brain.snapshot()["primary_goal"]["life"]["activity"]
+                backend.person_visible = True
+                await eventually(lambda: any(action == "v3.command.follow_person" for action, _ in backend.calls))
+                assert backend.calls[1][1]["target_track_id"] == "person-7:tracker"
+                client = AsyncRobotSDK(sdk.socket_path, root=tmp_path, invocation_id=run["run_id"])
+                before = len(backend.calls)
+                with client.activity_scope(previous["activity_id"]):
+                    with pytest.raises(RuntimeError, match="LIFE_ACTIVITY_REQUEST_REVOKED"):
+                        await client.call("behavior.room_cruise", max_duration_s=1)
+                    with pytest.raises(RuntimeError, match="LIFE_ACTIVITY_REQUEST_REVOKED"):
+                        await client.call("behavior.cancel")
+                with pytest.raises(RuntimeError, match="LIFE_ACTIVITY_IDENTITY_MISMATCH"):
+                    await client.call("brain.life.complete", activity_id=previous["activity_id"])
+                assert len(backend.calls) == before
+                await eventually(lambda: not owner.skills.active)
+                result = await sdk.skill.status(run["run_id"])
+                assert result["state"] == "SUCCEEDED", result
+                events = [e.to_jsonable() for e in owner.brain.history()]
+                resumed = next(e for e in events if e["kind"] == "LIFE_PLAN_RESUMED")
+                following = [e["life"]["activity"] for e in events if e["kind"] == "LIFE_ACTIVITY_SELECTED"
+                             and e["sequence"] > resumed["sequence"]]
+                fresh = next(a for a in following if a.get("plan_id") == previous["plan_id"])
+                assert fresh["node_id"] == previous["node_id"] and fresh["activity_id"] != previous["activity_id"]
+                assert backend.calls[2][0] == "v3.command.navigate"
+                assert not backend.active and not owner.skill_observation.handles
+            finally:
+                done.set()
+                await polling
+    asyncio.run(scenario())
+    rows = journal(tmp_path)
+    assert replay_policy(rows)["verdict"] == "MATCH"
+    assessment = evaluate(rows)
+    assert assessment["s1_scope"]["verdict"] == "PASS", assessment
+    assert assessment["s4_scope"]["verdict"] == "PASS", assessment
+    assert assessment["s4_scope"]["verified_resumptions"], assessment
+    assert any(r["reason"] == "PERSON_PRIORITY" for r in assessment["s4_scope"]["verified_environment_revisions"])
+    omitted = [r for r in rows if r["kind"] != "life_perception"]
+    assert evaluate(omitted)["s4_scope"]["verdict"] == "NOT PROVEN"
+
+
+@pytest.mark.parametrize("problem", ["epoch", "fault", "stale", "output", "stop", "cleanup"])
+def test_interrupted_plan_never_resumes_after_unproven_release_or_revocation(tmp_path, problem):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=PlanBackend) as (owner, backend, sdk):
+            await setup_plan(owner, backend, "place")
+            backend.block_first_nav = True
+            backend.stop_problem = problem
+            if problem == "cleanup":
+                owner.skill_library.update("go_to_place", '''
+from r2b4_orchestration.spatial_navigation import navigate
+async def run(robot, entity_id, **parameters):
+    try:
+        return await navigate(robot, entity_id, **parameters)
+    finally:
+        raise RuntimeError("CONTROLLED_CLEANUP_FAILURE")
+''')
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run("hyperactive_life", activity_s=.4, announce=False)
+                await eventually(lambda: backend.active)
+                if problem == "stop":
+                    await sdk.stop()
+                else:
+                    backend.person_visible = True
+                await eventually(lambda: not owner.skills.active)
+                result = await sdk.skill.status(run["run_id"])
+                assert result["state"] == ("CANCELLED" if problem == "stop" else "FAILED"), result
+                assert len(backend.calls) == 1 and not backend.active
+                assert not any(e.kind == "LIFE_PLAN_RESUMED" for e in owner.brain.history())
+            finally:
+                done.set()
+                await polling
+    asyncio.run(scenario())

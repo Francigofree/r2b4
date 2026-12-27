@@ -16,7 +16,8 @@ def evaluate(records):
     cancelled, windows = set(), set()
     measurements, behaviors, stop_inputs, failures, missing, chains, runs = [], [], [], [], [], [], set()
     perceptions, memory_inputs, verified_activities, memory_uses = [], [], [], []
-    blocked, recovering = [], set()
+    blocked, interruptions, recovering = [], [], set()
+    plan_records = []
     for row in records:
         producer, sequence = row.get("producer_id"), row.get("event_sequence")
         key = producer, sequence
@@ -45,10 +46,11 @@ def evaluate(records):
             perceptions.append(row)
         if row.get("kind") == "life_memory_input":
             memory_inputs.append(row)
-        if row.get("kind") == "life_input" and value.get("action") == "brain.life.blocked":
+        if row.get("kind") == "life_input" and value.get("action") in {"brain.life.blocked", "brain.life.yield"}:
             stop_inputs.append(row)
         if row.get("kind") != "brain" or value.get("skill") != "hyperactive_life":
             continue
+        plan_records.append(row)
         identity = (row.get("clock_epoch"), value.get("producer_id"),
                     value.get("goal_id"), value.get("skill_run_id"))
         runs.add(value.get("skill_run_id"))
@@ -79,9 +81,10 @@ def evaluate(records):
                 recovering.discard(identity)
             selected[identity] = row
             closed.discard(identity)
-        if kind not in {"LIFE_ACTIVITY_COMPLETED", "LIFE_ACTIVITY_BLOCKED"}:
+        if kind not in {"LIFE_ACTIVITY_COMPLETED", "LIFE_ACTIVITY_BLOCKED", "LIFE_ACTIVITY_INTERRUPTED"}:
             continue
         is_blocked = kind == "LIFE_ACTIVITY_BLOCKED"
+        is_interrupted = kind == "LIFE_ACTIVITY_INTERRUPTED"
         start = selected.get(identity)
         activity = value.get("life", {}).get("activity", {})
         if start is None:
@@ -99,7 +102,7 @@ def evaluate(records):
             continue
         outcome = activity.get("outcome", {})
         witnesses = []
-        if choice["skill"] == "measure_sensors" and not is_blocked:
+        if choice["skill"] == "measure_sensors" and not (is_blocked or is_interrupted):
             for record in measurements:
                 source = record["value"]
                 sample = source.get("snapshot", {})
@@ -120,7 +123,7 @@ def evaluate(records):
                         matching.append(device)
                 if matching and matching == outcome.get("devices"):
                     witnesses.append(record)
-        elif choice["skill"] == "observe_objects" and not is_blocked:
+        elif choice["skill"] == "observe_objects" and not (is_blocked or is_interrupted):
             for record in perceptions:
                 source = record["value"]
                 raw = source.get("snapshot") or {}
@@ -147,12 +150,15 @@ def evaluate(records):
                 if outcome.get("target_observed") != any(obj.get("object_id") == target for obj in objects):
                     failures.append("Inspection target claim contradicts original perception")
                     continue
+                if choice.get("target") and outcome.get("target_observed") is not True:
+                    failures.append("Inspection did not observe its planned target")
+                    continue
                 witnesses.append(record)
         elif choice["skill"] in {"room_cruise", "follow_person", "go_to_place", "approach_object", "search_person"}:
             for record in behaviors:
                 source = record["value"]
                 if (record.get("clock_epoch") == identity[0]
-                        and source.get("kind") == ("BEHAVIOR_FAILED" if is_blocked else "BEHAVIOR_COMPLETED")
+                        and source.get("kind") == ("BEHAVIOR_CANCELLED" if is_interrupted else "BEHAVIOR_FAILED" if is_blocked else "BEHAVIOR_COMPLETED")
                         and source.get("behavior_id") == activity.get("behavior_id")
                         and source.get("goal_id") == identity[-2]
                         and source.get("decision_id") == start["value"]["decision_id"]):
@@ -161,11 +167,11 @@ def evaluate(records):
                         "search_person": {"SEARCH_VIEWS_EXHAUSTED"},
                         "go_to_place": {"NO_PATH", "NAV2_FAILED", "NAVIGATION_STALLED", "DURATION_LIMIT"},
                         "approach_object": {"NO_PATH", "NAV2_FAILED", "NAVIGATION_STALLED", "DURATION_LIMIT"}}
-                    reason = None if is_blocked else (
+                    reason = "LIFE_REPLAN" if is_interrupted else None if is_blocked else (
                         "REQUESTED_DURATION_REACHED" if timed else "PERSON_FOUND" if choice["skill"] == "search_person" else None)
                     blocked_cruise = is_blocked and choice["skill"] == "room_cruise"
-                    timed_completion = timed and not is_blocked
-                    if (source.get("lifecycle") != ("FAILED" if is_blocked else "COMPLETED")
+                    timed_completion = timed and not (is_blocked or is_interrupted)
+                    if (source.get("lifecycle") != ("CANCELLED" if is_interrupted else "FAILED" if is_blocked else "COMPLETED")
                             or reason is not None and source.get("reason") != reason
                             or is_blocked and source.get("reason") not in allowed_blocked.get(choice["skill"], ())
                             or not begin <= source.get("measurement_time_ns", -1) <= end
@@ -187,7 +193,7 @@ def evaluate(records):
                         failures.append("Life outcome contradicts the behavior owner")
                     else:
                         witnesses.append(record)
-        if is_blocked:
+        if is_blocked or is_interrupted:
             stopped = outcome.get("stop_evidence", {})
             stop_witnesses = []
             for record in stop_inputs:
@@ -197,6 +203,7 @@ def evaluate(records):
                 stamp = status.get("monotonic_ns", -1)
                 generation = ((status.get("estimate") or {}).get("localization_quality") or {}).get("generation")
                 if (record.get("clock_epoch") == identity[0] and raw.get("run_id") == identity[-1]
+                        and raw.get("action") == ("brain.life.yield" if is_interrupted else "brain.life.blocked")
                         and raw.get("activity_id") == choice["activity_id"]
                         and outcome.get("measurement_time_ns", end + 1) <= stamp <= end
                         and end-stamp < 500_000_000 and status.get("state") == "RUNNING"
@@ -211,20 +218,24 @@ def evaluate(records):
                                         "safety_reason": "NOT_ACTIVE", "generation": generation}):
                     stop_witnesses.append(record)
             if witnesses and stop_witnesses:
-                blocked.append({"run_id": identity[-1], "activity_id": choice["activity_id"],
-                    "behavior_id": activity.get("behavior_id"), "blocked_event": sequence})
+                (interruptions if is_interrupted else blocked).append({"run_id": identity[-1], "activity_id": choice["activity_id"],
+                    "plan_id": choice.get("plan_id"), "node_id": choice.get("node_id"),
+                    "behavior_id": activity.get("behavior_id"),
+                    "interrupted_event" if is_interrupted else "blocked_event": sequence})
                 recovering.add(identity)
             else:
-                missing.append("Independent failed-behavior or STOP source missing for blocked activity " + choice["activity_id"])
+                missing.append("Independent behavior or STOP source missing for interrupted/blocked activity " + choice["activity_id"])
             continue
         if not witnesses:
             missing.append("Independent source missing for activity " + choice["activity_id"])
         else:
             completed[identity] = sequence
             verified_activities.append({"type": choice["type"], "activity_id": choice["activity_id"],
+                "run_id": identity[-1], "plan_id": choice.get("plan_id"), "node_id": choice.get("node_id"),
+                "selected_event": start["event_sequence"],
                 "target": choice.get("target"), "begin_ns": begin, "end_ns": end,
                 "target_observed": outcome.get("target_observed"), "source_events": [w["event_sequence"] for w in witnesses]})
-        if choice["skill"] in {"go_to_place", "approach_object", "observe_objects"}:
+        if choice.get("target") and choice["skill"] in {"go_to_place", "approach_object", "observe_objects"}:
             matching = []
             for record in reversed(memory_inputs):
                 raw = record["value"]
@@ -242,16 +253,173 @@ def evaluate(records):
     if cancelled - windows:
         missing.append("Life root was revoked without a completed measurement window")
     verdict = "FAIL" if failures else "NOT PROVEN" if missing or not chains else "PASS"
+    plans = assess_plans(plan_records, verified_activities, interruptions, memory_inputs, perceptions)
+    if failures:
+        plans["verdict"] = "FAIL"
+    elif missing:
+        plans["verdict"] = "NOT PROVEN"
+    plans["reasons"] = list(dict.fromkeys(plans["reasons"] + failures + missing))
     return {"schema": "R2B4_GOLDEN_S1_ASSESSMENT_V1", "golden_verdict": "NOT PROVEN",
             "criteria": {f"K{i:02d}": {"verdict": "NOT PROVEN"} for i in range(1, 16)},
             "s1_scope": {"verdict": verdict, "scope": "host decision/outcome/reselection boundary only",
                 "verified_chains": chains, "verified_blocked_outcomes": blocked,
+                "verified_interruptions": interruptions,
                 "run_ids": sorted(run for run in runs if run),
                 "reasons": list(dict.fromkeys(failures + missing))},
+            "s4_scope": plans,
             "s3_scope": {"verdict": "FAIL" if failures else "NOT PROVEN",
                 "verified_activities": verified_activities, "verified_memory_uses": memory_uses,
                 "types": sorted({a["type"] for a in verified_activities}),
                 "reason": "Activity boundaries only; physical outcome, perception ground truth and controlled restart require separate evidence."}}
+
+
+def assess_plans(records, activities, interruptions, memory_inputs, perceptions):
+    """Check graph progress against source-backed outcomes and environmental inputs.
+
+    This is an offline software boundary, not K09 or physical acceptance. A
+    stored cursor or the main skill's plan-completed flag is never a witness.
+    """
+    from copy import deepcopy
+    from r2b4_orchestration.life_policy import plan_activity, spatial_opportunities, fresh_people
+    from r2b4_orchestration.local_task_planner import LocalTaskPlanner
+    from r2b4_orchestration.person_identity import _context, _fresh_tracks, _source_values
+    from r2b4_orchestration.task_graph import TaskGraph
+
+    plans, requests, dispatches = {}, {}, {}
+    completed, revisions, resumed, failures, missing = [], [], [], [], []
+    verified = {a["activity_id"]: a for a in activities}
+    cancelled = {a["activity_id"] for a in interruptions}
+
+    def context(row):
+        value, now = row["value"], row["value"]["measurement_time_ns"]
+        life = deepcopy(value["life"])
+        def preceding(sources):
+            return next((r["value"] for r in reversed(sources)
+                if r.get("clock_epoch") == row.get("clock_epoch")
+                and r["value"].get("run_id") == value.get("skill_run_id")
+                and r["event_sequence"] < row["event_sequence"]), None)
+        memory = preceding(memory_inputs)
+        if memory is None:
+            missing.append("Original plan memory context is missing")
+        else:
+            closed = spatial_opportunities(memory.get("spatial", {}), memory.get("context"), now)
+            closed.update(clock_epoch=row.get("clock_epoch"),
+                          episodes=(memory.get("experience", {}).get("value") or {}).get("episodes", []))
+            life["memory_context"] = closed
+        perception = preceding(perceptions)
+        raw = (perception or {}).get("snapshot") or {}
+        stamp = raw.get("observed_monotonic_ns")
+        ready = (raw.get("running") is True and not raw.get("error") and type(stamp) is int
+                 and 0 <= now-stamp < 500_000_000 and raw.get("vision_generation") and raw.get("odometry_epoch"))
+        env = dict(state="OBSERVING" if ready else "UNAVAILABLE", observed_monotonic_ns=stamp,
+                   fresh_object_ids=[], people=[])
+        if ready:
+            env["fresh_object_ids"] = [o.get("object_id") for o in raw.get("objects", ())
+                if o.get("range_status") == "FRESH" and type(o.get("range_scan_ns")) is int
+                and 0 <= now-o["range_scan_ns"] < 500_000_000 and now < o.get("range_valid_until_ns", 0)]
+            try:
+                source, measured, _, tracks = _context(dict(raw, schema="R2B4_PERSON_STATE_V1"), now)
+                env["people"] = [dict(track_id=t["track_id"], measurement_time_ns=t["measurement_monotonic_ns"],
+                    expires_ns=t["prediction_valid_until_ns"], **_source_values(source))
+                    for t in _fresh_tracks(tracks, measured, now, 350_000_000, source[0]).values()]
+            except ValueError:
+                pass
+        life["environment"] = env
+        return life, now
+
+    for row in records:
+        value = row["value"]
+        life, kind = value.get("life", {}), value.get("kind")
+        plan = life.get("plan") or {}
+        key = (row.get("clock_epoch"), value.get("skill_run_id"), value.get("goal_id"), plan.get("plan_id"))
+        activity = life.get("activity") or {}
+        if kind == "LIFE_PLAN_CREATED":
+            try:
+                graph = TaskGraph.from_jsonable(value["task_graph"])
+                original = graph.to_jsonable()["constraints"]["life_objective"]
+                closed, _ = context(row)
+                expected = LocalTaskPlanner.life_plan(original, closed)
+                if graph.nodes != expected.nodes or graph.entry != expected.entry:
+                    failures.append("Plan dependencies contradict original capability context")
+                if key in plans:
+                    failures.append("Plan identity was reused")
+                plans[key] = dict(graph=graph, cursor=graph.entry, nodes=[], suspended=False, generation=plan.get("generation"))
+            except (KeyError, TypeError, ValueError):
+                failures.append("Invalid life task graph")
+            continue
+        state = plans.get(key)
+        if kind == "LIFE_ACTIVITY_SELECTED" and activity.get("plan_id"):
+            if state is None:
+                missing.append("Plan dispatch has no creation source")
+            elif (activity.get("node_id") != state["cursor"] or state["suspended"]
+                    or (activity.get("readiness") or {}).get("generation") != state["generation"]
+                    or activity["activity_id"] in dispatches):
+                failures.append("Plan dispatched an invalid cursor, identity or generation")
+            else:
+                dispatches[activity["activity_id"]] = (key, state["cursor"])
+        if state is None:
+            continue
+        if kind == "LIFE_ACTIVITY_COMPLETED" and activity.get("plan_id"):
+            if activity["activity_id"] not in verified:
+                missing.append("Plan node has no independent outcome")
+            elif dispatches.get(activity["activity_id"]) != (key, state["cursor"]):
+                failures.append("Plan progress has no matching dispatch")
+            else:
+                state["nodes"].append(state["cursor"])
+                state["cursor"] = state["graph"].node(state["cursor"]).on_success
+        if kind == "LIFE_YIELD_REQUESTED":
+            closed, now = context(row)
+            request = life.get("yield_request") or {}
+            reason = request.get("reason")
+            if reason == "PERSON_PRIORITY":
+                people = fresh_people(closed, now)
+                valid = any(p == request.get("evidence") for p in people)
+            else:
+                _, expected_reason = plan_activity(state["graph"], state["cursor"], closed, now)
+                valid = reason == expected_reason and reason is not None
+            if not valid:
+                missing.append("Original environmental trigger missing for plan interruption")
+            requests[activity.get("activity_id")] = (reason, valid, row["event_sequence"])
+        if kind == "LIFE_ACTIVITY_INTERRUPTED":
+            reason, valid, trigger = requests.get(activity.get("activity_id"), (None, False, None))
+            if activity.get("activity_id") not in cancelled:
+                missing.append("Plan interruption has no independent cancel/STOP source")
+            elif valid:
+                revisions.append(dict(plan_id=key[-1], reason=reason, trigger_event=trigger,
+                                      outcome_event=row["event_sequence"]))
+            state["suspended"] = reason == "PERSON_PRIORITY"
+        if kind == "LIFE_PLAN_REVISED" and state["cursor"] is not None:
+            reason = value.get("reason")
+            if reason in {"TARGET_KNOWLEDGE_CHANGED", "OBJECT_LOCATION_CHANGED", "INSPECTION_TARGET_NOT_VISIBLE",
+                          "OBSERVATION_CAPABILITY_UNAVAILABLE", "PERSON_NO_LONGER_VISIBLE", "PERSON_SOURCE_CHANGED"}:
+                closed, now = context(row)
+                _, expected_reason = plan_activity(state["graph"], state["cursor"], closed, now)
+                if reason != expected_reason:
+                    failures.append("Plan revision contradicts original environmental input")
+                else:
+                    revisions.append(dict(plan_id=key[-1], reason=reason, outcome_event=row["event_sequence"]))
+        if kind == "LIFE_PLAN_RESUMED":
+            closed, now = context(row)
+            _, reason = plan_activity(state["graph"], state["cursor"], closed, now)
+            if (not state["suspended"] or reason is not None or value.get("current_node_id") != state["cursor"]
+                    or plan.get("generation") != state["generation"]):
+                failures.append("Plan resumed without its suspended cursor and requalified target")
+            else:
+                state["suspended"] = False
+                resumed.append(dict(plan_id=key[-1], node_id=state["cursor"], time_ns=now,
+                                    resumed_event=row["event_sequence"]))
+        if kind == "LIFE_PLAN_COMPLETED" and len(state["graph"].nodes) > 1:
+            if state["cursor"] is not None or len(state["nodes"]) < 2:
+                failures.append("Multi-step completion has no verified dependency chain")
+            else:
+                completed.append(dict(plan_id=key[-1], method_id=state["graph"].method_id,
+                                      node_ids=state["nodes"], outcome_event=row["event_sequence"]))
+    resumed = [r for r in resumed if any(a.get("plan_id") == r["plan_id"] and a.get("node_id") == r["node_id"]
+                                       and a["selected_event"] > r["resumed_event"] for a in activities)]
+    return {"verdict": "FAIL" if failures else "NOT PROVEN" if missing or not completed else "PASS",
+            "scope": "source-backed objective graph, environmental revision and fresh resume boundary only; excludes K09/physics",
+            "verified_multistep_plans": completed, "verified_environment_revisions": revisions,
+            "verified_resumptions": resumed, "reasons": list(dict.fromkeys(failures+missing))}
 
 
 def replay_policy(records):

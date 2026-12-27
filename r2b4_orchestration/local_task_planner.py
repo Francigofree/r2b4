@@ -191,7 +191,10 @@ class LocalTaskPlanner:
         Brain revalidates every node against the next closed decision input.
         """
         from .task_graph import TaskGraph, TaskNode, TaskNodeKind
-        inspect = (life.get("observe_environment")
+        env = life.get("environment") or {}
+        stamp, now = env.get("observed_monotonic_ns"), life.get("decision_time_ns")
+        inspect = (life.get("observe_environment") and env.get("state") == "OBSERVING"
+                   and type(stamp) is int and type(now) is int and 0 <= now-stamp < 500_000_000
                    and activity["skill"] in {"approach_object", "go_to_place", "room_cruise"})
         nodes = [TaskNode("act", TaskNodeKind.ACTION, action="skill." + activity["skill"],
             parameters=activity["parameters"], target_entity_id=activity.get("target"),

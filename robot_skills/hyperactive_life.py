@@ -39,14 +39,30 @@ async def run(robot, duration_s=None, activity_s=20, exercise_motion=True, annou
 
     async def activity():
         choice = await robot.call("brain.life.next")
-        if choice["wait_s"]:
-            await asyncio.sleep(choice["wait_s"])
-        work = [asyncio.create_task(robot.skill.invoke(choice["skill"], **choice["parameters"]))]
-        if announce and choice.get("speech"):
-            work.append(asyncio.create_task(robot.hri.speak(choice["speech"])))
+        async def execute():
+            if choice["wait_s"]:
+                await asyncio.sleep(choice["wait_s"])
+            return await robot.skill.invoke(choice["skill"], **choice["parameters"])
+        with robot.activity_scope(choice["activity_id"]):
+            work = [asyncio.create_task(execute())]
+            if announce and choice.get("speech"):
+                work.append(asyncio.create_task(robot.hri.speak(choice["speech"])))
+        yielded = False
         try:
             # Speech is a separate owned audio request, never a motion preempt.
-            await asyncio.gather(*work)
+            while True:
+                _, pending = await asyncio.wait(work, timeout=.25, return_when=asyncio.ALL_COMPLETED)
+                # Surface a child's failure before asking for a plan change.
+                for task in work:
+                    if task.done():
+                        task.result()
+                if not pending:
+                    break
+                if choice["skill"] not in {"measure_sensors", "observe_objects"}:
+                    review = await robot.call("brain.life.review", activity_id=choice["activity_id"])
+                    if review["status"] == "YIELD":
+                        yielded = True
+                        break
         except RuntimeError as exc:
             # Only the host can qualify a failed original behavior and its STOP.
             # Error text from a worker is never recovery evidence.
@@ -63,7 +79,16 @@ async def run(robot, duration_s=None, activity_s=20, exercise_motion=True, annou
             for task in work:
                 if not task.done():
                     task.cancel()
-            await asyncio.gather(*work, return_exceptions=True)
+            cleanup = await asyncio.gather(*work, return_exceptions=True)
+            if yielded:
+                for result in cleanup:
+                    if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError):
+                        raise RuntimeError("LIFE_CHILD_CLEANUP_FAILED") from result
+        if yielded:
+            await robot.call("brain.life.yield", activity_id=choice["activity_id"])
+            if announce:
+                await robot.hri.speak("Új helyzetet észleltem. Módosítom a tervemet.")
+            return
         await robot.call("brain.life.complete", activity_id=choice["activity_id"])
 
     failure = None

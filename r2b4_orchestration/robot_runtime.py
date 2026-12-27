@@ -694,7 +694,7 @@ class PublicRobotRuntime:
                 self.measurements.close_invocation(invocation)
                 raise RuntimeError("SKILL_INVOCATION_REVOKED")
             if invocation is not None and action == "measurements.snapshot":
-                if self.brain.life_measurement(invocation, result):
+                if self.brain.life_measurement(invocation, result, request.get("activity_id")):
                     self._queue_evidence("life_measurement", {"run_id": invocation, "snapshot": result})
             return result
         if action in self.object_observation.capability_names:

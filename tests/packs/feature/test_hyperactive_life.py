@@ -127,7 +127,7 @@ class AdmissionHeldCruiseBackend(HeldCruiseBackend):
 
 async def configure(owner, *, stale=False):
     owner.measurements = Measurements(stale=stale)
-    for name in ("hyperactive_life", "measure_sensors", "room_cruise"):
+    for name in ("hyperactive_life", "measure_sensors", "room_cruise", "observe_objects"):
         owner.skill_library.create(name, (ROOT / "robot_skills" / (name + ".py")).read_text())
 
 

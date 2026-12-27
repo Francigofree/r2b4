@@ -9,6 +9,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 from .person_skills import skill_descriptor
 from .world_model import KnowledgeState, WorldQuery, _encoded_size, _jsonable
@@ -134,20 +135,39 @@ def read_learning_snapshot(interface) -> LearningSnapshot:
         return LearningSnapshot("baseline-v1", 0, world_revision=world_revision)
 
 
+def life_method_weight(snapshot, method_id, version):
+    """Use only enough version-matched owner outcomes to temper opportunity scores."""
+    row = next((row for row in snapshot.get("methods", ())
+                if row[:2] in ([method_id, version], (method_id, version))), None)
+    if row is None or row[2] + row[3] < MIN_TRIALS:
+        return 1.
+    success = (row[2] + 2) / (row[2] + row[3] + 4)
+    return .6 + .4 * min(1., success / .5)
+
+
 class OutcomeLearner:
     def __init__(self, world, *, clock_ns):
         self.world, self.clock_ns = world, clock_ns
         self.error = None
 
     def consume(self, event) -> bool:
-        if event.kind not in {"SUBTASK_COMPLETED", "SUBTASK_FAILED"}:
+        life_outcome = event.kind in {"LIFE_ACTIVITY_COMPLETED", "LIFE_ACTIVITY_BLOCKED"}
+        if not life_outcome and event.kind not in {"SUBTASK_COMPLETED", "SUBTASK_FAILED"}:
             return False
         goal = event.state
         graph = goal.task_graph
         if graph is None or goal.current_node_id is None:
             return False
         node = graph.node(goal.current_node_id)
-        skill = skill_descriptor(node.action)
+        activity = dict(goal.life).get("activity") or {} if life_outcome else {}
+        if life_outcome:
+            if (not activity.get("plan_id") or activity.get("node_id") != goal.current_node_id
+                    or node.action != "skill." + activity.get("skill", "")
+                    or not graph.method_id or not graph.method_id.startswith("life.")):
+                return False
+            skill = SimpleNamespace(method_id=graph.method_id, version=graph.method_version, requires_motion=True)
+        else:
+            skill = skill_descriptor(node.action)
         if skill is None or not skill.requires_motion:
             return False
         if graph.method_id == skill.method_id and graph.method_version != skill.version:
@@ -164,12 +184,13 @@ class OutcomeLearner:
         except (TypeError, ValueError):
             self.error = "LEARNING_STATE_INVALID"
             return False
-        result = _jsonable(dict(goal.result))
-        qualified = (event.kind == "SUBTASK_COMPLETED"
+        result = _jsonable(activity.get("outcome", {}) if life_outcome else dict(goal.result))
+        qualified = (life_outcome or event.kind == "SUBTASK_COMPLETED"
                      and (node.action != "behavior.search_person" or result.get("observation_qualified") is True) or
                      event.kind == "SUBTASK_FAILED" and result.get("observation_qualified") is True
                      and goal.failure_code is not None and goal.failure_code.value == "TARGET_LOST")
-        identity = hashlib.sha256(f"{goal.goal_id}:{goal.current_node_id}:{goal.attempt}".encode()).hexdigest()
+        identity = hashlib.sha256((f"{goal.goal_id}:{activity['activity_id']}" if life_outcome else
+                                   f"{goal.goal_id}:{goal.current_node_id}:{goal.attempt}").encode()).hexdigest()
         fingerprint = hashlib.sha256(json.dumps({"kind": event.kind, "result": result,
             "failure": getattr(goal.failure_code, "value", None), "action": node.action,
             "method": [skill.method_id, skill.version]},
@@ -190,13 +211,13 @@ class OutcomeLearner:
             state["outcomes"].pop(0)
             state["dropped"] += 1
         if qualified:
-            success = event.kind == "SUBTASK_COMPLETED"
+            success = event.kind in {"SUBTASK_COMPLETED", "LIFE_ACTIVITY_COMPLETED"}
             row = next((row for row in state["methods"] if row[:2] == [skill.method_id, skill.version]), None)
             if row is None:
                 row = [skill.method_id, skill.version, 0, 0, 0]
                 state["methods"].append(row)
             row[2 if success else 3] += 1
-            started = goal.node_started_ns
+            started = activity.get("selected_ns") if life_outcome else goal.node_started_ns
             duration = (max(0, min(MAX_DURATION_NS, event.measurement_time_ns - started))
                         if type(started) is int else 0)
             count = row[2] + row[3]

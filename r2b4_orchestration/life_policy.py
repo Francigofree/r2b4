@@ -13,7 +13,9 @@ from collections.abc import Mapping
 
 def policy_identity():
     return {"policy_version": "R2B4_LOCAL_LIFE_S4_V2",
-            "policy_source_hash": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
+            **{name + "_source_hash": hashlib.sha256(Path(__file__).with_name(filename).read_bytes()).hexdigest()
+               for name, filename in (("policy", "life_policy.py"), ("planner", "local_task_planner.py"),
+                                      ("learning", "outcome_learning.py"))}}
 
 
 def life_parameters(exercise_motion, activity_s, observe_environment=False):
@@ -85,8 +87,12 @@ def choose_activity(life, now):
     if life.get("recovery_pending"):
         return {"type": "sensor_watch", "skill": "measure_sensors",
                 "parameters": {"timeout_s": 2, "after_ns": now},
-                "wait_s": min(1., life["activity_s"]),
+                "wait_s": 0 if life.get("priority_pending") else min(1., life["activity_s"]),
                 "purpose": "Observe new native evidence after a stopped, blocked activity before choosing an alternative."}
+    if life.get("awaiting_priority_context"):
+        return {"type": "sensor_watch", "skill": "measure_sensors",
+                "parameters": {"timeout_s": 2, "after_ns": now}, "wait_s": min(.1, life["activity_s"]),
+                "purpose": "Await a new qualified scene before resolving the interrupted priority objective."}
     observed = life.get("sensor_evidence")
     last_sample = max((row["measurement_time_ns"] for row in observed["devices"]), default=0) if observed else 0
     if not observed or now - last_sample >= 2_000_000_000:
@@ -174,6 +180,13 @@ def plan_activity(graph, node_id, life, now):
     activity = {**original, "parameters": dict(node.parameters), "skill": node.action.removeprefix("skill.")}
     target = node.target_entity_id
     memory = life.get("memory_context") or {}
+    if activity["skill"] == "observe_objects":
+        env = life.get("environment") or {}
+        stamp = env.get("observed_monotonic_ns")
+        if (env.get("state") != "OBSERVING" or type(stamp) is not int
+                or not 0 <= now-stamp < 500_000_000):
+            return None, "OBSERVATION_CAPABILITY_UNAVAILABLE"
+        activity["parameters"]["after_ns"] = now
     if target and original["skill"] in {"go_to_place", "approach_object", "observe_objects"}:
         bucket = "places" if original["skill"] == "go_to_place" else "objects"
         current = next((row for row in memory.get(bucket, ()) if row["entity_id"] == target), None)
@@ -198,7 +211,8 @@ def plan_activity(graph, node_id, life, now):
             return None, "PERSON_NO_LONGER_VISIBLE"
         previous = original.get("target_evidence") or {}
         if any(person.get(k) != previous.get(k) for k in (
-                "vision_generation", "tracker_generation", "odometry_epoch")):
+                "vision_generation", "tracker_generation", "bridge_generation", "source_session_id",
+                "source_pid", "odom_generation")):
             return None, "PERSON_SOURCE_CHANGED"
         activity["target_evidence"] = person
     if node.node_id == "inspect":
@@ -228,7 +242,8 @@ def choose_opportunity(life, now):
     candidates = []
     def offer(score, kind, skill, parameters, purpose, speech, target=None, evidence=None, wait_s=0):
         from .outcome_learning import life_method_weight
-        score *= life_method_weight(memory.get("learning") or {}, "life." + kind, "1")
+        if kind != "person_interaction":
+            score *= life_method_weight(memory.get("learning") or {}, "life." + kind, "1")
         candidates.append((score, {"type": kind, "skill": skill, "parameters": parameters,
             "wait_s": wait_s, "purpose": purpose, "speech": speech,
             "target": target, "target_evidence": evidence}))
