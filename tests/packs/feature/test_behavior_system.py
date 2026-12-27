@@ -466,10 +466,38 @@ def test_finite_cruise_reserves_existing_watchdog_for_admission(admitted_after_s
     active = system.step()
     assert active.execution_started_ns == clock.now-1
     assert active.deadline_ns == active.execution_started_ns+5_000_000_000
-    clock.now = active.deadline_ns
+    clock.now = active.deadline_ns + 1
     robot.observe(active)
     assert system.step().lifecycle is BehaviorLifecycle.COMPLETED
     assert robot.stops == 1
+
+
+@pytest.mark.parametrize("next_sample", ["fresh", "stale", "hold"])
+def test_wall_deadline_cannot_launder_a_pre_deadline_native_measurement(next_sample):
+    clock, robot, system = setup_system()
+    state = system.start("room_cruise", {"session_watchdog_s": 35},
+                         max_duration_s=5, completion_on_duration=True)
+    robot.observe(state)
+    active = system.step()
+    clock.now = active.deadline_ns + 100_000_000
+    robot.observe(active)
+    robot.status["monotonic_ns"] = active.deadline_ns - 80_000_000
+    pending = system.step()
+    assert pending.lifecycle is BehaviorLifecycle.ACTIVE
+    assert pending.deadline_ns == active.deadline_ns and robot.stops == 0
+    clock.now += 400_000_000 if next_sample == "stale" else 100_000_000
+    if next_sample != "stale":
+        robot.observe(pending)
+        if next_sample == "hold":
+            robot.status.update(safety_decision="STOP", safety_reason="ACTUATION_REVOKED")
+    terminal = system.step()
+    assert robot.stops == 1 and len(robot.actions) == 1
+    if next_sample == "fresh":
+        assert terminal.lifecycle is BehaviorLifecycle.COMPLETED
+        assert terminal.measurement_time_ns >= terminal.execution_started_ns+terminal.requested_duration_ns
+    else:
+        assert terminal.lifecycle is BehaviorLifecycle.FAILED
+        assert terminal.reason == "REQUESTED_EXECUTION_UNPROVEN"
 
 
 def test_finite_cruise_admission_and_absolute_watchdog_cannot_report_success():
@@ -599,7 +627,7 @@ def test_requested_duration_never_reports_success_when_canonical_stop_fails():
     state = system.start("room_cruise", max_duration_s=50, completion_on_duration=True)
     robot.observe(state)
     state = system.step()
-    clock.now = state.deadline_ns
+    clock.now = state.deadline_ns + 1
     robot.observe(state)
 
     def failed_stop():

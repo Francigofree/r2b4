@@ -823,13 +823,15 @@ class BehaviorSystem:
             if execution_unproven:
                 return self._finish(BehaviorLifecycle.FAILED, "REQUESTED_EXECUTION_UNPROVEN",
                                     generation=generation, stop=True)
-            # The session watchdog includes admission time; it cannot extend
-            # an execution interval that has already started. A final HOLD
-            # must stop at this deadline, never wait for positive permission
-            # just to report completion.
-            return self._finish(BehaviorLifecycle.COMPLETED, "REQUESTED_DURATION_REACHED",
-                                generation=generation, stop=True, measurement_ns=stamp,
-                                result=update.result or state.result)
+            # Wall time can cross the deadline while this completed native
+            # sample still precedes it. Keep the same mission until a source
+            # sample actually reaches the boundary; never manufacture a later
+            # measurement time. Stale data, HOLD and the session watchdog still
+            # terminate above, rather than awaiting renewed motion permission.
+            if stamp >= deadline_ns:
+                return self._finish(BehaviorLifecycle.COMPLETED, "REQUESTED_DURATION_REACHED",
+                                    generation=generation, stop=True, measurement_ns=stamp,
+                                    result=update.result or state.result)
         with self._lock:
             if generation != self._generation or self._state.lifecycle not in _RUNNING:
                 return self.snapshot()
