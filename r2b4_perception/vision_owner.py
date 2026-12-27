@@ -153,6 +153,8 @@ class CameraVisionOwner:
                     "consumers": len(self._demands), "manual_demand": "manual" in self._demands,
                     "owner_generation": self.generation, "last_error": error,
                     "owner_generation_started_ns": self._generation_started_ns,
+                    "camera_stale_frame_drop_count": getattr(camera_status, "stale_frame_drop_count", 0),
+                    "camera_last_stale_frame_lag_ns": getattr(camera_status, "last_stale_frame_lag_ns", None),
                     "detector_last_error": self._detector_error or (detector_status.last_error if detector_status else None),
                     "owner_pid": os.getpid()}
 

@@ -358,6 +358,10 @@ Az új fejlesztési cél **80% alatti teljes host CPU**, működési és észlel
 minőségvesztés nélkül; a formális K12 **300 s / ≤85% átlag** küszöbe nem változott.
 Az [eredeti mérések és célzott javítások](analysis/20261226_hyperactive_k12.md)
 rögzítik a párhuzamos terhelést és a bizonyítási korlátokat.
+Az [összes azonosított aktív LiDAR/EKF/SLAM/Nav2 fogyasztó adatútja](analysis/20261227_lidar_ekf_slam_nav2_adatut.md)
+külön rögzíti a queue-kat, eredeti időbélyegeket, frissességi/lifecycle kapukat
+és a mért késések oksági határait. Az EKF→LiDAR/SLAM közvetlen ág nem vár
+Motion Core-tickre; a SLAM natív DDS depth 5 és TF-filter queue 1 külön sor.
 A Piper natív compute egy szálra korlátozott, a megfigyelő perifériaigénye
 nem dekódol többé nem használt 50 Hz-es adatfolyamot, a wire-projekció a
 konténereket másolja. A ROS-hidak indokolatlan üresjárati ébredése ritkult;

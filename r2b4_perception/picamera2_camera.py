@@ -78,6 +78,14 @@ SensorTimestampMapper = Callable[[int], int]
 CameraControlsFactory = Callable[[], Mapping[str, object]]
 
 
+class _FrameCompletionLagExceeded(RuntimeError):
+    """An otherwise valid camera request aged out before publication."""
+
+    def __init__(self, lag_ns: int) -> None:
+        super().__init__("camera frame completion lag exceeded configured bound")
+        self.lag_ns = lag_ns
+
+
 def _positive_int(value: object, name: str) -> int:
     if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
         raise ValueError(f"{name} must be a positive integer")
@@ -372,6 +380,8 @@ class CameraRuntimeStatus:
     last_error: str | None
     camera_model: str | None = None
     completion_lag_ns: int | None = None
+    stale_frame_drop_count: int = 0
+    last_stale_frame_lag_ns: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -419,6 +429,8 @@ class NativePicamera2Camera:
         "_main_geometry",
         "_last_error",
         "_last_sensor_timestamp_ns",
+        "_stale_frame_drop_count",
+        "_last_stale_frame_lag_ns",
         "_latest",
         "_lock",
         "_model",
@@ -484,6 +496,8 @@ class NativePicamera2Camera:
         self._latest: CameraFrameSnapshot | None = None
         self._sequence = 0
         self._last_sensor_timestamp_ns: int | None = None
+        self._stale_frame_drop_count = 0
+        self._last_stale_frame_lag_ns: int | None = None
         self._running = False
         self._last_error: str | None = None
         self._model: str | None = None
@@ -528,6 +542,8 @@ class NativePicamera2Camera:
             self._geometry = None
             self._main_geometry = None
             self._last_sensor_timestamp_ns = None
+            self._stale_frame_drop_count = 0
+            self._last_stale_frame_lag_ns = None
             self._last_error = None
             self._model = None
             self._pending_photo = None
@@ -768,6 +784,8 @@ class NativePicamera2Camera:
             last_error=self._last_error,
             camera_model=self._model,
             completion_lag_ns=(latest.completion_lag_ns if latest is not None else None),
+            stale_frame_drop_count=self._stale_frame_drop_count,
+            last_stale_frame_lag_ns=self._last_stale_frame_lag_ns,
         )
         return CameraEdgeSnapshot(status, latest)
 
@@ -849,6 +867,15 @@ class NativePicamera2Camera:
                             self._discard_active_photo = False
                         if discard:
                             Path(output).unlink(missing_ok=True)
+            except _FrameCompletionLagExceeded as exc:
+                # CPU scheduling/processing jitter can age out one request
+                # without breaking the device. Keep the owner and pending
+                # photo demand, but publish neither its pixels nor a sequence.
+                # The finally block still releases the native request.
+                with self._frame_condition:
+                    self._stale_frame_drop_count += 1
+                    self._last_stale_frame_lag_ns = exc.lag_ns
+                    self._frame_condition.notify_all()
             except Exception as exc:
                 if self._stop_event.is_set():
                     return
@@ -929,6 +956,18 @@ class NativePicamera2Camera:
         if rectifier is None:
             raise RuntimeError("camera calibrated-frame rectifier is unavailable")
 
+        # Validate source order even for a request that will be dropped as old.
+        # A later request must never regress behind an observed sensor time.
+        received_monotonic_ns = self._checked_clock()
+        if measurement_monotonic_ns > received_monotonic_ns:
+            raise ValueError("mapped camera timestamp is in the future")
+        with self._lock:
+            previous_sensor_ns = self._last_sensor_timestamp_ns
+            if previous_sensor_ns is not None and sensor_timestamp_ns <= previous_sensor_ns:
+                raise RuntimeError("camera SensorTimestamp did not increase")
+            self._last_sensor_timestamp_ns = sensor_timestamp_ns
+        self._check_completion_lag(measurement_monotonic_ns, received_monotonic_ns)
+
         if hasattr(request, "stream_map") and hasattr(request, "picam2"):
             from picamera2 import MappedArray
 
@@ -976,16 +1015,8 @@ class NativePicamera2Camera:
             image_bytes = rectified.image_bytes
 
         completed_monotonic_ns = self._checked_clock()
-        if measurement_monotonic_ns > completed_monotonic_ns:
-            raise ValueError("mapped camera timestamp is in the future")
-        lag_ns = completed_monotonic_ns - measurement_monotonic_ns
-        if lag_ns > self._config.max_frame_completion_lag_ns:
-            raise RuntimeError("camera frame completion lag exceeded configured bound")
+        self._check_completion_lag(measurement_monotonic_ns, completed_monotonic_ns)
         with self._lock:
-            previous_sensor_ns = self._last_sensor_timestamp_ns
-            if previous_sensor_ns is not None and sensor_timestamp_ns <= previous_sensor_ns:
-                raise RuntimeError("camera SensorTimestamp did not increase")
-            self._last_sensor_timestamp_ns = sensor_timestamp_ns
             self._sequence += 1
             sequence = self._sequence
 
@@ -1011,6 +1042,13 @@ class NativePicamera2Camera:
             sensor_crop=sensor_crop,
             owner_generation=self._owner_generation,
         )
+
+    def _check_completion_lag(self, measurement_ns: int, completed_ns: int) -> None:
+        if measurement_ns > completed_ns:
+            raise ValueError("mapped camera timestamp is in the future")
+        lag_ns = completed_ns - measurement_ns
+        if lag_ns > self._config.max_frame_completion_lag_ns:
+            raise _FrameCompletionLagExceeded(lag_ns)
 
     def _checked_clock(self) -> int:
         return _nonnegative_int(self._monotonic_ns(), "monotonic_ns")
