@@ -2256,3 +2256,115 @@
 [INFO] [1798391884.324241751] [r2b4_relocalization_map]: Cleaning up
 [INFO] [1798391884.327888887] [r2b4_relocalization_map]: Destroying bond (r2b4_relocalization_map) to lifecycle manager.
 [INFO] [1798391884.367596691] [r2b4_relocalization_map]: Destroying
+[WARN] [1798392411.702137781] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798392411.702238986] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798392411.775231302] [r2b4_relocalization_map]: 
+	r2b4_relocalization_map lifecycle node launched. 
+	Waiting on external lifecycle transitions to activate
+	See https://design.ros2.org/articles/node_lifecycle.html for more information.
+[INFO] [1798392411.775433971] [r2b4_relocalization_map]: Creating
+[INFO] [1798392414.904521541] [r2b4_relocalization_map]: Configuring
+[INFO] [1798392414.906841830] [map_io]: Loading yaml file: /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.yaml
+[INFO] [1798392414.908326534] [map_io]: resolution: 0.05
+[INFO] [1798392414.908357183] [map_io]: origin[0]: -9.30099
+[INFO] [1798392414.908364961] [map_io]: origin[1]: -2.97529
+[INFO] [1798392414.908370794] [map_io]: origin[2]: 0
+[INFO] [1798392414.908376516] [map_io]: free_thresh: 0.196
+[INFO] [1798392414.908382165] [map_io]: occupied_thresh: 0.65
+[INFO] [1798392414.908386942] [map_io]: mode: trinary
+[INFO] [1798392414.908391961] [map_io]: negate: 0
+[INFO] [1798392414.918064345] [map_io]: Loading image_file: /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.pgm
+[INFO] [1798392414.918586389] [map_io]: Read map /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.pgm: 276 X 87 map @ 0.05 m/cell
+[INFO] [1798392414.936267098] [r2b4_relocalization_map]: Activating
+[INFO] [1798392414.936443489] [r2b4_relocalization_map]: Creating bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1798392455.241694332] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798392455.243354574] [r2b4_relocalization_map]: Running Nav2 LifecycleNode rcl preshutdown (r2b4_relocalization_map)
+[INFO] [1798392455.244446532] [r2b4_relocalization_map]: Deactivating
+[INFO] [1798392455.245670695] [r2b4_relocalization_map]: Destroying bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1798392455.256834921] [r2b4_relocalization_map]: Cleaning up
+[INFO] [1798392455.257018941] [r2b4_relocalization_map]: Destroying bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1798392455.282904677] [r2b4_relocalization_map]: Destroying
+[WARN] [1798392600.862144682] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798392600.862990968] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798392600.920758261] [r2b4_relocalization_map]: 
+	r2b4_relocalization_map lifecycle node launched. 
+	Waiting on external lifecycle transitions to activate
+	See https://design.ros2.org/articles/node_lifecycle.html for more information.
+[INFO] [1798392600.920847891] [r2b4_relocalization_map]: Creating
+[INFO] [1798392601.067032536] [r2b4_relocalization_map]: Configuring
+[INFO] [1798392601.074488753] [map_io]: Loading yaml file: /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.yaml
+[INFO] [1798392601.076933906] [map_io]: resolution: 0.05
+[INFO] [1798392601.076985369] [map_io]: origin[0]: -9.30099
+[INFO] [1798392601.077009443] [map_io]: origin[1]: -2.97529
+[INFO] [1798392601.077017703] [map_io]: origin[2]: 0
+[INFO] [1798392601.077025110] [map_io]: free_thresh: 0.196
+[INFO] [1798392601.077031629] [map_io]: occupied_thresh: 0.65
+[INFO] [1798392601.077036536] [map_io]: mode: trinary
+[INFO] [1798392601.077042184] [map_io]: negate: 0
+[INFO] [1798392601.099417798] [map_io]: Loading image_file: /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.pgm
+[INFO] [1798392601.108808810] [map_io]: Read map /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.pgm: 276 X 87 map @ 0.05 m/cell
+[INFO] [1798392601.127852356] [r2b4_relocalization_map]: Activating
+[INFO] [1798392601.128174174] [r2b4_relocalization_map]: Creating bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1798392648.400682050] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798392648.400810273] [r2b4_relocalization_map]: Running Nav2 LifecycleNode rcl preshutdown (r2b4_relocalization_map)
+[INFO] [1798392648.400874755] [r2b4_relocalization_map]: Deactivating
+[INFO] [1798392648.400892588] [r2b4_relocalization_map]: Destroying bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1798392648.411367677] [r2b4_relocalization_map]: Cleaning up
+[INFO] [1798392648.411450623] [r2b4_relocalization_map]: Destroying bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1798392648.418997427] [r2b4_relocalization_map]: Destroying
+[WARN] [1798392727.773821017] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798392727.774425221] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798392727.919128628] [r2b4_relocalization_map]: 
+	r2b4_relocalization_map lifecycle node launched. 
+	Waiting on external lifecycle transitions to activate
+	See https://design.ros2.org/articles/node_lifecycle.html for more information.
+[INFO] [1798392727.919217221] [r2b4_relocalization_map]: Creating
+[INFO] [1798392728.011876128] [r2b4_relocalization_map]: Configuring
+[INFO] [1798392728.011990221] [map_io]: Loading yaml file: /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.yaml
+[INFO] [1798392728.012272425] [map_io]: resolution: 0.05
+[INFO] [1798392728.012286091] [map_io]: origin[0]: -9.30099
+[INFO] [1798392728.012292073] [map_io]: origin[1]: -2.97529
+[INFO] [1798392728.012296813] [map_io]: origin[2]: 0
+[INFO] [1798392728.012302036] [map_io]: free_thresh: 0.196
+[INFO] [1798392728.012307036] [map_io]: occupied_thresh: 0.65
+[INFO] [1798392728.012311239] [map_io]: mode: trinary
+[INFO] [1798392728.012316221] [map_io]: negate: 0
+[INFO] [1798392728.047121906] [map_io]: Loading image_file: /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.pgm
+[INFO] [1798392728.056437147] [map_io]: Read map /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.pgm: 276 X 87 map @ 0.05 m/cell
+[INFO] [1798392728.129578813] [r2b4_relocalization_map]: Activating
+[INFO] [1798392728.129725684] [r2b4_relocalization_map]: Creating bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1798392766.356388955] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798392766.356484445] [r2b4_relocalization_map]: Running Nav2 LifecycleNode rcl preshutdown (r2b4_relocalization_map)
+[INFO] [1798392766.356596786] [r2b4_relocalization_map]: Deactivating
+[INFO] [1798392766.356636931] [r2b4_relocalization_map]: Destroying bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1798392766.368426436] [r2b4_relocalization_map]: Cleaning up
+[INFO] [1798392766.368601770] [r2b4_relocalization_map]: Destroying bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1798392766.379611092] [r2b4_relocalization_map]: Destroying
+[WARN] [1798392834.525613321] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798392834.525643174] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798392834.553147736] [r2b4_relocalization_map]: 
+	r2b4_relocalization_map lifecycle node launched. 
+	Waiting on external lifecycle transitions to activate
+	See https://design.ros2.org/articles/node_lifecycle.html for more information.
+[INFO] [1798392834.553220739] [r2b4_relocalization_map]: Creating
+[INFO] [1798392834.844524606] [r2b4_relocalization_map]: Configuring
+[INFO] [1798392834.844604073] [map_io]: Loading yaml file: /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.yaml
+[INFO] [1798392834.844847547] [map_io]: resolution: 0.05
+[INFO] [1798392834.844860177] [map_io]: origin[0]: -9.30099
+[INFO] [1798392834.844865066] [map_io]: origin[1]: -2.97529
+[INFO] [1798392834.844869122] [map_io]: origin[2]: 0
+[INFO] [1798392834.844873456] [map_io]: free_thresh: 0.196
+[INFO] [1798392834.844877474] [map_io]: occupied_thresh: 0.65
+[INFO] [1798392834.844881030] [map_io]: mode: trinary
+[INFO] [1798392834.844885345] [map_io]: negate: 0
+[INFO] [1798392834.845021610] [map_io]: Loading image_file: /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.pgm
+[INFO] [1798392834.845398350] [map_io]: Read map /home/alba/project_r2b4/runtime/slam_toolbox/maps/m2_test.pgm: 276 X 87 map @ 0.05 m/cell
+[INFO] [1798392834.861570101] [r2b4_relocalization_map]: Activating
+[INFO] [1798392834.861930006] [r2b4_relocalization_map]: Creating bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1798392864.209151738] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798392864.209319909] [r2b4_relocalization_map]: Running Nav2 LifecycleNode rcl preshutdown (r2b4_relocalization_map)
+[INFO] [1798392864.209610174] [r2b4_relocalization_map]: Deactivating
+[INFO] [1798392864.209701658] [r2b4_relocalization_map]: Destroying bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1798392864.220148308] [r2b4_relocalization_map]: Cleaning up
+[INFO] [1798392864.220902342] [r2b4_relocalization_map]: Destroying bond (r2b4_relocalization_map) to lifecycle manager.
+[INFO] [1798392864.259754509] [r2b4_relocalization_map]: Destroying

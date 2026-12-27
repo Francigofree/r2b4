@@ -11330,3 +11330,31 @@ terminate called after throwing an instance of 'rclcpp::exceptions::RCLError'
 [WARN] [1798391850.484679818] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
 [INFO] [1798391947.750388577] [global_costmap.global_costmap]: Destroying
 [INFO] [1798391947.933631071] [planner_server]: Destroying
+[WARN] [1798392419.994974632] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798392419.998465751] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798392430.632275655] [planner_server]: Destroying plugin GridBased of type SmacPlanner2D
+[ERROR] [1798392430.690222435] [planner_server]: Failed to finish transition 2. Current state is now: unconfigured (Could not publish transition: publisher's context is invalid, at /home/runner/conda-bld/bld/rattler-build_ros2-rcl_1791449373/work/ros2-rcl/src/work/src/rcl/publisher.c:423, at /home/runner/conda-bld/bld/rattler-build_ros2-rcl-lifecycle_1791449383/work/ros2-rcl-lifecycle/src/work/src/rcl_lifecycle.c:368)
+[INFO] [1798392430.720128569] [global_costmap.global_costmap]: Destroying
+[INFO] [1798392430.772825691] [planner_server]: Destroying
+[WARN] [1798392433.181734687] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798392433.181793076] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[WARN] [1798392609.112236403] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798392609.114208680] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798392636.191690215] [global_costmap.global_costmap]: Destroying
+[INFO] [1798392636.221369824] [planner_server]: Destroying
+[WARN] [1798392734.313969218] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798392734.318074866] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798392798.429903489] [global_costmap.global_costmap]: Destroying
+[INFO] [1798392798.493660261] [planner_server]: Destroying
+[WARN] [1798392843.009073407] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798392843.009110705] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798393060.364396364] [global_costmap.global_costmap]: Destroying
+[INFO] [1798393060.384234300] [planner_server]: Destroying
+[WARN] [1798396400.292877501] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798396400.297246729] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798396408.661368379] [global_costmap.global_costmap]: Destroying
+[INFO] [1798396408.680252037] [planner_server]: Destroying
+[WARN] [1798396549.975235415] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798396549.975283174] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798396609.976163841] [global_costmap.global_costmap]: Destroying
+[INFO] [1798396609.996523893] [planner_server]: Destroying
