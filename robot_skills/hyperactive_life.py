@@ -48,11 +48,16 @@ async def run(robot, duration_s=None, activity_s=20, exercise_motion=True, annou
             # Speech is a separate owned audio request, never a motion preempt.
             await asyncio.gather(*work)
         except RuntimeError as exc:
-            allowed = {"room_cruise": "ROOM_CRUISE_FAILED:REQUESTED_EXECUTION_UNPROVEN",
-                       "search_person": "BEHAVIOR_FAILED:SEARCH_VIEWS_EXHAUSTED"}
-            if str(exc) != allowed.get(choice["skill"]):
+            # Only the host can qualify a failed original behavior and its STOP.
+            # Error text from a worker is never recovery evidence.
+            prefixes = {"room_cruise": "ROOM_CRUISE_FAILED:",
+                        "search_person": "BEHAVIOR_FAILED:",
+                        "go_to_place": "PLACE_NAVIGATION_FAILED:", "approach_object": "PLACE_NAVIGATION_FAILED:"}
+            if not str(exc).startswith(prefixes.get(choice["skill"], "\0")):
                 raise exc
             await robot.call("brain.life.blocked", activity_id=choice["activity_id"])
+            if announce:
+                await robot.hri.speak("Ez a kísérlet nem sikerült. Új érzékelési ellenőrzés után más lehetőséget keresek.")
             return
         finally:
             for task in work:
@@ -82,9 +87,12 @@ async def run(robot, duration_s=None, activity_s=20, exercise_motion=True, annou
                 if not window.expired():
                     raise
             # Revoke the motion phase before waiting for background cleanup.
-            await robot.call("brain.life.finish")
+            finished = await robot.call("brain.life.finish")
             if announce:
-                await robot.hri.speak("A megadott önálló életablak véget ért. A mozgást leállítottam.")
+                summary = finished["life"].get("summary") or {"completed": 0, "blocked": 0}
+                await robot.hri.speak("Az önálló életablak véget ért. "
+                    f"{summary['completed']} tevékenységet fejeztem be, "
+                    f"{summary['blocked']} kísérlet akadályba ütközött. A mozgást leállítottam.")
         except Exception as exc:
             failure = exc
         finally:

@@ -5,11 +5,14 @@ import time
 from copy import deepcopy
 from types import SimpleNamespace
 
+import pytest
+
 from r2b4_orchestration.life_policy import choose_opportunity, spatial_opportunities
 from r2b4_orchestration.spatial_service import SpatialQuery
 from tests.packs.feature.test_persistent_map_memory import Clock, host, localized_status, MAP
 from tests.packs.feature.test_hyperactive_life import LifeBackend, configure, poll, ROOT
 from tests.packs.feature.test_robot_skill_sdk import robot_service, eventually
+from tests.packs.feature.test_skill_audio import audio_stack
 from tools.golden_life import evaluate, replay_policy
 
 
@@ -139,3 +142,71 @@ def test_worker_uses_remembered_place_then_persists_owner_verified_outcome(tmp_p
         if row.get("kind") == "life_memory_input":
             row["value"]["spatial"]["entities"] = []
     assert evaluate(altered)["s1_scope"]["verdict"] != "PASS"
+
+
+class FailedPlaceBackend(PlaceBackend):
+    failure_reason = "NAV2_FAILED"
+
+    def read(self, resource):
+        state = super().read(resource)
+        if resource == "v3.status" and self.active and len(self.calls) == 1:
+            state["navigation"].update(status="NO_PATH", reason=self.failure_reason)
+        return state
+
+
+@pytest.mark.parametrize("reason", ["NAV2_FAILED", "NO_PATH", "SAFETY_STOP", "STATUS_STALE"])
+def test_failed_place_selects_a_fresh_alternative_only_for_ordinary_failure(tmp_path, reason):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=FailedPlaceBackend) as (owner, backend, sdk):
+            backend.failure_reason = reason
+            await configure(owner)
+            owner.skill_library.create("go_to_place", (ROOT/"robot_skills/go_to_place.py").read_text())
+            owner._slam_status_reader = lambda root: backend.localization()[1]
+            for name, x in (("near", 3.), ("alternative", 5.)):
+                backend.x = x
+                owner.ingest_status(backend.read("v3.status"), runtime_pid=123, slam_status=backend.localization()[1])
+                owner.spatial.remember_place(entity_id="place:"+name, name=name, request_id=name)
+            backend.x = 1.
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run("hyperactive_life", observe_environment=False,
+                    announce=reason == "NAV2_FAILED", duration_s=2.1, activity_s=.2)
+                await eventually(lambda: not owner.skills.active)
+                result = await sdk.skill.status(run["run_id"])
+                events = [e.to_jsonable() for e in owner.brain.history()]
+                blocks = [e for e in events if e["kind"] == "LIFE_ACTIVITY_BLOCKED"]
+                if reason in {"SAFETY_STOP", "STATUS_STALE"}:
+                    assert result["state"] == "FAILED" and len(backend.calls) == 1
+                    assert not blocks and not backend.active
+                    return
+                assert result["state"] == "SUCCEEDED", result
+                assert len(blocks) == 1
+                blocked = blocks[0]
+                assert blocked["life"]["activity"]["target"] == "place:near"
+                selected = [e for e in events if e["kind"] == "LIFE_ACTIVITY_SELECTED"
+                            and e["sequence"] > blocked["sequence"]]
+                assert selected[0]["life"]["activity"]["skill"] == "measure_sensors"
+                alternative = next(e for e in selected if e["life"]["activity"]["skill"] != "measure_sensors")
+                assert alternative["life"]["activity"]["target"] == "place:alternative"
+                episodes = owner.world.read("life:experience", "activities").value["episodes"]
+                assert sum(e["status"] == "BLOCKED" for e in episodes) == 1
+                assert any(e["target"] == "place:alternative" and e["status"] == "COMPLETED" for e in episodes)
+                summary = owner.brain.snapshot()["primary_goal"]["life"]["summary"]
+                assert summary["blocked"] == 1 and summary["completed"] >= 1
+                assert not backend.active
+            finally:
+                done.set()
+                await polling
+    with audio_stack(tmp_path, llm_enabled=False) as (_, _, calls):
+        asyncio.run(scenario())
+    if reason == "NAV2_FAILED":
+        spoken = [speech for kind, speech in calls if kind == "played"]
+        assert any("Ez a kísérlet nem sikerült" in speech for speech in spoken)
+        assert any("1 kísérlet akadályba ütközött" in speech for speech in spoken)
+    rows = [json.loads(line) for line in (tmp_path/"runtime/public_world/events.ndjson").read_text().splitlines()]
+    if reason in {"NAV2_FAILED", "NO_PATH"}:
+        assessment = evaluate(rows)
+        assert assessment["s1_scope"]["verdict"] == "PASS", assessment
+        assert len(assessment["s1_scope"]["verified_blocked_outcomes"]) == 1
+        assert replay_policy(rows)["verdict"] == "MATCH"

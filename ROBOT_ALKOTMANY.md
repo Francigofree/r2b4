@@ -175,6 +175,12 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
 - A host a production readiness/ALLOW/FAULT tényét fogyasztja, nem gyárt
   második authorityt. Egy command heartbeat/revision/TTL mechanizmusának egy
   ownere van. Az orchestration nem válik a kritikus döntés függőségévé.
+- A folyamatos életben az alsó activity név szerint engedett hétköznapi
+  kudarca az eredeti FAILED behavior és frissebb, azonos generációjú canonical
+  STOP/zero tanú után BLOCKED lehet. Új natív mérés és readiness kell a következő
+  választáshoz; a keret legfeljebb három egymást követő helyreállítás, amit
+  szenzorpoll nem nulláz. Ez nem workerhiba-, STOP-, fault- vagy restart-rearm.
+  A tapasztalat és a szóbeli összegzés megőrzi a sikertelen eredményt.
 - A hardver/motion-owner felszabadítása és az artifact véglegesítése külön
   készültség. Új pozitív owner csak az előző hardver-release után indulhat;
   a journal/capture drain nem késleltetheti ezt, a skill terminális állapotát

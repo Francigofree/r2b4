@@ -115,6 +115,16 @@ class HeldCruiseBackend(LifeBackend):
         return result
 
 
+class AdmissionHeldCruiseBackend(HeldCruiseBackend):
+    """The first accepted mission stays in a native planning HOLD until its deadline."""
+
+    def read(self, resource):
+        result = super().read(resource)
+        if resource == "v3.status" and self.active and len(self.calls) == 1:
+            result["navigation"].update(status="IDLE", reason="NAV2_PENDING")
+        return result
+
+
 async def configure(owner, *, stale=False):
     owner.measurements = Measurements(stale=stale)
     for name in ("hyperactive_life", "measure_sensors", "room_cruise"):
@@ -282,10 +292,17 @@ def test_missing_localization_observes_then_uses_fresh_owner_readiness(tmp_path)
     asyncio.run(scenario())
 
 
-def test_stopped_blocked_cruise_observes_new_sensors_then_selects_new_mission(tmp_path):
+@pytest.mark.parametrize("never_started", [False, True])
+def test_stopped_blocked_cruise_observes_new_sensors_then_selects_new_mission(tmp_path, never_started):
     async def scenario():
-        async with robot_service(tmp_path, backend_factory=HeldCruiseBackend) as (owner, backend, sdk):
+        factory = AdmissionHeldCruiseBackend if never_started else HeldCruiseBackend
+        async with robot_service(tmp_path, backend_factory=factory) as (owner, backend, sdk):
             await configure(owner)
+            if never_started:
+                # Scale the admission window, preserving the real worker/host
+                # lifecycle and original behavior deadline evidence.
+                source = (ROOT / "robot_skills/room_cruise.py").read_text()
+                owner.skill_library.update("room_cruise", source.replace("duration_s + 30", "duration_s + .3"))
             done = asyncio.Event()
             polling = asyncio.create_task(poll(owner, done))
             try:
@@ -302,6 +319,8 @@ def test_stopped_blocked_cruise_observes_new_sensors_then_selects_new_mission(tm
                 assert any(e["life"]["activity"]["skill"] == "room_cruise" for e in selected[1:])
                 assert len(backend.calls) >= 2 and not backend.active
                 assert not owner.measurements.handles
+                if never_started:
+                    assert blocked["life"]["activity"]["outcome"]["execution_started_ns"] is None
                 # The original failed behavior remains failed, with its own identity.
                 history = [e.to_jsonable() for e in owner.behaviors.history()]
                 assert any(e["kind"] == "BEHAVIOR_FAILED" and e["reason"] == "REQUESTED_EXECUTION_UNPROVEN"
@@ -362,6 +381,56 @@ def test_repeated_blocked_cruise_has_bounded_recovery(tmp_path):
                 assert result["state"] == "FAILED" and "RECOVERY_EXHAUSTED" in result["error"], result
                 assert len(backend.calls) == 4 and not backend.active
                 assert sum(e.kind == "LIFE_ACTIVITY_BLOCKED" for e in owner.brain.history()) == 3
+            finally:
+                done.set()
+                await polling
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("problem", ["fault", "epoch"])
+def test_recovery_rechecks_owner_after_new_measurement_before_any_motion(tmp_path, problem):
+    class RecoveryBackend(HeldCruiseBackend):
+        generation = 1
+
+        def read(self, resource):
+            state = super().read(resource)
+            if resource == "v3.status":
+                state["estimate"]["localization_quality"]["generation"] = self.generation
+            return state
+
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=RecoveryBackend) as (owner, backend, sdk):
+            await configure(owner)
+
+            class RecoveryMeasurements(Measurements):
+                def call(self, action, params, *, invocation_id):
+                    result = super().call(action, params, invocation_id=invocation_id)
+                    blocks = [e.to_jsonable() for e in owner.brain.history() if e.kind == "LIFE_ACTIVITY_BLOCKED"]
+                    if action == "measurements.snapshot" and blocks:
+                        old_id = blocks[0]["life"]["activity"]["activity_id"]
+                        # Replaying the same outcome during recovery cannot
+                        # consume another attempt or duplicate experience.
+                        with pytest.raises(RuntimeError, match="IDENTITY_MISMATCH"):
+                            owner.brain.blocked_life_activity(invocation_id, old_id, backend.read("v3.status"))
+                        if problem == "epoch":
+                            backend.generation = 2
+                        else:
+                            backend.bad_status = "fault"
+                    return result
+
+            owner.measurements = RecoveryMeasurements()
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run("hyperactive_life", observe_environment=False, activity_s=.15, announce=False)
+                await eventually(lambda: not owner.skills.active)
+                result = await sdk.skill.status(run["run_id"])
+                assert result["state"] == "FAILED", result
+                assert ("GENERATION_CHANGED" if problem == "epoch" else "RUNTIME_FAULT") in result["error"]
+                assert len(backend.calls) == 1 and not backend.active
+                episodes = owner.world.read("life:experience", "activities").value["episodes"]
+                assert len(episodes) == 1 and episodes[0]["status"] == "BLOCKED"
+                assert sum(e.kind == "LIFE_ACTIVITY_BLOCKED" for e in owner.brain.history()) == 1
             finally:
                 done.set()
                 await polling

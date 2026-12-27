@@ -75,7 +75,7 @@ def evaluate(records):
                     "completed_event": completed.pop(identity), "next_event": sequence})
             if identity in recovering:
                 if value.get("life", {}).get("activity", {}).get("skill") != "measure_sensors":
-                    failures.append("Blocked exploration was not followed by new sensor observation")
+                    failures.append("Blocked activity was not followed by new sensor observation")
                 recovering.discard(identity)
             selected[identity] = row
             closed.discard(identity)
@@ -157,17 +157,31 @@ def evaluate(records):
                         and source.get("goal_id") == identity[-2]
                         and source.get("decision_id") == start["value"]["decision_id"]):
                     timed = choice["skill"] in {"room_cruise", "follow_person"}
-                    reason = ("REQUESTED_EXECUTION_UNPROVEN" if timed else "SEARCH_VIEWS_EXHAUSTED") if is_blocked else (
+                    allowed_blocked = {"room_cruise": {"REQUESTED_EXECUTION_UNPROVEN"},
+                        "search_person": {"SEARCH_VIEWS_EXHAUSTED"},
+                        "go_to_place": {"NO_PATH", "NAV2_FAILED", "NAVIGATION_STALLED", "DURATION_LIMIT"},
+                        "approach_object": {"NO_PATH", "NAV2_FAILED", "NAVIGATION_STALLED", "DURATION_LIMIT"}}
+                    reason = None if is_blocked else (
                         "REQUESTED_DURATION_REACHED" if timed else "PERSON_FOUND" if choice["skill"] == "search_person" else None)
+                    blocked_cruise = is_blocked and choice["skill"] == "room_cruise"
+                    timed_completion = timed and not is_blocked
                     if (source.get("lifecycle") != ("FAILED" if is_blocked else "COMPLETED")
                             or reason is not None and source.get("reason") != reason
+                            or is_blocked and source.get("reason") not in allowed_blocked.get(choice["skill"], ())
                             or not begin <= source.get("measurement_time_ns", -1) <= end
-                            or timed and (type(source.get("execution_started_ns")) is not int
+                            or timed_completion and (type(source.get("execution_started_ns")) is not int
                                 or not begin <= source["execution_started_ns"] <= source["measurement_time_ns"]
                                 or source["measurement_time_ns"] - source["execution_started_ns"]
                                    < int(choice["parameters"]["duration_s"] * 1e9))
+                            or blocked_cruise and (source.get("completion_on_duration") is not True
+                                or source.get("requested_duration_ns") != int(choice["parameters"]["duration_s"] * 1e9)
+                                or type(source.get("deadline_ns")) is not int
+                                or source["measurement_time_ns"] < source["deadline_ns"]
+                                or source.get("execution_started_ns") is not None
+                                    and source["measurement_time_ns"] - source["execution_started_ns"]
+                                        < source["requested_duration_ns"])
                             or choice["skill"] in {"go_to_place", "approach_object"}
-                                and source.get("result", {}).get("entity_id") != choice.get("target")
+                                and (source.get("parameters" if is_blocked else "result", {}).get("entity_id") != choice.get("target"))
                             or any(source.get(k) != outcome.get(k) for k in (
                                 "behavior_id", "mission_id", "execution_started_ns", "measurement_time_ns", "reason"))):
                         failures.append("Life outcome contradicts the behavior owner")

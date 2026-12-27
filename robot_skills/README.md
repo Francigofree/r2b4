@@ -11,17 +11,19 @@ eredeti runtime-ban nem módosítható és nem törölhető; másolata szerkeszt
 A meglévő `invoke` és az SDK `sequence` ugyanabban az invokációban kombinálja őket.
 
 **Egyetlen aktív fejlesztés:** [GOLDEN / LVL3 HYPERACTIVE LIFE](../docs/AGENTIKUS_KEPESSEGEK.md).
-Az S1 [hyperactive_life](hyperactive_life.py) védett LVL3 katalóguselem,
+Az [hyperactive_life](hyperactive_life.py) védett LVL3 katalóguselem,
 `origin=repository`; az SDK `list(level=0..3)` szűrést ad. A Brain választ és
 eredeti host-mérésből/behaviorből ellenőrzi az activityt, az alsó skill ugyanazt
 az SDK-t és invokációt használja. Az alapértelmezés folyamatos; `duration_s`
-csak külön mérési ablak. Szenzorfigyelés és RC az első képességkészlet;
-ez és az alábbi lista nem teljes GOLDEN képességlefedettség.
-Az elindult, de a végponti HOLD miatt sikertelen véges RC saját hibája
-megmarad. A Brain friss, ugyanazon mérési generációjú STOP-állapotból
+csak külön mérési ablak. Minősített hely-/tárgymemória és friss személyészlelés
+is alakítja a választást; ez nem teljes GOLDEN képességlefedettség.
+Az S4 első recovery-szeletében a kifutott RC és a név szerint engedett
+hely-/tárgynavigációs vagy emberkeresési kudarc saját hibája megmarad.
+A Brain friss, ugyanazon mérési generációjú canonical STOP/zero állapotból
 `BLOCKED` eredményt fogadhat el; új szenzormegfigyelés után választhat újra.
-Legfeljebb három egymást követő ilyen helyreállítás engedett; fault, STOP/cancel,
-régi adat és egyéb hiba lezárja az életet.
+Legfeljebb három egymást követő ilyen helyreállítás engedett; a szenzorpoll nem
+nullázza. Fault, STOP/cancel, régi adat, generációváltás és egyéb hiba lezárja
+az életet. Problémaközlés és owner-outcome alapú ablakvégi összegzés van.
 Az S2 bekötés alapértelmezésben saját háttérbeli `objects()` sessionnel figyel
 navigáció közben is. Az eredeti észlelések a közös World/Spatial memóriába
 kerülnek; a kamera degradációja külön látszik, a saját session lezárása más
@@ -51,7 +53,7 @@ A könyvtár nem automatikusan jóváhagyott vagy bizonyított viselkedések lis
 
 | Skill | Szerep / bizonyítási határ |
 | --- | --- |
-| [hyperactive_life](hyperactive_life.py) | S1 helyi élet: natív önellenőrzés, Brain-owned választás, szenzorfigyelés/RC, megfigyelt eredmény és új döntés; a boot és a teljes életszerű viselkedés még feladat. |
+| [hyperactive_life](hyperactive_life.py) | Helyi élet: önellenőrzés, Brain-owned memória-/környezetfüggő választás, párhuzamos megfigyelés/beszéd, eredmény és bounded activity-recovery; a többlépéses élet-terv és boot még feladat. |
 | [room_cruise](room_cruise.py) | Véges Room Cruise behavior. Az aktív időablak nem teljes szobabejárási bizonyíték. |
 | [follow_person](follow_person.py) | Véges követés, friss detektorral és kamera-demanddel; nem név szerinti felismerés. |
 | [patrol_greet](patrol_greet.md) | Feltételes RC → kötött FP → hallható üdvözlés → hátralévő RC; egy találkozás, friss közelségi végfeltétel. |

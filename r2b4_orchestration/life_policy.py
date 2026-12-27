@@ -12,7 +12,7 @@ from collections.abc import Mapping
 
 
 def policy_identity():
-    return {"policy_version": "R2B4_LOCAL_LIFE_S3_V1",
+    return {"policy_version": "R2B4_LOCAL_LIFE_S4_V1",
             "policy_source_hash": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
 
 
@@ -86,7 +86,7 @@ def choose_activity(life, now):
         return {"type": "sensor_watch", "skill": "measure_sensors",
                 "parameters": {"timeout_s": 2, "after_ns": now},
                 "wait_s": min(1., life["activity_s"]),
-                "purpose": "Observe new native evidence after a stopped, blocked exploration before choosing again."}
+                "purpose": "Observe new native evidence after a stopped, blocked activity before choosing an alternative."}
     observed = life.get("sensor_evidence")
     last_sample = max((row["measurement_time_ns"] for row in observed["devices"]), default=0) if observed else 0
     if not observed or now - last_sample >= 2_000_000_000:

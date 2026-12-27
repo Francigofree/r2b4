@@ -1,6 +1,6 @@
 # R2B4 GOLDEN ROADMAP — FINAL DEVELOPMENT SLICE
 
-**2026-12-26 · Egyetlen aktív fejlesztési terv és új session-belépő.**
+**2026-12-27 · Egyetlen aktív fejlesztési terv és új session-belépő.**
 [AGENTS](../AGENTS.md) · [Robotalkotmány](../ROBOT_ALKOTMANY.md) ·
 [Dokumentumtérkép](README.md) · [Eszközök](TOOLS.md)
 
@@ -13,11 +13,18 @@ vezetik. A hiperaktivitás tevékenységsűrűséget, kíváncsiságot, kezdemé
 kommunikációt jelent, harmonikus mozgással. A cél jó robotikai minőségű hobbi
 K+F rendszer, kis fenntartási és RPi5-költséggel.
 
-**2026-12-26: S3 szoftveres szelet implementálva; az összevont S1–S3 fizikai bizonyítás és a K12 stabilitás nyitott.**
-A Brain-owned választás → eredeti szenzor-/behavior-eredmény → új választás
-az SDK/worker production útján fut. Részletek és evidence az S1-státuszban lent.
-Motormentes SDK/worker ellenőrzés és explicit indított, FULL capture-ös élő
-próbák történtek; a teljes HYPERACTIVE LIFE és az automatikus boot még hiányzik.
+**2026-12-27: az igazolt S1–S3 alapfunkciók fejlesztési lezárása megtörtént;
+az S4 első, bounded activity-recovery szelete implementálva.**
+A [legutóbbi eredeti MCAP értékelése](analysis/20261227_life_evidence_s4.md)
+igazolja a helyi választás/eredmény láncot, a navigáció melletti megfigyelést,
+a beszédkérések lejátszását és öt memóriaalapú helyre visszatérést, köztük egy
+ugyanazon futásban megtanult helyet. Ezeket nem implementáljuk és auditáljuk újra.
+A 223,966 s capture-ben az autonóm ablak 194,450 s; eseményvesztés is van.
+A teljes S1–S3 elfogadás, K12 és az automatikus boot továbbra sincs bizonyítva.
+**Következő funkcionális pont: S4 környezetből képzett többlépéses terv,
+tervmódosítás és prioritásos megszakítás/folytatás a meglévő Brain/taskgráfban.**
+A hiányzó személy-/tárgyingerek, restart és fizikai metrikák célzott K-bizonyítások;
+nem indokai az igazolt helymemória-integráció újbóli fejlesztésének.
 A GOLDEN egészének és valamennyi K01–K15 kritériumának jelenlegi minősítése
 **NOT PROVEN**. A következő fejlesztő session feladata az alábbi szeletek
 **implementálása és ellenőrzése**, nem újabb általános audit vagy terv készítése.
@@ -75,7 +82,7 @@ családszintű kezdőmátrix önmagában nem K14 PASS.
 | --- | --- | --- |
 | Skill-katalógus: [basic.json](../robot_skills/basic.json) → [SkillLibrary](../r2b4_orchestration/skill_library.py) → host; [skillkönyvtár](../robot_skills/README.md) | A 33 védett LVL0 megmaradt; a katalógus 0–3 szintet fogad. A `hyperactive_life` védett LVL3, `origin=repository`; a nem besorolt user-skillek változatlanok. Célzott SDK/discovery teszt: S1-státusz. A többi releváns képesség teljes használati bizonyítása még hiányzik. | K02, K09, K14 |
 | [AsyncRobotSDK/SkillClient](../r2b4_orchestration/robot_sdk.py) → [PublicRobotRuntime](../r2b4_orchestration/robot_runtime.py) → [RobotInterface](../v3/robot_interface.py), [adapter-composition](../v3/interface_adapters.py) | `invoke` azonos SDK/invokáció; `sequence` soros, a level-szűrés 0–3. A public host komponálja a providert; az SDK nem motor-owner. Az S1 activity csak aktív, azonosított főskillinvokációból kérhető; STOP után késői kérés elutasítva. | K09–K11, K14 |
-| [LCE/BrainCore](../r2b4_orchestration/brain_core.py) → [helyi life policy](../r2b4_orchestration/life_policy.py), [TaskGraph](../r2b4_orchestration/task_graph.py), [LocalTaskPlanner](../r2b4_orchestration/local_task_planner.py) → host | Az S1 `start_life/next_life_activity/complete_life_activity` a meglévő skill-goalon tartja az élet és az activity állapotát. Readiness és natív evidence alapján választ; az eredményt host-mérésből vagy kötött behavior-példányból ellenőrzi. Az adaptív többlépéses élet és memóriafüggő választás S3/S4 feladat. | K01, K02, K08–K10 |
+| [LCE/BrainCore](../r2b4_orchestration/brain_core.py) → [helyi life policy](../r2b4_orchestration/life_policy.py), [TaskGraph](../r2b4_orchestration/task_graph.py), [LocalTaskPlanner](../r2b4_orchestration/local_task_planner.py) → host | Az élet és activity állapota a meglévő skill-goalon marad. Readiness, natív evidence és minősített memória alapján választ; az eredményt host-mérésből vagy kötött behaviorből ellenőrzi. S4: név szerint engedett, canonical STOP-pal lezárt activity-kudarc után friss mérés és tapasztalatalapú alternatíva, bounded kerettel. Önálló többlépéses élet-terv és prioritásos folytatás még feladat. | K01, K02, K08–K10 |
 | [SkillRuntime/worker](../r2b4_orchestration/skill_runtime.py), [worker](../r2b4_orchestration/skill_worker.py), [BehaviorSystem](../r2b4_orchestration/behavior_system.py), [subsystems](../r2b4_orchestration/subsystems.py) → host | Egy aktív workerinvokáció és egy aktív host-behavior; új start explicit preemptet kíván. Az S2 saját háttérbeli object-sessionnel és a közös memória-ownerrel figyelhet navigáció közben. A saját release más megfigyelő igényét megőrzi; célzott SDK/STOP/memória teszt és natív próba az S2-státuszban. Beszéd/követés párhuzama és fázisátmeneti minőség még nyitott. | K03, K05, K09–K12 |
 | [MotionInterfaceAdapter](../v3/adapters/motion_interface.py) → [canonical resident gateway](../v3/adapters/resident_command.py) → [composition](../v3/composition/native_control.py) → [MotionCore](../r2b4_motion/core.py)/[FinalSafetyGate](../r2b4_motion/safety.py) → [Pico](../v3/adapters/pico_drive.py) | Full-Nav2 ágon Motion Core, egy final pozitív hostengedély és helyi Pico FF/PI/PWM/lease. [vezerles](../conf/vezerles.json), [hardver](../conf/hardver.json), [fizika](../conf/fizika.json), [speed map](../conf/speed_map.json). RC/FP minőségmegőrzés, natív dinamika és hibaesetek külön bizonyítandók. | K03, K06, K11, K14 |
 | [Periféria-owner](../r2b4_hardware/peripheral_owner.py) → [robot_localization bridge](../r2b4_hardware/robot_localization.py) → L3/Core/SLAM; [BNO055 device](../r2b4_hardware/bno055_device.py), [adapter](../r2b4_hardware/bno055_imu.py) | Kerék/IMU/LiDAR mérés eredeti idővel; aktív lokális EKF a [ROS YAML](../conf/robot_localization.yaml) szerint kerék-vx/vy és gyro-wz, nem abszolút IMU-yaw fúzió. A meglévő fused heading/calibration felhasználását és quality/freshness láncát célzottan vizsgálni kell. Az IMU a hoston marad. | K03, K07, K11, K12 |
@@ -342,15 +349,40 @@ helyettesíti a fizikai eredményt vagy a kontrollált restartot.
 A production SDK/worker memória-teszt három esete, valamint az érintett
 life/perception/audio regresszió **43 passed**; teljes S3 verdict **NOT PROVEN**.
 
-A felhasználó kérésére **külön S2 élő lezárás helyett összevont S1–S3 fizikai
-validáció** következik: önellenőrzés és readiness után **300 s önálló élet**,
-FULL 5 Hz eredeti MCAP, zárt döntési journal és World-elő/utóállapot,
-egész host CPU- és health-idővonal. A választást a környezet vezesse;
-egyetlen környezetben hiányzó tevékenység nem lesz automatikusan PASS.
-A megfigyelés/beszéd tényleges párhuzamát, saját release-t és túlélő független
-fogyasztót külön kell ellenőrizni. A CPU-ablakot eredeti monotonic események
-határolják, warmup/idle nem hígíthatja. Az emberi mozgás-/hangvisszajelzés és
-a független offline minősítés szükséges. Ez még nem S7 vagy automatikus boot.
+A felhasználó által jelzett 5–6 javult, többperces futás közül a december 27-i
+`c6da535aec864302aac3457ea8b94f39` eredeti MCAP-ját célzottan ellenőriztük.
+Az [értékelés](analysis/20261227_life_evidence_s4.md) alapján a működő S1-lánc,
+S2 navigáció/megfigyelés/beszéd együttműködés és S3 helymemória-integráció
+elfogadott fejlesztési alap. A 300 s, a teljes funkcióválaszték, fizikai
+pontosság és restart utáni memóriahasználat hiányzó bizonyítékai megmaradnak.
+Ezek célzott S4/S6/S7 ellenőrzések, nem ismételt általános S1–S3 audit.
+
+### S4 első szelet — activity-kudarc izolálása, 2026-12-27
+
+Érintett: **K05, K08–K12**. A meglévő Brain `blocked_life_activity` már a
+bounded admission végéig el nem indult RC-t is lezárhatja BLOCKED-ként;
+a végrehajtás hiánya nem lesz siker. A hely-/tárgynavigáció név szerint
+engedett NO_PATH/Nav2/stall/időkeret-hibája szintén helyreállítható. Az eredeti
+FAILED behavior, activity-id, célkötés, határidő és az annál újabb canonical
+STOP/zero tanú szükséges. Fault, STOP/cancel, stale adat, ismeretlen hiba és
+generációváltás nem helyreállítható ezen az úton.
+
+Ezután kötelező új natív szenzorminta, új readiness és új policy-döntés jön.
+A meglévő World-epizódok a sikertelen célt is hűtik, így a Brain másik
+minősített lehetőséget választhat. Legfeljebb három egymást követő BLOCKED
+engedett; szenzorpoll nem nullázza a keretet. A recovery alatti runtime-generáció
+a következő sikeres behaviorig kötött. Nincs új mission-rearm vagy executive.
+A helyi beszéd problémát jelez, az életablak végén pedig az ownerrel igazolt
+nem-szenzoros befejezések és BLOCKED kísérletek számát közli.
+
+A production SDK/socket/worker teszt a végrehajtáskezdet nélküli RC-kifutást,
+a sikertelen hely helyetti másik cél elérését és egyszeres tapasztalatírást,
+a közben érkező fault/generációváltás tiltását, STOP-ot és a recovery-keretet
+ellenőrzi; a külön offline értékelő az eredeti failed behavior és STOP forrását
+kéri. Ellenőrzések és határuk: [S4 evidence](analysis/20261227_life_evidence_s4.md).
+**Ez az S4 bounded recovery része; nem két önálló többlépéses terv vagy teljes
+K09/S4 PASS.** A TaskGraph és OutcomeLearner teljes élet-terv integrációja,
+környezeti tervrevíziók és prioritásos folytatás következik.
 
 ### K12 elsőbbség és nyitott S2 hibák
 
@@ -387,7 +419,7 @@ STOP után látható befejezettnek, késői completion nem írhat felül revoke-
 | Helyre visszatérés közbeni Nav2 sensor HOLD | Az első összevont próba négy HOLD-epizód után `PLACE_NAVIGATION_FAILED:NAV2_FAILED`; az eredeti hibahatár megmaradt. Fizikai folytonosság nincs elfogadva. |
 | RC/FP és fázisátmenetek minősége | Az új 144,17 s-os ablakot a felhasználó sokkal jobbnak és stabilabbnak találta, középen hosszú megállással. A SLAM-frissességi megállás és a completion/STOP race külön ok; az utóbbi javítva, új fizikai bizonyításra vár. Beszéd hallható; ez nem 300 s vagy követés-PASS. |
 | Párhuzamos megfigyelés, landmark, keresés/követés | Álló natív és kontrollált SDK-bizonyíték van; a teljes fizikai változatosság, landmark-frissítés és elvesztett személy újrakeresése nyitott. A korábbi landmark-replay INCONCLUSIVE marad. |
-| K12 és S3 restart | A 300 s stabilitás, 80%-os cél, teljes funkcióminőség és kontrollált restart utáni következetes memóriahasználat még nem bizonyított. |
+| K12 és S3 restart | A legutóbbi 194,450 s autonóm ablak 194 CPU-mintájának átlaga 89,27%; a 300 s / ≤85% feltétel nincs teljesítve/igazolva. A 80%-os fejlesztési cél és a kontrollált fizikai restart utáni memóriahasználat nyitott. Ez nem blokkolja az S4 motormentes fejlesztését. |
 
 ## Kötelező GOLDEN kilépési kritériumok
 
