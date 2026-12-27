@@ -957,7 +957,7 @@ def run(args):
                     last_published_target = None
             if perception is not None:
                 person_consumers.expire(now)
-                perception.poll(now)
+                edge_call("perception_poll", perception.poll, now)
             if current is not None and current[0]["mode"] in {"FOLLOW_PERSON", "FACE_PERSON"}:
                 target = perception.target
                 if perception.error:

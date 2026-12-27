@@ -657,6 +657,82 @@ def test_completion_is_visible_only_after_canonical_stop_and_late_stop_cannot_re
     assert system.start("follow_person").lifecycle is BehaviorLifecycle.STARTING
 
 
+@pytest.mark.parametrize("wait_at", ["status_read", "program_step"])
+def test_inflight_step_cannot_publish_completion_before_another_steps_stop(wait_at):
+    _, robot, system = setup_system()
+    stalled, resume = threading.Event(), threading.Event()
+    stopping, release_stop = threading.Event(), threading.Event()
+    first_results, completing_results, errors = [], [], []
+    first = None
+
+    class Program:
+        def start(self, port, parameters):
+            return port.execute("v3.command.explore")
+
+        def step(self, port, state, status):
+            if threading.current_thread() is first and wait_at == "program_step":
+                stalled.set()
+                assert resume.wait(2)
+            complete = status["navigation"]["status"] == "COMPLETE"
+            return BehaviorUpdate(BehaviorLifecycle.COMPLETED if complete else BehaviorLifecycle.ACTIVE,
+                                  "MISSION_COMPLETED" if complete else "NAV2_ACTIVE")
+
+    system.register("concurrent", Program)
+    state = system.start("concurrent")
+    robot.observe(state)
+    active = system.step()
+    original_read = robot.read
+
+    def blocked_read(resource):
+        status = original_read(resource)
+        if threading.current_thread() is first and wait_at == "status_read":
+            stalled.set()
+            assert resume.wait(2)
+        return status
+
+    def blocked_stop():
+        robot.stops += 1
+        stopping.set()
+        assert release_stop.wait(2)
+
+    def advance(results):
+        try:
+            results.append(system.step())
+        except BaseException as exc:
+            errors.append(exc)
+
+    robot.read, robot.stop = blocked_read, blocked_stop
+    first = threading.Thread(target=advance, args=(first_results,))
+    completing = threading.Thread(target=advance, args=(completing_results,))
+    first.start()
+    try:
+        assert stalled.wait(1)
+        robot.observe(active, navigation="COMPLETE")
+        completing.start()
+        assert stopping.wait(1)
+        # This step entered before completion began. Its late read/callback
+        # must obey the same STOP acknowledgement barrier as a new poll.
+        resume.set()
+        first.join(timeout=1)
+        assert not first.is_alive() and not errors
+        assert first_results == [active]
+        assert system.snapshot() is active
+        cancelled_admission = threading.Event()
+        cancelled_admission.set()
+        assert system.start("follow_person", cancel_event=cancelled_admission) is active
+        assert not any(event.kind == "BEHAVIOR_COMPLETED" for event in system.history())
+    finally:
+        resume.set()
+        release_stop.set()
+        first.join(timeout=2)
+        if completing.ident is not None:
+            completing.join(timeout=2)
+    assert not errors and not completing.is_alive()
+    assert completing_results[0].lifecycle is BehaviorLifecycle.COMPLETED
+    assert system.snapshot() is completing_results[0]
+    assert robot.stops == 1
+
+
 def test_follow_duration_starts_with_target_execution_and_cannot_finish_without_acquisition():
     clock, robot, system = setup_system()
     state = system.start("follow_person", max_duration_s=50, completion_on_duration=True)

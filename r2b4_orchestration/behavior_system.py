@@ -611,7 +611,7 @@ class BehaviorSystem:
             # installed STARTING. Check under the same lock as that install so
             # either admission observes cancellation or revoke sees the state.
             if cancel_event is not None and cancel_event.is_set():
-                return self._state
+                return self.snapshot()
             if name not in self._factories:
                 raise ValueError(f"unknown behavior: {name}")
             if self._state.lifecycle in _RUNNING or self._stopping:
@@ -646,7 +646,7 @@ class BehaviorSystem:
             program = factory()
             with self._lock:
                 if generation != self._generation or self._state.lifecycle not in _RUNNING:
-                    return self._state
+                    return self.snapshot()
                 self._program = program
             handle = program.start(_ProgramPort(self, generation), MappingProxyType(params))
             if isinstance(handle, BehaviorUpdate):
@@ -672,7 +672,7 @@ class BehaviorSystem:
                                 generation=generation, stop=True)
         with self._lock:
             if generation != self._generation or self._state.lifecycle not in _RUNNING:
-                return self._state
+                return self.snapshot()
             self._state = replace(self._state, command_id=command_id, mission_id=f"mission-{command_id}",
                                   measurement_time_ns=self._clock_ns(), observation_time_ns=self._clock_ns(),
                                   revision=self._state.revision + 1)
@@ -732,7 +732,7 @@ class BehaviorSystem:
                 return self._finish(BehaviorLifecycle.FAILED, "RUNTIME_FAULT", generation=generation, stop=True)
             with self._lock:
                 if generation != self._generation or self._state.lifecycle not in _RUNNING:
-                    return self._state
+                    return self.snapshot()
                 self._world_queries.clear()
             update = program.step(_ProgramPort(self, generation), state, status)
         except Exception as exc:
@@ -789,7 +789,7 @@ class BehaviorSystem:
                                 result=update.result or state.result)
         with self._lock:
             if generation != self._generation or self._state.lifecycle not in _RUNNING:
-                return self._state
+                return self.snapshot()
             command_id = update.command_id or self._state.command_id
             result = update.result or self._state.result
             changed = (update.lifecycle, update.reason, command_id, result, execution_started_ns) != (

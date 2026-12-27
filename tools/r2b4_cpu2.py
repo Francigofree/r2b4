@@ -495,7 +495,7 @@ def _child_assignment(parent: Mapping[str, str], proc: Mapping[str, Any],
         return _assignment("support", kind, "multiprocessing_and_verified_ancestry")
     group = parent["group"]
     executable = Path(argv[0]).name if argv else "unidentified_child"
-    roles = {"controller_server": "controller_mppi", "planner_server": "planner",
+    roles = {"controller_server": "controller", "planner_server": "planner",
              "behavior_server": "behavior", "bt_navigator": "bt_navigator",
              "lifecycle_manager": "lifecycle_manager", "explore": "frontier_explorer",
              "opennav_following": "following_server", "ekf_node": "ekf",
