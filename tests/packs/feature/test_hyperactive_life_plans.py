@@ -90,6 +90,14 @@ class PersonObserver:
         self.handles.clear()
 
 
+class LiveObjectBackend(PlanBackend):
+    def read(self, resource):
+        state = super().read(resource)
+        if resource == "v3.status":
+            state["estimate"]["local_pose"].update(x_m=0., y_m=0., yaw_rad=0.)
+        return state
+
+
 async def setup_plan(owner, backend, target):
     await configure(owner)
     for name in ("go_to_place", "approach_object", "follow_person"):
@@ -112,6 +120,52 @@ async def setup_plan(owner, backend, target):
 
 def journal(root):
     return [json.loads(line) for line in (root/"runtime/public_world/events.ndjson").read_text().splitlines()]
+
+
+@pytest.mark.parametrize("person", [False, True])
+def test_fresh_scene_approaches_and_names_object_or_greets_bound_person_without_saved_map(tmp_path, person):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=LiveObjectBackend) as (owner, backend, sdk):
+            await setup_plan(owner, backend, "place")
+            owner._slam_status_reader = lambda root: {"running": False}
+            backend.person_visible = person
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run("hyperactive_life", duration_s=2.8, activity_s=.25, announce=True)
+                await eventually(lambda: not owner.skills.active)
+                result = await sdk.skill.status(run["run_id"])
+                assert result["state"] == "SUCCEEDED", result
+                selected = [e.to_jsonable()["life"]["activity"] for e in owner.brain.history()
+                            if e.kind == "LIFE_ACTIVITY_SELECTED"]
+                completed = [e.to_jsonable()["life"]["activity"] for e in owner.brain.history()
+                             if e.kind == "LIFE_ACTIVITY_COMPLETED"]
+                if person:
+                    interaction = next(a for a in selected if a["skill"] == "follow_person")
+                    assert interaction["parameters"]["target_track_id"] == "person-7:tracker"
+                    assert any(a["skill"] == "follow_person" for a in completed)
+                else:
+                    interaction = next(a for a in selected if a["skill"] == "approach_object")
+                    assert interaction["target"] == "object:chair-1:tracker"
+                    approach = next(a for a in completed if a["skill"] == "approach_object")
+                    assert approach["outcome"]["result"]["target"] == "FRESH_TRACKED_LOCATION"
+                    assert any(a["node_id"] == "inspect" and a["outcome"]["target_observed"] for a in completed)
+                    _, goal = next(call for call in backend.calls if call[0] == "v3.command.navigate")
+                    assert goal["frame_id"] == "R2B4_ODOM_LOCAL"
+                    assert (goal["x_m"], goal["y_m"]) == pytest.approx((1., 0.))
+                assert not backend.active
+            finally:
+                done.set()
+                await polling
+    with audio_stack(tmp_path, llm_enabled=False) as (_, _, calls):
+        asyncio.run(scenario())
+    speech = [s for kind, s in calls if kind == "played"]
+    assert sum("Szia!" in s for s in speech) == int(person)
+    if not person:
+        assert any("szék" in s and "Közelebb megyek" in s for s in speech)
+    rows = journal(tmp_path)
+    assert evaluate(rows)["s1_scope"]["verdict"] == "PASS"
+    assert replay_policy(rows)["verdict"] == "MATCH"
 
 
 def test_version_matched_owner_experience_changes_the_eligible_objective():

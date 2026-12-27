@@ -10,12 +10,14 @@ import hashlib
 from pathlib import Path
 from collections.abc import Mapping
 
+from .object_names import object_name
+
 
 def policy_identity():
-    return {"policy_version": "R2B4_LOCAL_LIFE_S4_V3",
+    return {"policy_version": "R2B4_LOCAL_LIFE_S4_V4",
             **{name + "_source_hash": hashlib.sha256(Path(__file__).with_name(filename).read_bytes()).hexdigest()
                for name, filename in (("policy", "life_policy.py"), ("planner", "local_task_planner.py"),
-                                      ("learning", "outcome_learning.py"))}}
+                                      ("learning", "outcome_learning.py"), ("object_names", "object_names.py"))}}
 
 
 def life_parameters(exercise_motion, activity_s, observe_environment=False):
@@ -99,7 +101,7 @@ def choose_activity(life, now):
     outcome_key = last.get("type", "") + ":" + str(last.get("target") or "")
     results = {"exploration": "Az előző felfedező szakaszt befejeztem.",
         "place_return": "Elértem a megjegyzett helyet.",
-        "object_approach": "Elértem a tárgy utolsó ismert helyének megközelítési pontját.",
+                "object_approach": "Elértem a tárgy megközelítési pontját.",
         "object_inspection": "Új megfigyelést kaptam a vizsgált tárgyról.",
         "environment_survey": "Friss megfigyelést kaptam az elért nézőpontból.",
         "person_interaction": "Az előző követési szakaszt befejeztem.",
@@ -113,6 +115,8 @@ def choose_activity(life, now):
             and type(env.get("observed_monotonic_ns")) is int
             and 0 <= now-env["observed_monotonic_ns"] < 500_000_000):
         speech = "Újra vannak friss környezeti megfigyeléseim."
+        if activity["type"] in {"person_interaction", "object_approach", "object_inspection"}:
+            speech += " " + activity["speech"]
         communication["environment_issue"] = None
     elif previous.get("intent_key") == key:
         speech = result
@@ -178,6 +182,28 @@ def spatial_opportunities(spatial, context, now):
     context = context or {}
     persistent, pose = context.get("persistent_map") or {}, context.get("global_pose") or {}
     stamp = context.get("status_time_ns")
+    local = context.get("local_pose") or {}
+    if (not spatial.get("truncated") and type(stamp) is int and 0 <= now-stamp < 500_000_000
+            and context.get("local_geometry_usable") is True and local.get("frame_id") == "R2B4_ODOM_LOCAL"
+            and all(type(local.get(k)) in (int, float) and math.isfinite(local[k]) for k in ("x_m", "y_m"))):
+        for entity in spatial.get("entities", ()):
+            for fact in entity.get("facts", ()):
+                value = fact.get("value") or {}
+                point = value.get("tracking_position_odom_m")
+                if (fact.get("domain") != "object_position" or fact.get("freshness") != "FRESH"
+                        or fact.get("state") != "KNOWN" or fact.get("conflicts") or value.get("label") == "person"
+                        or not value.get("tracker_generation") or not value.get("vision_generation")
+                        or (value.get("odometry_epoch") or {}).get("odom_generation") != context.get("localization_generation")
+                        or not isinstance(point, (list, tuple)) or len(point) != 2
+                        or any(type(v) not in (int, float) or not math.isfinite(v) for v in point)
+                        or type(value.get("expires_ns")) is not int or now >= value["expires_ns"]):
+                    continue
+                result["objects"].append(dict(entity_id=entity["entity_id"], kind="live", label=value.get("label"),
+                    track_id=value.get("track_id"), tracker_generation=value["tracker_generation"],
+                    vision_generation=value["vision_generation"], odometry_epoch=value["odometry_epoch"],
+                    world_revision=fact.get("world_revision"), measurement_time_ns=fact.get("measurement_time_ns"),
+                    x_m=point[0], y_m=point[1], distance_m=math.hypot(point[0]-local["x_m"], point[1]-local["y_m"]),
+                    map_id=None, map_revision=None))
     if (spatial.get("truncated") or persistent.get("localized") is not True
             or persistent.get("mode") != "localization" or type(stamp) is not int
             or not 0 <= now-stamp < 500_000_000
@@ -197,6 +223,8 @@ def spatial_opportunities(spatial, context, now):
             if domain == "room_topology" and fact.get("source") in {"place_teaching:HUMAN", "place_memory:AUTONOMOUS"}:
                 bucket = "places"
             elif domain == "object_landmark" and fact.get("source") == "object_memory" and value.get("state") == "STATIONARY":
+                if any(obj.get("track_id") == value.get("track_id") for obj in result["objects"]):
+                    continue
                 bucket = "objects"
             else:
                 continue
@@ -240,6 +268,9 @@ def plan_activity(graph, node_id, life, now):
         previous = original.get("target_evidence") or {}
         if current is None or any(current.get(k) != previous.get(k) for k in ("map_id", "map_revision")):
             return None, "TARGET_KNOWLEDGE_CHANGED"
+        if previous.get("kind") == "live" and any(current.get(k) != previous.get(k) for k in
+                ("track_id", "tracker_generation", "vision_generation", "odometry_epoch")):
+            return None, "OBJECT_SOURCE_CHANGED"
         if (bucket == "objects" and all(type(row.get(k)) in (int, float)
                 for row in (current, previous) for k in ("x_m", "y_m"))
                 and math.hypot(current["x_m"]-previous["x_m"], current["y_m"]-previous["y_m"]) > .25):
@@ -268,7 +299,8 @@ def plan_activity(graph, node_id, life, now):
             target_evidence=activity.get("target_evidence") if targeted else None, wait_s=0,
             purpose=("Verify the approached object with a new camera/LiDAR observation." if targeted else
                      "Inspect the environment from the reached viewpoint with new camera/LiDAR evidence."),
-            speech="Megvizsgálom a tárgyat." if targeted else "Megfigyelem a környezetet az új nézőpontból.")
+            speech=("Megvizsgálom ezt a tárgyat: " + object_name(activity["target_evidence"].get("label")) + ".")
+                if targeted else "Megfigyelem a környezetet az új nézőpontból.")
     return activity, None
 
 
@@ -304,7 +336,7 @@ def choose_opportunity(life, now):
         offer(100, "person_interaction", "follow_person",
             {"duration_s": min(25, life["activity_s"]), "target_track_id": person["track_id"]},
             "A fresh anonymous person is available; approach and follow using the existing bound tracker.",
-            "Szia! Embert érzékelek. Követlek egy rövid ideig.", person["track_id"], person)
+            "Szia! Közelebb megyek hozzád, és követlek egy rövid ideig.", person["track_id"], person)
     if seeing and not people and any(e.get("type") == "person_interaction" for e in episodes) and not recent("person_search", seconds=120):
         offer(65, "person_search", "search_person", {"timeout_s": 25, "max_views": 2, "acquisition_duration_s": 3},
             "A previously encountered person is no longer visible; inspect nearby viewpoints with fresh perception.",
@@ -313,15 +345,17 @@ def choose_opportunity(life, now):
     for obj in memory.get("objects", ()):
         target = obj["entity_id"]
         visible = seeing and obj.get("track_id") in env.get("fresh_object_ids", ())
-        if visible and not recent("object_inspection", target, 180) and obj["distance_m"] <= 1.8:
+        if visible and not recent("object_inspection", target, 180) and obj["distance_m"] <= 1.2:
             offer(85, "object_inspection", "observe_objects", {"timeout_s": 5},
                 "Examine a nearby remembered object using a new camera/LiDAR observation.",
-                "Megvizsgálom a közelben észlelt tárgyat.", target, obj, wait_s=1)
+                "Ezt a tárgyat ismertem fel: " + object_name(obj.get("label")) + ". Közel van, megfigyelem.", target, obj)
         elif obj["distance_m"] > 1.2 and not recent("object_approach", target, 180) and not recent("object_inspection", target, 180):
             offer(70-min(obj["distance_m"], 10), "object_approach", "approach_object",
                 {"entity_id": target, "timeout_s": 45, "localization_timeout_s": 3},
                 "Revisit qualified last-known stationary object knowledge; navigation revalidates its map and pose.",
-                "Egy megjegyzett tárgy utolsó ismert helyéhez indulok.", target, obj)
+                ("Ezt a tárgyat ismertem fel: " + object_name(obj.get("label")) + ". Közelebb megyek hozzá."
+                 if visible else "Megközelítem egy megjegyzett tárgy utolsó ismert helyét: " + object_name(obj.get("label")) + "."),
+                target, obj)
     for place in memory.get("places", ()):
         if place["distance_m"] >= .75 and not recent("place_return", place["entity_id"], 150):
             offer(50-min(place["distance_m"], 10), "place_return", "go_to_place",

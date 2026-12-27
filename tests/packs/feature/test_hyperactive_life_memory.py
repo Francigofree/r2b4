@@ -56,6 +56,8 @@ def test_fresh_people_object_changes_and_persisted_experience_change_choice():
                     fresh_object_ids=[obj["track_id"]], people=[]))
     assert choose_opportunity(life, now)["skill"] == "approach_object"
     obj["distance_m"] = 1.5
+    assert choose_opportunity(life, now)["skill"] == "approach_object"
+    obj["distance_m"] = 1.1
     assert choose_opportunity(life, now)["skill"] == "observe_objects"
     person = dict(track_id="person-1:tracker", measurement_time_ns=now, expires_ns=now+100_000_000)
     life["environment"]["people"] = [person]

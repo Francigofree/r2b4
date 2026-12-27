@@ -303,6 +303,9 @@ class _PlaceNavigation(_MissionProgram):
     def _goal(self, robot, fact, params):
         return fact.location.x_m, fact.location.y_m, fact.location.yaw_rad
 
+    def _frame(self, fact):
+        return fact.location.frame_id
+
     def start(self, robot, parameters):
         params = dict(parameters)
         self.entity_id = params.pop("entity_id", None)
@@ -321,7 +324,7 @@ class _PlaceNavigation(_MissionProgram):
         if yaw is not None:
             params["yaw_rad"] = yaw
         return robot.execute(self.action, **params, x_m=x, y_m=y,
-            frame_id=fact.location.frame_id, expected_runtime_pid=self.runtime_pid, capture=False,
+            frame_id=self._frame(fact), expected_runtime_pid=self.runtime_pid, capture=False,
             capture_mode=runtime.get("capture_mode"), capture_hz=runtime.get("capture_hz"))
 
     def step(self, robot, state, status):
@@ -346,12 +349,46 @@ class _PlaceNavigation(_MissionProgram):
 
 
 class _ObjectNavigation(_PlaceNavigation):
-    """Approach stationary last-known knowledge using the same native mission."""
+    """Approach current tracked objects or stationary knowledge with native Nav2."""
     domain = "object_landmark"
     source = "object_memory"
 
+    def __init__(self, clock_ns=time.monotonic_ns):
+        super().__init__()
+        self.clock_ns = clock_ns
+
+    def _place(self, robot, *, require_current=True):
+        if not self.entity_id.startswith("object:"):
+            return super()._place(robot, require_current=require_current)
+        context = robot.read("spatial.context") or {}
+        facts = [fact for entity in robot.spatial_query(SpatialQuery(entity_id=self.entity_id)).entities
+                 for fact in entity.facts if fact.attribute == "location" and fact.domain == "object_position"]
+        if len(facts) != 1:
+            raise ValueError("OBJECT_LOCATION_UNQUALIFIED")
+        fact = facts[0]
+        value, pose = fact.value, context.get("local_pose") or {}
+        point, epoch = value.get("tracking_position_odom_m"), value.get("odometry_epoch") or {}
+        stamp = context.get("status_time_ns")
+        if (context.get("runtime_pid") != self.runtime_pid or type(stamp) is not int
+                or not 0 <= self.clock_ns()-stamp < 500_000_000
+                or context.get("local_geometry_usable") is not True
+                or epoch.get("odom_generation") != context.get("localization_generation")
+                or pose.get("frame_id") != "R2B4_ODOM_LOCAL"
+                or any(type(pose.get(k)) not in (int, float) or not math.isfinite(pose[k]) for k in ("x_m", "y_m"))
+                or not isinstance(point, (list, tuple)) or len(point) != 2
+                or any(type(x) not in (int, float) or not math.isfinite(x) for x in point)
+                or not value.get("tracker_generation") or value.get("label") == "person"
+                or fact.conflicts or fact.freshness != "FRESH"
+                or fact.state not in {KnowledgeState.KNOWN, KnowledgeState.LIKELY}):
+            raise ValueError("OBJECT_SOURCE_UNAVAILABLE")
+        return fact
+
     def _unchanged(self, fact):
         old, new = self.observation, fact.observation
+        if old.domain == "object_position":
+            return (all(new.value.get(k) == old.value.get(k) for k in
+                        ("track_id", "label", "tracker_generation", "vision_generation", "odometry_epoch"))
+                    and math.dist(new.value["tracking_position_odom_m"], old.value["tracking_position_odom_m"]) <= .25)
         return (new.validity_scope == old.validity_scope and new.value.get("state") == "STATIONARY"
                 and math.hypot(new.value["x_m"]-old.value["x_m"],
                                new.value["y_m"]-old.value["y_m"]) <= .25)
@@ -360,20 +397,26 @@ class _ObjectNavigation(_PlaceNavigation):
         standoff = params.pop("standoff_m", 1.)
         if type(standoff) not in (int, float) or not math.isfinite(standoff) or not .75 <= standoff <= 2.:
             raise ValueError("standoff_m must be in .75..2 metres")
-        if fact.value.get("state") != "STATIONARY":
+        live = fact.domain == "object_position"
+        if not live and fact.value.get("state") != "STATIONARY":
             raise ValueError("OBJECT_MOVING")
-        pose = robot.read("spatial.context")["global_pose"]
-        dx, dy = fact.location.x_m-pose["x_m"], fact.location.y_m-pose["y_m"]
+        pose = robot.read("spatial.context")["local_pose" if live else "global_pose"]
+        x, y = fact.value["tracking_position_odom_m"] if live else (fact.location.x_m, fact.location.y_m)
+        dx, dy = x-pose["x_m"], y-pose["y_m"]
         distance = math.hypot(dx, dy)
         ratio = max(0., distance-standoff)/distance if distance else 0.
         return pose["x_m"]+dx*ratio, pose["y_m"]+dy*ratio, None
+
+    def _frame(self, fact):
+        return "R2B4_ODOM_LOCAL" if fact.domain == "object_position" else super()._frame(fact)
 
     def step(self, robot, state, status):
         update = super().step(robot, state, status)
         if update is not None and update.result:
             update = replace(update, result=tuple(sorted(dict(update.result,
                 label=self.observation.value["label"],
-                target="LAST_KNOWN_STATIONARY_LOCATION",
+                target=("FRESH_TRACKED_LOCATION" if self.observation.domain == "object_position"
+                        else "LAST_KNOWN_STATIONARY_LOCATION"),
                 object_measurement_ns=self.observation.measurement_time_ns).items())))
         return update
 
@@ -544,7 +587,7 @@ class BehaviorSystem:
             "follow_person": lambda: _MissionProgram("v3.command.follow_person", "FOLLOW_PERSON"),
             "face_person": lambda: _MissionProgram("v3.command.face_person", "FACE_PERSON"),
             "navigate_place": _PlaceNavigation,
-            "navigate_object": _ObjectNavigation,
+            "navigate_object": lambda: _ObjectNavigation(self._clock_ns),
         }
 
     @property

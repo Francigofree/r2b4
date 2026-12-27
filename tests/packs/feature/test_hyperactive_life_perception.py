@@ -160,3 +160,33 @@ def test_invalid_observation_option_fails_before_preparing_motion(tmp_path):
             assert (await sdk.skill.status(run["run_id"]))["state"] == "FAILED"
             assert not backend.calls
     asyncio.run(scenario())
+
+
+def test_transient_scene_failure_releases_only_own_demand_and_resumes_with_fresh_observations(tmp_path):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=LifeBackend) as (owner, backend, sdk):
+            await configure(owner)
+            clients = install_scene(owner, backend)
+            factory = owner.object_observation.client_factory
+            def initial_failure():
+                client = factory()
+                client.fail = len(clients) == 1
+                return client
+            owner.object_observation.client_factory = initial_failure
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run("hyperactive_life", duration_s=3.1, activity_s=.15, announce=False)
+                await eventually(lambda: len(clients) >= 2 and clients[1].samples)
+                assert clients[0].closed and not clients[1].closed
+                states = [e.to_jsonable()["life"]["environment"] for e in owner.brain.history()
+                          if e.kind == "LIFE_ENVIRONMENT_OBSERVED"]
+                assert any(s["state"] == "DEGRADED" for s in states)
+                assert states[-1]["state"] == "OBSERVING"
+                await eventually(lambda: not owner.skills.active)
+                assert (await sdk.skill.status(run["run_id"]))["state"] == "SUCCEEDED"
+                assert all(c.closed for c in clients) and not backend.active
+            finally:
+                done.set()
+                await polling
+    asyncio.run(scenario())

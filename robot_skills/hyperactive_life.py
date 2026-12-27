@@ -25,17 +25,20 @@ async def run(robot, duration_s=None, activity_s=20, exercise_motion=True, annou
                                observe_environment=observe_environment)
 
     async def watch_environment():
-        try:
-            async with robot.objects() as objects:
-                while True:
-                    state = await objects.snapshot()
-                    if state.get("error"):
-                        return  # The host records degradation; navigation owns its own health.
-                    await asyncio.sleep(.5)
-        except (OSError, RuntimeError):
-            # The host records the actual owner failure. Optional perception
-            # cannot revoke a healthy independent navigation capability.
-            return
+        while True:
+            try:
+                async with robot.objects() as objects:
+                    while True:
+                        state = await objects.snapshot()
+                        if state.get("error"):
+                            break
+                        await asyncio.sleep(.1)
+            except (OSError, RuntimeError):
+                # The host records the actual owner failure. Releasing this
+                # demand lets the existing lifecycle owner recover; the next
+                # session must provide new observations and track identities.
+                pass
+            await asyncio.sleep(2)
 
     async def activity():
         choice = await robot.call("brain.life.next")

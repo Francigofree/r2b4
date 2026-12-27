@@ -267,7 +267,7 @@ class SpatialService:
                 return None
             context = dict(self._context)
             context["frame_ids"] = list(context["frame_ids"])
-            for name in ("global_pose", "persistent_map"):
+            for name in ("local_pose", "global_pose", "persistent_map"):
                 if isinstance(context.get(name), Mapping):
                     context[name] = dict(context[name])
             return context
@@ -322,6 +322,7 @@ class SpatialService:
         context["global_position_usable"] = isinstance(quality, Mapping) and quality.get("global_position") == "GOOD"
         context["transform_revision"] = estimate.get("transform_revision")
         context["global_pose"] = dict(estimate["global_pose"]) if isinstance(estimate.get("global_pose"), Mapping) else None
+        context["local_pose"] = dict(estimate["local_pose"]) if isinstance(estimate.get("local_pose"), Mapping) else None
         context["persistent_map"] = None
         bridge = slam_status.get("bridge") if isinstance(slam_status, Mapping) else None
         if isinstance(bridge, Mapping):
