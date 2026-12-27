@@ -8,6 +8,7 @@ opencv-python-headless==4.11.0.86
 Pillow
 smbus2
 pytest
+pocketsphinx==5.1.1
 
 # Gemini Robotics ER 2 Preview + Streaming
 google-genai==2.25.0
