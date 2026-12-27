@@ -12,6 +12,8 @@ import inspect
 import types
 import sys
 import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from .robot_protocol import MAX_REPLY_BYTES, MAX_REQUEST_BYTES, SCHEMA, socket_path_for
@@ -43,6 +45,7 @@ class AsyncRobotSDK:
             raise ValueError("prepare_timeout_s must be finite and positive")
         self.prepare_timeout_s = prepare_timeout_s
         self._sessions = set()
+        self._activity_id = ContextVar("r2b4_activity_id", default=None)
         self.skill = SkillClient(self)
         self.events = EventClient(self)
         self.media = MediaClient(self)
@@ -53,6 +56,8 @@ class AsyncRobotSDK:
         request = {"schema": SCHEMA, "operation": operation, **arguments}
         if self.invocation_id is not None:
             request["invocation_id"] = self.invocation_id
+        if self._activity_id.get() is not None:
+            request["activity_id"] = self._activity_id.get()
         payload = json.dumps(request, allow_nan=False, separators=(",", ":")).encode() + b"\n"
         if len(payload) > MAX_REQUEST_BYTES:
             raise ValueError("public robot request exceeded its bound")
@@ -77,6 +82,21 @@ class AsyncRobotSDK:
 
     async def capabilities(self):
         return await self.request("capabilities")
+
+    @contextmanager
+    def activity_scope(self, activity_id):
+        """Bind child requests and their cleanup to one Brain-owned activity.
+
+        A cancelled task retains this identity; a delayed request cannot borrow
+        the next activity's dispatch permission in the same skill invocation.
+        """
+        if not isinstance(activity_id, str) or not 0 < len(activity_id) <= 96:
+            raise ValueError("activity_id must be a bounded identity")
+        token = self._activity_id.set(activity_id)
+        try:
+            yield
+        finally:
+            self._activity_id.reset(token)
 
     async def read(self, resource):
         return await self.request("read", resource=resource)

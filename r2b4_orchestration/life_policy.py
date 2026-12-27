@@ -12,7 +12,7 @@ from collections.abc import Mapping
 
 
 def policy_identity():
-    return {"policy_version": "R2B4_LOCAL_LIFE_S4_V1",
+    return {"policy_version": "R2B4_LOCAL_LIFE_S4_V2",
             "policy_source_hash": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
 
 
@@ -100,6 +100,13 @@ def choose_activity(life, now):
                     "parameters": {"timeout_s": 2, "after_ns": now},
                     "wait_s": min(1., life["activity_s"]),
                     "purpose": "Await qualified localization; recheck fresh owner status before requesting exploration."}
+        if life.get("plan_input"):
+            from .task_graph import TaskGraph
+            pending = life["plan_input"]
+            activity, reason = plan_activity(TaskGraph.from_jsonable(pending["graph"]),
+                                            pending["node_id"], life, now)
+            if reason is None:
+                return activity
         opportunity = choose_opportunity(life, now)
         if opportunity is not None:
             return opportunity
@@ -143,9 +150,65 @@ def spatial_opportunities(spatial, context, now):
             result[bucket].append({"entity_id": entity["entity_id"], "label": value.get("label"),
                 "track_id": value.get("track_id"), "world_revision": fact.get("world_revision"),
                 "measurement_time_ns": fact.get("measurement_time_ns"),
+                "x_m": value["x_m"], "y_m": value["y_m"],
                 "distance_m": math.hypot(value["x_m"]-pose["x_m"], value["y_m"]-pose["y_m"]),
                 "map_id": scope["map_id"], "map_revision": scope["map_revision"]})
     return result
+
+
+def fresh_people(life, now):
+    env = life.get("environment") or {}
+    stamp = env.get("observed_monotonic_ns")
+    if (env.get("state") != "OBSERVING" or type(stamp) is not int
+            or not 0 <= now-stamp < 500_000_000):
+        return []
+    return [p for p in env.get("people", ()) if type(p.get("measurement_time_ns")) is int
+            and 0 <= now-p["measurement_time_ns"] < 350_000_000
+            and now < p.get("expires_ns", 0)]
+
+
+def plan_activity(graph, node_id, life, now):
+    """Rebind an objective's next node to current knowledge, never old motor rights."""
+    node = graph.node(node_id)
+    original = graph.to_jsonable()["constraints"]["life_objective"]
+    activity = {**original, "parameters": dict(node.parameters), "skill": node.action.removeprefix("skill.")}
+    target = node.target_entity_id
+    memory = life.get("memory_context") or {}
+    if target and original["skill"] in {"go_to_place", "approach_object", "observe_objects"}:
+        bucket = "places" if original["skill"] == "go_to_place" else "objects"
+        current = next((row for row in memory.get(bucket, ()) if row["entity_id"] == target), None)
+        previous = original.get("target_evidence") or {}
+        if current is None or any(current.get(k) != previous.get(k) for k in ("map_id", "map_revision")):
+            return None, "TARGET_KNOWLEDGE_CHANGED"
+        if (bucket == "objects" and all(type(row.get(k)) in (int, float)
+                for row in (current, previous) for k in ("x_m", "y_m"))
+                and math.hypot(current["x_m"]-previous["x_m"], current["y_m"]-previous["y_m"]) > .25):
+            return None, "OBJECT_LOCATION_CHANGED"
+        activity["target_evidence"] = current
+        if activity["skill"] == "observe_objects":
+            env = life.get("environment") or {}
+            stamp = env.get("observed_monotonic_ns")
+            if (env.get("state") != "OBSERVING" or type(stamp) is not int
+                    or not 0 <= now-stamp < 500_000_000
+                    or current.get("track_id") not in env.get("fresh_object_ids", ())):
+                return None, "INSPECTION_TARGET_NOT_VISIBLE"
+    if activity["skill"] == "follow_person":
+        person = next((p for p in fresh_people(life, now) if p["track_id"] == target), None)
+        if person is None:
+            return None, "PERSON_NO_LONGER_VISIBLE"
+        previous = original.get("target_evidence") or {}
+        if any(person.get(k) != previous.get(k) for k in (
+                "vision_generation", "tracker_generation", "odometry_epoch")):
+            return None, "PERSON_SOURCE_CHANGED"
+        activity["target_evidence"] = person
+    if node.node_id == "inspect":
+        targeted = target is not None
+        activity.update(type="object_inspection" if targeted else "environment_survey", target=target,
+            target_evidence=activity.get("target_evidence") if targeted else None, wait_s=0,
+            purpose=("Verify the approached object with a new camera/LiDAR observation." if targeted else
+                     "Inspect the environment from the reached viewpoint with new camera/LiDAR evidence."),
+            speech="Megvizsgálom a tárgyat." if targeted else "Megfigyelem a környezetet az új nézőpontból.")
+    return activity, None
 
 
 def choose_opportunity(life, now):
@@ -164,6 +227,8 @@ def choose_opportunity(life, now):
 
     candidates = []
     def offer(score, kind, skill, parameters, purpose, speech, target=None, evidence=None, wait_s=0):
+        from .outcome_learning import life_method_weight
+        score *= life_method_weight(memory.get("learning") or {}, "life." + kind, "1")
         candidates.append((score, {"type": kind, "skill": skill, "parameters": parameters,
             "wait_s": wait_s, "purpose": purpose, "speech": speech,
             "target": target, "target_evidence": evidence}))
@@ -171,9 +236,7 @@ def choose_opportunity(life, now):
     env = life.get("environment") or {}
     stamp = env.get("observed_monotonic_ns")
     seeing = (env.get("state") == "OBSERVING" and type(stamp) is int and 0 <= now-stamp < 500_000_000)
-    people = [p for p in env.get("people", ()) if type(p.get("measurement_time_ns")) is int
-              and 0 <= now-p["measurement_time_ns"] < 350_000_000
-              and now < p.get("expires_ns", 0)] if seeing else []
+    people = fresh_people(life, now)
     if people and not recent("person_interaction", seconds=75):
         person = sorted(people, key=lambda p: p["track_id"])[0]
         offer(100, "person_interaction", "follow_person",

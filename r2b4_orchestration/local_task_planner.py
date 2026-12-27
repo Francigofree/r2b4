@@ -180,6 +180,31 @@ class LocalTaskPlanner:
 
     __slots__ = ()
 
+    @staticmethod
+    def life_plan(activity, life):
+        """Compose a bounded objective from the currently qualified opportunity.
+
+        These nodes are executed by the already running life skill's SDK,
+        rather than starting another executive or worker. Observation is a
+        dependency of investigating a distant object/changed viewpoint, and
+        is offered only when that capability is requested by this invocation.
+        Brain revalidates every node against the next closed decision input.
+        """
+        from .task_graph import TaskGraph, TaskNode, TaskNodeKind
+        inspect = (life.get("observe_environment")
+                   and activity["skill"] in {"approach_object", "go_to_place", "room_cruise"})
+        nodes = [TaskNode("act", TaskNodeKind.ACTION, action="skill." + activity["skill"],
+            parameters=activity["parameters"], target_entity_id=activity.get("target"),
+            timeout_s=120, on_success="inspect" if inspect else None)]
+        if inspect:
+            nodes.append(TaskNode("inspect", TaskNodeKind.ACTION, action="skill.observe_objects",
+                parameters={"timeout_s": 5}, timeout_s=10,
+                target_entity_id=activity.get("target") if activity["skill"] == "approach_object" else None))
+        return TaskGraph(tuple(nodes), "act", constraints=(("life_objective", activity),),
+            method_id="life." + activity["type"], method_version="1",
+            learning_snapshot_id=(life.get("memory_context") or {}).get("learning", {}).get("snapshot_id"),
+            planning_world_revision=(life.get("memory_context") or {}).get("revision"))
+
     def resolve(self, text: str, interface: object, *, goal_id: str | None = None) -> LocalResolution:
         snapshot = read_learning_snapshot(interface)
         resolution = self._resolve(text, interface, goal_id=goal_id)

@@ -47,7 +47,8 @@ ACTIONS = (HriAudioAdapter.capability_names - {"hri.state"}) | frozenset({"world
 SKILL_ACTIONS = frozenset({"skill.create", "skill.update", "skill.test", "skill.run", "skill.stop", "skill.revoke",
                            "skill.status", "skill.source", "skill.describe", "skill.copy"})
 SKILL_READS = frozenset({"skill.list"})
-LIFE_ACTIONS = frozenset({"brain.life.start", "brain.life.ready", "brain.life.next", "brain.life.complete", "brain.life.blocked", "brain.life.finish"})
+LIFE_ACTIONS = frozenset({"brain.life.start", "brain.life.ready", "brain.life.next", "brain.life.complete",
+                          "brain.life.blocked", "brain.life.review", "brain.life.yield", "brain.life.finish"})
 ACTIONS = ACTIONS | LIFE_ACTIONS
 
 
@@ -724,14 +725,14 @@ class PublicRobotRuntime:
         if action in LIFE_ACTIONS:
             return self._life_action(invocation, action, dict(params))
         if invocation is not None and action.startswith("behavior."):
-            return self._skill_action(invocation, action, params)
+            return self._skill_action(invocation, action, params, activity_id=request.get("activity_id"))
         if action in ACTIONS | SKILL_ACTIONS or action.startswith("skill."):
             if invocation is not None and (action == "skill.run" or
                     action.startswith("skill.") and action not in SKILL_ACTIONS):
                 raise RuntimeError("NESTED_SKILL_RUN_USE_SDK_INVOKE")
             return self.execute(action, params)
         if invocation is not None:
-            return self._skill_action(invocation, action, params)
+            return self._skill_action(invocation, action, params, activity_id=request.get("activity_id"))
         # Ordinary manual requests retain the RobotInterface preemption rules.
         if action.startswith(("v3.command.", "operator.", "motion.")):
             generation = self._replace_intent("PREEMPTED_BY:" + action)
@@ -786,6 +787,9 @@ class PublicRobotRuntime:
                     fact = self.world.read("life:experience", "activities")
                     memory.update(clock_epoch=self.world.clock_epoch,
                         episodes=fact.to_jsonable()["value"].get("episodes", []) if fact.observation else [])
+                    from .outcome_learning import read_learning_snapshot
+                    learned = read_learning_snapshot(self.world)
+                    memory["learning"] = {"snapshot_id": learned.snapshot_id, "methods": learned.methods}
                     # Remember an anchor only at an idle, qualified decision boundary,
                     # after self-check. SpatialService remains the sole pose/map owner.
                     life = dict(self.brain._life_goal(run_id).life)
@@ -812,6 +816,33 @@ class PublicRobotRuntime:
                         "subtask_id": choice["goal_id"] + ":activity:" + choice["activity_id"],
                         "decision_id": choice["decision_id"]}
                     return choice
+            if action in {"brain.life.review", "brain.life.yield"}:
+                if set(params) != {"activity_id"}:
+                    raise ValueError("life review/yield requires activity_id")
+                status = self.interface.read("v3.status")
+                self._queue_evidence("life_input", {"run_id": run_id, "action": action,
+                    "activity_id": params["activity_id"], "status": status})
+                with self._state_lock:
+                    if not self.skills.accepts(run_id):
+                        raise RuntimeError("SKILL_INVOCATION_REVOKED")
+                    if action == "brain.life.yield":
+                        return self.brain.interrupted_life_activity(run_id, status=status, **params)
+                    from .life_policy import spatial_opportunities
+                    spatial = self.spatial.query(SpatialQuery(require_current=True, limit=64)).to_jsonable()
+                    context = self.spatial.context_snapshot()
+                    memory = spatial_opportunities(spatial, context, self.clock_ns())
+                    fact = self.world.read("life:experience", "activities")
+                    memory.update(clock_epoch=self.world.clock_epoch,
+                        episodes=fact.to_jsonable()["value"].get("episodes", []) if fact.observation else [])
+                    self._queue_evidence("life_memory_input", {"run_id": run_id, "spatial": spatial,
+                        "context": context, "experience": fact.to_jsonable()})
+                    result = self.brain.review_life_activity(run_id, status=status, memory_context=memory, **params)
+                if result["status"] == "YIELD":
+                    # The pending-yield marker closes positive admission before
+                    # revocation. Child cleanup is acknowledged separately.
+                    self.behaviors.revoke("LIFE_REPLAN")
+                    self.interface.stop()
+                return result
             if action in {"brain.life.complete", "brain.life.blocked"}:
                 if set(params) != {"activity_id"}:
                     raise ValueError("life outcome requires activity_id")
@@ -837,11 +868,20 @@ class PublicRobotRuntime:
                     raise RuntimeError("SKILL_INVOCATION_REVOKED")
                 return self.brain.finish_life(run_id)
 
-    def _skill_action(self, run_id, action, parameters):
+    def _skill_action(self, run_id, action, parameters, *, activity_id=None):
         physical = action.startswith(("v3.command.", "operator.", "behavior.", "motion."))
         with self._action_lock:
             if not self.skills.accepts(run_id):
                 raise RuntimeError("SKILL_INVOCATION_REVOKED")
+            if physical:
+                primary = self.brain.snapshot()["primary_goal"]
+                if (primary and primary.get("skill_run_id") == run_id and primary.get("life")):
+                    life = primary["life"]
+                    activity = life.get("activity") or {}
+                    if (activity_id != activity.get("activity_id") or activity_id is None
+                            or life["phase"] != "ACTIVE"
+                            or life.get("yield_request") and action != "behavior.cancel"):
+                        raise RuntimeError("LIFE_ACTIVITY_REQUEST_REVOKED")
             before = self._skill_runtime_status() if physical else {}
             start_identity = getattr(getattr(self.interface, "controller", None), "runtime_start_identity", None) if physical else None
             try:

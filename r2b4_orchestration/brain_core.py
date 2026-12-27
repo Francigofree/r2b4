@@ -961,6 +961,8 @@ class BrainCore:
                 raise RuntimeError("LIFE_ACTIVITY_STILL_PENDING")
             now = self.clock_ns()
             readiness = require_ready(status, now) if life["exercise_motion"] else None
+            if readiness is not None:
+                self._life_generation(life, readiness)
             if (readiness is not None and life.get("recovery_generation") is not None
                     and readiness["generation"] != life["recovery_generation"]):
                 raise RuntimeError("LIFE_RUNTIME_GENERATION_CHANGED")
@@ -968,15 +970,146 @@ class BrainCore:
                 life["navigation_readiness"] = navigation_readiness(status)
             if memory_context is not None:
                 life["memory_context"] = memory_context
+            goal = self._prepare_life_plan(goal, life, now)
             life["decision_time_ns"] = now
             self._change(goal.goal_id, "LIFE_ACTIVITY_INPUT", life=tuple(sorted(life.items())))
             activity = {**choose_activity(life, now), "activity_id": uuid.uuid4().hex,
                         "selected_ns": now, "readiness": readiness,
                         "world_revision": getattr(self.memory, "revision", None)}
+            if activity["skill"] != "measure_sensors":
+                if goal.task_graph is None:
+                    from .local_task_planner import LocalTaskPlanner
+                    graph = LocalTaskPlanner.life_plan({k: v for k, v in activity.items()
+                        if k not in {"activity_id", "selected_ns", "readiness", "world_revision"}}, life)
+                    life["plan"] = {"plan_id": uuid.uuid4().hex, "revision": 1, "state": "ACTIVE",
+                                    "created_ns": now, "generation": readiness["generation"]}
+                    goal = self._change(goal.goal_id, "LIFE_PLAN_CREATED", task_graph=graph,
+                        current_node_id=graph.entry, node_started_ns=now, life=tuple(sorted(life.items())))
+                activity.update(plan_id=life["plan"]["plan_id"], plan_revision=life["plan"]["revision"],
+                                node_id=goal.current_node_id)
             life.update(phase="ACTIVE", activity=activity)
             selected = self._change(goal.goal_id, "LIFE_ACTIVITY_SELECTED",
                 life=tuple(sorted(life.items())), reason=activity["purpose"])
             return {**activity, "goal_id": goal.goal_id, "decision_id": selected.decision_id}
+
+    @staticmethod
+    def _life_generation(life, readiness):
+        generation = readiness.get("generation")
+        if type(generation) is not int or generation <= 0:
+            raise RuntimeError("LIFE_RUNTIME_GENERATION_UNPROVEN")
+        if life.get("runtime_generation", generation) != generation:
+            raise RuntimeError("LIFE_RUNTIME_GENERATION_CHANGED")
+        life["runtime_generation"] = generation
+
+    def _prepare_life_plan(self, goal, life, now):
+        from .life_policy import plan_activity, choose_opportunity
+        # A safety observation may temporarily precede the next plan node.
+        # It never consumes that node or restores old dispatch permission.
+        if goal.task_graph is None and life.get("suspended_plan") and not life.get("recovery_pending"):
+            priority = choose_opportunity(life, now)
+            if priority is None or priority["type"] != "person_interaction":
+                saved = life.pop("suspended_plan")
+                graph = TaskGraph.from_jsonable(saved["graph"])
+                _, reason = plan_activity(graph, saved["node_id"], life, now)
+                if reason is None and saved["plan"]["generation"] == life.get("runtime_generation"):
+                    life["plan"] = {**saved["plan"], "state": "ACTIVE",
+                                    "revision": saved["plan"]["revision"] + 1}
+                    goal = self._change(goal.goal_id, "LIFE_PLAN_RESUMED", task_graph=graph,
+                        current_node_id=saved["node_id"], node_started_ns=now,
+                        life=tuple(sorted(life.items())), reason="FRESH_CONTEXT_REVALIDATED")
+                else:
+                    goal = self._change(goal.goal_id, "LIFE_PLAN_DISCARDED", life=tuple(sorted(life.items())),
+                        reason=reason or "RUNTIME_GENERATION_CHANGED")
+        if goal.task_graph is not None:
+            _, reason = plan_activity(goal.task_graph, goal.current_node_id, life, now)
+            if reason is not None:
+                life["plan"] = {**life["plan"], "state": "REVISED", "reason": reason,
+                                "revision": life["plan"]["revision"] + 1}
+                goal = self._change(goal.goal_id, "LIFE_PLAN_REVISED", task_graph=None,
+                    current_node_id=None, life=tuple(sorted(life.items())), reason=reason)
+        if goal.task_graph is not None:
+            life["plan_input"] = {"graph": goal.task_graph.to_jsonable(), "node_id": goal.current_node_id}
+        else:
+            life.pop("plan_input", None)
+        return goal
+
+    def review_life_activity(self, run_id, activity_id, status, memory_context):
+        """Request a two-phase yield; only this owner chooses the interruption."""
+        from .life_policy import require_ready, choose_opportunity, plan_activity
+        with self._lock:
+            goal = self._life_goal(run_id)
+            life, now = dict(goal.life), self.clock_ns()
+            activity = life.get("activity") or {}
+            if life["phase"] != "ACTIVE" or activity.get("activity_id") != activity_id:
+                raise RuntimeError("LIFE_ACTIVITY_IDENTITY_MISMATCH")
+            if life.get("yield_request"):
+                return {"status": "YIELD", **life["yield_request"]}
+            if not life["exercise_motion"] or goal.task_graph is None:
+                return {"status": "CONTINUE"}
+            try:
+                readiness = require_ready(status, now)
+            except RuntimeError as exc:
+                if str(exc).startswith("LIFE_SAFETY_STOP:"):
+                    return {"status": "CONTINUE"}  # The behavior/safety owner handles its bounded HOLD.
+                raise
+            self._life_generation(life, readiness)
+            state = self.behaviors.snapshot()
+            if (state.behavior_id != activity.get("behavior_id")
+                    or state.lifecycle not in {BehaviorLifecycle.STARTING, BehaviorLifecycle.ACTIVE}
+                    or activity["skill"] in {"measure_sensors", "observe_objects"}):
+                return {"status": "CONTINUE"}
+            life["memory_context"] = memory_context
+            # Do not reinterpret a following owner's short prediction/target
+            # HOLD as another planner's person-loss recovery.
+            reason = None
+            if activity["skill"] != "follow_person":
+                _, reason = plan_activity(goal.task_graph, goal.current_node_id, life, now)
+            priority = choose_opportunity(life, now)
+            if (reason is None and activity["type"] != "person_interaction"
+                    and not life.get("suspended_plan") and priority is not None
+                    and priority["type"] == "person_interaction"):
+                reason = "PERSON_PRIORITY"
+            if reason is None:
+                return {"status": "CONTINUE"}
+            life["yield_request"] = {"reason": reason, "requested_ns": now,
+                "evidence": priority.get("target_evidence") if reason == "PERSON_PRIORITY" else memory_context,
+                "generation": readiness["generation"]}
+            self._change(goal.goal_id, "LIFE_YIELD_REQUESTED", life=tuple(sorted(life.items())), reason=reason)
+            return {"status": "YIELD", **life["yield_request"]}
+
+    def interrupted_life_activity(self, run_id, activity_id, status):
+        """Acknowledge cleanup only after the cancelled owner and canonical zero."""
+        from .life_policy import require_ready
+        from v3.resident_status import stop_is_acknowledged
+        with self._lock:
+            goal = self._life_goal(run_id)
+            life = dict(goal.life)
+            activity, request = life.get("activity") or {}, life.get("yield_request")
+            if life["phase"] != "ACTIVE" or activity.get("activity_id") != activity_id or not request:
+                raise RuntimeError("LIFE_YIELD_IDENTITY_MISMATCH")
+            state = self.behaviors.snapshot()
+            stopped = require_ready(status, self.clock_ns())
+            self._life_generation(life, stopped)
+            if (state.behavior_id != activity.get("behavior_id")
+                    or state.lifecycle is not BehaviorLifecycle.CANCELLED or state.reason != "LIFE_REPLAN"
+                    or state.measurement_time_ns < request["requested_ns"]
+                    or not stop_is_acknowledged(status) or stopped["monotonic_ns"] < state.measurement_time_ns
+                    or stopped["generation"] != request["generation"]):
+                raise RuntimeError("LIFE_YIELD_STOP_UNPROVEN")
+            if request["reason"] == "PERSON_PRIORITY":
+                if life.get("suspended_plan"):
+                    raise RuntimeError("LIFE_SUSPENDED_PLAN_CONFLICT")
+                life["suspended_plan"] = {"graph": goal.task_graph.to_jsonable(),
+                    "node_id": goal.current_node_id, "plan": life["plan"]}
+            life["plan"] = {**life["plan"], "state": "SUSPENDED" if request["reason"] == "PERSON_PRIORITY" else "REVISED",
+                            "revision": life["plan"]["revision"] + 1, "reason": request["reason"]}
+            outcome = {"behavior_id": state.behavior_id, "measurement_time_ns": state.measurement_time_ns,
+                       "reason": request["reason"], "stop_evidence": stopped}
+            life.pop("yield_request")
+            life.pop("plan_input", None)
+            life.update(phase="READY", activity={**activity, "outcome": outcome}, recovery_pending=True)
+            return self._change(goal.goal_id, "LIFE_ACTIVITY_INTERRUPTED", task_graph=None,
+                current_node_id=None, life=tuple(sorted(life.items())), reason=request["reason"]).to_jsonable()
 
     def ready_life(self, run_id, status=None, search=None):
         from .life_policy import require_ready, navigation_readiness
@@ -1111,6 +1244,8 @@ class BrainCore:
             activity = life.get("activity")
             if life["phase"] != "ACTIVE" or not activity or activity["activity_id"] != activity_id:
                 raise RuntimeError("LIFE_ACTIVITY_IDENTITY_MISMATCH")
+            if life.get("yield_request"):
+                raise RuntimeError("LIFE_ACTIVITY_YIELD_PENDING")
             if self.clock_ns() < activity["selected_ns"] + int(activity["wait_s"] * 1e9):
                 raise RuntimeError("LIFE_OBSERVATION_INTERVAL_UNPROVEN")
             if activity["skill"] == "measure_sensors":
@@ -1128,6 +1263,8 @@ class BrainCore:
                 evidence = life.pop("pending_object_evidence", None)
                 if evidence is None or not 0 <= self.clock_ns()-evidence["observed_monotonic_ns"] < 500_000_000:
                     raise RuntimeError("LIFE_OBJECT_INSPECTION_UNPROVEN")
+                if activity.get("target") and not evidence.get("target_observed"):
+                    raise RuntimeError("LIFE_OBJECT_TARGET_UNPROVEN")
             else:
                 state = self.behaviors.snapshot()
                 if (state.behavior_id != activity.get("behavior_id")
@@ -1151,8 +1288,17 @@ class BrainCore:
                 life.pop("recovery_generation", None)
             self._remember_life_outcome(goal, life, activity, evidence, "COMPLETED")
             life.update(phase="READY", activity={**activity, "outcome": evidence})
-            return self._change(goal.goal_id, "LIFE_ACTIVITY_COMPLETED",
-                life=tuple(sorted(life.items())), reason="OWNER_OUTCOME_OBSERVED").to_jsonable()
+            goal = self._change(goal.goal_id, "LIFE_ACTIVITY_COMPLETED",
+                life=tuple(sorted(life.items())), reason="OWNER_OUTCOME_OBSERVED")
+            if activity.get("plan_id"):
+                successor = goal.task_graph.node(goal.current_node_id).on_success
+                life.pop("plan_input", None)
+                if successor is None:
+                    life["plan"] = {**life["plan"], "state": "COMPLETED"}
+                goal = self._change(goal.goal_id, "LIFE_PLAN_ADVANCED" if successor else "LIFE_PLAN_COMPLETED",
+                    task_graph=goal.task_graph if successor else None, current_node_id=successor,
+                    node_started_ns=self.clock_ns() if successor else None, life=tuple(sorted(life.items())))
+            return goal.to_jsonable()
 
     def _remember_life_outcome(self, goal, life, activity, evidence, status):
         if activity["skill"] == "measure_sensors":
@@ -1187,6 +1333,8 @@ class BrainCore:
             if (life["phase"] != "ACTIVE" or not activity
                     or activity["activity_id"] != activity_id):
                 raise RuntimeError("LIFE_ACTIVITY_IDENTITY_MISMATCH")
+            if life.get("yield_request"):
+                raise RuntimeError("LIFE_ACTIVITY_YIELD_PENDING")
             state = self.behaviors.snapshot()
             allowed = {"room_cruise": {"REQUESTED_EXECUTION_UNPROVEN"},
                        "search_person": {"SEARCH_VIEWS_EXHAUSTED"},
@@ -1223,15 +1371,23 @@ class BrainCore:
             life.update(phase="READY", activity={**activity, "outcome": outcome},
                 recovery_pending=True, recovery_generation=generation,
                 consecutive_blocked=life.get("consecutive_blocked", 0) + 1)
-            return self._change(goal.goal_id, "LIFE_ACTIVITY_BLOCKED",
-                life=tuple(sorted(life.items())), reason=state.reason).to_jsonable()
+            self._change(goal.goal_id, "LIFE_ACTIVITY_BLOCKED",
+                life=tuple(sorted(life.items())), reason=state.reason)
+            life.pop("plan_input", None)
+            life["plan"] = {**life["plan"], "state": "REVISED", "reason": state.reason,
+                            "revision": life["plan"]["revision"] + 1}
+            return self._change(goal.goal_id, "LIFE_PLAN_REVISED", task_graph=None,
+                current_node_id=None, life=tuple(sorted(life.items())), reason=state.reason).to_jsonable()
 
     def finish_life(self, run_id):
         with self._lock:
             goal = self._life_goal(run_id)
             life = dict(goal.life)
             life["phase"] = "WINDOW_ENDED"
+            for key in ("suspended_plan", "plan_input", "yield_request"):
+                life.pop(key, None)
             return self._change(goal.goal_id, "LIFE_WINDOW_ENDED",
+                task_graph=None, current_node_id=None,
                 life=tuple(sorted(life.items())), reason="MEASUREMENT_WINDOW_ENDED").to_jsonable()
 
     def _start_skill(self, generation):
