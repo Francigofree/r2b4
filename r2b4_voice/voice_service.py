@@ -60,11 +60,13 @@ _STATUS_HEARTBEAT_NS = 1_000_000_000
 
 
 class _PlaybackCancellation:
-    def __init__(self, *events):
+    def __init__(self, *events, expired=None):
         self._events = tuple(event for event in events if event is not None)
+        self._expired = expired
 
     def is_set(self):
-        return any(event.is_set() for event in self._events)
+        return (any(event.is_set() for event in self._events)
+                or (self._expired is not None and self._expired()))
 
 
 def _action_receipt_text(*, status: str, executed: bool, action_name: str | None) -> str:
@@ -280,6 +282,7 @@ class VoiceConversationService:
         self._interaction_counter = 0
         self._interrupt_enabled = threading.Event()
         self._interrupt_generation = 0
+        self._interrupt_not_before_ns = 0
         self._stop_interrupt_latched = threading.Event()
         self._interrupt_thread = threading.Thread(
             target=self._interrupt_stop_loop,
@@ -382,7 +385,7 @@ class VoiceConversationService:
                 self._enable_interrupts()
                 text = job.parameters["text"].strip()
                 # Cancellation/owner death during synthesis cannot start sound.
-                backend = self._play_speech(text, cancel_event=job)
+                backend = self._play_speech(text, cancel_event=job, session_bound=False)
                 if not job.is_set():
                     if job.action == "hri.speak":
                         self._audio_requests.finish(job, "PLAYED", text=text, player=backend,
@@ -506,9 +509,6 @@ class VoiceConversationService:
 
     def _conversation_cycle(self) -> None:
         self._require_llm()
-        if self._session_expired():
-            self._close_session("session-timeout")
-            return
         self._set_state(VoiceServiceState.CONVERSATION_LISTENING)
         utterance = self._read_utterance()
         if self._session_expired():
@@ -923,7 +923,7 @@ class VoiceConversationService:
         self._set_state(VoiceServiceState.SPEAKING)
         self._enable_interrupts()
         try:
-            backend = self._play_speech(text)
+            backend = self._play_speech(text, session_bound=False)
             print(f"voice: behavior_feedback={text!r}; player={backend}", flush=True)
             self._last_error = None
         except Exception as exc:
@@ -937,8 +937,11 @@ class VoiceConversationService:
                 self._resume_session_timeout(refresh=False)
         return True
 
-    def _play_speech(self, text: str, *, cancel_event=None) -> str:
-        cancellation = _PlaybackCancellation(self._stop_event, self._stop_interrupt_latched, cancel_event)
+    def _play_speech(self, text: str, *, cancel_event=None, session_bound=True) -> str:
+        cancellation = _PlaybackCancellation(
+            self._stop_event, self._stop_interrupt_latched, cancel_event,
+            expired=self._session_expired if session_bound else None,
+        )
         if cancellation.is_set():
             raise RuntimeError("SPEECH_CANCELLED")
         speech = self._tts.synthesize(text)
@@ -1071,6 +1074,7 @@ class VoiceConversationService:
             sequence = frame.sequence
             age_ns = self._monotonic_ns() - frame.read_monotonic_ns
             if (not self._interrupt_enabled.is_set() or generation != self._interrupt_generation
+                    or frame.read_monotonic_ns < self._interrupt_not_before_ns
                     or not 0 <= age_ns <= 500_000_000):
                 self._stop_recognizer.reset()
                 continue
@@ -1092,6 +1096,7 @@ class VoiceConversationService:
                 sequence = self._microphone.health().sequence
 
     def _enable_interrupts(self) -> None:
+        self._interrupt_not_before_ns = self._monotonic_ns()
         self._interrupt_generation += 1
         self._interrupt_enabled.set()
 
@@ -1102,6 +1107,8 @@ class VoiceConversationService:
         if self._session_open and self._session_deadline_ns is not None:
             deadline = self._utterance_deadline_ns or self._session_deadline_ns
             wait_s = min(wait_s, max(0.0, (deadline - self._monotonic_ns()) / 1_000_000_000))
+        if self._session_open and self._session_absolute_deadline_ns is not None:
+            wait_s = min(wait_s, max(0.0, (self._session_absolute_deadline_ns - self._monotonic_ns()) / 1e9))
         frame = self._microphone.port.read_after(
             self._last_sequence,
             timeout_s=wait_s,
@@ -1395,7 +1402,8 @@ def _diagnostic_check(root: Path, *, llm_enabled: bool = True) -> int:
         LocalKeywordRecognizer("stop").prepare()
         if llm_enabled:
             LocalKeywordRecognizer("robot").prepare()
-        result["local_keywords"] = {"status": "PASS", "provider": "pocketsphinx"}
+        result["local_keywords"] = {"status": "PASS", "provider": "pocketsphinx",
+                                    "model_language": "en-US", "live_quality": "NOT_PROVEN"}
     except Exception as exc:
         result["local_keywords"] = {"status": "FAIL", "error": f"{type(exc).__name__}: {exc}"}
     try:

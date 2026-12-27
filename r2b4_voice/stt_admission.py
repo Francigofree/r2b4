@@ -71,6 +71,9 @@ class SttRequestGate:
                 raise SttAdmissionBlocked("REQUEST_IN_FLIGHT")
             self._busy = True
 
+    def retry_after(self, value: str | None) -> float:
+        return retry_after_seconds(value, wall_time=self._wall_time)
+
     def finish(self, *, cooldown_s: float | None = None) -> None:
         with self._lock:
             try:

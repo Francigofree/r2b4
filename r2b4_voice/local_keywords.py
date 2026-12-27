@@ -33,7 +33,7 @@ class LocalKeywordRecognizer:
             factory = Decoder
         # PocketSphinx's front end accepts native 48 kHz PCM. No HAL resampling
         # or additional audio-device owner is necessary.
-        decoder = factory(lm=None, samprate=48000, loglevel="ERROR", kws_threshold=1e-12)
+        decoder = factory(lm=None, samprate=48000, loglevel="ERROR", kws_threshold=1e-4)
         if self.keyword == "stop":
             if not decoder.lookup_word("allj"):
                 decoder.add_word("allj", "AA Y", False)

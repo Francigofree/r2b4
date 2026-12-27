@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from .wake_core import WakeUtterance
-from .stt_admission import GROQ_STT_GATE, SttAdmissionBlocked, retry_after_seconds
+from .stt_admission import GROQ_STT_GATE, SttAdmissionBlocked
 from .stt_observation import observe_stt
 
 
@@ -34,7 +34,7 @@ class GroqWakeSttConfig:
     # accuracy is the production default.
     model: str = "whisper-large-v3"
     language: str = "hu"
-    prompt: str = "Az ébresztőszó: robot."
+    prompt: str = "Magyar nyelvű, robotnak szóló emberi beszéd."
     timeout_s: float = 12.0
 
     # Conservative host-side preprocessing before upload. The microphone HAL
@@ -109,7 +109,7 @@ class GroqWakeTranscriber:
             return self._request(utterance, fields)
         except urllib.error.HTTPError as exc:
             if exc.code == 429:
-                cooldown_s = retry_after_seconds(exc.headers.get("Retry-After") if exc.headers else None)
+                cooldown_s = self._gate.retry_after(exc.headers.get("Retry-After") if exc.headers else None)
             self._observe("STT_REQUEST_FAILED", fields, http_status=exc.code, retry_after_s=cooldown_s)
             exc.close()
             raise WakeTranscriptionError(f"Groq STT HTTP {exc.code}" +

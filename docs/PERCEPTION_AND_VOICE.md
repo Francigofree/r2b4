@@ -178,7 +178,8 @@ végrehajtás; a hang- és modell-I/O nem a fizikai tick feladata.
 
 | Képesség | Választás és source |
 | --- | --- |
-| STT / wake | [groq_stt](../r2b4_voice/groq_stt.py), [wake_core](../r2b4_voice/wake_core.py), [wake_service](../r2b4_voice/wake_service.py) |
+| STT / kvótakapu | [groq_stt](../r2b4_voice/groq_stt.py), [stt_admission](../r2b4_voice/stt_admission.py) |
+| Lokális wake / STOP | [local_keywords](../r2b4_voice/local_keywords.py), [wake_core](../r2b4_voice/wake_core.py), [wake_service](../r2b4_voice/wake_service.py) |
 | LLM | [llm_provider](../r2b4_voice/llm_provider.py): OpenAI/ChatGPT alias, Gemini, Groq; modell- és auth-választás |
 | Failover / cooldown | [llm_failover](../r2b4_voice/llm_failover.py); providerhiba nem robotikai recovery |
 | TTS | [tts_provider](../r2b4_voice/tts_provider.py): alap Piper, explicit Gemini lehetőség; [resident TTS](../r2b4_voice/resident_tts.py), [daemon](../r2b4_voice/tts_daemon.py) |
@@ -192,6 +193,40 @@ az agent/provider/voice loader csak 0600 jogosultsággal fogadja el. A stock
 [systemd unit](../deploy/systemd/r2b4-wake.service) a voice_service-t indítja,
 külön EnvironmentFile nélkül; [environment példa](../deploy/systemd/wake.env.example).
 A credentialtartalom nem része a docs-nak.
+
+A wake és a beszéd/gondolkodás/STT közbeni STOP-figyelés helyi PocketSphinx
+kulcsszófelismerést használ, Groq fallback nélkül. A `pocketsphinx` a
+`requirements.txt` része; hiányzó csomag vagy modell indulási hiba és a
+diagnosztikában FAIL. A mikrofon natív 48 kHz mono adata marad a bemenet;
+új capture-owner nincs. A csomagolt modell angol; a `stop` mellett az `állj`
+és `állj meg` közelítő kiejtési alias. Az élő magyar ébresztés/STOP minősége
+külön bizonyítandó. A dekóder minden új figyelési generációnál ürül; régi,
+500 ms-nál idősebb PCM és lezárt generáció találata nem indít STOP-ot.
+API: [PocketSphinx](https://pocketsphinx.readthedocs.io/en/latest/pocketsphinx.html).
+
+A normál beszédértés továbbra is Groq. A tíz másodperces hallgatási ablakot
+nyers hangerő nem indítja újra: egy időben kezdett mondat legfeljebb egy bounded
+utterance-nyi befejezési időt kap. Elutasított felismerés a megmaradt ablakot
+őrzi; két egymást követő elutasítás vagy STT-hiba lezárja a sessiont.
+A `--session-max-s` alapértéke 120 s, és ezt elfogadott kör sem hosszabbítja.
+Lejárat után új ébresztés kell; késői STT/LLM-válasz nem indít új robotműveletet
+vagy beszédet; a már függő hálózati I/O visszatérése túlnyúlhat a határon.
+Minden TTS-út közös megszakítást és fél-duplex pufferürítést
+használ. A [szöveges bemeneti guard](../r2b4_voice/voice_input.py) elutasítja
+az egybetűs/ismétlődő alakokat és a legutóbbi saját közléssel egyező vagy
+erősen hasonló szöveget 15 s-ig. Ez heurisztikus echo-/zajvédelem, nem akusztikus
+beszélőazonosítás; a STOP elsőbbséget élvez a szövegszűréssel szemben.
+
+HTTP 429 után minden Groq STT-kérés közös kapun tiltott a szolgáltató
+`Retry-After` idejéig (másodperc vagy HTTP-dátum; hiányzó/hibás érték: 60 s).
+A `runtime/groq_stt_cooldown.json` megőrzi a tiltást voice-restart után is;
+azonos booton a monotonic lejáratot falióra-korrekció nem kerüli meg.
+Lásd [Groq rate limits](https://console.groq.com/docs/rate-limits).
+A tényleges HTTP-próbák `STT_REQUEST_STARTED` és `SUCCEEDED`/`FAILED`, a helyben
+tiltott kérések `STT_REQUEST_SKIPPED` eseményt kapnak a HRI-journalban, közös
+request-ID-val, modell-/hanghossz-/frame-azonossággal, credential és PCM nélkül.
+A [passzív STT-naplózó](../r2b4_voice/stt_observation.py) korlátozott sorból ír;
+torlódáskor adatot veszít és `events_dropped` jelzi a hiányt.
 
 ```bash
 ./r voice status

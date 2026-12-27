@@ -111,7 +111,7 @@ class FakePlayback:
     def available_player(self) -> str | None:
         return "fake"
 
-    def play(self, speech) -> str:
+    def play(self, speech, *, cancel_event=None) -> str:
         self.items.append(speech)
         return "fake"
 
@@ -141,7 +141,9 @@ def build_service(*, running: bool, clock: Clock):
             speaker_settle_s=0.01,
         ),
         monotonic_ns=clock.monotonic_ns,
+        wake_recognizer=FakeTranscriber(),
     )
+    service._route_evidence = SimpleNamespace(emit=lambda *args, **kwargs: None)
     return service, interface, tts, playback
 
 
@@ -317,3 +319,210 @@ def test_session_timeout_returns_to_wake_without_stopping_runtime(
     assert snap.state is VoiceServiceState.WAKE_LISTENING
     assert interface.executed == []
     assert snap.runtime_running is True
+
+
+@pytest.mark.parametrize("texts", [("A", "A személye a személye."), ("", "")])
+def test_rejected_transcripts_do_not_renew_session_or_reach_llm(monkeypatch, texts):
+    clock = Clock()
+    service, interface, _, _ = build_service(running=True, clock=clock)
+    monkeypatch.setattr(service, "_read_utterance", lambda: object())
+    service._open_session()
+    service._resume_session_timeout()
+    deadline = service._session_deadline_ns
+    clock.now_ns += 2_000_000_000
+    for text in texts:
+        service._transcriber.text = text
+        service._conversation_cycle()
+        if service._session_open:
+            assert service._session_deadline_ns == deadline
+    assert not service.snapshot().session_open
+    assert interface.executed == []
+
+
+def test_local_wake_never_calls_cloud_transcriber(monkeypatch):
+    service, interface, _, playback = build_service(running=False, clock=Clock())
+    monkeypatch.setattr(service, "_read_utterance", lambda: object())
+    monkeypatch.setattr(service, "_settle_and_discard", lambda: None)
+    def forbidden(*args):
+        pytest.fail("wake reached cloud STT")
+    service._transcriber.transcribe = forbidden
+    service._wake_cycle()
+    assert service.snapshot().session_open and len(playback.items) == 1
+    assert interface.executed == []
+
+
+@pytest.mark.parametrize("phase", [VoiceServiceState.SPEAKING, VoiceServiceState.THINKING,
+                                  VoiceServiceState.TRANSCRIBING])
+def test_background_stop_is_local_and_uses_canonical_command(monkeypatch, phase):
+    import threading
+    clock = Clock()
+    service, interface, _, _ = build_service(running=True, clock=clock)
+    service._state = phase
+    service._stop_recognizer = SimpleNamespace(reset=lambda: None, feed=lambda frame: "stop")
+    service._transcriber.transcribe = lambda utterance: pytest.fail("background STOP used cloud STT")
+    frame = AudioFrame(8, clock.now_ns, 48000, 1, "S16_LE", 960, bytes(1920))
+    def read(*args, **kwargs):
+        return frame
+    monkeypatch.setattr(service._microphone.port, "read_after", read)
+    executed = threading.Event()
+    original = interface.execute
+    def execute(action, **kwargs):
+        original(action, **kwargs)
+        executed.set()
+        service._stop_event.set()
+    monkeypatch.setattr(interface, "execute", execute)
+    service._enable_interrupts()
+    thread = threading.Thread(target=service._interrupt_stop_loop, daemon=True)
+    thread.start()
+    try:
+        assert executed.wait(1)
+        assert interface.executed == [("v3.command.stop", {})]
+        assert service._stop_interrupt_latched.is_set()
+    finally:
+        service._stop_event.set()
+        thread.join(1)
+
+
+def test_recent_own_speech_is_rejected_but_stop_has_priority(monkeypatch):
+    clock = Clock()
+    service, interface, _, _ = build_service(running=True, clock=clock)
+    service._play_speech("Köszönöm szépen a segítséget.")
+    service._open_session()
+    service._resume_session_timeout()
+    monkeypatch.setattr(service, "_read_utterance", lambda: object())
+    monkeypatch.setattr(service, "_settle_and_discard", lambda: None)
+    service._transcriber.text = "Köszönöm szépen a segítséget."
+    service._conversation_cycle()
+    assert interface.executed == []
+    service._input_guard.spoken("stop", clock.now_ns)
+    service._transcriber.text = "stop"
+    service._conversation_cycle()
+    assert interface.executed == [("v3.command.stop", {})]
+
+
+@pytest.mark.parametrize("late_phase", ["stt", "llm"])
+def test_absolute_session_deadline_discards_late_results(monkeypatch, late_phase):
+    from dataclasses import replace
+    clock = Clock()
+    service, interface, tts, playback = build_service(running=True, clock=clock)
+    service._config = replace(service._config, session_max_s=2)
+    service._open_session()
+    service._resume_session_timeout()
+    monkeypatch.setattr(service, "_read_utterance", lambda: object())
+    monkeypatch.setattr(service, "_settle_and_discard", lambda: None)
+    service._route_evidence = SimpleNamespace(emit=lambda *args, **kwargs: None)
+    def transcribe(utterance):
+        if late_phase == "stt":
+            clock.now_ns += 3_000_000_000
+        return "Szeretnék beszélgetni"
+    service._transcriber.transcribe = transcribe
+    def wait(*args, **kwargs):
+        clock.now_ns += 3_000_000_000
+        return {"spoken_text": "Ez már késői válasz.", "error": None}
+    service._conversation.wait_for_turn = wait
+    service._conversation_cycle()
+    assert not service.snapshot().session_open
+    assert not tts.texts and not playback.items
+    assert not any(action == "v3.command.stop" for action, _ in interface.executed)
+
+
+def test_local_stop_during_stt_cannot_be_cleared_by_late_result(monkeypatch):
+    service, interface, tts, _ = build_service(running=True, clock=Clock())
+    service._open_session()
+    service._resume_session_timeout()
+    monkeypatch.setattr(service, "_read_utterance", lambda: object())
+    def transcribe(utterance):
+        service._handle_interrupt_transcript("stop", phase="TRANSCRIBING")
+        return "Indulj el"
+    service._transcriber.transcribe = transcribe
+    service._conversation_cycle()
+    assert interface.executed == [("v3.command.stop", {})]
+    assert not tts.texts and not service.snapshot().session_open
+
+
+def test_energy_frames_cannot_extend_conversation_forever(monkeypatch):
+    clock = Clock()
+    service, interface, _, _ = build_service(running=True, clock=clock)
+    service._open_session()
+    service._resume_session_timeout()
+    origin = clock.now_ns
+    def read(*args, **kwargs):
+        service._microphone.sequence += 1
+        return AudioFrame(service._microphone.sequence, clock.now_ns, 48000, 1, "S16_LE", 960,
+                          struct.pack("<h", 1000) * 960)
+    monkeypatch.setattr(service._microphone.port, "read_after", read)
+    # Intermittent energy below the utterance builder's start threshold still
+    # used to refresh the conversation on every voiced frame.
+    for offset in range(0, 17):
+        clock.now_ns = origin + offset * 1_000_000_000
+        service._conversation_cycle()
+        if not service._session_open:
+            break
+    assert not service.snapshot().session_open
+    assert interface.executed == []
+
+
+def test_sentence_captured_before_timeout_can_finish_when_consumed_late(monkeypatch):
+    clock = Clock()
+    service, interface, _, playback = build_service(running=True, clock=clock)
+    service._transcriber.text = "igen"
+    service._open_session()
+    service._resume_session_timeout()
+    origin = clock.now_ns
+    frames = [AudioFrame(8 + i, origin + 9_900_000_000 + i * 20_000_000,
+                         48000, 1, "S16_LE", 960,
+                         struct.pack("<h", 1000 if i < 4 else 0) * 960)
+              for i in range(22)]
+    def read(*args, **kwargs):
+        frame = frames.pop(0)
+        clock.now_ns = frame.read_monotonic_ns + 200_000_000
+        return frame
+    monkeypatch.setattr(service._microphone.port, "read_after", read)
+    monkeypatch.setattr(service, "_settle_and_discard", lambda: None)
+    clock.now_ns = origin + 10_100_000_000
+    while frames:
+        service._conversation_cycle()
+    assert interface.executed == [("conversation.submit_text", {"text": "igen", "source": "stt"})]
+    assert service.snapshot().session_open and len(playback.items) == 1
+
+
+def test_synthesis_cannot_start_playback_after_session_deadline():
+    from dataclasses import replace
+    clock = Clock()
+    service, _, _, playback = build_service(running=True, clock=clock)
+    service._config = replace(service._config, session_max_s=1)
+    service._open_session()
+    def synthesize(text):
+        clock.now_ns += 2_000_000_000
+        return text
+    service._tts.synthesize = synthesize
+    with pytest.raises(RuntimeError, match="SPEECH_CANCELLED"):
+        service._play_speech("Késői válasz")
+    assert playback.items == []
+
+
+def test_local_stop_rejects_audio_captured_before_enable(monkeypatch):
+    clock = Clock()
+    service, interface, _, _ = build_service(running=True, clock=clock)
+    def forbidden(frame):
+        pytest.fail("previous lane PCM reached keyword decoder")
+    service._stop_recognizer = SimpleNamespace(reset=lambda: None, feed=forbidden)
+    frame = AudioFrame(8, clock.now_ns - 300_000_000, 48000, 1, "S16_LE", 960, bytes(1920))
+    def read(*args, **kwargs):
+        service._stop_event.set()
+        return frame
+    monkeypatch.setattr(service._microphone.port, "read_after", read)
+    service._enable_interrupts()
+    service._interrupt_stop_loop()
+    assert interface.executed == []
+
+
+@pytest.mark.parametrize("text", ["igen", "jó", "Köszönöm szépen."])
+def test_short_own_answers_do_not_create_feedback_but_numeric_answers_are_valid(text):
+    from r2b4_voice.voice_input import VoiceInputGuard
+    guard = VoiceInputGuard()
+    assert guard.rejection("2", 100) is None
+    assert guard.rejection("igen", 100) is None
+    guard.spoken(text, 100)
+    assert guard.rejection(text, 200) == "RECENT_ROBOT_SPEECH"
+    assert guard.rejection(text, 16_000_000_100) is None

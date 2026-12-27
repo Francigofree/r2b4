@@ -1,7 +1,7 @@
 """Always-on Linux wake service for the R2B4 robot.
 
 The service is host-side orchestration.  It is the single microphone owner while
-running, listens for the spoken wake token "robot", and requests robot startup
+running, listens for the configured spoken wake token, and requests robot startup
 through the public OperatorController lifecycle API.  It never writes commands,
 motors or V3 layer state directly.
 """
@@ -237,7 +237,7 @@ class WakeService:
         self._set_state(WakeServiceState.TRANSCRIBING)
         try:
             transcript = self._transcriber.transcribe(utterance)
-        except WakeTranscriptionError as exc:
+        except RuntimeError as exc:
             self._last_error = str(exc)
             self._set_state(WakeServiceState.LISTENING)
             return True
@@ -392,7 +392,7 @@ def _acquire_instance_lock(path: Path):
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="r2b4-wake")
-    parser.add_argument("--check", action="store_true", help="check mic/API-key/speaker without starting the service")
+    parser.add_argument("--check", action="store_true", help="check mic/local keyword model/speaker without starting the service")
     parser.add_argument("--keyword", default="alba")
     parser.add_argument("--capture-mode", choices=("alap", "full", "nincs"), default="alap")
     return parser
