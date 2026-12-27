@@ -66,3 +66,47 @@ Eredmény: célzott life/memória/percepció **31 passed**
 ([JUnit](../../tmp/20261227_s4_evidence/software_junit.xml)); `./r test`
 **24 passed**, `./r test release` **34 passed**. Ezek szoftveres eredmények,
 nem fizikai recovery-elfogadás. Autostart/deploy és fizikai mozgás nem indult.
+
+## Új 120 s élő próba és felhasználói értékelés
+
+A későbbi, kifejezetten engedélyezett mérés eredeti forrása:
+[MCAP](../../runtime/captures/v3_20261227_234542_13357_capture.mcap), SHA-256
+`10b34ff53a8e2bb3b8e2820e3967f9f2a42a060f20e64b4a1ac47ade2f1f27d5`.
+Run-id: `eafe532277094f7d8b22d1f44ff82db7`.
+[Forrás-/konfigmanifest és kezdő checkpoint](../../tmp/20261227_s4_live120_2346/manifest.json),
+[eredeti journalértékelés](../../tmp/20261227_s4_live120_2346/assessment.json),
+[activity-idősor](../../tmp/20261227_s4_live120_2346/activity_timeline.json).
+
+Az autonóm ablak `5393379275884` → `5513544183429` ns, **120,165 s**;
+a worker `SUCCEEDED`, a saját motion session a végén `running=false`.
+Két felfedező activity befejeződött, egy `REQUESTED_EXECUTION_UNPROVEN`
+eredménnyel BLOCKED lett. Annál a végrehajtáskezdet `5399921948501` ns,
+a határidő `5419921948501` ns, a FAILED `5419957418047` ns. Ezt canonical
+STOP, új natív szenzorminta és új RC követte: a bounded recovery élő lánca
+megfigyelhető. Az utolsó RC ablakvégi cancel, nem sikeres activity.
+
+A független journalellenőrző **S1 software boundary PASS**, a futáskori
+policy **9 MATCH** eredményt adott. S4 többlépéses terv, prioritásos yield és
+folytatás nem volt: **NOT PROVEN**. A capture végső integritása `complete=true`,
+ingress-drop és sequence-gap nélkül. A **726 FULL/5 Hz Core-minta**
+[sampled replaye](../../tmp/20261227_s4_live120_2346/sampled_replay.json)
+**MATCH**, ismételt trace-egyezéssel, külső I/O és eredeti output-bemenet nélkül.
+Ez mintavett döntési határ, nem folytonos dinamikai vagy fizikai ground truth.
+A [motion DIAG](../../tmp/20261227_s4_live120_2346/motion_diag.json) a teljes
+capture minősített lokális pózmintáiból 20,788 m húrösszegzett utat számol;
+ez nem kizárólag az autonóm ablak és nem külső pozíciómérés.
+
+A 119 autonóm-ablakbeli teljes-host CPU-minta átlaga **60,926%**, maximuma
+**93,627%**. Közben a percepció datagram-timeout miatt degradált lett, a
+Following bridge `NAV2_LIFECYCLE_STATUS_STALE` hibával lezárt. A `perception_poll`
+maximális falideje 3,058 s, a lifecycle max poll-gapje szintén 3,058 s;
+ez együttjárás, nem igazolt gyökérok. A kisebb CPU nem bizonyít teljes
+képesség melletti javulást vagy K12-t. Tárgy-/személyinger nem kapott lezárt
+megközelítési bizonyítékot.
+
+A felhasználó szerint a robot szépen mozgott és végigfutott; a beszédben túl
+sokszor ismétlődött a felfedezési szándék, több konkrét információ kell.
+Külön agent a megküldött számok következtetéseit ellenőrizte, önálló
+MCAP-újramérést nem végzett. A következő beszéd- és tárgymegközelítési javítás
+ennek a mérésnek **nem része**; a korábbi policy-replayt nem futtatjuk át
+új forrással ugyanannak a bizonyítéknak állítva. GOLDEN: **NOT PROVEN**.

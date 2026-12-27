@@ -149,7 +149,7 @@ def test_fresh_scene_approaches_and_names_object_or_greets_bound_person_without_
                     assert interaction["target"] == "object:chair-1:tracker"
                     approach = next(a for a in completed if a["skill"] == "approach_object")
                     assert approach["outcome"]["result"]["target"] == "FRESH_TRACKED_LOCATION"
-                    assert any(a["node_id"] == "inspect" and a["outcome"]["target_observed"] for a in completed)
+                    assert any(a.get("node_id") == "inspect" and a["outcome"]["target_observed"] for a in completed)
                     _, goal = next(call for call in backend.calls if call[0] == "v3.command.navigate")
                     assert goal["frame_id"] == "R2B4_ODOM_LOCAL"
                     assert (goal["x_m"], goal["y_m"]) == pytest.approx((1., 0.))

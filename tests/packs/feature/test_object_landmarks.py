@@ -123,3 +123,49 @@ def test_local_stability_survives_global_hold_but_cannot_save_unmapped_coordinat
         assert (fact.value['x_m'], fact.value['y_m']) == (3., 2.)
     finally:
         owner.close()
+
+
+@pytest.mark.parametrize("change", ["expired", "moved", "source", "runtime", "generation", "context_stale"])
+def test_current_object_approach_is_bound_to_original_source_and_stops_when_invalid(tmp_path, change):
+    clock = Clock()
+    owner, motion = owner_at(tmp_path, clock, "a")
+    def scene():
+        status, _ = localized_status(clock, pid=456)
+        status["estimate"]["localization_quality"]["generation"] = 7
+        status["estimate"]["local_pose"] = dict(frame_id="R2B4_ODOM_LOCAL", x_m=0., y_m=0., yaw_rad=0.)
+        owner.ingest_status(status, runtime_pid=456)  # No persistent map.
+        state = objects(clock)
+        owner.ingest_objects(state)
+        return state
+    try:
+        state = scene()
+        started = owner.behaviors.start("navigate_object", {"entity_id": "object:chair-1:tracker"})
+        assert started.lifecycle.value == "STARTING", started.reason
+        command, = [p for a, p in motion.calls if a.endswith(".navigate")]
+        assert command["frame_id"] == "R2B4_ODOM_LOCAL"
+        assert (command["x_m"], command["y_m"]) == (1., 0.)
+        clock.now += 100_000_000
+        state = scene()
+        if change == "expired":
+            clock.now += 300_000_000
+        elif change == "moved":
+            state["objects"][0].update(position_odom_m=[3., 0.], range_scan_ns=clock.now-1,
+                                       range_measurement_ns=clock.now-1, image_measurement_ns=clock.now-1)
+            owner.ingest_objects(state)
+        elif change == "source":
+            owner.spatial.completed_object_state({**state, "vision_generation": "replacement"})
+        elif change in {"runtime", "generation"}:
+            status, _ = localized_status(clock, pid=456)
+            status["estimate"]["localization_quality"]["generation"] = 8 if change == "generation" else 7
+            owner.ingest_status(status, runtime_pid=789 if change == "runtime" else 456)
+        elif change == "context_stale":
+            clock.now += 600_000_000
+            state = objects(clock)
+            owner.ingest_objects(state)
+        motion.status = {"monotonic_ns": clock.now-1}
+        terminal = owner.behaviors.step()
+        assert terminal.lifecycle.value == "FAILED", terminal
+        assert any(a.endswith(".stop") for a, _ in motion.calls)
+        assert sum(a.endswith(".navigate") for a, _ in motion.calls) == 1
+    finally:
+        owner.close()

@@ -36,13 +36,18 @@ lokalizáció eredeti runtime-, map- és időazonosságát teszi olvashatóvá.
 A [remember_objects](../robot_skills/remember_objects.md) a közös kamera–LiDAR
 tracker stabil nem ember észleléseiből tartós `object_landmark` tényt készít.
 Az [approach_object](../robot_skills/approach_object.md) ezt az utolsó ismert
-helyet használja a közös navigációs lifecycle-lal, tárgy előtti megállási céllal.
+helyet vagy egy friss, példányhoz kötött `object_position` észlelést használ a
+közös navigációs lifecycle-lal, tárgy előtti megállási céllal. A friss cél saját
+megfigyelési igénye a skill végéig él; TTL-/forrás-/odometriaváltás vagy
+25 cm-nél nagyobb célváltozás megszünteti a megközelítést.
 `async with robot.objects()` saját, invokációhoz kötött megfigyelési igényt ad;
 `snapshot()` a meglévő közös trackert olvassa. Kilépés/cancel a saját igényt engedi
 el. `world.save` a meglévő szemantikus tároló tartós mentését igazolja.
 
 A `hyperactive_life` alapértelmezésben a mozgási tevékenység mellett saját
-`objects()` sessiont tart és félmásodpercenként megfigyel. A host az eredeti
+`objects()` sessiont tart és 100 ms-onként megfigyel. Átmeneti hibánál elengedi
+a saját igényét, majd két másodperc után új sessiont kér a meglévő lifecycle
+ownertől. A korábbi mozgás nem éled újra. A host az eredeti
 trackerállapotot a közös World/Spatial memóriába vetíti; a Brain csak a képesség
 állapotát és forráshivatkozásait tartja. Kamerahiba külön degradált állapot,
 nem egy egészséges navigációs képesség hibája. Az `observe_environment=False`
@@ -59,6 +64,12 @@ A SpatialService a mentett térképhez és friss lokalizációhoz köti a célok
 a történeti tárgyhely továbbra is utolsó ismert hely. A közös World legfeljebb
 16 élet-epizódot őriz, és minősített, megállt helyzetből autonóm helyhorgony
 menthető. Nincs külön főskill-memória vagy rögzített bemutatósorrend.
+A frissen felismert tárgy elsőbbséget kap a szabad felfedezés előtt: 1,2 m
+fölött megközelítés, majd azonos tárgy új vizsgálata; közelebbről megfigyelés.
+A közlés a detektor osztálynevét magyarul mondja ki. Friss személyhez kötött
+követést köszönés kísér; az epizódmemória korlátozza az ismétlést. Ismételt
+felfedező szándék helyett csak új, igazolt eredmény vagy állapotváltozás kap
+közlést. A Brain a beszédkérést tartja nyilván; hallhatóságot nem állít belőle.
 A szándékbeszéd saját audio-kérésként együtt fut az alsó skillel; cancelkor
 mindkét saját kérés lezárul. A teljes fizikai S3 és restart-konzisztencia
 minősítését a [roadmap](AGENTIKUS_KEPESSEGEK.md) tartja nyilván.

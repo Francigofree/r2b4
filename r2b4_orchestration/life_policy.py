@@ -345,6 +345,8 @@ def choose_opportunity(life, now):
     for obj in memory.get("objects", ()):
         target = obj["entity_id"]
         visible = seeing and obj.get("track_id") in env.get("fresh_object_ids", ())
+        if obj.get("kind") == "live" and not visible:
+            continue
         if visible and not recent("object_inspection", target, 180) and obj["distance_m"] <= 1.2:
             offer(85, "object_inspection", "observe_objects", {"timeout_s": 5},
                 "Examine a nearby remembered object using a new camera/LiDAR observation.",

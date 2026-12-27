@@ -1,6 +1,6 @@
 # approach_object
 
-Tartós objektumtudásból induló megközelítés. Egyetlen `entity_id` vagy egyértelmű
+Friss tárgyészlelésből vagy tartós objektumtudásból induló megközelítés. Egyetlen `entity_id` vagy egyértelmű
 `label` választható; több azonos osztályú tárgy esetén explicit azonosító kell.
 
 ```bash
@@ -12,7 +12,16 @@ használja, mint a helyhez navigálás. A cél a robot és a tárgy közötti sz
 alapból egy méterre van a tárgytól (`standoff_m`: 0,75–2 m). A hely nem ígéret
 szabad területre: az elérhetőséget a meglévő geometriai tervező ellenőrzi.
 
-Újraindítás után azonos mentett gráf és friss lokalizáció kell. A megközelítés
+Friss `object_position` célnál a skill saját `objects()` igényt tart fenn és
+100 ms-onként újraolvassa a közös trackerállapotot. Az eredeti kamera–LiDAR
+mérés TTL-je, a tracker/vision/odometria azonossága és a friss lokális póz
+érvényes maradjon; a cél a jelenlegi odometria keretében jut a canonical Nav2
+útra. Ehhez nem kell tartós hely- vagy tárgyemlék. Lejárt vagy más forrásból
+származó mérés, runtime-/generációváltás vagy 25 cm-nél nagyobb tárgyelmozdulás
+FAIL + STOP. Ez nem mozgó tárgy követése. COMPLETED a megközelítési pont elérése;
+a rá következő `observe_objects` külön igazolja az újrafelismerést.
+
+Tartós `object_landmark` célnál újraindítás után azonos mentett gráf és friss lokalizáció kell. A megközelítés
 közben a friss geometriát a Nav2 ellenőrzi. Az eközben beérkező tárgymozgás-
 észlelés vagy 25 cm-nél nagyobb célváltozás FAIL + STOP. A skill a tartós tudás
 használatához nem tart fenn külön kamerás megfigyelési igényt; azt például a
