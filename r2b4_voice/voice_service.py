@@ -1,7 +1,7 @@
 """Always-on R2B4 wake + half-duplex conversation supervisor.
 
 Data path:
-    NativeUsbMicrophone -> local energy utterance gate -> Groq STT
+    NativeUsbMicrophone -> local wake/STOP keywords; dialogue utterances -> Groq STT
     -> RobotInterface conversation.submit_text -> ChatGPT OAuth/OpenAI API key/Gemini/Groq LLM
     -> Agent proposal -> Brain admission/lifecycle -> canonical RobotInterface
     -> local Piper TTS (Gemini optional) -> Linux/PipeWire speaker.
@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import json
+import math
 import os
 import queue
 import signal
@@ -45,6 +46,8 @@ from .action_executor import VoiceActionExecutor
 from .conversation_interface import VoiceInterfaceBundle, build_voice_interface
 from .tts_provider import build_tts_client, diagnose_tts, resolve_tts_provider
 from .groq_stt import GroqWakeTranscriber, WakeTranscriptionError
+from .local_keywords import LocalKeywordRecognizer
+from .voice_input import VoiceInputGuard
 from .llm_provider import api_key_env_for, default_model_for, llm_auth_summary, llm_calls_enabled, resolve_llm_provider
 from .safety_intents import is_stop_intent
 from .voice_output import PcmWavePlayer
@@ -54,6 +57,14 @@ from .wake_core import EnergyUtteranceBuilder, WakePhraseMatcher, WakeVoiceActiv
 
 DEFAULT_ACTION_MODE = "execute"
 _STATUS_HEARTBEAT_NS = 1_000_000_000
+
+
+class _PlaybackCancellation:
+    def __init__(self, *events):
+        self._events = tuple(event for event in events if event is not None)
+
+    def is_set(self):
+        return any(event.is_set() for event in self._events)
 
 
 def _action_receipt_text(*, status: str, executed: bool, action_name: str | None) -> str:
@@ -147,6 +158,7 @@ class VoiceServiceConfig:
     keyword: str = "robot"
     ready_text: str = "figyelek"
     session_silence_s: float = 10.0
+    session_max_s: float = 120.0
     microphone_retry_s: float = 2.0
     frame_wait_s: float = 1.0
     llm_timeout_s: float = 90.0
@@ -162,12 +174,14 @@ class VoiceServiceConfig:
             raise ValueError("ready_text must be non-empty")
         for value, name in (
             (self.session_silence_s, "session_silence_s"),
+            (self.session_max_s, "session_max_s"),
             (self.microphone_retry_s, "microphone_retry_s"),
             (self.frame_wait_s, "frame_wait_s"),
             (self.llm_timeout_s, "llm_timeout_s"),
             (self.speaker_settle_s, "speaker_settle_s"),
         ):
-            if not isinstance(value, (int, float)) or isinstance(value, bool) or float(value) <= 0:
+            if (not isinstance(value, (int, float)) or isinstance(value, bool)
+                    or not math.isfinite(float(value)) or float(value) <= 0):
                 raise ValueError(f"{name} must be positive")
 
 
@@ -214,6 +228,8 @@ class VoiceConversationService:
         monotonic_ns: Callable[[], int] = time.monotonic_ns,
         sleep: Callable[[float], None] = time.sleep,
         audio_requests=None,
+        wake_recognizer=None,
+        stop_recognizer=None,
     ) -> None:
         if not isinstance(config, VoiceServiceConfig):
             raise TypeError("config must be VoiceServiceConfig")
@@ -239,6 +255,9 @@ class VoiceConversationService:
 
         self._microphone = microphone
         self._transcriber = transcriber
+        self._wake_recognizer = wake_recognizer or LocalKeywordRecognizer(config.keyword)
+        self._stop_recognizer = stop_recognizer or LocalKeywordRecognizer("stop")
+        self._input_guard = VoiceInputGuard()
         self._coordinator = coordinator
         self._conversation_interface = conversation_interface
         self._conversation = conversation
@@ -260,6 +279,7 @@ class VoiceConversationService:
         ) if config.llm_enabled else None
         self._interaction_counter = 0
         self._interrupt_enabled = threading.Event()
+        self._interrupt_generation = 0
         self._stop_interrupt_latched = threading.Event()
         self._interrupt_thread = threading.Thread(
             target=self._interrupt_stop_loop,
@@ -280,6 +300,10 @@ class VoiceConversationService:
         self._last_error: str | None = None
         self._session_open = False
         self._session_deadline_ns: int | None = None
+        self._session_absolute_deadline_ns: int | None = None
+        self._utterance_deadline_ns: int | None = None
+        self._paused_session_remaining_ns: int | None = None
+        self._rejected_inputs = 0
         self._last_status_attempt_ns: int | None = None
 
     def request_stop(self) -> None:
@@ -355,12 +379,11 @@ class VoiceConversationService:
                 return True
             if job.action in {"hri.speak", "hri.ask"}:
                 self._set_state(VoiceServiceState.SPEAKING)
-                self._interrupt_enabled.set()
+                self._enable_interrupts()
                 text = job.parameters["text"].strip()
-                speech = self._tts.synthesize(text)
                 # Cancellation/owner death during synthesis cannot start sound.
+                backend = self._play_speech(text, cancel_event=job)
                 if not job.is_set():
-                    backend = self._playback.play(speech, cancel_event=job)
                     if job.action == "hri.speak":
                         self._audio_requests.finish(job, "PLAYED", text=text, player=backend,
                                                     delivery="audio")
@@ -384,7 +407,9 @@ class VoiceConversationService:
                     if utterance is None:
                         continue
                     self._set_state(VoiceServiceState.TRANSCRIBING)
-                    text = self._transcriber.transcribe(utterance).strip()
+                    text = self._transcribe(utterance)
+                    if text is None:
+                        raise RuntimeError(self._last_error or "STT_UNAVAILABLE")
                     if job.is_set():
                         break
                     if len(text) > 4096:
@@ -393,6 +418,11 @@ class VoiceConversationService:
                         self._execute_voice_stop(interaction_id=job.job_id,
                                                  source="SKILL_LISTEN", transcript=text)
                         self._audio_requests.finish(job, "CANCELLED", reason="VOICE_STOP")
+                        break
+                    reason = self._input_guard.rejection(text, self._monotonic_ns())
+                    if reason is not None:
+                        self._hri_event("STT_INPUT_REJECTED", reason=reason, source="SKILL_LISTEN")
+                        self._audio_requests.finish(job, "FAILED", error=reason)
                         break
                     if text:
                         self._audio_requests.finish(job, "HEARD", text=text)
@@ -403,7 +433,7 @@ class VoiceConversationService:
         finally:
             self._interrupt_enabled.clear()
             self._settle_and_discard()
-            self._resume_session_timeout()
+            self._resume_session_timeout(refresh=False)
             # Reap timeout/cancel even when no STT or playback result arrived.
             self._audio_requests.finish(job, "CANCELLED")
         return True
@@ -440,10 +470,7 @@ class VoiceConversationService:
         utterance = self._read_utterance()
         if utterance is None:
             return
-        self._set_state(VoiceServiceState.WAKE_TRANSCRIBING)
-        transcript = self._transcribe(utterance)
-        if transcript is None:
-            return
+        transcript = self._wake_recognizer.transcribe(utterance)
         self._last_transcript = transcript
         self._publish_status()
         if not self._matcher.matches(transcript):
@@ -458,10 +485,9 @@ class VoiceConversationService:
             runtime_running=self._robot_running(quiet=True),
         )
         self._set_state(VoiceServiceState.SPEAKING)
-        self._interrupt_enabled.set()
+        self._enable_interrupts()
         try:
-            speech = self._tts.synthesize(self._last_spoken_text)
-            backend = self._playback.play(speech)
+            backend = self._play_speech(self._last_spoken_text)
             print(
                 f"wake: ready={self._last_spoken_text!r}; tts={self._tts.model}/{self._tts.voice}; player={backend}",
                 flush=True,
@@ -480,6 +506,9 @@ class VoiceConversationService:
 
     def _conversation_cycle(self) -> None:
         self._require_llm()
+        if self._session_expired():
+            self._close_session("session-timeout")
+            return
         self._set_state(VoiceServiceState.CONVERSATION_LISTENING)
         utterance = self._read_utterance()
         if self._session_expired():
@@ -492,17 +521,29 @@ class VoiceConversationService:
         # Silence timeout applies only while actively listening. Network/STT/TTS
         # latency must not consume the user's next 10 second listen window.
         self._pause_session_timeout()
+        self._stop_interrupt_latched.clear()
         self._set_state(VoiceServiceState.TRANSCRIBING)
         transcript = self._transcribe(utterance)
-        if transcript is None or not transcript.strip():
-            self._discard_audio_history()
-            self._resume_session_timeout()
+        # A local STOP during STT must not be erased by the late network result.
+        if self._stop_interrupt_latched.is_set():
+            self._close_session("voice-stop")
             return
+        if transcript is None or not transcript.strip():
+            self._reject_input("STT_UNAVAILABLE" if transcript is None else "EMPTY_TRANSCRIPT")
+            return
+        if not is_stop_intent(transcript):
+            if self._session_expired():
+                self._close_session("session-timeout")
+                return
+            reason = self._input_guard.rejection(transcript, self._monotonic_ns())
+            if reason is not None:
+                self._reject_input(reason)
+                return
+        self._rejected_inputs = 0
         self._last_transcript = transcript.strip()
         self._last_error = None
         transcript_ns = self._monotonic_ns()
         interaction_id = self._next_interaction_id()
-        self._stop_interrupt_latched.clear()
         stop_executed = None
         if is_stop_intent(self._last_transcript):
             # Once recognized, STOP precedes status and evidence filesystem I/O.
@@ -557,7 +598,7 @@ class VoiceConversationService:
                 "TURN_ACCEPTED", interaction_id=interaction_id, turn_id=turn_id,
                 text=self._last_transcript, phase=self._state.value,
             )
-            self._interrupt_enabled.set()
+            self._enable_interrupts()
             try:
                 result = self._conversation.wait_for_turn(
                     turn_id, timeout_s=self._config.llm_timeout_s,
@@ -571,6 +612,10 @@ class VoiceConversationService:
             print(f"voice: {self._last_error}", file=sys.stderr, flush=True)
             self._settle_and_discard()
             self._resume_session_timeout()
+            return
+
+        if self._session_expired():
+            self._close_session("session-timeout")
             return
 
         self._last_action_status = str(result.get("action_status")) if result.get("action_status") is not None else None
@@ -642,10 +687,9 @@ class VoiceConversationService:
             text=self._last_spoken_text, action_status=self._last_action_status,
         )
         self._set_state(VoiceServiceState.SPEAKING)
-        self._interrupt_enabled.set()
+        self._enable_interrupts()
         try:
-            speech = self._tts.synthesize(self._last_spoken_text)
-            backend = self._playback.play(speech)
+            backend = self._play_speech(self._last_spoken_text)
             print(
                 f"voice: alba={self._last_spoken_text!r}; tts={self._tts.model}/{self._tts.voice}; player={backend}",
                 flush=True,
@@ -758,7 +802,7 @@ class VoiceConversationService:
                 from r2b4_er2.executor import run_er2_task
 
                 self._set_state(VoiceServiceState.THINKING)
-                self._interrupt_enabled.set()
+                self._enable_interrupts()
                 try:
                     result = run_er2_task(
                         plan.text,
@@ -816,6 +860,9 @@ class VoiceConversationService:
     def _speak_routed_response(
         self, text: str, *, interaction_id: str, plan: ExecutionPlan
     ) -> None:
+        if self._session_expired() or self._stop_interrupt_latched.is_set():
+            self._close_session("session-timeout-or-stop")
+            return
         spoken = text.strip() if isinstance(text, str) else ""
         if not spoken:
             self._settle_and_discard()
@@ -830,10 +877,9 @@ class VoiceConversationService:
             action_status=self._last_action_status,
         )
         self._set_state(VoiceServiceState.SPEAKING)
-        self._interrupt_enabled.set()
+        self._enable_interrupts()
         try:
-            speech = self._tts.synthesize(spoken)
-            backend = self._playback.play(speech)
+            backend = self._play_speech(spoken)
             print(
                 f"voice: alba={spoken!r}; route={plan.mode.value}; "
                 f"tts={self._tts.model}/{self._tts.voice}; player={backend}",
@@ -868,15 +914,16 @@ class VoiceConversationService:
             text, fields = self._behavior_feedback_queue.get_nowait()
         except queue.Empty:
             return False
+        if self._stop_interrupt_latched.is_set():
+            return True
         if self._session_open:
             self._pause_session_timeout()
         self._last_spoken_text = text
         self._hri_event("BEHAVIOR_FEEDBACK_SPEAKING", text=text, **fields)
         self._set_state(VoiceServiceState.SPEAKING)
-        self._interrupt_enabled.set()
+        self._enable_interrupts()
         try:
-            speech = self._tts.synthesize(text)
-            backend = self._playback.play(speech)
+            backend = self._play_speech(text)
             print(f"voice: behavior_feedback={text!r}; player={backend}", flush=True)
             self._last_error = None
         except Exception as exc:
@@ -887,8 +934,22 @@ class VoiceConversationService:
             self._interrupt_enabled.clear()
             self._settle_and_discard()
             if self._session_open:
-                self._resume_session_timeout()
+                self._resume_session_timeout(refresh=False)
         return True
+
+    def _play_speech(self, text: str, *, cancel_event=None) -> str:
+        cancellation = _PlaybackCancellation(self._stop_event, self._stop_interrupt_latched, cancel_event)
+        if cancellation.is_set():
+            raise RuntimeError("SPEECH_CANCELLED")
+        speech = self._tts.synthesize(text)
+        if cancellation.is_set():
+            raise RuntimeError("SPEECH_CANCELLED")
+        self._last_spoken_text = text
+        self._input_guard.spoken(text, self._monotonic_ns())
+        try:
+            return self._playback.play(speech, cancel_event=cancellation)
+        finally:
+            self._input_guard.spoken(text, self._monotonic_ns())
 
     def _next_interaction_id(self) -> str:
         self._interaction_counter += 1
@@ -898,7 +959,7 @@ class VoiceConversationService:
         if self._hri_journal is None:
             return
         try:
-            fields.setdefault("session_id", self._conversation.session_id)
+            fields.setdefault("session_id", self._conversation.session_id if self._conversation is not None else "")
             self._hri_journal.append(
                 event_type,
                 **fields,
@@ -983,22 +1044,21 @@ class VoiceConversationService:
         return executed
 
     def _interrupt_stop_loop(self) -> None:
-        builder = EnergyUtteranceBuilder(self._activity_config)
         sequence = 0
-        lane_active = False
+        generation = -1
         while not self._stop_event.is_set():
             if not self._interrupt_enabled.is_set():
-                lane_active = False
+                generation = -1
                 self._stop_event.wait(0.05)
                 continue
             health = self._microphone.health()
             if health.state is not MicrophoneState.CAPTURING:
                 self._stop_event.wait(0.05)
                 continue
-            if not lane_active:
+            if generation != self._interrupt_generation:
                 sequence = health.sequence
-                builder.reset(reset_sequence=True)
-                lane_active = True
+                self._stop_recognizer.reset()
+                generation = self._interrupt_generation
                 # Let transient THINKING/SPEAKING phases collapse without touching
                 # the audio ring; real speech remains buffered behind this cursor.
                 if self._stop_event.wait(0.02):
@@ -1009,33 +1069,39 @@ class VoiceConversationService:
             if frame is None:
                 continue
             sequence = frame.sequence
-            try:
-                utterance = builder.feed(frame)
-            except Exception:
-                builder.reset(reset_sequence=True)
-                sequence = self._microphone.health().sequence
-                continue
-            if utterance is None:
+            age_ns = self._monotonic_ns() - frame.read_monotonic_ns
+            if (not self._interrupt_enabled.is_set() or generation != self._interrupt_generation
+                    or not 0 <= age_ns <= 500_000_000):
+                self._stop_recognizer.reset()
                 continue
             try:
-                transcript = self._transcriber.transcribe(utterance).strip()
+                transcript = self._stop_recognizer.feed(frame)
             except Exception as exc:
                 self._hri_event(
-                    "INTERRUPT_STT_ERROR",
+                    "LOCAL_STOP_ERROR",
                     phase=self._state.value,
                     reason=f"{type(exc).__name__}: {exc}",
                 )
+                self._stop_event.wait(.1)
                 continue
-            if self._handle_interrupt_transcript(transcript, phase=self._state.value):
-                builder.reset(reset_sequence=True)
+            if (transcript and self._interrupt_enabled.is_set()
+                    and generation == self._interrupt_generation
+                    and not self._stop_interrupt_latched.is_set()
+                    and self._handle_interrupt_transcript(transcript, phase=self._state.value)):
+                self._stop_recognizer.reset()
                 sequence = self._microphone.health().sequence
+
+    def _enable_interrupts(self) -> None:
+        self._interrupt_generation += 1
+        self._interrupt_enabled.set()
 
     def _read_utterance(self):
         if self._audio_requests is not None and self._audio_requests.pending():
             return None
         wait_s = self._config.frame_wait_s
         if self._session_open and self._session_deadline_ns is not None:
-            wait_s = min(wait_s, max(0.0, (self._session_deadline_ns - self._monotonic_ns()) / 1_000_000_000))
+            deadline = self._utterance_deadline_ns or self._session_deadline_ns
+            wait_s = min(wait_s, max(0.0, (deadline - self._monotonic_ns()) / 1_000_000_000))
         frame = self._microphone.port.read_after(
             self._last_sequence,
             timeout_s=wait_s,
@@ -1050,19 +1116,24 @@ class VoiceConversationService:
                 self._publish_status_periodically()
             return None
         self._last_sequence = frame.sequence
+        if not 0 <= self._monotonic_ns() - frame.read_monotonic_ns <= 500_000_000:
+            self._builder.reset(reset_sequence=True)
+            return None
         utterance = self._builder.feed(frame)
         if (self._session_open and self._builder.last_frame_voiced
                 and self._session_deadline_ns is not None
+                and self._utterance_deadline_ns is None
                 and frame.read_monotonic_ns <= self._session_deadline_ns):
-            # Continuous silence starts at physical PCM activity, rather than
-            # completion of an utterance or late consumption of buffered audio.
-            self._session_deadline_ns = min(frame.read_monotonic_ns, self._monotonic_ns()) + int(
-                self._config.session_silence_s * 1_000_000_000
+            # A sentence started inside the listen window may finish within
+            # one bounded utterance. Further noise frames cannot move this cap.
+            self._utterance_deadline_ns = self._session_deadline_ns + int(
+                self._activity_config.max_utterance_frames * frame.duration_ns
             )
             self._publish_status_periodically()
         return utterance
 
     def _transcribe(self, utterance) -> str | None:
+        self._enable_interrupts()
         try:
             transcript = self._transcriber.transcribe(utterance)
         except WakeTranscriptionError as exc:
@@ -1073,6 +1144,8 @@ class VoiceConversationService:
             self._last_error = f"STT {type(exc).__name__}: {exc}"
             print(f"voice: {self._last_error}", file=sys.stderr, flush=True)
             return None
+        finally:
+            self._interrupt_enabled.clear()
         self._last_error = None
         return transcript.strip()
 
@@ -1106,12 +1179,19 @@ class VoiceConversationService:
         self._require_llm()
         self._session_open = True
         self._session_deadline_ns = None
+        self._session_absolute_deadline_ns = self._monotonic_ns() + int(self._config.session_max_s * 1e9)
+        self._utterance_deadline_ns = None
+        self._paused_session_remaining_ns = None
+        self._rejected_inputs = 0
+        self._stop_interrupt_latched.clear()
         self._publish_status()
 
     def _close_session(self, reason: str) -> None:
         was_open = self._session_open
         self._session_open = False
         self._session_deadline_ns = None
+        self._session_absolute_deadline_ns = None
+        self._utterance_deadline_ns = None
         self._stop_interrupt_latched.set()
         cancel = getattr(self._conversation, "cancel_pending_turns", None)
         if callable(cancel):
@@ -1123,23 +1203,42 @@ class VoiceConversationService:
 
     def _pause_session_timeout(self) -> None:
         if self._session_open:
+            if self._session_deadline_ns is not None:
+                self._paused_session_remaining_ns = max(0, self._session_deadline_ns - self._monotonic_ns())
             self._session_deadline_ns = None
+            self._utterance_deadline_ns = None
             self._publish_status()
 
-    def _resume_session_timeout(self) -> None:
+    def _resume_session_timeout(self, *, refresh: bool = True) -> None:
         if not self._session_open:
             return
-        self._session_deadline_ns = self._monotonic_ns() + int(
-            self._config.session_silence_s * 1_000_000_000
-        )
+        if self._session_expired():
+            self._close_session("session-timeout")
+            return
+        remaining_ns = int(self._config.session_silence_s * 1e9)
+        if not refresh and self._paused_session_remaining_ns is not None:
+            remaining_ns = self._paused_session_remaining_ns
+        self._session_deadline_ns = self._monotonic_ns() + remaining_ns
+        self._utterance_deadline_ns = None
+        self._paused_session_remaining_ns = None
         self._publish_status()
 
+    def _reject_input(self, reason: str) -> None:
+        self._rejected_inputs += 1
+        self._hri_event("STT_INPUT_REJECTED", reason=reason, consecutive=self._rejected_inputs)
+        self._discard_audio_history()
+        if reason == "STT_UNAVAILABLE" or self._rejected_inputs >= 2:
+            self._close_session("rejected-input")
+        else:
+            self._resume_session_timeout(refresh=False)
+
     def _session_expired(self) -> bool:
-        return (
-            self._session_open
-            and self._session_deadline_ns is not None
-            and self._monotonic_ns() >= self._session_deadline_ns
-        )
+        if not self._session_open:
+            return False
+        now = self._monotonic_ns()
+        return ((self._session_absolute_deadline_ns is not None and now >= self._session_absolute_deadline_ns)
+                or ((self._utterance_deadline_ns or self._session_deadline_ns) is not None
+                    and now >= (self._utterance_deadline_ns or self._session_deadline_ns)))
 
     def _robot_running(self, *, quiet: bool = False) -> bool:
         try:
@@ -1293,6 +1392,13 @@ def _diagnostic_check(root: Path, *, llm_enabled: bool = True) -> int:
         "half_duplex_self_hearing_guard": True,
     }
     try:
+        LocalKeywordRecognizer("stop").prepare()
+        if llm_enabled:
+            LocalKeywordRecognizer("robot").prepare()
+        result["local_keywords"] = {"status": "PASS", "provider": "pocketsphinx"}
+    except Exception as exc:
+        result["local_keywords"] = {"status": "FAIL", "error": f"{type(exc).__name__}: {exc}"}
+    try:
         identity = resolve_usb_microphone()
         result["microphone"] = {
             "status": "PASS",
@@ -1307,6 +1413,7 @@ def _diagnostic_check(root: Path, *, llm_enabled: bool = True) -> int:
     return 0 if all(
         (
             groq_key,
+            result["local_keywords"]["status"] == "PASS",
             not llm_enabled or auth.get("llm_ready") is True,
             tts_diagnostic.get("tts_status") == "PASS",
             isinstance(result["microphone"], dict) and result["microphone"].get("status") == "PASS",
@@ -1338,6 +1445,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--keyword", default="robot")
     parser.add_argument("--ready-text", default="figyelek")
     parser.add_argument("--session-silence-s", type=float, default=10.0)
+    parser.add_argument("--session-max-s", type=float, default=120.0)
     parser.add_argument("--action-mode", choices=("shadow", "execute"), default=None)
     parser.add_argument("--action-watchdog-s", type=float, default=None)
     return parser
@@ -1371,6 +1479,11 @@ def main(argv: list[str] | None = None) -> int:
         if not groq_key:
             raise RuntimeError("GROQ_API_KEY is required for STT")
         transcriber = GroqWakeTranscriber(api_key=groq_key)
+        stop_recognizer = LocalKeywordRecognizer("stop")
+        stop_recognizer.prepare()
+        wake_recognizer = LocalKeywordRecognizer(args.keyword)
+        if llm_enabled:
+            wake_recognizer.prepare()
         tts = build_tts_client(
             root,
             project_env,
@@ -1429,10 +1542,13 @@ def main(argv: list[str] | None = None) -> int:
                 keyword=args.keyword,
                 ready_text=args.ready_text,
                 session_silence_s=args.session_silence_s,
+                session_max_s=args.session_max_s,
             ),
             status_file=runtime / "wake_status.json",
             stop_event=stop_event,
             audio_requests=audio_requests,
+            wake_recognizer=wake_recognizer,
+            stop_recognizer=stop_recognizer,
         )
         audio_server = SkillAudioServer(root, audio_requests, state_reader=lambda: {
             "state": service._state.value,
@@ -1441,6 +1557,8 @@ def main(argv: list[str] | None = None) -> int:
             "keyword": service._matcher.keyword if llm_enabled else None,
             "llm_enabled": llm_enabled, "wake_enabled": llm_enabled,
             "mode": "AGENTIC" if llm_enabled else "HRI_TEST",
+            "wake_provider": "pocketsphinx" if llm_enabled else None,
+            "stop_provider": "pocketsphinx",
         })
         audio_server.start()
         for signum in (signal.SIGINT, signal.SIGTERM):

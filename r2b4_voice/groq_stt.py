@@ -1,4 +1,4 @@
-"""Small standard-library Groq STT adapter for the wake service only."""
+"""Groq STT transport with shared quota admission and passive request evidence."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ import io
 import json
 import math
 import os
+import threading
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -15,6 +17,8 @@ from dataclasses import dataclass
 from typing import Callable
 
 from .wake_core import WakeUtterance
+from .stt_admission import GROQ_STT_GATE, SttAdmissionBlocked, retry_after_seconds
+from .stt_observation import observe_stt
 
 
 class WakeTranscriptionError(RuntimeError):
@@ -60,7 +64,7 @@ UrlOpen = Callable[..., object]
 
 
 class GroqWakeTranscriber:
-    __slots__ = ("_api_key", "_config", "_urlopen")
+    __slots__ = ("_api_key", "_config", "_urlopen", "_gate", "_observer")
 
     def __init__(
         self,
@@ -68,6 +72,8 @@ class GroqWakeTranscriber:
         config: GroqWakeSttConfig = GroqWakeSttConfig(),
         *,
         urlopen: UrlOpen = urllib.request.urlopen,
+        gate=GROQ_STT_GATE,
+        observer=observe_stt,
     ) -> None:
         key = api_key if api_key is not None else os.environ.get("GROQ_API_KEY")
         if not isinstance(key, str) or not key.strip():
@@ -79,10 +85,50 @@ class GroqWakeTranscriber:
         self._api_key = key.strip()
         self._config = config
         self._urlopen = urlopen
+        self._gate = gate
+        self._observer = observer
 
     def transcribe(self, utterance: WakeUtterance) -> str:
         if not isinstance(utterance, WakeUtterance):
             raise TypeError("utterance must be WakeUtterance")
+        fields = {
+            "request_id": uuid.uuid4().hex,
+            "provider": "groq", "model": self._config.model,
+            "audio_duration_ms": utterance.duration_ms,
+            "first_sequence": utterance.first_sequence,
+            "last_sequence": utterance.last_sequence,
+            "pid": os.getpid(), "thread": threading.current_thread().name,
+        }
+        try:
+            self._gate.admit()
+        except SttAdmissionBlocked as exc:
+            self._observe("STT_REQUEST_SKIPPED", fields, reason=exc.reason, retry_after_s=exc.remaining_s)
+            raise WakeTranscriptionError(str(exc)) from exc
+        cooldown_s = None
+        try:
+            return self._request(utterance, fields)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 429:
+                cooldown_s = retry_after_seconds(exc.headers.get("Retry-After") if exc.headers else None)
+            self._observe("STT_REQUEST_FAILED", fields, http_status=exc.code, retry_after_s=cooldown_s)
+            exc.close()
+            raise WakeTranscriptionError(f"Groq STT HTTP {exc.code}" +
+                                         (f"; retry in {cooldown_s:.3f}s" if cooldown_s is not None else "")) from exc
+        except Exception as exc:
+            self._observe("STT_REQUEST_FAILED", fields, reason=type(exc).__name__)
+            if isinstance(exc, WakeTranscriptionError):
+                raise
+            raise WakeTranscriptionError(f"Groq STT request failed: {type(exc).__name__}") from exc
+        finally:
+            self._gate.finish(cooldown_s=cooldown_s)
+
+    def _observe(self, event, fields, **extra):
+        try:
+            self._observer(event, {**fields, **extra, "monotonic_ns": time.monotonic_ns()})
+        except Exception:
+            pass
+
+    def _request(self, utterance, fields) -> str:
         wav_bytes = self._wav_bytes(utterance)
         boundary = "----r2b4wake" + uuid.uuid4().hex
         body = self._multipart_body(boundary, wav_bytes)
@@ -97,13 +143,14 @@ class GroqWakeTranscriber:
                 "User-Agent": "r2b4-wake/1",
             },
         )
+        self._observe("STT_REQUEST_STARTED", fields)
+        response = self._urlopen(request, timeout=self._config.timeout_s)
         try:
-            response = self._urlopen(request, timeout=self._config.timeout_s)
             payload = response.read()  # type: ignore[attr-defined]
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise WakeTranscriptionError(
-                f"Groq STT request failed: {type(exc).__name__}"
-            ) from exc
+        finally:
+            close = getattr(response, "close", None)
+            if callable(close):
+                close()
         try:
             decoded = json.loads(payload.decode("utf-8"))
             text = decoded["text"]
@@ -111,6 +158,7 @@ class GroqWakeTranscriber:
             raise WakeTranscriptionError("Groq STT returned an invalid response") from exc
         if not isinstance(text, str):
             raise WakeTranscriptionError("Groq STT response text is not a string")
+        self._observe("STT_REQUEST_SUCCEEDED", fields, text_length=len(text.strip()))
         return text.strip()
 
     def _multipart_body(self, boundary: str, wav_bytes: bytes) -> bytes:

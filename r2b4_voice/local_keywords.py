@@ -35,11 +35,13 @@ class LocalKeywordRecognizer:
         # or additional audio-device owner is necessary.
         decoder = factory(lm=None, samprate=48000, loglevel="ERROR", kws_threshold=1e-12)
         if self.keyword == "stop":
-            decoder.add_word("allj", "AA Y", False)
-            decoder.add_word("meg", "M EH G", False)
+            if not decoder.lookup_word("allj"):
+                decoder.add_word("allj", "AA Y", False)
+            if not decoder.lookup_word("meg"):
+                decoder.add_word("meg", "M EH G", False)
             decoder.add_kws("local", str(Path(__file__).with_name("assets") / "stop_keywords.list"))
         else:
-            if self.keyword == "alba":
+            if self.keyword == "alba" and not decoder.lookup_word("alba"):
                 decoder.add_word("alba", "AA L B AH", False)
             decoder.add_keyphrase("local", self.keyword)
         decoder.activate_search("local")

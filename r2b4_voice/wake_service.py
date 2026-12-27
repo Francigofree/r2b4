@@ -23,7 +23,7 @@ from typing import Callable, Protocol
 
 from v3.adapters.microphone import AudioFramePort, MicrophoneHealth, MicrophoneState, NativeUsbMicrophone
 
-from .groq_stt import GroqWakeTranscriber, WakeTranscriptionError
+from .local_keywords import LocalKeywordRecognizer
 from .runtime_control import WakeRuntimeCoordinator, WakeRuntimeOutcome
 from .speaker import ReadyWaveSpeaker
 from .wake_core import (
@@ -350,7 +350,11 @@ def _diagnostic_check(root: Path) -> int:
         }
     except Exception as exc:
         result["microphone"] = {"status": "FAIL", "error": f"{type(exc).__name__}: {exc}"}
-    result["groq_api_key"] = "PASS" if os.environ.get("GROQ_API_KEY", "").strip() else "FAIL"
+    try:
+        LocalKeywordRecognizer("alba").prepare()
+        result["local_keywords"] = "PASS"
+    except Exception as exc:
+        result["local_keywords"] = f"FAIL:{type(exc).__name__}:{exc}"
     speaker = ReadyWaveSpeaker()
     result["speaker"] = {
         "status": "PASS" if speaker.available_player() else "FAIL",
@@ -362,7 +366,7 @@ def _diagnostic_check(root: Path) -> int:
     return 0 if all(
         (
             isinstance(result["microphone"], dict) and result["microphone"].get("status") == "PASS",
-            result["groq_api_key"] == "PASS",
+            result["local_keywords"] == "PASS",
             isinstance(result["speaker"], dict)
             and result["speaker"].get("status") == "PASS"
             and result["speaker"].get("asset_exists") is True,
@@ -401,8 +405,9 @@ def main(argv: list[str] | None = None) -> int:
         return _diagnostic_check(root)
 
     try:
-        transcriber = GroqWakeTranscriber()
-    except WakeTranscriptionError as exc:
+        transcriber = LocalKeywordRecognizer(args.keyword)
+        transcriber.prepare()
+    except (RuntimeError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
