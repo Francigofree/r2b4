@@ -24,6 +24,11 @@ A Brain friss, ugyanazon mérési generációjú canonical STOP/zero állapotbó
 Legfeljebb három egymást követő ilyen helyreállítás engedett; a szenzorpoll nem
 nullázza. Fault, STOP/cancel, régi adat, generációváltás és egyéb hiba lezárja
 az életet. Problémaközlés és owner-outcome alapú ablakvégi összegzés van.
+Az S4 célgráf a meglévő Brain-goalon komponál több lépést és új megfigyelést;
+környezeti változás módosíthatja, friss személy megszakíthatja. Saját cancel,
+canonical STOP és gyermek-cleanup után egy terv függeszthető fel. Friss mérés,
+újraminősített cél és új activity-id kell a folytatáshoz; régi pozitív/cancel
+kérés nem hat az új munkára. Az OutcomeLearner ugyanabban a közös memóriában tanul.
 Az S2 bekötés alapértelmezésben saját háttérbeli `objects()` sessionnel figyel
 navigáció közben is. Az eredeti észlelések a közös World/Spatial memóriába
 kerülnek; a kamera degradációja külön látszik, a saját session lezárása más
@@ -53,7 +58,7 @@ A könyvtár nem automatikusan jóváhagyott vagy bizonyított viselkedések lis
 
 | Skill | Szerep / bizonyítási határ |
 | --- | --- |
-| [hyperactive_life](hyperactive_life.py) | Helyi élet: önellenőrzés, Brain-owned memória-/környezetfüggő választás, párhuzamos megfigyelés/beszéd, eredmény és bounded activity-recovery; a többlépéses élet-terv és boot még feladat. |
+| [hyperactive_life](hyperactive_life.py) | Helyi élet: önellenőrzés, Brain-owned környezetfüggő célgráf, revízió és prioritásos friss folytatás, párhuzamos megfigyelés/beszéd, eredmény és bounded recovery; a boot és a teljes GOLDEN-bizonyítás még feladat. |
 | [room_cruise](room_cruise.py) | Véges Room Cruise behavior. Az aktív időablak nem teljes szobabejárási bizonyíték. |
 | [follow_person](follow_person.py) | Véges követés, friss detektorral és kamera-demanddel; nem név szerinti felismerés. |
 | [patrol_greet](patrol_greet.md) | Feltételes RC → kötött FP → hallható üdvözlés → hátralévő RC; egy találkozás, friss közelségi végfeltétel. |

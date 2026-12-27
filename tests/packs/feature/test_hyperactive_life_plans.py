@@ -113,6 +113,19 @@ def journal(root):
     return [json.loads(line) for line in (root/"runtime/public_world/events.ndjson").read_text().splitlines()]
 
 
+def test_version_matched_owner_experience_changes_the_eligible_objective():
+    from r2b4_orchestration.life_policy import choose_opportunity
+    now = time.monotonic_ns()
+    life = dict(started_ns=now, activity_s=20, memory_context=dict(
+        objects=[dict(entity_id="object:chair", distance_m=3.)],
+        places=[dict(entity_id="place:desk", distance_m=1.)]))
+    assert choose_opportunity(life, now)["skill"] == "approach_object"
+    life["memory_context"]["learning"] = {"methods": [["life.object_approach", "1", 0, 30, 0]]}
+    assert choose_opportunity(life, now)["skill"] == "go_to_place"
+    life["memory_context"]["learning"]["methods"][0][1] = "old-version"
+    assert choose_opportunity(life, now)["skill"] == "approach_object"
+
+
 @pytest.mark.parametrize("target", ["object", "place"])
 def test_environment_objective_executes_multiple_verified_nodes_on_one_goal(tmp_path, target):
     async def scenario():
@@ -181,7 +194,8 @@ def test_disappearing_object_revises_the_pending_inspection_instead_of_claiming_
                for r in evaluate(rows)["s4_scope"]["verified_environment_revisions"])
 
 
-def test_person_priority_cancels_then_resumes_with_fresh_dispatch_and_no_old_requests(tmp_path):
+@pytest.mark.parametrize("target_changed", [False, True])
+def test_person_priority_cancels_then_revalidates_resume_and_rejects_old_requests(tmp_path, target_changed):
     async def scenario():
         async with robot_service(tmp_path, backend_factory=PlanBackend) as (owner, backend, sdk):
             await setup_plan(owner, backend, "place")
@@ -205,10 +219,20 @@ def test_person_priority_cancels_then_resumes_with_fresh_dispatch_and_no_old_req
                 with pytest.raises(RuntimeError, match="LIFE_ACTIVITY_IDENTITY_MISMATCH"):
                     await client.call("brain.life.complete", activity_id=previous["activity_id"])
                 assert len(backend.calls) == before
+                if target_changed:
+                    fact = owner.world.read("place:goal", "location").observation
+                    owner.world.observe("place:goal", "location", fact.value, domain=fact.domain,
+                        measurement_time_ns=time.monotonic_ns(), confidence=1, source=fact.source,
+                        validity_scope=ValidityScope(frame_id=FRAME, map_id="slam:"+"c"*32, map_revision=REVISION))
                 await eventually(lambda: not owner.skills.active)
                 result = await sdk.skill.status(run["run_id"])
                 assert result["state"] == "SUCCEEDED", result
                 events = [e.to_jsonable() for e in owner.brain.history()]
+                if target_changed:
+                    assert any(e["kind"] == "LIFE_PLAN_DISCARDED" and e["reason"] == "TARGET_KNOWLEDGE_CHANGED" for e in events)
+                    assert not any(e["kind"] == "LIFE_PLAN_RESUMED" for e in events)
+                    assert not backend.active
+                    return
                 resumed = next(e for e in events if e["kind"] == "LIFE_PLAN_RESUMED")
                 following = [e["life"]["activity"] for e in events if e["kind"] == "LIFE_ACTIVITY_SELECTED"
                              and e["sequence"] > resumed["sequence"]]
@@ -225,13 +249,13 @@ def test_person_priority_cancels_then_resumes_with_fresh_dispatch_and_no_old_req
     assessment = evaluate(rows)
     assert assessment["s1_scope"]["verdict"] == "PASS", assessment
     assert assessment["s4_scope"]["verdict"] == "PASS", assessment
-    assert assessment["s4_scope"]["verified_resumptions"], assessment
+    assert bool(assessment["s4_scope"]["verified_resumptions"]) == (not target_changed), assessment
     assert any(r["reason"] == "PERSON_PRIORITY" for r in assessment["s4_scope"]["verified_environment_revisions"])
     omitted = [r for r in rows if r["kind"] != "life_perception"]
     assert evaluate(omitted)["s4_scope"]["verdict"] == "NOT PROVEN"
 
 
-@pytest.mark.parametrize("problem", ["epoch", "fault", "stale", "output", "stop", "cleanup"])
+@pytest.mark.parametrize("problem", ["epoch", "fault", "stale", "output", "stop", "stop_suspended", "cleanup"])
 def test_interrupted_plan_never_resumes_after_unproven_release_or_revocation(tmp_path, problem):
     async def scenario():
         async with robot_service(tmp_path, backend_factory=PlanBackend) as (owner, backend, sdk):
@@ -252,14 +276,18 @@ async def run(robot, entity_id, **parameters):
             try:
                 run = await sdk.skill.run("hyperactive_life", activity_s=.4, announce=False)
                 await eventually(lambda: backend.active)
-                if problem == "stop":
+                if problem == "stop_suspended":
+                    backend.person_visible = True
+                    await eventually(lambda: any(action == "v3.command.follow_person" for action, _ in backend.calls))
+                    await sdk.stop()
+                elif problem == "stop":
                     await sdk.stop()
                 else:
                     backend.person_visible = True
                 await eventually(lambda: not owner.skills.active)
                 result = await sdk.skill.status(run["run_id"])
-                assert result["state"] == ("CANCELLED" if problem == "stop" else "FAILED"), result
-                assert len(backend.calls) == 1 and not backend.active
+                assert result["state"] == ("CANCELLED" if problem in {"stop", "stop_suspended"} else "FAILED"), result
+                assert len(backend.calls) == (2 if problem == "stop_suspended" else 1) and not backend.active
                 assert not any(e.kind == "LIFE_PLAN_RESUMED" for e in owner.brain.history())
             finally:
                 done.set()

@@ -15,12 +15,12 @@ igény-release és mozgás melletti érzékelés/beszéd/memória. Ezek célok;
 a jelenlegi egy worker / egy behavior és a soros `sequence` nem általános
 párhuzamos skill-gráf. A katalógus 0–3 szintet és nem besorolt user skillt kezel;
 a védett LVL3 [hyperactive_life](../robot_skills/hyperactive_life.py) az első
-helyi S1–S3-szelet. `brain.life.start/ready/next/complete/finish` csak az aktív főskill
-invokációjából kérhető. A Brain a saját goalján tartja az activityt, eredeti
+helyi S1–S4-szelet. `brain.life.start/ready/next/complete/blocked/review/yield/finish`
+csak az aktív főskill invokációjából kérhető. A Brain a saját goalján tartja az activityt és célgráfot, eredeti
 host-méréshez/behavior-idhez köti a lezárást; a worker nem szolgáltat sikerflaget.
 A `measure_sensors(after_ns=...)` új, eredeti monotonic mintára várhat;
 timeoutnál visszaadott adat nem lesz igazolt siker. A külön
-[külön értékelő](../tools/golden_life.py) a journalból ellenőriz, és a helyi
+[értékelő](../tools/golden_life.py) a journalból ellenőriz, és a helyi
 policy-bemeneti határt visszajátssza; minden teljes GOLDEN-kritérium NOT PROVEN.
 A [patrol_greet](../robot_skills/patrol_greet.md) ugyanazon SDK/invokációban
 hívja az RC, pontos trackhez kötött FP és hangos üdvözlés részskilleket.
@@ -62,6 +62,22 @@ menthető. Nincs külön főskill-memória vagy rögzített bemutatósorrend.
 A szándékbeszéd saját audio-kérésként együtt fut az alsó skillel; cancelkor
 mindkét saját kérés lezárul. A teljes fizikai S3 és restart-konzisztencia
 minősítését a [roadmap](AGENTIKUS_KEPESSEGEK.md) tartja nyilván.
+
+Az S4 a kiválasztott célhoz szükséges megközelítést/visszatérést és új
+megfigyelést a meglévő TaskGraph-on komponálja. Eltűnt cél módosítja a következő
+lépést; friss személy prioritásosan megszakíthatja a fizikai activityt.
+`brain.life.review(activity_id=...)` a hostban választ, majd saját behavior-cancel
+és canonical STOP történik. A worker lezárja a gyermekmunkát; csak ezután kér
+`brain.life.yield(activity_id=...)` visszaigazolást. Friss STOP/zero, azonos
+generáció, új natív szenzorminta és új célminősítés kell a folytatáshoz.
+Legfeljebb egy gráf függeszthető fel; megváltozott cél eldobódik. A főskill
+`with robot.activity_scope(activity_id):` alatt hozza létre a gyermek taskokat;
+a ContextVar az eredeti activity-idt tartja a kéréseken és cleanupban. Késői
+pozitív/cancel kérés nem hat a következő activityre. Az `observe_objects(after_ns=...)`
+új eredeti képre/range-mintára várhat; célzott vizsgálatot a Brain csak ugyanazon
+tárgy új észlelésével igazol. Az OutcomeLearner a saját közös tárolójában tanul;
+a külön értékelő `s4_scope` mezője a forrásokkal alátámasztott gráfhaladást,
+környezeti revíziót és friss folytatást jelzi, fizikai K09/GOLDEN elfogadás nélkül.
 
 A konkrét async API a [robot_sdk.py](../r2b4_orchestration/robot_sdk.py);
 a hostprotokoll és limitek a [robot_runtime.py](../r2b4_orchestration/robot_runtime.py)

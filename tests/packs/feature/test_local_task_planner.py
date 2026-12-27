@@ -254,7 +254,8 @@ def test_generic_person_question_reports_found_person_then_failed_follow():
               "current_subtask": "behavior.follow_person",
               "steps": [{"action": "behavior.search_any_person", "bind_target": True},
                         {"action": "behavior.follow_person", "use_bound_target": True}],
-              "target": {"target_track_id": "person-1", "runtime_pid": 37225}}
+              "target": {"target_track_id": "person-1:tracker", "tracker_generation": "tracker",
+                         "odometry_source_session_id": 42}}
     interface.history = [failed, {"goal_id": "unrelated", "text": "járjad be a szobát",
                          "created_ns": 20, "lifecycle": "FAILED", "reason": "STATUS_STALE",
                          "steps": [{"action": "behavior.room_cruise"}]}]

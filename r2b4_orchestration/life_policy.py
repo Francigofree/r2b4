@@ -211,8 +211,8 @@ def plan_activity(graph, node_id, life, now):
             return None, "PERSON_NO_LONGER_VISIBLE"
         previous = original.get("target_evidence") or {}
         if any(person.get(k) != previous.get(k) for k in (
-                "vision_generation", "tracker_generation", "bridge_generation", "source_session_id",
-                "source_pid", "odom_generation")):
+                "vision_generation", "tracker_generation", "odometry_bridge_generation", "odometry_source_session_id",
+                "odometry_source_pid", "odometry_generation")):
             return None, "PERSON_SOURCE_CHANGED"
         activity["target_evidence"] = person
     if node.node_id == "inspect":

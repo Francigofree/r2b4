@@ -32,7 +32,9 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   párhuzamos executive vagy planner nem épülhet melléjük. Az automatikus élet
   nem igényelhet külső magas szintű LLM-et. Az S1 helyi policy és activity-állapot
   a Brain skill-goalján él; a worker azonos invokációban hívja az alsó skilleket.
-  A további autonóm képességek még célok. PASSIVE/ACTIVE/CUSTOM későbbi lehetőség.
+  Az S4 célgráfja/cursora és legfeljebb egy felfüggesztett terve ugyanezen a
+  goalon él; a meglévő LocalTaskPlanner komponál, a worker ugyanazon SDK-val
+  hajt végre. PASSIVE/ACTIVE/CUSTOM későbbi lehetőség.
 - Egy állapottartó felelősségnek egy ownere van. Az owner saját feladatának
   megfelelő esemény-, aszinkron vagy periodikus végrehajtást használhat.
 - Szenzor, hajtás, lokalizáció, navigáció, vision, hang és skill önálló
@@ -181,6 +183,12 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   választáshoz; a keret legfeljebb három egymást követő helyreállítás, amit
   szenzorpoll nem nulláz. Ez nem workerhiba-, STOP-, fault- vagy restart-rearm.
   A tapasztalat és a szóbeli összegzés megőrzi a sikertelen eredményt.
+- Prioritásos élet-terv megszakításakor a pozitív activity-admission előbb
+  lezárul, majd saját behavior-cancel és canonical STOP következik. A Brain
+  a lezárt gyermekmunka és friss, azonos generációjú STOP/zero után fogadja el
+  a yieldet. Folytatás új natív mérésből, újra minősített célból és új
+  activity-azonosítóval kérhető; az SDK a késői kérést és cancelt is a régi
+  activityhez köti. STOP/fault, generációváltás vagy cleanup-hiba nem ad resume-ot.
 - A hardver/motion-owner felszabadítása és az artifact véglegesítése külön
   készültség. Új pozitív owner csak az előző hardver-release után indulhat;
   a journal/capture drain nem késleltetheti ezt, a skill terminális állapotát

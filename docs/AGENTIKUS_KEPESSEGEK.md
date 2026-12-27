@@ -14,15 +14,18 @@ kommunikációt jelent, harmonikus mozgással. A cél jó robotikai minőségű 
 K+F rendszer, kis fenntartási és RPi5-költséggel.
 
 **2026-12-27: az igazolt S1–S3 alapfunkciók fejlesztési lezárása megtörtént;
-az S4 első, bounded activity-recovery szelete implementálva.**
+az S4 bounded activity-recovery és környezetfüggő TaskGraph-szelete implementálva.**
 A [legutóbbi eredeti MCAP értékelése](analysis/20261227_life_evidence_s4.md)
 igazolja a helyi választás/eredmény láncot, a navigáció melletti megfigyelést,
 a beszédkérések lejátszását és öt memóriaalapú helyre visszatérést, köztük egy
 ugyanazon futásban megtanult helyet. Ezeket nem implementáljuk és auditáljuk újra.
 A 223,966 s capture-ben az autonóm ablak 194,450 s; eseményvesztés is van.
 A teljes S1–S3 elfogadás, K12 és az automatikus boot továbbra sincs bizonyítva.
-**Következő funkcionális pont: S4 környezetből képzett többlépéses terv,
-tervmódosítás és prioritásos megszakítás/folytatás a meglévő Brain/taskgráfban.**
+Az S4 ugyanazon Brain-goalon környezetből képzett többlépéses célt, tervmódosítást
+és prioritásos megszakítás/folytatást hajt végre; motormentes SDK/worker-bizonyítása
+alább található. **Következő funkcionális pont: az S4 képesség-/erőforráskorlátokból
+előre jelzett degradációja és integrált ellenőrzése, majd az S5 motormentes boot- és
+mérési út.** A többlépéses viselkedés fizikai K09-bizonyítása még hiányzik.
 A hiányzó személy-/tárgyingerek, restart és fizikai metrikák célzott K-bizonyítások;
 nem indokai az igazolt helymemória-integráció újbóli fejlesztésének.
 A GOLDEN egészének és valamennyi K01–K15 kritériumának jelenlegi minősítése
@@ -82,7 +85,7 @@ családszintű kezdőmátrix önmagában nem K14 PASS.
 | --- | --- | --- |
 | Skill-katalógus: [basic.json](../robot_skills/basic.json) → [SkillLibrary](../r2b4_orchestration/skill_library.py) → host; [skillkönyvtár](../robot_skills/README.md) | A 33 védett LVL0 megmaradt; a katalógus 0–3 szintet fogad. A `hyperactive_life` védett LVL3, `origin=repository`; a nem besorolt user-skillek változatlanok. Célzott SDK/discovery teszt: S1-státusz. A többi releváns képesség teljes használati bizonyítása még hiányzik. | K02, K09, K14 |
 | [AsyncRobotSDK/SkillClient](../r2b4_orchestration/robot_sdk.py) → [PublicRobotRuntime](../r2b4_orchestration/robot_runtime.py) → [RobotInterface](../v3/robot_interface.py), [adapter-composition](../v3/interface_adapters.py) | `invoke` azonos SDK/invokáció; `sequence` soros, a level-szűrés 0–3. A public host komponálja a providert; az SDK nem motor-owner. Az S1 activity csak aktív, azonosított főskillinvokációból kérhető; STOP után késői kérés elutasítva. | K09–K11, K14 |
-| [LCE/BrainCore](../r2b4_orchestration/brain_core.py) → [helyi life policy](../r2b4_orchestration/life_policy.py), [TaskGraph](../r2b4_orchestration/task_graph.py), [LocalTaskPlanner](../r2b4_orchestration/local_task_planner.py) → host | Az élet és activity állapota a meglévő skill-goalon marad. Readiness, natív evidence és minősített memória alapján választ; az eredményt host-mérésből vagy kötött behaviorből ellenőrzi. S4: név szerint engedett, canonical STOP-pal lezárt activity-kudarc után friss mérés és tapasztalatalapú alternatíva, bounded kerettel. Önálló többlépéses élet-terv és prioritásos folytatás még feladat. | K01, K02, K08–K10 |
+| [LCE/BrainCore](../r2b4_orchestration/brain_core.py) → [helyi life policy](../r2b4_orchestration/life_policy.py), [TaskGraph](../r2b4_orchestration/task_graph.py), [LocalTaskPlanner.life_plan](../r2b4_orchestration/local_task_planner.py) → host | Az élet, gráf és cursor ugyanazon skill-goalon él. Minősített célból megközelítés/visszatérés/felfedezés és képességfüggő új megfigyelés tervezhető. Környezetváltozás módosítja a következő lépést; friss személy prioritásosan megszakíthat, canonical cancel/STOP után egy terv felfüggeszthető, új kontextussal folytatható. A worker activity-azonosítója a késői kéréseket is revokálja. Bounded recovery és OutcomeLearner ugyanazon ownereken; motormentes evidence az S4-státuszban. Fizikai K09 még hiányzik. | K01, K02, K08–K11 |
 | [SkillRuntime/worker](../r2b4_orchestration/skill_runtime.py), [worker](../r2b4_orchestration/skill_worker.py), [BehaviorSystem](../r2b4_orchestration/behavior_system.py), [subsystems](../r2b4_orchestration/subsystems.py) → host | Egy aktív workerinvokáció és egy aktív host-behavior; új start explicit preemptet kíván. Az S2 saját háttérbeli object-sessionnel és a közös memória-ownerrel figyelhet navigáció közben. A saját release más megfigyelő igényét megőrzi; célzott SDK/STOP/memória teszt és natív próba az S2-státuszban. Beszéd/követés párhuzama és fázisátmeneti minőség még nyitott. | K03, K05, K09–K12 |
 | [MotionInterfaceAdapter](../v3/adapters/motion_interface.py) → [canonical resident gateway](../v3/adapters/resident_command.py) → [composition](../v3/composition/native_control.py) → [MotionCore](../r2b4_motion/core.py)/[FinalSafetyGate](../r2b4_motion/safety.py) → [Pico](../v3/adapters/pico_drive.py) | Full-Nav2 ágon Motion Core, egy final pozitív hostengedély és helyi Pico FF/PI/PWM/lease. [vezerles](../conf/vezerles.json), [hardver](../conf/hardver.json), [fizika](../conf/fizika.json), [speed map](../conf/speed_map.json). RC/FP minőségmegőrzés, natív dinamika és hibaesetek külön bizonyítandók. | K03, K06, K11, K14 |
 | [Periféria-owner](../r2b4_hardware/peripheral_owner.py) → [robot_localization bridge](../r2b4_hardware/robot_localization.py) → L3/Core/SLAM; [BNO055 device](../r2b4_hardware/bno055_device.py), [adapter](../r2b4_hardware/bno055_imu.py) | Kerék/IMU/LiDAR mérés eredeti idővel; aktív lokális EKF a [ROS YAML](../conf/robot_localization.yaml) szerint kerék-vx/vy és gyro-wz, nem abszolút IMU-yaw fúzió. A meglévő fused heading/calibration felhasználását és quality/freshness láncát célzottan vizsgálni kell. Az IMU a hoston marad. | K03, K07, K11, K12 |
@@ -381,8 +384,47 @@ a közben érkező fault/generációváltás tiltását, STOP-ot és a recovery-
 ellenőrzi; a külön offline értékelő az eredeti failed behavior és STOP forrását
 kéri. Ellenőrzések és határuk: [S4 evidence](analysis/20261227_life_evidence_s4.md).
 **Ez az S4 bounded recovery része; nem két önálló többlépéses terv vagy teljes
-K09/S4 PASS.** A TaskGraph és OutcomeLearner teljes élet-terv integrációja,
-környezeti tervrevíziók és prioritásos folytatás következik.
+K09/S4 PASS.** Erre épül az alábbi, ugyanazon ownereket használó gráfszelet.
+
+### S4 TaskGraph, környezeti revízió és prioritás — 2026-12-27
+
+Érintett: **K05, K08–K11**. A `LocalTaskPlanner.life_plan` a ténylegesen
+kiválasztott lehetőségből komponál: távoli tárgy megközelítése után ugyanazon
+tárgy új kamera/LiDAR-vizsgálata, illetve ismert hely vagy felfedezés után
+az elért nézőpont megfigyelése. A megfigyelés csak frissen elérhető, igényelt
+képességgel kerül a tervbe; a cél/map/track minden következő node előtt újra
+minősül. Eltűnt cél nem lesz igazolt vizsgálat. A gráf és cursor a meglévő
+Brain skill-goalján van, a worker ugyanazon SDK-val hajt végre; nincs második
+executive. A terv node-jai nem külön GOLDEN-tevékenységpontok.
+
+Friss személyinger magasabb prioritást kaphat. A host először lezárja a régi
+activity pozitív admissionjét, visszavonja a behaviort és canonical STOP-ot kér;
+a worker lezárja saját alsó skill-/audio-kéréseit. A Brain csak az azonos,
+`LIFE_REPLAN` okkal cancelált behavior és annál újabb, azonos runtime-generációjú
+STOP/zero után fogadja el a megszakítást. Egyetlen felfüggesztett gráf/cursor
+maradhat. Új natív mérés, friss prioritáskontextus és célvalidálás után új
+activity-idvel folytatható; megváltozott cél esetén eldobódik. STOP/fault,
+generációváltás, hibás cleanup vagy nem bizonyított release nem folytathat.
+Az SDK `activity_scope` a késői pozitív és cancel-kérést is az eredeti
+activityhez köti, nem a következő munkához.
+
+Az ownerrel igazolt eredmények a meglévő `OutcomeLearner` közös, bounded,
+deduplikált tapasztalatába is kerülnek; megfelelő verziójú, elegendő előzmény
+befolyásolja a lehetőségválasztást. A külön `tools/golden_life.py` a gráf függőségeit,
+eredeti környezeti kiváltót, behavior/cancel/STOP-forrást és tényleges új
+diszpécselést/utófeltételt ellenőrzi. Hiányzó forrás NOT PROVEN, ellentmondás FAIL;
+`s4_scope` csak szoftveres részverdict, K09 és a GOLDEN nem válik PASS-szá.
+Az activity-replay a policy/planner/learning forráshashéhez kötött.
+
+Célzott motormentes belépő:
+[`test_hyperactive_life_plans.py`](../tests/packs/feature/test_hyperactive_life_plans.py).
+Ellenőrzi a tárgy- és helycélt követő új megfigyelést, eltűnő tárgy miatti
+tervmódosítást, személy miatti megszakítást és friss folytatást, megváltozott
+felfüggesztett cél eldobását, késői kérések tiltását, valamint a STOP/fault/
+stale/generáció/zero/cleanup negatív eseteket. Eredeti journalforrásokból végzett
+értékelés és helyi döntési replay tartozik hozzá. Ez kontrollált capability-owner
+teszt, nem natív navigációs szimuláció, fizikai mozgás-, CPU- vagy bootbizonyítás.
+S4/K09/GOLDEN összesített verdict: **NOT PROVEN**.
 
 ### K12 elsőbbség és nyitott S2 hibák
 

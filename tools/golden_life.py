@@ -254,7 +254,7 @@ def evaluate(records):
         missing.append("Life root was revoked without a completed measurement window")
     verdict = "FAIL" if failures else "NOT PROVEN" if missing or not chains else "PASS"
     plans = assess_plans(plan_records, verified_activities, interruptions, memory_inputs, perceptions)
-    if failures:
+    if failures or plans["verdict"] == "FAIL":
         plans["verdict"] = "FAIL"
     elif missing:
         plans["verdict"] = "NOT PROVEN"
@@ -311,7 +311,7 @@ def assess_plans(records, activities, interruptions, memory_inputs, perceptions)
         stamp = raw.get("observed_monotonic_ns")
         ready = (raw.get("running") is True and not raw.get("error") and type(stamp) is int
                  and 0 <= now-stamp < 500_000_000 and raw.get("vision_generation") and raw.get("odometry_epoch"))
-        env = dict(state="OBSERVING" if ready else "UNAVAILABLE", observed_monotonic_ns=stamp,
+        env = dict(state="OBSERVING" if ready else "MISSING" if perception is None else "UNAVAILABLE", observed_monotonic_ns=stamp,
                    fresh_object_ids=[], people=[])
         if ready:
             env["fresh_object_ids"] = [o.get("object_id") for o in raw.get("objects", ())
@@ -340,10 +340,13 @@ def assess_plans(records, activities, interruptions, memory_inputs, perceptions)
                 closed, _ = context(row)
                 expected = LocalTaskPlanner.life_plan(original, closed)
                 if graph.nodes != expected.nodes or graph.entry != expected.entry:
-                    failures.append("Plan dependencies contradict original capability context")
+                    (missing if closed["environment"]["state"] == "MISSING" else failures).append(
+                        "Original plan capability context is missing" if closed["environment"]["state"] == "MISSING" else
+                        "Plan dependencies contradict original capability context")
                 if key in plans:
                     failures.append("Plan identity was reused")
-                plans[key] = dict(graph=graph, cursor=graph.entry, nodes=[], suspended=False, generation=plan.get("generation"))
+                plans[key] = dict(graph=graph, cursor=graph.entry, nodes=[], suspended=False,
+                                  closed=False, unproven=False, generation=plan.get("generation"))
             except (KeyError, TypeError, ValueError):
                 failures.append("Invalid life task graph")
             continue
@@ -360,12 +363,14 @@ def assess_plans(records, activities, interruptions, memory_inputs, perceptions)
         if state is None:
             continue
         if kind == "LIFE_ACTIVITY_COMPLETED" and activity.get("plan_id"):
-            if activity["activity_id"] not in verified:
-                missing.append("Plan node has no independent outcome")
-            elif dispatches.get(activity["activity_id"]) != (key, state["cursor"]):
+            if dispatches.get(activity["activity_id"]) != (key, state["cursor"]):
                 failures.append("Plan progress has no matching dispatch")
             else:
-                state["nodes"].append(state["cursor"])
+                if activity["activity_id"] not in verified:
+                    missing.append("Plan node has no independent outcome")
+                    state["unproven"] = True
+                else:
+                    state["nodes"].append(state["cursor"])
                 state["cursor"] = state["graph"].node(state["cursor"]).on_success
         if kind == "LIFE_YIELD_REQUESTED":
             closed, now = context(row)
@@ -378,7 +383,9 @@ def assess_plans(records, activities, interruptions, memory_inputs, perceptions)
                 _, expected_reason = plan_activity(state["graph"], state["cursor"], closed, now)
                 valid = reason == expected_reason and reason is not None
             if not valid:
-                missing.append("Original environmental trigger missing for plan interruption")
+                (failures if closed["environment"]["state"] == "OBSERVING" else missing).append(
+                    "Plan interruption contradicts original environmental trigger" if closed["environment"]["state"] == "OBSERVING" else
+                    "Original environmental trigger missing for plan interruption")
             requests[activity.get("activity_id")] = (reason, valid, row["event_sequence"])
         if kind == "LIFE_ACTIVITY_INTERRUPTED":
             reason, valid, trigger = requests.get(activity.get("activity_id"), (None, False, None))
@@ -388,6 +395,7 @@ def assess_plans(records, activities, interruptions, memory_inputs, perceptions)
                 revisions.append(dict(plan_id=key[-1], reason=reason, trigger_event=trigger,
                                       outcome_event=row["event_sequence"]))
             state["suspended"] = reason == "PERSON_PRIORITY"
+            state["suspension_verified"] = valid and activity.get("activity_id") in cancelled
         if kind == "LIFE_PLAN_REVISED" and state["cursor"] is not None:
             reason = value.get("reason")
             if reason in {"TARGET_KNOWLEDGE_CHANGED", "OBJECT_LOCATION_CHANGED", "INSPECTION_TARGET_NOT_VISIBLE",
@@ -395,7 +403,9 @@ def assess_plans(records, activities, interruptions, memory_inputs, perceptions)
                 closed, now = context(row)
                 _, expected_reason = plan_activity(state["graph"], state["cursor"], closed, now)
                 if reason != expected_reason:
-                    failures.append("Plan revision contradicts original environmental input")
+                    (missing if closed["environment"]["state"] == "MISSING" else failures).append(
+                        "Original revision context is missing" if closed["environment"]["state"] == "MISSING" else
+                        "Plan revision contradicts original environmental input")
                 else:
                     revisions.append(dict(plan_id=key[-1], reason=reason, outcome_event=row["event_sequence"]))
         if kind == "LIFE_PLAN_RESUMED":
@@ -406,12 +416,17 @@ def assess_plans(records, activities, interruptions, memory_inputs, perceptions)
                 failures.append("Plan resumed without its suspended cursor and requalified target")
             else:
                 state["suspended"] = False
-                resumed.append(dict(plan_id=key[-1], node_id=state["cursor"], time_ns=now,
-                                    resumed_event=row["event_sequence"]))
+                if state.get("suspension_verified"):
+                    resumed.append(dict(plan_id=key[-1], node_id=state["cursor"], time_ns=now,
+                                        resumed_event=row["event_sequence"]))
         if kind == "LIFE_PLAN_COMPLETED" and len(state["graph"].nodes) > 1:
-            if state["cursor"] is not None or len(state["nodes"]) < 2:
+            if state["closed"] or state["cursor"] is not None:
                 failures.append("Multi-step completion has no verified dependency chain")
+            elif state["unproven"] or len(state["nodes"]) < 2:
+                missing.append("Multi-step completion has missing node evidence")
+                state["closed"] = True
             else:
+                state["closed"] = True
                 completed.append(dict(plan_id=key[-1], method_id=state["graph"].method_id,
                                       node_ids=state["nodes"], outcome_event=row["event_sequence"]))
     resumed = [r for r in resumed if any(a.get("plan_id") == r["plan_id"] and a.get("node_id") == r["node_id"]
@@ -474,7 +489,8 @@ def main(argv=None):
         with args.output.open("x") as target:
             target.write(output)
     print(output, end="")
-    return 0 if result["s1_scope"]["verdict"] == "PASS" and result["policy_replay"]["verdict"] == "MATCH" else 1
+    return 0 if (result["s1_scope"]["verdict"] == "PASS" and result["policy_replay"]["verdict"] == "MATCH"
+                 and result["s4_scope"]["verdict"] != "FAIL") else 1
 
 
 if __name__ == "__main__":
