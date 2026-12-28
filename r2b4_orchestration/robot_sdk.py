@@ -241,7 +241,16 @@ class HriClient:
         try:
             async def wait():
                 while True:
-                    result = await self.robot.call("hri.job", job_id=job_id)
+                    try:
+                        result = await self.robot.call("hri.job", job_id=job_id)
+                    except RuntimeError as exc:
+                        if str(exc).removeprefix("RuntimeError:") != "HRI_VOICE_SERVICE_TIMEOUT":
+                            raise
+                        # The accepted job remains owned by the voice service.
+                        # Retry only this read, within the same audio deadline;
+                        # a submission timeout must never duplicate speech.
+                        await asyncio.sleep(.05)
+                        continue
                     status = result["status"]
                     if status in {"PLAYED", "HEARD", "TIMEOUT"}:
                         return result

@@ -31,6 +31,8 @@ class HomeBackend(LifeBackend):
         self.bad_distance = False
         self.missing_pose = False
         self.empty_scene = False
+        self.hold_cruise = False
+        self.cruise_status_problem = None
 
     def execute(self, action, **parameters):
         if action == "v3.command.navigate":
@@ -43,6 +45,13 @@ class HomeBackend(LifeBackend):
             state.update(capture_mode="full", capture_hz=5)
         if resource != "v3.status":
             return state
+        if self.hold_cruise and self.active and self.calls[-1][0] == "v3.command.explore":
+            state.update(safety_decision="STOP", safety_reason="ACTUATION_REVOKED",
+                         enabled=False, left_output=0, right_output=0)
+            if self.cruise_status_problem == "stale":
+                state["monotonic_ns"] -= 2_000_000_000
+            elif self.cruise_status_problem == "fault":
+                state["fault_layer"] = "PICO"
         if self.active and self.calls[-1][0] == "v3.command.navigate":
             state["mission"]["mode"] = "NAVIGATE"
             if time.monotonic()-self.nav_started > .25:
@@ -116,11 +125,13 @@ def test_edited_loaded_life_owner_rejects_before_replacing_work(tmp_path, monkey
     asyncio.run(scenario())
 
 
-def test_home_ready_pose_full_visit_and_durable_note(tmp_path):
+@pytest.mark.parametrize("hold_cruise", [False, True])
+def test_home_ready_pose_full_visit_and_durable_note(tmp_path, hold_cruise):
     async def scenario():
         with audio_stack(tmp_path) as (_, _, audio):
             async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
                 await setup_home(owner, backend)
+                backend.hold_cruise = hold_cruise
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
@@ -136,6 +147,17 @@ def test_home_ready_pose_full_visit_and_durable_note(tmp_path):
                     assert ready["life"]["autonomous_started_ns"] >= ready["origin"]["observation_time_ns"]
                     assert any(e["kind"] == "LIFE_ACTIVITY_INTERRUPTED" and e["reason"] == "HOME_OBJECT_AVAILABLE"
                                for e in events)
+                    interruption = next(e for e in events if e["kind"] == "LIFE_ACTIVITY_INTERRUPTED")
+                    assert interruption["life"]["activity"]["outcome"]["stop_evidence"]["safety_reason"] == "NOT_ACTIVE"
+                    requested = next(e for e in events if e["kind"] == "LIFE_YIELD_REQUESTED")
+                    held = requested["life"]["yield_request"]["readiness"]
+                    assert held["safety_decision"] == ("STOP" if hold_cruise else "ALLOW")
+                    if hold_cruise:
+                        assert held["safety_reason"] == "ACTUATION_REVOKED"
+                    visit = next(e for e in events if e["kind"] == "LIFE_ACTIVITY_SELECTED"
+                                 and e["life"]["activity"]["type"] == "home_object_visit")
+                    assert visit["life"]["activity"]["readiness"]["safety_reason"] == "NOT_ACTIVE"
+                    assert visit["life"]["sensor_evidence"]["devices"][0]["measurement_time_ns"] > held["monotonic_ns"]
                     visits = owner.world.read("home:run:"+run["run_id"], "visits").to_jsonable()["value"]["attempts"]
                     assert len(visits) == 1 and visits[0]["status"] == "COMPLETED"
                     note = owner.world.read("object:chair-1:tracker", "home_visit").to_jsonable()
@@ -173,6 +195,33 @@ def test_home_ready_pose_full_visit_and_durable_note(tmp_path):
             assert all(activity.get(key) == expected.get(key) for key in ("type", "skill", "parameters", "target"))
             replayed += 1
     assert replayed >= 4
+
+
+@pytest.mark.parametrize("problem", ["stale", "fault"])
+def test_home_held_activity_cannot_replan_from_invalid_runtime_status(tmp_path, problem):
+    async def scenario():
+        with audio_stack(tmp_path):
+            async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
+                await setup_home(owner, backend)
+                backend.hold_cruise = True
+                backend.cruise_status_problem = problem
+                done = asyncio.Event()
+                polling = asyncio.create_task(poll(owner, done))
+                try:
+                    run = await sdk.skill.run("home_life", duration_s=5, activity_s=10, announce=False)
+                    await eventually(lambda: not owner.skills.active, timeout=9)
+                    result = await sdk.skill.status(run["run_id"])
+                    assert result["state"] == "FAILED", result
+                    expected = {"LIFE_STATUS_STALE"} if problem == "stale" else {
+                        "LIFE_RUNTIME_FAULT", "LIFE_BLOCKED_OUTCOME_UNPROVEN"}
+                    assert any(reason in result["error"] for reason in expected)
+                    assert not any(e.kind == "LIFE_YIELD_REQUESTED" for e in owner.brain.history())
+                    assert not any(action == "v3.command.navigate" for action, _ in backend.calls)
+                    assert not backend.active and not owner.measurements.handles
+                finally:
+                    done.set()
+                    await polling
+    asyncio.run(scenario())
 
 
 def test_home_voice_failure_cannot_create_completed_visit(tmp_path):

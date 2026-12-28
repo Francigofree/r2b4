@@ -52,18 +52,25 @@ def life_parameters(exercise_motion, activity_s, observe_environment=False):
             "observe_environment": observe_environment}
 
 
-def require_ready(status, now):
+def runtime_evidence(status, now):
+    """Qualify the current owner without granting positive motion admission."""
     stamp = status.get("monotonic_ns") if isinstance(status, Mapping) else None
     if type(stamp) is not int or not 0 <= now - stamp < 500_000_000:
         raise RuntimeError("LIFE_STATUS_STALE")
     if status.get("state") != "RUNNING" or status.get("fault_layer"):
         raise RuntimeError("LIFE_RUNTIME_FAULT")
     decision, reason = status.get("safety_decision"), status.get("safety_reason")
-    if decision != "ALLOW" and not (decision == "STOP" and reason == "NOT_ACTIVE"):
-        raise RuntimeError("LIFE_SAFETY_STOP:" + str(reason))
     generation = ((status.get("estimate") or {}).get("localization_quality") or {}).get("generation")
     return {"monotonic_ns": stamp, "safety_decision": decision, "safety_reason": reason,
             "generation": generation}
+
+
+def require_ready(status, now):
+    evidence = runtime_evidence(status, now)
+    decision, reason = evidence["safety_decision"], evidence["safety_reason"]
+    if decision != "ALLOW" and not (decision == "STOP" and reason == "NOT_ACTIVE"):
+        raise RuntimeError("LIFE_SAFETY_STOP:" + str(reason))
+    return evidence
 
 
 def navigation_readiness(status):

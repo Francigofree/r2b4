@@ -28246,3 +28246,19 @@ Warning: class_loader.ClassLoader: SEVERE WARNING!!! Attempting to unload librar
 [WARN] [1798492578.914164543] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
 [INFO] [1798492586.298603429] [local_costmap.local_costmap]: Destroying
 [INFO] [1798492586.420202924] [controller_server]: Destroying
+[WARN] [1798493350.703335714] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798493350.703387789] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798493373.100130381] [local_costmap.local_costmap]: Destroying
+[INFO] [1798493373.118699568] [controller_server]: Destroying
+[WARN] [1798493825.708207238] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798493825.718750535] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798493840.326010855] [local_costmap.local_costmap]: Destroying
+[INFO] [1798493840.335570462] [controller_server]: Destroying
+[WARN] [1798494204.559403187] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798494204.562369991] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798494247.967743510] [local_costmap.local_costmap]: Destroying
+[INFO] [1798494248.082774075] [controller_server]: Destroying
+[WARN] [1798494367.869250690] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798494367.871594078] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798494521.478753303] [local_costmap.local_costmap]: Destroying
+[INFO] [1798494521.563833905] [controller_server]: Destroying

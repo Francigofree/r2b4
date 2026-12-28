@@ -30,7 +30,12 @@ visszatéréshez tartós mentés is kell. A megjegyzés a tényleges megfigyelé
 A friss, konfliktusmentes `LIKELY` tárgyat is a meglévő tárgyowner minősíti;
 a World `KNOWN` bizonyossági küszöbe nem külön navigációs előfeltétel. Új stabil
 tárgy a HOME cirkálását a közös, STOP-pal igazolt megszakítási úton lezárhatja;
-új natív mérés és friss döntés kell a tárgylátogatás indításához. Az objektum-wire
+friss, hibamentes natív STOP/HOLD alatt is kérhető a megszakítás. Ez csak
+cancel/STOP-kérés: új natív mérés és változatlan pozitív admission kell a
+tárgylátogatás indításához. A HOME keresési szakaszának alapkerete 60 s,
+az új tárgy miatti feladatváltás közben is működik; a 300 s-os munkaablak
+változatlan. Az explicit `activity_s` felülírható, a HYPERACTIVE alapja marad 20 s.
+Az objektum-wire
 üres jelenetnél is megőrzi az eredeti `processed_image` mérési időt.
 
 Az egyszeriséget World-futásnapló őrzi (legfeljebb 16 kísérlet); azonos odometriai
@@ -45,7 +50,7 @@ Motormentes evidence: production SDK/socket/worker teszt a teljes látogatással
 üres vagy forrást váltott újraészlelés, hibás végpóz, hanghiba, STOP, nested
 TaskGraph JSON export/restore és lezárt döntési input replay.
 A felhasználó által lefuttatott
-[21:54-es élő próba](../runtime/captures/v3_20261228_215447_7461_capture.mcap)
+[21:54-es élő próba](analysis/20261228_home_h1_live_followup.md)
 (`ca5a8452b22e4107b4319102e256db52`) önellenőrzést, kezdőpózt/readinesst és két
 befejezett cirkálást adott, de tárgylátogatást és tárgynév-kimondást nem.
 Terminális eredmény: `FAILED / OBJECT_SOURCE_STARTUP_TIMEOUT` az új nézőpont

@@ -56,6 +56,8 @@ def audio_request(root, action, parameters=None, *, owner="manual", timeout_s=.5
             conn.connect(str(audio_socket_path(root)))
             conn.sendall(payload)
             response = _receive(conn)
+        except socket.timeout as exc:
+            raise RuntimeError("HRI_VOICE_SERVICE_TIMEOUT") from exc
         except OSError as exc:
             raise RuntimeError("HRI_VOICE_SERVICE_UNAVAILABLE") from exc
     if response.get("error"):

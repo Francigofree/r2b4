@@ -3,7 +3,8 @@
 **2026-12-28 · Mindkét futás H1: FAIL; hostfrissítés utáni fizikai eredmény: NOT PROVEN.**
 [Aktív HOME roadmap](../HOME_KEPESSEGEK.md)
 
-Eredeti [MCAP](../../runtime/captures/v3_20261228_215447_7461_capture.mcap):
+Eredeti MCAP: `runtime/captures/v3_20261228_215447_7461_capture.mcap`
+(a jelenlegi captures könyvtárban már nincs meg).
 107 040 492 byte, SHA-256
 `d838655b3146ed57b939d7b067aa032daf3ed36050c3f7f367b2c57048d0892a`.
 Run-id: `ca5a8452b22e4107b4319102e256db52`.
@@ -76,7 +77,10 @@ ebből 138 üres jelenet: a wire-javítás aktív. Az 51 eredeti elfogadott
 tárgymegfigyelésből, időrendben visszaépített ObjectMemory és a 188 eredeti
 Spatial-/memóriainput a jelenlegi policyval 18 stabil, friss lehetőségablakot
 ad a review pontokon, de az eredeti Brain nem kért `HOME_OBJECT_AVAILABLE`
-feladatváltást. Ez a rögzített döntési bemenetek ellenőrzése, nem módosított
+feladatváltást. Ebből 10 ablakhoz natív `ALLOW`, 8-hoz
+`STOP / ACTUATION_REVOKED` tartozik; az utóbbiaknál a review helyesen nem
+kérne új mozgást. A párosított review és Spatial-input közötti eltérés
+legfeljebb 1,403 ms. Ez a rögzített döntési bemenetek ellenőrzése, nem módosított
 fizikai pálya vagy teljes futás visszajátszása.
 
 Mindkét capture ugyanahhoz a 7461-es public hosthoz tartozik, amely 21:52:57-kor,
@@ -94,7 +98,10 @@ rögzített hashét használja (`R2B4_LOCAL_LIFE_S4_V5`). Az
 kérésben lemezváltozásnál `LIFE_OWNER_SOURCE_CHANGED` hibát ad, még a régi
 feladat lecserélése, új worker és mozgás-előkészítés előtt. Nem tölti újra a
 futó ownert, és nem szakít meg sessiont pusztán forrásszerkesztés miatt.
-A következő indításhoz a tétlen public hostot frissíteni kell.
+A tétlen 7461-es hostot terminális skill/Brain/behavior és leállított natív
+runtime ellenőrzése után SIGINT zárta; egy olvasási kérés új, 17542-es public
+hostot indított. Utána `runtime_running=false`, `runtime_pid=null`;
+HOME-futás és fizikai mozgás nem indult.
 
 A cirkálások végén natív `STOP / ACTUATION_REVOKED`, a másodikban
 `CRITICAL_DEVICE_DEGRADED` és `LIDAR_CLEARANCE_LOW` is szerepel. A feladat
@@ -106,3 +113,10 @@ Ennél a capture-nél `integrity.complete=false`:
 A közölt eredmény a ténylegesen rögzített eseményekre és bemenetekre korlátozott;
 a 407 tick 5 Hz mintavétel, nem folyamatos natív dinamikai bizonyíték.
 A passzív rögzítés hiánya nem indok a működési/safety út bővítésére.
+
+A célzott HOME/HYPERACTIVE SDK-, plan- és memóriatesztek: **55 PASS**;
+`./r test`: **24 PASS**; `./r test release`: **34 PASS**.
+Az új regresszió külön megőrzi a már futó skillt és a betöltött kód eredeti
+azonosítóját a lemez szimulált változásakor; az elutasított kérés nem indít
+workert vagy preemptív STOP-ot. Egyező betöltött forrással az indítás ismét elfogadható.
+A hostfrissítés utáni fizikai H1 és hallható tárgynév továbbra is **NOT PROVEN**.

@@ -1072,7 +1072,7 @@ class BrainCore:
 
     def review_life_activity(self, run_id, activity_id, status, memory_context):
         """Request a two-phase yield; only this owner chooses the interruption."""
-        from .life_policy import require_ready, choose_opportunity, choose_home_object, plan_activity
+        from .life_policy import runtime_evidence, choose_opportunity, choose_home_object, plan_activity
         with self._lock:
             goal = self._life_goal(run_id)
             life, now = dict(goal.life), self.clock_ns()
@@ -1083,12 +1083,15 @@ class BrainCore:
                 return {"status": "YIELD", **life["yield_request"]}
             if not life["exercise_motion"] or goal.task_graph is None:
                 return {"status": "CONTINUE"}
-            try:
-                readiness = require_ready(status, now)
-            except RuntimeError as exc:
-                if str(exc).startswith("LIFE_SAFETY_STOP:"):
-                    return {"status": "CONTINUE"}  # The behavior/safety owner handles its bounded HOLD.
-                raise
+            readiness = runtime_evidence(status, now)
+            stopped = readiness["safety_decision"] == "STOP"
+            if (readiness["safety_decision"] != "ALLOW"
+                    and not (stopped and (readiness["safety_reason"] == "NOT_ACTIVE"
+                                         or life.get("mode") == "home"))):
+                return {"status": "CONTINUE"}
+            # HOME may abandon a held activity for a newly visible object.
+            # This requests only cancellation and canonical zero. A new task
+            # still needs acknowledged STOP, fresh measurement and require_ready.
             self._life_generation(life, readiness)
             state = self.behaviors.snapshot()
             if (state.behavior_id != activity.get("behavior_id")
@@ -1114,7 +1117,7 @@ class BrainCore:
                 return {"status": "CONTINUE"}
             life["yield_request"] = {"reason": reason, "requested_ns": now,
                 "evidence": priority.get("target_evidence") if reason in {"PERSON_PRIORITY", "HOME_OBJECT_AVAILABLE"} else memory_context,
-                "generation": readiness["generation"]}
+                "generation": readiness["generation"], "readiness": readiness}
             self._change(goal.goal_id, "LIFE_YIELD_REQUESTED", life=tuple(sorted(life.items())), reason=reason)
             return {"status": "YIELD", **life["yield_request"]}
 

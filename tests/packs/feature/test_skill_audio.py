@@ -122,6 +122,89 @@ def test_sdk_speak_and_listen_cross_host_and_voice_socket_without_robot_commands
             runtime.close()
 
 
+@pytest.mark.parametrize("transport", ["local", "public"])
+def test_accepted_speech_survives_delayed_audio_job_receipt_without_resubmission(tmp_path, monkeypatch, transport):
+    with audio_stack(tmp_path) as (_, requests, calls):
+        actions = []
+        original_request = requests.request
+        def delayed_job(action, parameters, **kwargs):
+            actions.append(action)
+            result = original_request(action, parameters, **kwargs)
+            if action == "hri.job" and actions.count(action) == 1:
+                time.sleep(.65)  # Exceed the real voice socket's .5 s timeout.
+            return result
+        monkeypatch.setattr(requests, "request", delayed_job)
+        endpoint = tmp_path / "robot.sock"
+        runtime = PublicRobotRuntime(Backend(), root=tmp_path, socket_path=endpoint,
+                                     hri_audio=HriAudioAdapter(tmp_path))
+        stop, thread = threading.Event(), None
+        robot = LocalSDK(runtime)
+        if transport == "public":
+            thread = threading.Thread(target=serve, args=(tmp_path, endpoint),
+                                      kwargs={"runtime": runtime, "stop_event": stop}, daemon=True)
+            thread.start()
+            deadline = time.monotonic() + 2
+            while not endpoint.exists() and time.monotonic() < deadline:
+                time.sleep(.005)
+            robot = AsyncRobotSDK(endpoint, root=tmp_path)
+        try:
+            result = asyncio.run(robot.hri.speak("Egy szék.", timeout_s=2))
+            assert result["status"] == "PLAYED"
+            assert actions.count("hri.speak") == 1
+            assert actions.count("hri.job") >= 2
+            assert calls == [("played", "Egy szék.")]
+        finally:
+            if thread is not None:
+                stop.set()
+                thread.join(timeout=2)
+                assert not thread.is_alive()
+            else:
+                runtime.close()
+
+
+@pytest.mark.parametrize("action", ["speak", "listen", "ask"])
+def test_audio_submission_timeout_is_reported_without_resubmission(tmp_path, monkeypatch, action):
+    with audio_stack(tmp_path) as (_, requests, calls):
+        actions = []
+        original_request = requests.request
+        def delayed_submission(name, parameters, **kwargs):
+            actions.append(name)
+            result = original_request(name, parameters, **kwargs)
+            if name == "hri." + action:
+                time.sleep(.65)  # Admission may already have produced audio.
+            return result
+        monkeypatch.setattr(requests, "request", delayed_submission)
+        runtime = PublicRobotRuntime(Backend(), hri_audio=HriAudioAdapter(tmp_path))
+        async def scenario():
+            method = getattr(LocalSDK(runtime).hri, action)
+            args = () if action == "listen" else ("Szia!",)
+            with pytest.raises(RuntimeError, match="^HRI_VOICE_SERVICE_TIMEOUT$"):
+                await method(*args, timeout_s=2)
+        try:
+            asyncio.run(scenario())
+            assert actions.count("hri." + action) == 1
+            assert "hri.job" not in actions
+        finally:
+            runtime.close()
+
+
+def test_absent_voice_service_fails_without_audio_retry(tmp_path, monkeypatch):
+    adapter = HriAudioAdapter(tmp_path)
+    actions = []
+    original_call = adapter.call
+    def recorded_call(action, parameters, **kwargs):
+        actions.append(action)
+        return original_call(action, parameters, **kwargs)
+    monkeypatch.setattr(adapter, "call", recorded_call)
+    runtime = PublicRobotRuntime(Backend(), hri_audio=adapter)
+    try:
+        with pytest.raises(RuntimeError, match="^HRI_VOICE_SERVICE_UNAVAILABLE$"):
+            asyncio.run(LocalSDK(runtime).hri.speak("Szia!"))
+        assert actions == ["hri.speak"]
+    finally:
+        runtime.close()
+
+
 def test_llm_disabled_preserves_speak_listen_and_ask(tmp_path, monkeypatch):
     from r2b4_voice import llm_provider, conversation_interface
     monkeypatch.setenv("R2B4_LLM_ENABLED", "0")

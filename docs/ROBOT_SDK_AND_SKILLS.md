@@ -220,6 +220,10 @@ Az SDK közvetlenül nem indítja el a hiányzó publikus hostot:
 külső klienshez működő host/socket szükséges.
 Az audióhoz futó `voice_service` is kell (`./r voice on`); részletek és
 kézbesítési korlátok a [voice-leírásban](PERCEPTION_AND_VOICE.md#skillből-elérhető-hang).
+Egy elfogadott audiojob lekérdezésének átmeneti socket-időtúllépése
+`HRI_VOICE_SERVICE_TIMEOUT`: az SDK csak ezt az olvasást ismétli, az eredeti
+audio-határidőn belül. Új beszéd-/kérdés-/hallgatási kérést nem ismétel;
+a valóban hiányzó voice owner `HRI_VOICE_SERVICE_UNAVAILABLE` marad.
 
 A `vision.observe` kivételes nagyadat-útja közvetlen
 [VisionClient](../r2b4_orchestration/vision_client.py) → kérő skill. A kép és videó
