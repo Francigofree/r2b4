@@ -6125,3 +6125,24 @@ Failed to publish log message to rosout: publisher's context is invalid, at /hom
 [ERROR] [1798413405.140827591] [explore_node.rclcpp_action]: unknown cancel response, ignoring...
 [INFO] [1798413405.158276362] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1798413405.158586326] [explore_node]: Exploration stopped.
+[WARN] [1798491311.289205826] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798491311.295516583] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798491311.414960273] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798491314.596144919] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1798491314.596534273] [explore_node]: Connected to move_base nav2 server
+[WARN] [1798491314.679982656] [explore_node]: No frontiers found, stopping.
+[INFO] [1798491314.680155842] [explore_node]: Exploration stopped.
+[ERROR] [1798491314.690961124] [explore_node.rclcpp_action]: unknown cancel response, ignoring...
+[INFO] [1798491314.709275242] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798491314.709533318] [explore_node]: Exploration stopped.
+Failed to publish log message to rosout: publisher's context is invalid, at /home/runner/conda-bld/bld/rattler-build_ros2-rcl_1791449373/work/ros2-rcl/src/work/src/rcl/publisher.c:423
+[WARN] [1798491338.630126560] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798491338.630222505] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798491339.008493205] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798491342.198567120] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1798491342.199034604] [explore_node]: Connected to move_base nav2 server
+[WARN] [1798491342.257226503] [explore_node]: No frontiers found, stopping.
+[INFO] [1798491342.257657839] [explore_node]: Exploration stopped.
+[ERROR] [1798491342.263102925] [explore_node.rclcpp_action]: unknown cancel response, ignoring...
+[INFO] [1798491342.280276706] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798491342.281637565] [explore_node]: Exploration stopped.
