@@ -3,6 +3,7 @@ import asyncio
 from copy import deepcopy
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,6 +11,7 @@ from r2b4_orchestration.robot_sdk import AsyncRobotSDK
 from r2b4_orchestration.brain_core import BrainCore
 from r2b4_orchestration.life_policy import choose_activity, choose_home_object
 from r2b4_orchestration.world_model import PublicWorldModel
+from r2b4_perception.person_protocol import compact_person_snapshot
 from tests.packs.feature.test_hyperactive_life import LifeBackend, configure, poll, ROOT
 from tests.packs.feature.test_hyperactive_life_perception import SceneClient
 from tests.packs.feature.test_robot_skill_sdk import robot_service, eventually
@@ -27,6 +29,7 @@ class HomeBackend(LifeBackend):
         self.bad_arrival = False
         self.bad_distance = False
         self.missing_pose = False
+        self.empty_scene = False
 
     def execute(self, action, **parameters):
         if action == "v3.command.navigate":
@@ -61,8 +64,14 @@ class HomeScene(SceneClient):
     def snapshot(self):
         state = super().snapshot()
         state["objects"][0]["object_id"] = "chair-1:tracker"
+        # Match the live detector's accepted LIKELY observations and pass the
+        # exact production wire projection, including empty-frame provenance.
+        state["objects"][0]["confidence"] = .55
         state["processed_image"] = {"measurement_ns": state["observed_monotonic_ns"]-20_000_000}
-        return state
+        if self.backend.empty_scene:
+            state["objects"] = []
+        return compact_person_snapshot(SimpleNamespace(snapshot=lambda: state),
+            state["observed_monotonic_ns"], objects=True)
 
 
 async def setup_home(owner, backend):
@@ -82,8 +91,8 @@ def test_home_ready_pose_full_visit_and_durable_note(tmp_path):
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=4, activity_s=.15, announce=False)
-                    await eventually(lambda: not owner.skills.active, timeout=8)
+                    run = await sdk.skill.run("home_life", duration_s=5, activity_s=10, announce=False)
+                    await eventually(lambda: not owner.skills.active, timeout=9)
                     result = await sdk.skill.status(run["run_id"])
                     assert result["state"] == "SUCCEEDED", result
                     events = [event.to_jsonable() for event in owner.brain.history()]
@@ -92,10 +101,13 @@ def test_home_ready_pose_full_visit_and_durable_note(tmp_path):
                     assert ready["life"]["origin_context"]["scope"] == "RUN_ODOMETRY"
                     assert ready["life"]["origin_context"]["persistent_map"] is None
                     assert ready["life"]["autonomous_started_ns"] >= ready["origin"]["observation_time_ns"]
+                    assert any(e["kind"] == "LIFE_ACTIVITY_INTERRUPTED" and e["reason"] == "HOME_OBJECT_AVAILABLE"
+                               for e in events)
                     visits = owner.world.read("home:run:"+run["run_id"], "visits").to_jsonable()["value"]["attempts"]
                     assert len(visits) == 1 and visits[0]["status"] == "COMPLETED"
                     note = owner.world.read("object:chair-1:tracker", "home_visit").to_jsonable()
                     assert note["value"]["name_hu"] == "szék"
+                    assert owner.world.read("object:chair-1:tracker", "location").state.value == "LIKELY"
                     evidence = note["value"]["evidence"]
                     assert evidence["status"] == "PLAYED"
                     assert evidence["approach"]["result"]["arrival_verified"] is True
@@ -147,6 +159,30 @@ def test_home_voice_failure_cannot_create_completed_visit(tmp_path):
                     assert state["state"] == "FAILED", state
                     assert not owner.world.read("object:chair-1:tracker", "home_visit").observation
                     assert not backend.active
+                finally:
+                    done.set()
+                    await polling
+    asyncio.run(scenario())
+
+
+def test_home_empty_new_view_completes_survey_and_continues(tmp_path):
+    async def scenario():
+        with audio_stack(tmp_path):
+            async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
+                await setup_home(owner, backend)
+                backend.empty_scene = True
+                done = asyncio.Event()
+                polling = asyncio.create_task(poll(owner, done))
+                try:
+                    run = await sdk.skill.run("home_life", duration_s=1.5, activity_s=.15, announce=False)
+                    await eventually(lambda: not owner.skills.active)
+                    state = await sdk.skill.status(run["run_id"])
+                    assert state["state"] == "SUCCEEDED", state
+                    assert any(e.kind == "LIFE_ACTIVITY_COMPLETED"
+                        and e.to_jsonable()["life"]["activity"]["type"] == "environment_survey"
+                        for e in owner.brain.history())
+                    assert not owner.world.read("home:run:"+run["run_id"], "visits").observation
+                    assert not backend.active and not owner.object_observation._sessions
                 finally:
                     done.set()
                     await polling

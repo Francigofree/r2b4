@@ -18,7 +18,7 @@ def compact_person_snapshot(owner, now_ns, *, objects=False, label=None):
         return {"schema": "R2B4_OBJECT_STATE_V1", "observed_monotonic_ns": now_ns,
             "box_coordinates": "odom_bearing_rad,image_y_normalized",
             **{key: state.get(key) for key in ("running", "error", "frame_id",
-                "tracker_generation", "vision_generation", "odometry_epoch", "robot_pose")},
+                "tracker_generation", "vision_generation", "odometry_epoch", "robot_pose", "processed_image")},
             "objects": tracks[:4], "truncated": len(tracks)>4}
     return {"schema": "R2B4_PERSON_STATE_V1", "observed_monotonic_ns": now_ns,
         **{key: state.get(key) for key in ("running", "error", "frame_id", "tracker_generation",

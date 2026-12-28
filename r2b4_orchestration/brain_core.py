@@ -1067,7 +1067,7 @@ class BrainCore:
 
     def review_life_activity(self, run_id, activity_id, status, memory_context):
         """Request a two-phase yield; only this owner chooses the interruption."""
-        from .life_policy import require_ready, choose_opportunity, plan_activity
+        from .life_policy import require_ready, choose_opportunity, choose_home_object, plan_activity
         with self._lock:
             goal = self._life_goal(run_id)
             life, now = dict(goal.life), self.clock_ns()
@@ -1097,6 +1097,10 @@ class BrainCore:
             if activity["skill"] != "follow_person":
                 _, reason = plan_activity(goal.task_graph, goal.current_node_id, life, now)
             priority = None if life.get("mode") == "home" else choose_opportunity(life, now)
+            if reason is None and life.get("mode") == "home" and activity["skill"] == "room_cruise":
+                priority = choose_home_object(life, now)
+                if priority is not None:
+                    reason = "HOME_OBJECT_AVAILABLE"
             if (reason is None and activity["type"] != "person_interaction"
                     and not life.get("suspended_plan") and priority is not None
                     and priority["type"] == "person_interaction"):
@@ -1104,7 +1108,7 @@ class BrainCore:
             if reason is None:
                 return {"status": "CONTINUE"}
             life["yield_request"] = {"reason": reason, "requested_ns": now,
-                "evidence": priority.get("target_evidence") if reason == "PERSON_PRIORITY" else memory_context,
+                "evidence": priority.get("target_evidence") if reason in {"PERSON_PRIORITY", "HOME_OBJECT_AVAILABLE"} else memory_context,
                 "generation": readiness["generation"]}
             self._change(goal.goal_id, "LIFE_YIELD_REQUESTED", life=tuple(sorted(life.items())), reason=reason)
             return {"status": "YIELD", **life["yield_request"]}

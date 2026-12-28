@@ -1,11 +1,16 @@
 """Each skill releases its own shared perception demand, including late replies."""
 import asyncio
+from contextlib import asynccontextmanager
 import threading
+import time
+from types import SimpleNamespace
 
 import pytest
 
 from r2b4_orchestration.object_observation import ObjectObservationAdapter
 from robot_skills.approach_object import run as approach
+from robot_skills.observe_objects import run as observe
+from r2b4_perception.person_protocol import compact_person_snapshot
 
 
 class Client:
@@ -15,6 +20,35 @@ class Client:
         return {'running': True, 'objects': []}
     def close(self):
         self.closed = True
+
+
+@pytest.mark.parametrize("new_image", [False, True])
+def test_empty_frame_requires_original_new_measurement_not_snapshot_renewal(new_image):
+    after_ns = time.monotonic_ns()
+    image = {"measurement_ns": after_ns + (1 if new_image else -1)}
+    source = dict(running=True, error=None, objects=[], tracker_generation="tracker",
+                  vision_generation="camera", odometry_epoch={"odom_generation": 1}, processed_image=image)
+    closed = []
+
+    async def snapshot():
+        return compact_person_snapshot(SimpleNamespace(snapshot=lambda: source), time.monotonic_ns(), objects=True)
+
+    @asynccontextmanager
+    async def objects():
+        try:
+            yield SimpleNamespace(snapshot=snapshot)
+        finally:
+            closed.append(True)
+
+    async def scenario():
+        if new_image:
+            result = await observe(SimpleNamespace(objects=objects), timeout_s=.05, after_ns=after_ns)
+            assert result["objects"] == [] and result["processed_image"] == image
+        else:
+            with pytest.raises(TimeoutError):
+                await observe(SimpleNamespace(objects=objects), timeout_s=.05, after_ns=after_ns)
+    asyncio.run(scenario())
+    assert closed and source["processed_image"] == image
 
 
 def test_invocation_revocation_preserves_other_consumer_and_rejects_late_reply():

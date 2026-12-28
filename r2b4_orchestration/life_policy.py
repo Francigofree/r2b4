@@ -200,7 +200,7 @@ def spatial_opportunities(spatial, context, now):
                 value = fact.get("value") or {}
                 point = value.get("tracking_position_odom_m")
                 if (fact.get("domain") != "object_position" or fact.get("freshness") != "FRESH"
-                        or fact.get("state") != "KNOWN" or fact.get("conflicts") or value.get("label") == "person"
+                        or fact.get("state") not in {"KNOWN", "LIKELY"} or fact.get("conflicts") or value.get("label") == "person"
                         or not value.get("tracker_generation") or not value.get("vision_generation")
                         or (value.get("odometry_epoch") or {}).get("odom_generation") != context.get("localization_generation")
                         or not isinstance(point, (list, tuple)) or len(point) != 2
