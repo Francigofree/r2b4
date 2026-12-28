@@ -8,6 +8,7 @@ import pytest
 
 from r2b4_orchestration.robot_sdk import AsyncRobotSDK
 from r2b4_orchestration.brain_core import BrainCore
+from r2b4_orchestration.life_policy import choose_activity, choose_home_object
 from r2b4_orchestration.world_model import PublicWorldModel
 from tests.packs.feature.test_hyperactive_life import LifeBackend, configure, poll, ROOT
 from tests.packs.feature.test_hyperactive_life_perception import SceneClient
@@ -24,6 +25,7 @@ class HomeBackend(LifeBackend):
         self.x, self.y, self.yaw = 0., 0., .4
         self.nav_started = 0
         self.bad_arrival = False
+        self.bad_distance = False
         self.missing_pose = False
 
     def execute(self, action, **parameters):
@@ -42,6 +44,8 @@ class HomeBackend(LifeBackend):
             if time.monotonic()-self.nav_started > .25:
                 goal = self.calls[-1][1]
                 self.x, self.y = goal["x_m"], goal["y_m"]
+                if self.bad_distance:
+                    self.x += .4
                 self.yaw = goal["yaw_rad"] + (1. if self.bad_arrival else 0)
                 state["navigation"]["status"] = "COMPLETE"
         pose = dict(frame_id="R2B4_ODOM_LOCAL", x_m=self.x, y_m=self.y, yaw_rad=self.yaw)
@@ -108,9 +112,64 @@ def test_home_ready_pose_full_visit_and_durable_note(tmp_path):
                     done.set()
                     await polling
     asyncio.run(scenario())
+    inputs = {}
+    replayed = 0
+    # Replay the closed journal, not the intentionally bounded live history.
+    for line in (tmp_path/"runtime/public_world/events.ndjson").read_text().splitlines():
+        row = json.loads(line)
+        if row.get("kind") != "brain":
+            continue
+        event = row["value"]
+        if event["kind"] == "LIFE_ACTIVITY_INPUT":
+            inputs[event["goal_id"]] = event["life"]
+        if event["kind"] == "LIFE_ACTIVITY_SELECTED":
+            activity = event["life"]["activity"]
+            expected = choose_activity(inputs[event["goal_id"]], activity["selected_ns"])
+            assert all(activity.get(key) == expected.get(key) for key in ("type", "skill", "parameters", "target"))
+            replayed += 1
+    assert replayed >= 4
 
 
-@pytest.mark.parametrize("problem", ["missing_pose", "bad_arrival"])
+def test_home_voice_failure_cannot_create_completed_visit(tmp_path):
+    def failed_play(speech, *, cancel_event):
+        raise RuntimeError("CONTROLLED_SPEAKER_FAILURE")
+
+    async def scenario():
+        with audio_stack(tmp_path, play=failed_play):
+            async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
+                await setup_home(owner, backend)
+                done = asyncio.Event()
+                polling = asyncio.create_task(poll(owner, done))
+                try:
+                    run = await sdk.skill.run("home_life", duration_s=4, activity_s=.15, announce=False)
+                    await eventually(lambda: not owner.skills.active, timeout=8)
+                    state = await sdk.skill.status(run["run_id"])
+                    assert state["state"] == "FAILED", state
+                    assert not owner.world.read("object:chair-1:tracker", "home_visit").observation
+                    assert not backend.active
+                finally:
+                    done.set()
+                    await polling
+    asyncio.run(scenario())
+
+
+def test_home_instance_continuity_does_not_repeat_a_changed_track_id():
+    obj = dict(kind="live", entity_id="object:chair-new", track_id="chair-new", stationary=True,
+               label="chair", x_m=2., y_m=0., distance_m=1., odometry_epoch={"odom_generation": 1})
+    life = dict(memory_context={"objects": [obj], "home_attempts": []},
+                environment={"state": "OBSERVING", "observed_monotonic_ns": 100,
+                             "fresh_object_ids": ["chair-new"]})
+    first = choose_home_object(life, 100)
+    assert first["target"] == "object:chair-new"
+    from r2b4_orchestration.life_policy import home_object_scope
+    life["memory_context"]["home_attempts"] = [dict(target="object:chair-old", label="chair",
+        x_m=2.1, y_m=0., scope=home_object_scope(obj), status="COMPLETED")]
+    assert choose_home_object(life, 100) is None
+    obj.update(x_m=4., distance_m=3.)
+    assert choose_home_object(life, 100)["target"] == "object:chair-new"
+
+
+@pytest.mark.parametrize("problem", ["missing_pose", "bad_arrival", "bad_distance"])
 def test_home_cannot_claim_visit_from_incomplete_pose_or_wrong_heading(tmp_path, problem):
     async def scenario():
         with audio_stack(tmp_path):
@@ -129,6 +188,40 @@ def test_home_cannot_claim_visit_from_incomplete_pose_or_wrong_heading(tmp_path,
                         assert not backend.calls
                         assert not any(e.kind == "LIFE_READY" for e in owner.brain.history())
                     assert not backend.active and not owner.measurements.handles
+                finally:
+                    done.set()
+                    await polling
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("problem", ["empty", "source_changed"])
+def test_home_inspection_needs_original_target_and_source(tmp_path, problem):
+    async def scenario():
+        with audio_stack(tmp_path):
+            async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
+                await setup_home(owner, backend)
+                class BrokenInspection(HomeScene):
+                    def snapshot(self):
+                        state = super().snapshot()
+                        primary = owner.brain.snapshot()["primary_goal"] or {}
+                        activity = (primary.get("life") or {}).get("activity") or {}
+                        if activity.get("type") == "home_object_inspection":
+                            if problem == "empty":
+                                state["objects"] = []
+                            else:
+                                state["vision_generation"] = "replacement-camera"
+                        return state
+                owner.object_observation.client_factory = lambda: BrokenInspection(backend)
+                done = asyncio.Event()
+                polling = asyncio.create_task(poll(owner, done))
+                try:
+                    run = await sdk.skill.run("home_life", duration_s=4, activity_s=.15, announce=False)
+                    await eventually(lambda: not owner.skills.active, timeout=8)
+                    state = await sdk.skill.status(run["run_id"])
+                    assert state["state"] == "FAILED", state
+                    assert "TARGET_UNPROVEN" in state["error"]
+                    assert not owner.world.read("object:chair-1:tracker", "home_visit").observation
+                    assert not backend.active
                 finally:
                     done.set()
                     await polling

@@ -8,8 +8,9 @@ Friss tárgyészlelésből vagy tartós objektumtudásból induló megközelít�
 ```
 
 A `navigate_object` host behavior ugyanazt a canonical Nav2 NAVIGATE-missiont
-használja, mint a helyhez navigálás. A cél a robot és a tárgy közötti szakaszon,
-alapból egy méterre van a tárgytól (`standoff_m`: 0,75–2 m). A hely nem ígéret
+használja, mint a helyhez navigálás. A cél a robot és a tárgy egyenesén,
+alapból egy méterre van a tárgytól (`standoff_m`: 0,75–2 m). A célhoz végső, tárgy felé néző yaw is tartozik; túl közeli indulásból
+a standoff-pont hátrébb lehet. A hely nem ígéret
 szabad területre: az elérhetőséget a meglévő geometriai tervező ellenőrzi.
 
 Friss `object_position` célnál a skill saját `objects()` igényt tart fenn és
@@ -32,3 +33,8 @@ nem kötelező újrafelismerést. A geometriai célba érést a natív navigáci
 A `timeout_s`, `localization_timeout_s`, `max_v_mps`, `max_omega_rad_s`
 paraméterek a `go_to_place` működésével azonosak. Cancel, workerhalál és
 határidő esetén ugyanaz a canonical STOP és erőforrás-release történik.
+
+A HOME `verify_arrival=true` paraméterrel friss, az adott navigációhoz kötött
+natív pózból külön ellenőrzi a kért távolságot ±0,2 m és a tárgy felé nézést ±15°
+tűréssel. A `COMPLETE` navigációs státusz enélkül nem ezt a mérési állítást adja.
+Az újrafelismerés és a megnevezés továbbra is külön lépés.

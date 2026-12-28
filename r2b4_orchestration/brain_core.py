@@ -1338,6 +1338,16 @@ class BrainCore:
                 if activity.get("target") and not evidence.get("target_observed"):
                     raise RuntimeError("LIFE_OBJECT_TARGET_UNPROVEN")
                 if life.get("mode") == "home" and activity.get("target"):
+                    fact = self.memory.read(activity["target"], "location")
+                    target = activity["target_evidence"]
+                    if (fact.observation is None or fact.freshness != "FRESH" or fact.conflicts
+                            or any(fact.value.get(key) != target.get(key) for key in
+                                   ("track_id", "label", "tracker_generation", "vision_generation", "odometry_epoch"))
+                            or fact.observation.validity_scope is None):
+                        raise RuntimeError("HOME_OBJECT_LOCATION_UNPROVEN")
+                    evidence["location"] = {key: fact.value.get(key) for key in ("frame_id", "x_m", "y_m")}
+                    evidence["location"].update(measurement_time_ns=fact.observation.measurement_time_ns,
+                        validity_scope=fact.observation.validity_scope.to_jsonable())
                     life["visit_inspection"] = {"target": activity["target"], "evidence": evidence,
                         "plan_id": activity["plan_id"]}
             elif activity["skill"] == "speak" and life.get("mode") == "home":
@@ -1412,12 +1422,14 @@ class BrainCore:
             raise RuntimeError("HOME_VISIT_MEMORY_REJECTED")
         if status == "COMPLETED":
             from .object_names import object_name
+            location = evidence["inspection"]["location"]
             event = self.memory.observe(activity["target"], "home_visit", dict(note,
-                name_hu=object_name(target["label"]), frame_id="R2B4_ODOM_LOCAL",
+                name_hu=object_name(target["label"]),
+                **{key: location[key] for key in ("frame_id", "x_m", "y_m")},
+                object_measurement_ns=location["measurement_time_ns"],
                 motion_authority=False, evidence=evidence), domain="object_identity",
                 measurement_time_ns=stamp, confidence=1, source="brain.home",
-                validity_scope=ValidityScope(frame_id="R2B4_ODOM_LOCAL",
-                    runtime_pid=goal.origin.runtime_pid))
+                validity_scope=ValidityScope.from_jsonable(location["validity_scope"]))
             if not event.accepted:
                 raise RuntimeError("HOME_VISIT_NOTE_REJECTED")
 

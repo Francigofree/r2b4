@@ -896,7 +896,7 @@ class PublicRobotRuntime:
         fact = self.world.read("home:run:" + run_id, "visits")
         memory["home_attempts"] = fact.to_jsonable()["value"].get("attempts", []) if fact.observation else []
         for obj in memory["objects"]:
-            obj["stationary"] = self.object_memory.stationary_track(obj.get("track_id"), self.clock_ns())
+            obj["stationary"] = self.object_memory.stationary_track(obj, self.clock_ns())
 
     def _skill_action(self, run_id, action, parameters, *, activity_id=None):
         physical = action.startswith(("v3.command.", "operator.", "behavior.", "motion."))

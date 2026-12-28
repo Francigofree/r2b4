@@ -6,9 +6,44 @@
 
 A felhasználó a GOLDEN működési alapját elfogadta. A következő session feladata
 a **`home_life`** megvalósítása: értelmes otthoni tevékenységek a már működő
-robotikai és kognitív képességekkel. Ez a dokumentum előkészítés; a `home_life`
-még nem implementált vagy katalógusba regisztrált skill. Új élő futás,
-autostart/deploy vagy bootváltozás nem része ennek az átadásnak.
+robotikai és kognitív képességekkel. A `home_life` H0/H1 első szelete implementált és védett LVL3 katalóguselem;
+az alábbi célállapot H2–H5 része még fejlesztendő. Autostart/deploy vagy
+bootváltozás nem történt.
+
+## Aktuális implementáció — H0/H1 első szelet
+
+A [home_life](../robot_skills/home_life.py) és a HYPERACTIVE ugyanazt a
+[közös worker-életciklust](../r2b4_orchestration/life_execution.py), Brain-goalt és
+TaskGraph-ownert használja. A HOME friss natív önellenőrzés és navigációs readiness
+után a meglévő GoalOriginben rögzíti a teljes lokális kezdőpózt. A SpatialService
+runtime-/odometria-/frame-kötést és az opcionális SLAM-kontextust ad hozzá;
+ez futáspóz, nem mentett térképi hely. Csak ezután indul a 300 s-os munkaablak.
+
+A meglévő ObjectMemory stabilitási evidence-ével minősített friss tárgyhoz a
+planner `approach_object → observe_objects → speak` gráfot készít. A megközelítés
+végső yaw-t kér, és friss natív pózból ellenőrzi az 1,0 m ±0,2 m / ±15° végfeltételt.
+Az újraészlelésnek az eredeti tracker-/vision-/odometria-kötésű célt kell mutatnia;
+a magyar névhez az adott voice-owner job `PLAYED` eredménye kell. A Brain ezután
+World-futásepizódot és helyhez kötött szemantikus megjegyzést ír; a sikeres
+visszatéréshez tartós mentés is kell. A megjegyzés a tényleges megfigyelés keretét
+őrzi, mentett térképkötést nem talál ki. STOP/restart nem folytat régi munkát.
+
+Az egyszeriséget World-futásnapló őrzi (legfeljebb 16 kísérlet); azonos odometriai
+scope-ban a közeli, azonos osztályú új track konzervatívan ugyanannak számít.
+Közeli azonos tárgyak szétválasztása, a ≥3 tárgyas próba és fizikai pontosság még
+nincs igazolva. Forrás-/hely-/stabilitásváltozás tervrevízióval kihagyható; az
+engedett navigációs kudarc a meglévő STOP-pal igazolt BLOCKED útba kerül.
+Más hiba megszakítja a futást. A munkaablak végén STOP és saját cleanup történik;
+H2–H5 emberi bemutatkozás, teljes kommunikáció, beszámoló és hazatérés még nincs.
+
+Motormentes evidence: production SDK/socket/worker teszt a teljes látogatással,
+üres vagy forrást váltott újraészlelés, hibás végpóz, hanghiba, STOP, nested
+TaskGraph JSON export/restore és lezárt döntési input replay.
+Az első engedélyezett élő próbát a hangos STOP-út a readiness előtt megszakította:
+`e9e24d90da0f4e54a02dec895dabc6a8`, `CANCELLED/STOP`, nulla igazolt látogatás.
+Eredeti [MCAP](../runtime/captures/v3_20261228_214238_5908_capture.mcap);
+[terminális állapot](../tmp/20261228_home_h0_h1/live_terminal.json).
+Fizikai H0/H1 elfogadás: **NOT PROVEN**. Automatikus mozgásos újrapróba nem történt.
 
 ## Elvárt működés
 
@@ -120,7 +155,8 @@ Olvasd az [AGENTS](../AGENTS.md) szabályait, ezt a lapot és a
 A H0/H1 érintett útját szűken kövesd: symbol → hívó → production bekötés →
 aktív config → célzott ellenőrzés. Ne indíts új általános auditot vagy roadmapet.
 
-Az első implementációs cél a **H0 és egy H1 tárgylátogatás működő szelete**:
+A H0 és egy H1 tárgylátogatás első implementációja elkészült a fenti scope-ban.
+A következő cél a fizikai H0/H1 próba és a több példányra vonatkozó elfogadás:
 futáskeret, érvényes kezdőpóz, egy friss tárgy teljes meglátogatása és
 valós eredményének visszaadása a Brainnek. A sorrendet és a legkisebb szükséges
 strukturális változást a source alapján válaszd; a teljes HOME tervet ne váltsa

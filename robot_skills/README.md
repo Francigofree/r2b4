@@ -12,7 +12,7 @@ A meglévő `invoke` és az SDK `sequence` ugyanabban az invokációban kombiná
 
 **Következő fejlesztés:** [HOME / `home_life`](../docs/HOME_KEPESSEGEK.md).
 A [GOLDEN funkcionálisan lezárt, humán elfogadású alap](../docs/AGENTIKUS_KEPESSEGEK.md).
-A `home_life` még nem implementált vagy regisztrált skill; a meglévő ownerekre épül majd.
+A [home_life](home_life.py) védett LVL3 H0/H1 szelete a közös életciklust használja: érvényes kezdőpóz után friss, stabil tárgypéldány megközelítése, felé fordulás, újraészlelés, magyar név és tartós megjegyzés. H2–H5 és fizikai elfogadás még nyitott.
 Az [hyperactive_life](hyperactive_life.py) védett LVL3 katalóguselem,
 `origin=repository`; az SDK `list(level=0..3)` szűrést ad. A Brain választ és
 eredeti host-mérésből/behaviorből ellenőrzi az activityt, az alsó skill ugyanazt
@@ -60,6 +60,7 @@ A könyvtár nem automatikusan jóváhagyott vagy bizonyított viselkedések lis
 
 | Skill | Szerep / bizonyítási határ |
 | --- | --- |
+| [home_life](home_life.py) | H0/H1 első szelet: futáspóz, ownerrel ellenőrzött tárgylátogatás és World-megjegyzés; a munkaablak STOP-pal zárul. Beszámoló és hazatérés még nincs. |
 | [hyperactive_life](hyperactive_life.py) | Funkcionálisan elfogadott helyi élet: önellenőrzés, Brain-owned célgráf, revízió és prioritásos folytatás, párhuzamos megfigyelés/beszéd és bounded recovery. A HOME fejlesztés alapja, saját mérési korlátaival. |
 | [room_cruise](room_cruise.py) | Véges Room Cruise behavior. Az aktív időablak nem teljes szobabejárási bizonyíték. |
 | [follow_person](follow_person.py) | Véges követés, friss detektorral és kamera-demanddel; nem név szerinti felismerés. |

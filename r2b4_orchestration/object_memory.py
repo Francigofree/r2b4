@@ -30,10 +30,15 @@ class ObjectMemory:
                 if fact.domain == "object_landmark" and fact.observation.validity_scope is not None
                 and self._scope(fact.observation.validity_scope) == self._scope(scope)]
 
-    def stationary_track(self, track_id, now):
+    @staticmethod
+    def _track_source(value):
+        return (value.get("tracker_generation"), value.get("vision_generation"), value.get("odometry_epoch"))
+
+    def stationary_track(self, target, now):
         """Expose the existing stability evidence without inventing a landmark."""
-        state = self.tracks.get((track_id, self.world.clock_epoch))
+        state = self.tracks.get((target.get("track_id"), self.world.clock_epoch))
         return bool(state and state["samples"] >= 3
+                    and state.get("source") == self._track_source(target)
                     and state["last_scan"]-state["first_scan"] >= self.STABLE_NS
                     and 0 <= now-state["last_scan"] < self.MAX_GAP_NS)
 
@@ -71,12 +76,12 @@ class ObjectMemory:
         tracking_point = tuple(value.get("tracking_position_odom_m", point))
         key = track, observation.clock_epoch
         state = self.tracks.get(key)
-        if state is None:
+        if state is None or state.get("source") != self._track_source(value):
             owned = [item for item in self._landmarks(scope) if mapped
                      if item.get("track_epoch") == observation.clock_epoch and item.get("track_id") == track]
             state = dict(first_scan=scan, last_scan=-1, samples=0, anchor=tracking_point, point=point,
                          scope=self._scope(scope),
-                         label=label, landmark=owned[0] if len(owned) == 1 else None)
+                         label=label, source=self._track_source(value), landmark=owned[0] if len(owned) == 1 else None)
             self.tracks[key] = state
             while len(self.tracks) > 32:
                 self.tracks.popitem(last=False)

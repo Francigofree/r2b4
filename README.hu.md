@@ -14,7 +14,7 @@ A [GOLDEN / HYPERACTIVE LIFE funkcionálisan lezárt, humán elfogadású alap](
 helyi autonómia, környezetfigyelés, feladattervezés és kommunikáció működő integrációja.
 A korábbi teljes K01–K15 mérési verdict NOT PROVEN marad. A HOME konkrét otthoni
 feladatokat valósít meg a meglévő Brain, World, TaskGraph, SDK és skill ownerekkel;
-a `home_life` még nem implementált skill.
+a `home_life` H0/H1 első szelete implementált; fizikai elfogadása és H2–H5 még nyitott.
 Az elfogadott RC/FP, az M1 rövidített fizikai demonstrációja és az M2/M3
 2026-12-23-i funkcionális elfogadása megőrzendő alap, saját mérési korlátaival.
 Szerkezeti és infrastruktúraváltozást konkrét HOME-funkció vagy bizonyított működési/
