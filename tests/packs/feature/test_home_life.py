@@ -1,0 +1,169 @@
+"""HOME H0/H1 across production SDK/socket/worker and controlled device owners."""
+import asyncio
+from copy import deepcopy
+import json
+import time
+
+import pytest
+
+from r2b4_orchestration.robot_sdk import AsyncRobotSDK
+from r2b4_orchestration.brain_core import BrainCore
+from r2b4_orchestration.world_model import PublicWorldModel
+from tests.packs.feature.test_hyperactive_life import LifeBackend, configure, poll, ROOT
+from tests.packs.feature.test_hyperactive_life_perception import SceneClient
+from tests.packs.feature.test_robot_skill_sdk import robot_service, eventually
+from tests.packs.feature.test_skill_audio import audio_stack
+
+
+class HomeBackend(LifeBackend):
+    actions = LifeBackend.actions | {"v3.command.navigate"}
+    capability_names = LifeBackend.capability_names | actions
+
+    def __init__(self, root):
+        super().__init__(root)
+        self.x, self.y, self.yaw = 0., 0., .4
+        self.nav_started = 0
+        self.bad_arrival = False
+        self.missing_pose = False
+
+    def execute(self, action, **parameters):
+        if action == "v3.command.navigate":
+            self.nav_started = time.monotonic()
+        return super().execute(action, **parameters)
+
+    def read(self, resource):
+        state = super().read(resource)
+        if resource == "operator.status":
+            state.update(capture_mode="full", capture_hz=5)
+        if resource != "v3.status":
+            return state
+        if self.active and self.calls[-1][0] == "v3.command.navigate":
+            state["mission"]["mode"] = "NAVIGATE"
+            if time.monotonic()-self.nav_started > .25:
+                goal = self.calls[-1][1]
+                self.x, self.y = goal["x_m"], goal["y_m"]
+                self.yaw = goal["yaw_rad"] + (1. if self.bad_arrival else 0)
+                state["navigation"]["status"] = "COMPLETE"
+        pose = dict(frame_id="R2B4_ODOM_LOCAL", x_m=self.x, y_m=self.y, yaw_rad=self.yaw)
+        if self.missing_pose:
+            pose.pop("yaw_rad")
+        state["estimate"]["local_pose"] = pose
+        state["estimate"]["global_pose"] = dict(pose, frame_id="R2B4_BOOT_ROBOT_MAP")
+        state["estimate"]["localization_quality"]["pose_discontinuity"] = False
+        return state
+
+
+class HomeScene(SceneClient):
+    def snapshot(self):
+        state = super().snapshot()
+        state["objects"][0]["object_id"] = "chair-1:tracker"
+        state["processed_image"] = {"measurement_ns": state["observed_monotonic_ns"]-20_000_000}
+        return state
+
+
+async def setup_home(owner, backend):
+    await configure(owner)
+    for name in ("home_life", "approach_object", "speak"):
+        owner.skill_library.create(name, (ROOT/"robot_skills"/(name+".py")).read_text())
+    owner.object_observation.client_factory = lambda: HomeScene(backend)
+    owner._slam_status_reader = lambda root: {"running": False}
+    owner.ingest_status(backend.read("v3.status"), runtime_pid=123)
+
+
+def test_home_ready_pose_full_visit_and_durable_note(tmp_path):
+    async def scenario():
+        with audio_stack(tmp_path) as (_, _, audio):
+            async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
+                await setup_home(owner, backend)
+                done = asyncio.Event()
+                polling = asyncio.create_task(poll(owner, done))
+                try:
+                    run = await sdk.skill.run("home_life", duration_s=4, activity_s=.15, announce=False)
+                    await eventually(lambda: not owner.skills.active, timeout=8)
+                    result = await sdk.skill.status(run["run_id"])
+                    assert result["state"] == "SUCCEEDED", result
+                    events = [event.to_jsonable() for event in owner.brain.history()]
+                    ready = next(e for e in events if e["kind"] == "LIFE_READY")
+                    assert ready["origin"]["yaw_rad"] == .4
+                    assert ready["life"]["origin_context"]["scope"] == "RUN_ODOMETRY"
+                    assert ready["life"]["origin_context"]["persistent_map"] is None
+                    assert ready["life"]["autonomous_started_ns"] >= ready["origin"]["observation_time_ns"]
+                    visits = owner.world.read("home:run:"+run["run_id"], "visits").to_jsonable()["value"]["attempts"]
+                    assert len(visits) == 1 and visits[0]["status"] == "COMPLETED"
+                    note = owner.world.read("object:chair-1:tracker", "home_visit").to_jsonable()
+                    assert note["value"]["name_hu"] == "szék"
+                    evidence = note["value"]["evidence"]
+                    assert evidence["status"] == "PLAYED"
+                    assert evidence["approach"]["result"]["arrival_verified"] is True
+                    assert evidence["approach"]["result"]["distance_m"] == pytest.approx(1)
+                    assert evidence["inspection"]["target_observed"] is True
+                    assert sum(row == ("played", "Ezt a tárgyat látom: szék.") for row in audio) == 1
+                    assert sum(action == "v3.command.navigate" for action, _ in backend.calls) == 1
+                    saved = json.loads((tmp_path/"runtime/public_world/state.json").read_text())
+                    restored = PublicWorldModel.from_state(saved, clock_epoch="next-boot")
+                    assert restored.read("object:chair-1:tracker", "home_visit").observation
+                    assert not backend.active and not owner.measurements.handles
+                    assert not owner.object_observation._sessions
+                finally:
+                    done.set()
+                    await polling
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("problem", ["missing_pose", "bad_arrival"])
+def test_home_cannot_claim_visit_from_incomplete_pose_or_wrong_heading(tmp_path, problem):
+    async def scenario():
+        with audio_stack(tmp_path):
+            async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
+                await setup_home(owner, backend)
+                setattr(backend, problem, True)
+                done = asyncio.Event()
+                polling = asyncio.create_task(poll(owner, done))
+                try:
+                    run = await sdk.skill.run("home_life", duration_s=4, activity_s=.15, announce=False)
+                    await eventually(lambda: not owner.skills.active, timeout=8)
+                    state = await sdk.skill.status(run["run_id"])
+                    assert state["state"] == "FAILED", state
+                    assert not owner.world.read("object:chair-1:tracker", "home_visit").observation
+                    if problem == "missing_pose":
+                        assert not backend.calls
+                        assert not any(e.kind == "LIFE_READY" for e in owner.brain.history())
+                    assert not backend.active and not owner.measurements.handles
+                finally:
+                    done.set()
+                    await polling
+    asyncio.run(scenario())
+
+
+def test_home_stop_and_nested_plan_restore_never_resume_old_run(tmp_path):
+    async def scenario():
+        with audio_stack(tmp_path):
+            async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
+                await setup_home(owner, backend)
+                done = asyncio.Event()
+                polling = asyncio.create_task(poll(owner, done))
+                try:
+                    run = await sdk.skill.run("home_life", activity_s=.15, announce=False)
+                    await eventually(lambda: any(action == "v3.command.navigate" for action, _ in backend.calls))
+                    saved = json.loads(json.dumps(owner.brain.export_state()))
+                    assert saved["primary_goal"]["task_graph"]["constraints"]["life_objective"]["target_evidence"]
+                    await sdk.stop()
+                    await eventually(lambda: not owner.skills.active)
+                    count = len(backend.calls)
+                    restored = BrainCore(owner.brain.robot, owner.behaviors, owner.world)
+                    restored.restore(deepcopy(saved))
+                    assert restored.snapshot()["primary_goal"]["lifecycle"] == "INTERRUPTED"
+                    json.dumps(restored.export_state())
+                    with pytest.raises(RuntimeError, match="REVOKED"):
+                        restored.next_life_activity(run["run_id"])
+                    bound = AsyncRobotSDK(sdk.socket_path, root=tmp_path, invocation_id=run["run_id"])
+                    with pytest.raises(RuntimeError, match="REVOKED|ACTIVE_SKILL"):
+                        await bound.call("brain.life.next")
+                    await bound.close()
+                    await asyncio.sleep(.2)
+                    assert len(backend.calls) == count and not backend.active
+                    assert not owner.measurements.handles
+                finally:
+                    done.set()
+                    await polling
+    asyncio.run(scenario())

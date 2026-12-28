@@ -3,7 +3,7 @@ from r2b4_orchestration.spatial_navigation import navigate
 
 
 async def run(robot, entity_id=None, label=None, standoff_m=1., timeout_s=90,
-              localization_timeout_s=90, max_v_mps=None, max_omega_rad_s=None):
+              localization_timeout_s=90, max_v_mps=None, max_omega_rad_s=None, verify_arrival=False):
     if (entity_id is None) == (label is None):
         raise ValueError("supply exactly one of entity_id or label")
     if label is not None and (not isinstance(label, str) or not 0 < len(label) <= 64):
@@ -22,8 +22,8 @@ async def run(robot, entity_id=None, label=None, standoff_m=1., timeout_s=90,
         # A stale/replaced source never renews the behavior's bound target.
         async with robot.objects() as observations:
             return await navigate(robot, matches[0], behavior="navigate_object", observations=observations,
-                standoff_m=standoff_m, timeout_s=timeout_s, localization_timeout_s=localization_timeout_s,
+                standoff_m=standoff_m, verify_arrival=verify_arrival, timeout_s=timeout_s, localization_timeout_s=localization_timeout_s,
                 max_v_mps=max_v_mps, max_omega_rad_s=max_omega_rad_s)
     return await navigate(robot, matches[0], behavior="navigate_object",
-        standoff_m=standoff_m, timeout_s=timeout_s, localization_timeout_s=localization_timeout_s,
+        standoff_m=standoff_m, verify_arrival=verify_arrival, timeout_s=timeout_s, localization_timeout_s=localization_timeout_s,
         max_v_mps=max_v_mps, max_omega_rad_s=max_omega_rad_s)

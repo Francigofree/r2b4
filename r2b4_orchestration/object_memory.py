@@ -30,6 +30,13 @@ class ObjectMemory:
                 if fact.domain == "object_landmark" and fact.observation.validity_scope is not None
                 and self._scope(fact.observation.validity_scope) == self._scope(scope)]
 
+    def stationary_track(self, track_id, now):
+        """Expose the existing stability evidence without inventing a landmark."""
+        state = self.tracks.get((track_id, self.world.clock_epoch))
+        return bool(state and state["samples"] >= 3
+                    and state["last_scan"]-state["first_scan"] >= self.STABLE_NS
+                    and 0 <= now-state["last_scan"] < self.MAX_GAP_NS)
+
     def _write(self, observation, state, status, point):
         source, scope = observation.value, observation.validity_scope
         value = dict(state["landmark"], label=source["label"], state=status,

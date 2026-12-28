@@ -395,6 +395,10 @@ class _ObjectNavigation(_PlaceNavigation):
 
     def _goal(self, robot, fact, params):
         standoff = params.pop("standoff_m", 1.)
+        self.verify_arrival = params.pop("verify_arrival", False)
+        if type(self.verify_arrival) is not bool:
+            raise ValueError("verify_arrival must be bool")
+        self.standoff_m = standoff
         if type(standoff) not in (int, float) or not math.isfinite(standoff) or not .75 <= standoff <= 2.:
             raise ValueError("standoff_m must be in .75..2 metres")
         live = fact.domain == "object_position"
@@ -404,14 +408,40 @@ class _ObjectNavigation(_PlaceNavigation):
         x, y = fact.value["tracking_position_odom_m"] if live else (fact.location.x_m, fact.location.y_m)
         dx, dy = x-pose["x_m"], y-pose["y_m"]
         distance = math.hypot(dx, dy)
-        ratio = max(0., distance-standoff)/distance if distance else 0.
-        return pose["x_m"]+dx*ratio, pose["y_m"]+dy*ratio, None
+        if distance < .05:
+            raise ValueError("OBJECT_BEARING_UNAVAILABLE")
+        ratio = (distance-standoff)/distance
+        return pose["x_m"]+dx*ratio, pose["y_m"]+dy*ratio, math.atan2(dy, dx)
 
     def _frame(self, fact):
         return "R2B4_ODOM_LOCAL" if fact.domain == "object_position" else super()._frame(fact)
 
     def step(self, robot, state, status):
         update = super().step(robot, state, status)
+        if update is not None and update.lifecycle is BehaviorLifecycle.COMPLETED and self.verify_arrival:
+            fact = self._place(robot)
+            live = fact.domain == "object_position"
+            context = robot.read("spatial.context") or {}
+            estimate = status.get("estimate") or {}
+            pose = estimate.get("local_pose" if live else "global_pose") or {}
+            stamp = status.get("monotonic_ns")
+            if (type(stamp) is not int or not 0 <= self.clock_ns()-stamp < 500_000_000
+                    or state.started_ns is None or stamp < state.started_ns
+                    or (estimate.get("localization_quality") or {}).get("generation") != context.get("localization_generation")
+                    or pose.get("frame_id") != self._frame(fact)
+                    or any(type(pose.get(k)) not in (int, float) or not math.isfinite(pose[k])
+                           for k in ("x_m", "y_m", "yaw_rad"))):
+                return BehaviorUpdate(BehaviorLifecycle.FAILED, "OBJECT_ARRIVAL_POSE_UNPROVEN")
+            x, y = fact.value["tracking_position_odom_m"] if live else (fact.location.x_m, fact.location.y_m)
+            dx, dy = x-pose["x_m"], y-pose["y_m"]
+            distance = math.hypot(dx, dy)
+            error = math.atan2(math.sin(math.atan2(dy, dx)-pose["yaw_rad"]),
+                               math.cos(math.atan2(dy, dx)-pose["yaw_rad"]))
+            if abs(distance-self.standoff_m) > .2 or abs(error) > math.radians(15):
+                return BehaviorUpdate(BehaviorLifecycle.FAILED, "OBJECT_ARRIVAL_TOLERANCE_NOT_MET")
+            update = replace(update, result=tuple(sorted(dict(update.result,
+                arrival_verified=True, distance_m=distance, heading_error_rad=error,
+                pose_time_ns=stamp).items())))
         if update is not None and update.result:
             update = replace(update, result=tuple(sorted(dict(update.result,
                 label=self.observation.value["label"],

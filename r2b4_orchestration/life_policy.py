@@ -17,7 +17,8 @@ def policy_identity():
     return {"policy_version": "R2B4_LOCAL_LIFE_S4_V4",
             **{name + "_source_hash": hashlib.sha256(Path(__file__).with_name(filename).read_bytes()).hexdigest()
                for name, filename in (("policy", "life_policy.py"), ("planner", "local_task_planner.py"),
-                                      ("learning", "outcome_learning.py"), ("object_names", "object_names.py"))}}
+                                      ("learning", "outcome_learning.py"), ("object_names", "object_names.py"),
+                                      ("execution", "life_execution.py"))}}
 
 
 def life_parameters(exercise_motion, activity_s, observe_environment=False):
@@ -164,6 +165,14 @@ def _choose_activity(life, now):
                                             pending["node_id"], life, now)
             if reason is None:
                 return activity
+        if life.get("mode") == "home":
+            opportunity = choose_home_object(life, now)
+            if opportunity is not None:
+                return opportunity
+            return {"type": "exploration", "skill": "room_cruise",
+                    "parameters": {"duration_s": life["activity_s"]}, "wait_s": 0,
+                    "speech": "Új, felkereshető tárgyat keresek.",
+                    "purpose": "Find a fresh stationary object using the existing exploration owner."}
         opportunity = choose_opportunity(life, now)
         if opportunity is not None:
             return opportunity
@@ -248,6 +257,46 @@ def fresh_people(life, now):
             and now < p.get("expires_ns", 0)]
 
 
+def choose_home_object(life, now):
+    """One instance per run; position continuity conservatively joins changed IDs.
+
+    The existing object owner qualifies stability. Ambiguous nearby associations
+    are withheld instead of being promoted into new persistent identities.
+    The run ledger is a World fact, not a second mutable list in the worker.
+    """
+    memory, env = life.get("memory_context") or {}, life.get("environment") or {}
+    stamp = env.get("observed_monotonic_ns")
+    if env.get("state") != "OBSERVING" or type(stamp) is not int or not 0 <= now-stamp < 500_000_000:
+        return None
+    attempts = memory.get("home_attempts", ())
+    if len(attempts) >= 16:
+        return None  # Bounded ledger capacity cannot silently re-enable a visit.
+    candidates = []
+    for obj in memory.get("objects", ()):
+        if (obj.get("kind") != "live" or not obj.get("stationary")
+                or obj.get("track_id") not in env.get("fresh_object_ids", ())):
+            continue
+        if any(old.get("target") == obj["entity_id"] or
+               old.get("label") == obj.get("label") and old.get("scope") == home_object_scope(obj)
+               and math.hypot(old["x_m"]-obj["x_m"], old["y_m"]-obj["y_m"]) <= .5 for old in attempts):
+            continue
+        candidates.append(obj)
+    if not candidates:
+        return None
+    obj = min(candidates, key=lambda row: (row["distance_m"], row["entity_id"]))
+    return {"type": "home_object_visit", "skill": "approach_object",
+        "parameters": {"entity_id": obj["entity_id"], "standoff_m": 1., "verify_arrival": True,
+                       "timeout_s": 45, "localization_timeout_s": 3},
+        "wait_s": 0, "target": obj["entity_id"], "target_evidence": obj,
+        "speech": "Felkeresem ezt a tárgyat: " + object_name(obj.get("label")) + ".",
+        "purpose": "Approach, face, reobserve, name and remember one fresh stationary object instance."}
+
+
+def home_object_scope(obj):
+    import json
+    return json.dumps(obj.get("odometry_epoch"), sort_keys=True, separators=(",", ":"))
+
+
 def plan_activity(graph, node_id, life, now):
     """Rebind an objective's next node to current knowledge, never old motor rights."""
     node = graph.node(node_id)
@@ -269,8 +318,10 @@ def plan_activity(graph, node_id, life, now):
         if current is None or any(current.get(k) != previous.get(k) for k in ("map_id", "map_revision")):
             return None, "TARGET_KNOWLEDGE_CHANGED"
         if previous.get("kind") == "live" and any(current.get(k) != previous.get(k) for k in
-                ("track_id", "tracker_generation", "vision_generation", "odometry_epoch")):
+                ("track_id", "label", "tracker_generation", "vision_generation", "odometry_epoch")):
             return None, "OBJECT_SOURCE_CHANGED"
+        if original["type"] == "home_object_visit" and current.get("stationary") is not True:
+            return None, "OBJECT_NO_LONGER_STATIONARY"
         if (bucket == "objects" and all(type(row.get(k)) in (int, float)
                 for row in (current, previous) for k in ("x_m", "y_m"))
                 and math.hypot(current["x_m"]-previous["x_m"], current["y_m"]-previous["y_m"]) > .25):
@@ -293,6 +344,13 @@ def plan_activity(graph, node_id, life, now):
                 "odometry_source_pid", "odometry_generation")):
             return None, "PERSON_SOURCE_CHANGED"
         activity["target_evidence"] = person
+    if original["type"] == "home_object_visit":
+        activity["speech"] = None  # Only the name node speaks the verified label.
+        if node.node_id == "name":
+            activity.update(type="home_object_named", purpose="Name the newly reobserved object and retain its visit result.")
+        elif node.node_id == "inspect":
+            activity.update(type="home_object_inspection", purpose="Reobserve the exact approached object with fresh source-bound evidence.")
+        return activity, None
     if node.node_id == "inspect":
         targeted = target is not None
         activity.update(type="object_inspection" if targeted else "environment_survey", target=target,

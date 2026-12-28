@@ -22,7 +22,7 @@ from enum import Enum
 from v3.action_catalog import action_descriptor
 from r2b4_orchestration.vision_contracts import VisionJpeg
 from .behavior_system import BehaviorLifecycle, BehaviorSystem, _parameters
-from .world_model import ValidityScope, WorldFact, WorldQuery
+from .world_model import ValidityScope, WorldFact, WorldQuery, _jsonable
 from .task_graph import (TaskGraph, TaskNode, TaskNodeKind, FailureCode, classify_failure,
                          is_retryable_failure)
 from .goal_origin import GoalOrigin, capture_goal_origin
@@ -144,7 +144,7 @@ class GoalSnapshot:
                 "created_ns": self.created_ns, "updated_ns": self.updated_ns,
                 "revision": self.revision, "reason": self.reason,
                 "steps": [step.to_jsonable() for step in self.steps],
-                "constraints": dict(self.constraints), "step_index": self.step_index,
+                "constraints": _jsonable(dict(self.constraints)), "step_index": self.step_index,
                 "current_subtask": self.skill or ((self.task_graph.node(self.current_node_id).action
                                     or self.task_graph.node(self.current_node_id).kind.value)
                                     if self.task_graph is not None and self.current_node_id is not None else None),
@@ -929,18 +929,25 @@ class BrainCore:
 
     def _life_goal(self, run_id):
         goal = self._goals.get(self._primary_id)
-        if (goal is None or goal.lifecycle not in _RUNNING or goal.skill != "hyperactive_life"
+        if (goal is None or goal.lifecycle not in _RUNNING or goal.skill not in {"hyperactive_life", "home_life"}
                 or goal.skill_run_id != run_id or not goal.life):
             raise RuntimeError("LIFE_INVOCATION_REVOKED")
         return goal
 
-    def start_life(self, run_id, source_hash, *, exercise_motion=True, activity_s=20, observe_environment=False):
+    def start_life(self, run_id, source_hash, *, exercise_motion=True, activity_s=20, observe_environment=False,
+                   skill="hyperactive_life"):
         from .life_policy import life_parameters, policy_identity
         config = {**life_parameters(exercise_motion, activity_s, observe_environment), **policy_identity()}
+        if skill not in {"hyperactive_life", "home_life"}:
+            raise ValueError("unknown life skill")
+        if skill == "home_life":
+            if not exercise_motion or not observe_environment:
+                raise ValueError("HOME requires navigation and observation")
+            config.update(mode="home", run_id=run_id)
         with self._lock:
             goal = self._goals.get(self._primary_id)
             if goal is not None and goal.lifecycle in _RUNNING:
-                if goal.skill != "hyperactive_life" or goal.skill_run_id != run_id:
+                if goal.skill != skill or goal.skill_run_id != run_id:
                     raise RuntimeError("LIFE_GOAL_CONFLICT")
                 if goal.life:
                     raise RuntimeError("LIFE_ALREADY_STARTED")
@@ -949,7 +956,7 @@ class BrainCore:
                 self._primary_id = goal.goal_id
             life = {**config, "phase": "READY", "started_ns": self.clock_ns(), "activity": None}
             return self._change(goal.goal_id, "LIFE_STARTED", lifecycle=GoalLifecycle.ACTIVE,
-                skill="hyperactive_life", skill_run_id=run_id, skill_source_hash=source_hash,
+                skill=skill, skill_run_id=run_id, skill_source_hash=source_hash,
                 life=tuple(sorted(life.items())), reason="LOCAL_POLICY_STARTED").to_jsonable()
 
     def next_life_activity(self, run_id, status=None, memory_context=None):
@@ -959,6 +966,8 @@ class BrainCore:
             life = dict(goal.life)
             if life["phase"] != "READY":
                 raise RuntimeError("LIFE_ACTIVITY_STILL_PENDING")
+            if life.get("mode") == "home" and life.get("sensor_evidence") and not life.get("autonomous_started_ns"):
+                raise RuntimeError("HOME_START_NOT_READY")
             now = self.clock_ns()
             readiness = require_ready(status, now) if life["exercise_motion"] else None
             if readiness is not None:
@@ -1025,7 +1034,7 @@ class BrainCore:
                                     reason="PRIORITY_CONTEXT_UNAVAILABLE")
             life.pop("priority_pending", None)
             life.pop("awaiting_priority_context", None)
-            priority = choose_opportunity(life, now)
+            priority = None if life.get("mode") == "home" else choose_opportunity(life, now)
             if priority is None or priority["type"] != "person_interaction":
                 saved = life.pop("suspended_plan")
                 graph = TaskGraph.from_jsonable(saved["graph"])
@@ -1042,6 +1051,10 @@ class BrainCore:
         if goal.task_graph is not None:
             _, reason = plan_activity(goal.task_graph, goal.current_node_id, life, now)
             if reason is not None:
+                if life.get("mode") == "home":
+                    objective = goal.task_graph.to_jsonable()["constraints"]["life_objective"]
+                    if objective["type"] == "home_object_visit":
+                        self._remember_home_attempt(goal, objective, "SKIPPED", {"reason": reason})
                 life["plan"] = {**life["plan"], "state": "REVISED", "reason": reason,
                                 "revision": life["plan"]["revision"] + 1}
                 goal = self._change(goal.goal_id, "LIFE_PLAN_REVISED", task_graph=None,
@@ -1083,7 +1096,7 @@ class BrainCore:
             reason = None
             if activity["skill"] != "follow_person":
                 _, reason = plan_activity(goal.task_graph, goal.current_node_id, life, now)
-            priority = choose_opportunity(life, now)
+            priority = None if life.get("mode") == "home" else choose_opportunity(life, now)
             if (reason is None and activity["type"] != "person_interaction"
                     and not life.get("suspended_plan") and priority is not None
                     and priority["type"] == "person_interaction"):
@@ -1127,19 +1140,24 @@ class BrainCore:
             outcome = {"behavior_id": state.behavior_id, "mission_id": state.mission_id,
                        "execution_started_ns": state.execution_started_ns, "measurement_time_ns": state.measurement_time_ns,
                        "reason": state.reason, "interruption_reason": request["reason"], "stop_evidence": stopped}
+            if life.get("mode") == "home" and activity["skill"] == "approach_object":
+                self._remember_home_attempt(goal, activity, "SKIPPED", outcome)
             life.pop("yield_request")
             life.pop("plan_input", None)
             life.update(phase="READY", activity={**activity, "outcome": outcome}, recovery_pending=True)
             return self._change(goal.goal_id, "LIFE_ACTIVITY_INTERRUPTED", task_graph=None,
                 current_node_id=None, life=tuple(sorted(life.items())), reason=request["reason"]).to_jsonable()
 
-    def ready_life(self, run_id, status=None, search=None):
+    def ready_life(self, run_id, status=None, search=None, *, origin=None, origin_context=None):
         from .life_policy import require_ready, navigation_readiness
         with self._lock:
             goal = self._life_goal(run_id)
             life = dict(goal.life)
             if life["phase"] != "READY" or not life.get("sensor_evidence"):
                 raise RuntimeError("LIFE_SELF_CHECK_UNPROVEN")
+            if life.get("autonomous_started_ns") is not None:
+                return {"status": "READY", "autonomous_started_ns": life["autonomous_started_ns"],
+                        **({"origin": goal.origin.to_jsonable()} if goal.origin else {})}
             ready = True
             if life["exercise_motion"]:
                 require_ready(status, self.clock_ns())
@@ -1154,9 +1172,36 @@ class BrainCore:
                     self._change(goal.goal_id, "LIFE_READINESS_WAIT", life=tuple(sorted(life.items())))
                 return {"status": "WAITING", "reason": "NAV2_LOCALIZATION_HOLD"}
             life.pop("readiness_wait_reason", None)
+            if life.get("mode") == "home":
+                if origin is None or origin_context is None:
+                    raise RuntimeError("HOME_ORIGIN_UNPROVEN")
+                life["origin_context"] = origin_context
+                goal = self._change(goal.goal_id, "HOME_ORIGIN_CAPTURED", origin=origin,
+                                    life=tuple(sorted(life.items())))
             life["autonomous_started_ns"] = self.clock_ns()
             self._change(goal.goal_id, "LIFE_READY", life=tuple(sorted(life.items())))
-            return {"status": "READY", "autonomous_started_ns": life["autonomous_started_ns"]}
+            return {"status": "READY", "autonomous_started_ns": life["autonomous_started_ns"],
+                    **({"origin": goal.origin.to_jsonable()} if goal.origin else {})}
+
+    def life_audio(self, run_id, action, parameters, result, activity_id):
+        """Accept only the voice owner's delivery for this name node and job."""
+        with self._lock:
+            try:
+                goal = self._life_goal(run_id)
+            except RuntimeError:
+                return
+            life = dict(goal.life)
+            activity = life.get("activity") or {}
+            if (life.get("mode") != "home" or life["phase"] != "ACTIVE"
+                    or activity.get("skill") != "speak" or activity.get("activity_id") != activity_id):
+                return
+            if action == "hri.speak" and parameters.get("text") == activity["parameters"]["text"]:
+                life["name_audio_job"] = result.get("job_id")
+                life.pop("name_audio_played", None)
+            if (action in {"hri.speak", "hri.job"} and result.get("job_id")
+                    and result["job_id"] == life.get("name_audio_job") and result.get("status") == "PLAYED"):
+                life["name_audio_played"] = {"job_id": result["job_id"], "status": "PLAYED"}
+            self._change(goal.goal_id, "HOME_NAME_AUDIO_OBSERVED", life=tuple(sorted(life.items())))
 
     def life_measurement(self, run_id, snapshot, activity_id=None):
         """Consume only a completed native-owner response, never a worker success flag."""
@@ -1235,9 +1280,13 @@ class BrainCore:
                 if new_objects or (type(image_ns) is int and activity["selected_ns"] <= image_ns <= now
                                    and now-image_ns < 500_000_000):
                     target = activity.get("target_evidence") or {}
+                    source_matches = all(state.get(key) == target.get(key) for key in
+                                         ("vision_generation", "tracker_generation", "odometry_epoch"))
                     life["pending_object_evidence"] = {**environment,
                         "image_measurement_ns": image_ns,
-                        "target_observed": any(obj.get("object_id") == target.get("track_id") for obj in new_objects),
+                        "target_observed": any(obj.get("object_id") == target.get("track_id")
+                            and (life.get("mode") != "home" or obj.get("label") == target.get("label")) for obj in new_objects)
+                            and (life.get("mode") != "home" or source_matches),
                         "objects": [{k: obj.get(k) for k in ("object_id", "label", "range_scan_ns", "image_measurement_ns")}
                                     for obj in new_objects[:16]]}
             life["environment"] = environment
@@ -1288,6 +1337,21 @@ class BrainCore:
                     raise RuntimeError("LIFE_OBJECT_INSPECTION_UNPROVEN")
                 if activity.get("target") and not evidence.get("target_observed"):
                     raise RuntimeError("LIFE_OBJECT_TARGET_UNPROVEN")
+                if life.get("mode") == "home" and activity.get("target"):
+                    life["visit_inspection"] = {"target": activity["target"], "evidence": evidence,
+                        "plan_id": activity["plan_id"]}
+            elif activity["skill"] == "speak" and life.get("mode") == "home":
+                approach, inspection = life.get("visit_approach") or {}, life.get("visit_inspection") or {}
+                evidence = life.pop("name_audio_played", None)
+                if (evidence is None or any(row.get("target") != activity["target"]
+                        or row.get("plan_id") != activity["plan_id"] for row in (approach, inspection))):
+                    raise RuntimeError("HOME_VISIT_OUTCOME_UNPROVEN")
+                evidence = {**evidence, "approach": approach["evidence"], "inspection": inspection["evidence"]}
+                self._remember_home_attempt(goal, activity, "COMPLETED", evidence)
+                life["home_visits_completed"] = life.get("home_visits_completed", 0) + 1
+                life.pop("visit_approach", None)
+                life.pop("visit_inspection", None)
+                life.pop("name_audio_job", None)
             else:
                 state = self.behaviors.snapshot()
                 if (state.behavior_id != activity.get("behavior_id")
@@ -1300,6 +1364,8 @@ class BrainCore:
                 elif activity["skill"] in {"go_to_place", "approach_object"}:
                     if dict(state.result).get("entity_id") != activity["target"]:
                         raise RuntimeError("LIFE_NAVIGATION_TARGET_UNPROVEN")
+                    if life.get("mode") == "home" and dict(state.result).get("arrival_verified") is not True:
+                        raise RuntimeError("HOME_OBJECT_ARRIVAL_UNPROVEN")
                 elif activity["skill"] == "search_person" and state.reason != "PERSON_FOUND":
                     raise RuntimeError("LIFE_PERSON_SEARCH_UNPROVEN")
                 evidence = {"behavior_id": state.behavior_id, "mission_id": state.mission_id,
@@ -1307,6 +1373,9 @@ class BrainCore:
                             "measurement_time_ns": state.measurement_time_ns, "reason": state.reason}
                 if state.result:
                     evidence["result"] = dict(state.result)
+                if life.get("mode") == "home" and activity["skill"] == "approach_object":
+                    life["visit_approach"] = {"target": activity["target"], "evidence": evidence,
+                                              "plan_id": activity["plan_id"]}
                 life["consecutive_blocked"] = 0
                 life.pop("recovery_generation", None)
             self._remember_life_outcome(goal, life, activity, evidence, "COMPLETED")
@@ -1322,6 +1391,35 @@ class BrainCore:
                     task_graph=goal.task_graph if successor else None, current_node_id=successor,
                     node_started_ns=self.clock_ns() if successor else None, life=tuple(sorted(life.items())))
             return goal.to_jsonable()
+
+    def _remember_home_attempt(self, goal, activity, status, evidence):
+        """World owns the run ledger and semantic note; Brain owns the cursor."""
+        from .life_policy import home_object_scope
+        target = activity.get("target_evidence") or {}
+        if not target or target.get("kind") != "live":
+            return
+        fact = self.memory.read("home:run:" + goal.skill_run_id, "visits")
+        attempts = list(fact.to_jsonable()["value"].get("attempts", ())) if fact.observation else []
+        if len(attempts) >= 16:
+            raise RuntimeError("HOME_VISIT_LEDGER_FULL")
+        stamp = self.clock_ns()
+        note = {"run_id": goal.skill_run_id, "target": activity["target"], "label": target["label"],
+                "x_m": target["x_m"], "y_m": target["y_m"], "scope": home_object_scope(target),
+                "status": status, "reason": evidence.get("interruption_reason") or evidence.get("reason"), "time_ns": stamp}
+        event = self.memory.observe("home:run:" + goal.skill_run_id, "visits", {"attempts": attempts + [note]},
+            domain="task_experience", measurement_time_ns=stamp, confidence=1, source="brain.home")
+        if not event.accepted:
+            raise RuntimeError("HOME_VISIT_MEMORY_REJECTED")
+        if status == "COMPLETED":
+            from .object_names import object_name
+            event = self.memory.observe(activity["target"], "home_visit", dict(note,
+                name_hu=object_name(target["label"]), frame_id="R2B4_ODOM_LOCAL",
+                motion_authority=False, evidence=evidence), domain="object_identity",
+                measurement_time_ns=stamp, confidence=1, source="brain.home",
+                validity_scope=ValidityScope(frame_id="R2B4_ODOM_LOCAL",
+                    runtime_pid=goal.origin.runtime_pid))
+            if not event.accepted:
+                raise RuntimeError("HOME_VISIT_NOTE_REJECTED")
 
     def _remember_life_outcome(self, goal, life, activity, evidence, status):
         if activity["skill"] == "measure_sensors":
@@ -1391,6 +1489,8 @@ class BrainCore:
                 "measurement_time_ns": state.measurement_time_ns, "reason": state.reason,
                 "stop_evidence": stopped}
             self._remember_life_outcome(goal, life, activity, outcome, "BLOCKED")
+            if life.get("mode") == "home" and activity["skill"] == "approach_object":
+                self._remember_home_attempt(goal, activity, "BLOCKED", outcome)
             life.update(phase="READY", activity={**activity, "outcome": outcome},
                 recovery_pending=True, recovery_generation=generation,
                 consecutive_blocked=life.get("consecutive_blocked", 0) + 1)
