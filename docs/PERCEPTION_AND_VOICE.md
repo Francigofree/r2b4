@@ -194,8 +194,18 @@ az agent/provider/voice loader csak 0600 jogosultsággal fogadja el. A stock
 külön EnvironmentFile nélkül; [environment példa](../deploy/systemd/wake.env.example).
 A credentialtartalom nem része a docs-nak.
 
-A wake és a beszéd/gondolkodás/STT közbeni STOP-figyelés helyi PocketSphinx
-kulcsszófelismerést használ, Groq fallback nélkül. A `pocketsphinx` a
+A wake és az opcionális helyi STOP-figyelés PocketSphinx
+kulcsszófelismerést használ, Groq fallback nélkül. A helyi, folyamatos
+STOP-interrupt **alapértelmezésben OFF**. Bekapcsolás:
+`R2B4_VOICE_STOP_INTERRUPT_ENABLED=1` a `conf/.wake.env` fájlban;
+kikapcsolás: `0`. A voice owner következő indulásakor érvényesül.
+Közvetlen service-indításnál `--stop-interrupt` / `--no-stop-interrupt`
+felülírja az environmentet. A `hri.state` és a wake státusz
+`stop_interrupt_enabled` mezője mutatja a beállítást. OFF mellett nincs
+STOP-dekóder vagy interrupt-szál, a normál hangszolgáltatás működik.
+A kézi canonical STOP és a robot alsó biztonsági kapui ettől függetlenek;
+a szándékos párbeszéd explicit szöveges STOP-parancsa továbbra is feldolgozható.
+A `pocketsphinx` a
 `requirements.txt` része; hiányzó csomag vagy modell indulási hiba és a
 diagnosztikában FAIL. A mikrofon natív 48 kHz mono adata marad a bemenet;
 új capture-owner nincs. A csomagolt modell angol; a `stop` mellett az `állj`

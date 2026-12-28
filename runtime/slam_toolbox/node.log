@@ -10455,3 +10455,8 @@ Unregistering sensor: Custom Described Lidar
 [INFO] [1798495920.317019763] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
 [INFO] [1798495920.317084893] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
 [INFO] [1798495920.399408663] [slam_toolbox]: Activating
+[WARN] [1798495928.691146133] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[INFO] [1798495949.286470172] [slam_toolbox]: Message Filter dropping message: frame 'r2b4_laser' at time 1798495948.900 for reason 'discarding message because the queue is full'
+[INFO] [1798495959.573545875] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar

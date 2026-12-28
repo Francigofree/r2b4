@@ -124,7 +124,7 @@ class Clock:
         return self.now_ns
 
 
-def build_service(*, running: bool, clock: Clock):
+def build_service(*, running: bool, clock: Clock, stop_interrupt_enabled=False, llm_enabled=True):
     interface = FakeInterface()
     tts = FakeTts()
     playback = FakePlayback()
@@ -133,10 +133,12 @@ def build_service(*, running: bool, clock: Clock):
         FakeTranscriber(),
         FakeRuntimeStatus(running),
         interface,
-        FakeConversation(),
+        FakeConversation() if llm_enabled else None,
         tts,
         playback,
         config=VoiceServiceConfig(
+            llm_enabled=llm_enabled,
+            stop_interrupt_enabled=stop_interrupt_enabled,
             session_silence_s=10.0,
             speaker_settle_s=0.01,
         ),
@@ -222,7 +224,7 @@ def test_failed_periodic_status_io_does_not_retry_per_pcm_frame(monkeypatch, tmp
 def test_voice_stop_precedes_failing_evidence_and_status_io(monkeypatch, tmp_path, interrupt):
     from r2b4_orchestration.execution_mode import RouteEvidenceJournal
 
-    service, interface, _, _ = build_service(running=False, clock=Clock())
+    service, interface, _, _ = build_service(running=False, clock=Clock(), stop_interrupt_enabled=interrupt)
     service._transcriber.text = "stop"
     service._open_session()
     order = []
@@ -356,7 +358,7 @@ def test_local_wake_never_calls_cloud_transcriber(monkeypatch):
 def test_background_stop_is_local_and_uses_canonical_command(monkeypatch, phase):
     import threading
     clock = Clock()
-    service, interface, _, _ = build_service(running=True, clock=clock)
+    service, interface, _, _ = build_service(running=True, clock=clock, stop_interrupt_enabled=True)
     service._state = phase
     service._stop_recognizer = SimpleNamespace(reset=lambda: None, feed=lambda frame: "stop")
     service._transcriber.transcribe = lambda utterance: pytest.fail("background STOP used cloud STT")
@@ -381,6 +383,49 @@ def test_background_stop_is_local_and_uses_canonical_command(monkeypatch, phase)
     finally:
         service._stop_event.set()
         thread.join(1)
+
+
+@pytest.mark.parametrize("llm_enabled", [False, True])
+def test_local_stop_interrupt_default_off_never_reads_or_stops(monkeypatch, llm_enabled):
+    def forbidden(*args, **kwargs):
+        pytest.fail("disabled local STOP interrupt reached decoder, microphone or thread")
+    # Wake has its own explicitly supplied recognizer in this fixture.
+    monkeypatch.setattr("r2b4_voice.voice_service.LocalKeywordRecognizer", forbidden)
+    service, interface, _, _ = build_service(running=True, clock=Clock(), llm_enabled=llm_enabled)
+    assert service.snapshot().stop_interrupt_enabled is False
+    assert service._stop_recognizer is None
+    monkeypatch.setattr(service._microphone.port, "read_after", forbidden)
+    monkeypatch.setattr(service._interrupt_thread, "start", forbidden)
+    service._enable_interrupts()
+    assert not service._interrupt_enabled.is_set()
+    assert service._handle_interrupt_transcript("állj", phase="SPEAKING") is False
+    service._interrupt_stop_loop()
+    service._stop_event.set()
+    assert service.run_forever() == 0
+    assert interface.executed == []
+
+
+@pytest.mark.parametrize("project_value,process_value,cli,expected", [
+    (None, None, [], False),
+    ("1", None, [], True),
+    ("1", "off", [], False),
+    ("1", None, ["--no-stop-interrupt"], False),
+    ("0", None, ["--stop-interrupt"], True),
+])
+def test_stop_interrupt_configuration_precedence(monkeypatch, project_value, process_value, cli, expected):
+    from r2b4_voice.voice_service import _parser, _resolved_stop_interrupt
+    name = "R2B4_VOICE_STOP_INTERRUPT_ENABLED"
+    monkeypatch.delenv(name, raising=False)
+    if process_value is not None:
+        monkeypatch.setenv(name, process_value)
+    project = {} if project_value is None else {name: project_value}
+    args = _parser().parse_args(cli)
+    assert _resolved_stop_interrupt(project, args.stop_interrupt) is expected
+    if project_value is None and process_value is None and not cli:
+        with pytest.raises(ValueError, match=name):
+            _resolved_stop_interrupt({name: "maybe"})
+        with pytest.raises(ValueError, match="stop_interrupt_enabled must be bool"):
+            VoiceServiceConfig(stop_interrupt_enabled=1)
 
 
 def test_recent_own_speech_is_rejected_but_stop_has_priority(monkeypatch):
@@ -427,7 +472,7 @@ def test_absolute_session_deadline_discards_late_results(monkeypatch, late_phase
 
 
 def test_local_stop_during_stt_cannot_be_cleared_by_late_result(monkeypatch):
-    service, interface, tts, _ = build_service(running=True, clock=Clock())
+    service, interface, tts, _ = build_service(running=True, clock=Clock(), stop_interrupt_enabled=True)
     service._open_session()
     service._resume_session_timeout()
     monkeypatch.setattr(service, "_read_utterance", lambda: object())
@@ -503,7 +548,7 @@ def test_synthesis_cannot_start_playback_after_session_deadline():
 
 def test_local_stop_rejects_audio_captured_before_enable(monkeypatch):
     clock = Clock()
-    service, interface, _, _ = build_service(running=True, clock=clock)
+    service, interface, _, _ = build_service(running=True, clock=clock, stop_interrupt_enabled=True)
     def forbidden(frame):
         pytest.fail("previous lane PCM reached keyword decoder")
     service._stop_recognizer = SimpleNamespace(reset=lambda: None, feed=forbidden)

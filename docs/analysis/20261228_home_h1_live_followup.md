@@ -1,6 +1,6 @@
-# HOME H1 — a 21:54-es és 22:12-es élő futások célzott javítása
+# HOME H1 — élő futások és célzott javítások
 
-**2026-12-28 · Mindkét futás H1: FAIL; hostfrissítés utáni fizikai eredmény: NOT PROVEN.**
+**2026-12-28 · Fizikai H1 elfogadás: NOT PROVEN; a javítások bizonyítási határa alább.**
 [Aktív HOME roadmap](../HOME_KEPESSEGEK.md)
 
 Eredeti MCAP: `runtime/captures/v3_20261228_215447_7461_capture.mcap`
@@ -63,7 +63,8 @@ tárgylátogatás még nem igazolt.
 
 ## A 22:12-es következő futás
 
-Eredeti [MCAP](../../runtime/captures/v3_20261228_221252_7461_capture.mcap):
+Eredeti MCAP: `runtime/captures/v3_20261228_221252_7461_capture.mcap`
+(a jelenlegi captures könyvtárban már nincs meg).
 113 090 356 byte, SHA-256
 `48bb77b4c6c612d60b546a9eae5b3bf9e8d0afb37dc73a85d60e73c0859638f4`.
 Run-id: `1d20c6ef87374c84923ccec33c68bc01`.
@@ -120,3 +121,77 @@ Az új regresszió külön megőrzi a már futó skillt és a betöltött kód e
 azonosítóját a lemez szimulált változásakor; az elutasított kérés nem indít
 workert vagy preemptív STOP-ot. Egyező betöltött forrással az indítás ismét elfogadható.
 A hostfrissítés utáni fizikai H1 és hallható tárgynév továbbra is **NOT PROVEN**.
+
+## A 22:45-ös futás: kimaradó tárgyválasztás és szakadozás
+
+Eredeti [MCAP](../../runtime/captures/v3_20261228_224557_2597_capture.mcap):
+211 294 506 byte, SHA-256
+`fdb6361b51267b56f086bbc47b288054dafb397fb90f4ba36a976b51c7cd8c3b`.
+Run-id: `b595428b1b4e4aafafe5b3dff372e7f0`. A felhasználó a fejlődést és a
+környezeti hiba melletti folytatást pozitívan értékelte, de tárgynév nem
+hangzott el, és a tevékenység szakadozott. A felvétel ténylegesen öt általános
+közlés `PLAYED` eredményét, négy cirkálást és nulla tárgylátogatást tartalmaz.
+A skill terminális hibája `HRI_VOICE_SERVICE_UNAVAILABLE` egy már átvett
+beszéd job-lekérdezése közben; ez a technikai eredmény különbözik a humán
+működési értékeléstől. A konfigurált capture stream `complete=true`, az 5 Hz
+minták mellett 1426 natív navigációs döntési átmenet is rendelkezésre áll.
+
+A betöltött forrás már megfelelő volt: a kilenc lezárt helyi választás replayje
+`MATCH`. A 91 eredeti elfogadott tárgymegfigyelésből visszaépített ObjectMemory,
+a 375 eredeti Spatial-input és a Brain környezetállapota három stabil, friss
+tárgyablakot adott: két székablakot és egy kanapéablakot. Mindháromhoz
+`STOP / ACTUATION_REVOKED` tartozott. A review korábbi korai visszatérése még a
+kizárólag cancel/STOP-ot kérő feladatváltást is kihagyta.
+
+A [Brain review](../../r2b4_orchestration/brain_core.py) most friss, hibamentes
+HOME STOP/HOLD esetén is kérhet feladatváltást. Az eredeti STOP/reason/idő/generáció
+megmarad; új mozgás továbbra is az igazolt canonical STOP, új natív mérés és
+változatlan pozitív admission után indulhat. Stale/fault állapot nem kap ilyen
+feladatváltást. A tényleges Brain review visszajátszása az eredeti három ponton
+**3/3 `YIELD / HOME_OBJECT_AVAILABLE`**. Ez döntési bizonyíték, nem a meg nem
+történt pálya, STOP-visszaigazolás vagy hang visszajátszása.
+
+A két sikeres 20 s cirkálás után a következő `ALLOW` 8,105 s, illetve 6,387 s
+múlva érkezett: STOP, új mérés és új mission/startup állás. A HOME alapértelmezett
+keresési szakasza ezért 60 s lett; a folyamatos review tárgy esetén korábban
+megszakíthatja. A teljes munkaablak, explicit felülírás és HYPERACTIVE-alap marad.
+A natív nullaparancsokat és lejárati holdokat ez nem szünteti meg: a felvételben
+a végső szakasz controller `COLLISION` számlálója 7-ről 81-re nőtt. A safety,
+TTL és valódi nulla sebességű kimenet nem lazult. A 8,944 s-os legnagyobb runtime
+szünet már az aktív mozgás után volt, nem a menet közbeni szakadozás magyarázata.
+
+Az [audio kliens](../../r2b4_orchestration/robot_sdk.py) most külön kezeli a
+voice socket időtúllépését: elfogadott jobnál csak az olvasást próbálja újra az
+eredeti határidőn belül. Új beszéd-/kérdés-/hallgatási kérést sosem ismétel;
+valódi service-hiány vagy sikertelen lejátszás továbbra is hiba. A régi capture
+nem különítette el a socket-timeoutot a service-haláltól; annak pontos oka
+utólag nem bizonyított, a késői job-olvasás kezelése viszont tesztelt.
+
+Integrált ellenőrzés: HOME/HYPERACTIVE-plan/audio **52 PASS**, `./r test`
+**24 PASS**, `./r test release` **34 PASS**. A teljes kimondott/tartósan mentett
+SDK-látogatás átmeneti mozgástiltásból is sikeres; stale/fault negatív esetek,
+késői voice-válasz és egyszeri audio-submit ellenőrzött.
+
+## Javítás utáni 23:11-es élő próba
+
+Eredeti [MCAP](../../runtime/captures/v3_20261228_231157_11698_capture.mcap):
+14 881 009 byte, SHA-256
+`578fb93be0df9ae9b18ff9b71c412e0ea6d3dba503248301796fb99a963723a8`.
+Run-id: `6a7a7c209d7e4fc0b54df7810b029306`. Friss public host és előtérben
+indított HRI-only voice owner, módosítatlan autostart mellett; 90 s-os HOME
+munkaablakot kértünk. A H0 önellenőrzés, teljes kezdőpóz és readiness létrejött,
+a következő cirkálás `duration_s=60` volt. Az önellenőrzési szöveg `PLAYED`,
+a tárgykeresési szándék `QUEUED`; tárgyészlelés/látogatás még nincs.
+
+A hangowner `STOP_REQUESTED / transcript=allj` eseményt rögzített, és az
+eredeti 1942682422385 ns ponttól STOP-ot kezdeményezett. A skill
+`CANCELLED / STOP`, a kezdeti behavior később indítási ACK nélkül zárult.
+Ezért a próba nem bizonyít sem folyamatos 60 s-os mozgást, sem névkimondást.
+A konfigurált stream `complete=true`, az ellenőrzött terminális állapotban
+`runtime_running=false`, `runtime_pid=null`. Automatikus újrapróbálás nem történt.
+A felhasználó megerősítette: a STOP téves felismerés volt. Kérésére a helyi
+hangalapú STOP-interrupt kapcsolható és alapértelmezésben OFF lett;
+`R2B4_VOICE_STOP_INTERRUPT_ENABLED=1` kapcsolja be, `0` kapcsolja ki.
+A szándékos szöveges STOP és a canonical motorbiztonsági út változatlan.
+A próba után az általunk indított előtéri HRI-only ownert is lezártuk;
+a korábbi inactive/disabled voice-szolgáltatás állapota és az autostart megmaradt.

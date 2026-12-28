@@ -230,10 +230,12 @@ def test_llm_disabled_preserves_speak_listen_and_ask(tmp_path, monkeypatch):
             runtime.close()
 
 
-def test_hri_test_main_builds_no_agent_or_llm_and_idle_does_not_transcribe(tmp_path, monkeypatch):
+@pytest.mark.parametrize("stop_interrupt_enabled", [False, True])
+def test_hri_test_main_builds_no_agent_or_llm_and_idle_does_not_transcribe(tmp_path, monkeypatch, stop_interrupt_enabled):
     from r2b4_voice import voice_service
     from v3 import operator_controller, robot_interface, runtime_performance
     monkeypatch.setenv("R2B4_LLM_ENABLED", "1")  # fixture restores process policy after main
+    monkeypatch.setenv("R2B4_VOICE_STOP_INTERRUPT_ENABLED", str(int(stop_interrupt_enabled)))
     monkeypatch.setenv("R2B4_TTS_PROVIDER", "piper")
     monkeypatch.setattr(voice_service, "_project_root", lambda: tmp_path)
     monkeypatch.setattr(voice_service, "_load_project_env", lambda root: {"GROQ_API_KEY": "test"})
@@ -250,10 +252,17 @@ def test_hri_test_main_builds_no_agent_or_llm_and_idle_does_not_transcribe(tmp_p
     monkeypatch.setattr(voice_service, "build_tts_client", lambda *args, **kw:
                         SimpleNamespace(model="piper-tts", synthesize=lambda text: text))
     monkeypatch.setattr(voice_service, "PcmWavePlayer", lambda: SimpleNamespace(play=forbidden))
+    prepared = []
+    def recognizer(keyword):
+        return SimpleNamespace(prepare=lambda: prepared.append(keyword))
+    monkeypatch.setattr(voice_service, "LocalKeywordRecognizer", recognizer)
     original_run = VoiceConversationService.run_forever
     def run(service):
         state = audio_request(tmp_path, "hri.state")
         assert state["llm_enabled"] is False and state["wake_enabled"] is False
+        assert state["stop_interrupt_enabled"] is stop_interrupt_enabled
+        assert state["stop_provider"] == ("pocketsphinx" if stop_interrupt_enabled else None)
+        assert prepared == (["stop"] if stop_interrupt_enabled else [])
         assert state["llm_provider"] is None and state["mode"] == "HRI_TEST"
         service._status_file = None
         def idle_read(sequence, timeout_s):
@@ -271,6 +280,33 @@ def test_hri_test_main_builds_no_agent_or_llm_and_idle_does_not_transcribe(tmp_p
         return 0
     monkeypatch.setattr(VoiceConversationService, "run_forever", run)
     assert voice_service.main(["--hri-only"]) == 0
+
+
+@pytest.mark.parametrize("stop_interrupt_enabled", [False, True])
+def test_hri_diagnostic_loads_only_enabled_local_keywords(tmp_path, monkeypatch, capsys, stop_interrupt_enabled):
+    import json
+    from r2b4_voice import voice_service
+    from v3.adapters import microphone
+    from v3 import runtime_performance
+    monkeypatch.setenv("R2B4_LLM_ENABLED", "0")
+    monkeypatch.setenv("R2B4_TTS_PROVIDER", "piper")
+    monkeypatch.delenv("R2B4_VOICE_STOP_INTERRUPT_ENABLED", raising=False)
+    monkeypatch.setattr(voice_service, "_project_root", lambda: tmp_path)
+    monkeypatch.setattr(voice_service, "_load_project_env", lambda root: {"GROQ_API_KEY": "test"})
+    monkeypatch.setattr(runtime_performance, "apply_host_affinity", lambda *args: None)
+    monkeypatch.setattr(voice_service, "diagnose_tts", lambda *args, **kwargs: {"tts_status": "PASS"})
+    monkeypatch.setattr(microphone, "resolve_usb_microphone", lambda:
+                        SimpleNamespace(usb_path="test", alsa_pcm_name="test"))
+    monkeypatch.setattr(voice_service, "PcmWavePlayer", lambda: SimpleNamespace(available_player=lambda: "test"))
+    prepared = []
+    monkeypatch.setattr(voice_service, "LocalKeywordRecognizer", lambda keyword:
+                        SimpleNamespace(prepare=lambda: prepared.append(keyword)))
+    args = ["--check", "--hri-only"] + (["--stop-interrupt"] if stop_interrupt_enabled else [])
+    assert voice_service.main(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["stop_interrupt_enabled"] is stop_interrupt_enabled
+    assert result["local_keywords"]["status"] == ("PASS" if stop_interrupt_enabled else "DISABLED")
+    assert prepared == (["stop"] if stop_interrupt_enabled else [])
 
 
 @pytest.mark.parametrize("stop_code", [0, 1])
@@ -486,10 +522,13 @@ def test_cancellable_player_terminates_running_process(tmp_path):
     thread = threading.Thread(target=run)
     thread.start()
     deadline = time.monotonic() + 2
-    while not pid_file.exists() and time.monotonic() < deadline:
+    pid_text = ""
+    while not pid_text and time.monotonic() < deadline:
+        if pid_file.exists():
+            pid_text = pid_file.read_text()
         time.sleep(.005)
-    assert pid_file.exists()
-    pid = int(pid_file.read_text())
+    assert pid_text
+    pid = int(pid_text)
     cancel.set()
     thread.join(timeout=1)
     assert not thread.is_alive()

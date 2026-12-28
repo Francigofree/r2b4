@@ -60,7 +60,7 @@ A [forrásalapú elemzés és javítás](analysis/20261228_home_h1_live_followup
 rögzíti a túl szűk `KNOWN` szűrést, a cirkálás közbeni feladatváltás hiányát és
 az objektumválaszból kimaradt kép-időbélyeget. Ezek javítva, production wire-t
 használó SDK/worker regresszióval; a régi kép snapshot-megújítással sem válik újjá.
-A [22:12-es következő próba](../runtime/captures/v3_20261228_221252_7461_capture.mcap)
+A [22:12-es következő próba](analysis/20261228_home_h1_live_followup.md)
 ugyanazzal a korábban indult public hosttal futott: az új kép-időbélyeg már
 megjelent, de a 18 visszaépített stabil tárgyablaknál sem történt feladatváltás.
 H1 ismét **FAIL**; a futás felhasználói STOP-pal zárult. A forrásazonosító eddig
@@ -69,8 +69,21 @@ A LIFE-azonosító most az egyes modulok betöltéskor rögzített hashét tarta
 a Brainét is. Új HOME/HYPERACTIVE indítás előtt a módosított, még betöltött
 ownert `LIFE_OWNER_SOURCE_CHANGED` hibával utasítja el, feladatcsere és
 mozgás-előkészítés előtt; a tétlen public host újraindítása szükséges.
-Javítás utáni fizikai H0/H1 elfogadás: **NOT PROVEN**; a hostfrissítés után
-új élő próba még nem indult.
+A [22:45-ös futás](../runtime/captures/v3_20261228_224557_2597_capture.mcap)
+már friss kóddal futott; a környezeti hiba jelzése és a folytatás működött,
+de a három friss/stabil tárgyablak mind natív STOP/HOLD alatt jelent meg.
+A korai review-visszatérés javítva; a tényleges Brain review az eredeti
+három ponton **3/3 feladatváltást kér**, eredeti STOP-evidence mellett.
+A 20 s-os cirkálások közti 6–8 s újraindítási állás ritkítására a HOME
+keresése alapból 60 s; új tárgy továbbra is megszakíthatja. A natív collision,
+nullaparancs és lejárati hold megmarad. Az audiojob olvasási időtúllépése
+az eredeti határidőn belül ismételhető, új beszédküldés nélkül.
+
+A javítás utáni [23:11-es élő próba](../runtime/captures/v3_20261228_231157_11698_capture.mcap)
+H0/readiness után 60 s-os cirkálást kért, de a hangfelismerő `állj` találatára
+STOP-pal megszakadt. Új tárgylátogatásig nem jutott; a saját mozgási runtime
+leállt. Javítás utáni fizikai H1 és hallható tárgynév: **NOT PROVEN**.
+Motormentes integrált ellenőrzés: **52 célzott / 24 alap / 34 release PASS**.
 
 ## Elvárt működés
 
