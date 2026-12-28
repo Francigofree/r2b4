@@ -14,7 +14,7 @@ The system lies at the intersection of cognitive robotics, autonomous mobile rob
 Its integrated local autonomy, perception, planning and communication form the
 baseline. The former full K01–K15 measurement verdict remains NOT PROVEN.
 HOME develops concrete household activities using the existing Brain, World,
-TaskGraph, SDK and skill owners; `home_life` is not implemented yet.
+TaskGraph, SDK and skill owners. The first `home_life` H0/H1 slice is implemented; physical acceptance and H2–H5 remain open.
 Accepted RC/FP, the shortened physical M1 demonstration and the M2/M3 functional
 acceptance on 23 December remain the baseline within their evidence limits.
 Structural and infrastructure work must serve a concrete HOME function or a demonstrated

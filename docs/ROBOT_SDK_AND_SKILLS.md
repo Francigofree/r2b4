@@ -11,12 +11,15 @@ az aktív műveleteket egységes, paraméterezhető belépőkkel teszi elérhet�
 Az M2 tartós térbeli memória és az M3 tárgymemória funkcionálisan elfogadott.
 Az [egyetlen következő roadmap a HOME](HOME_KEPESSEGEK.md); a
 [GOLDEN / HYPERACTIVE LIFE funkcionálisan lezárt alap](AGENTIKUS_KEPESSEGEK.md).
-A `home_life` konkrét otthoni feladatokhoz használja majd a meglévő eredmény-,
+A `home_life` H0/H1 szelete konkrét tárgylátogatásokhoz használja a meglévő eredmény-,
 cancel-, timeout-, preempt- és igény-release utakat, valamint a mozgás melletti
 érzékelést/beszédet/memóriát. A jelenlegi egy worker / egy behavior és a soros
 `sequence` nem általános párhuzamos skill-gráf. A katalógus 0–3 szintet és nem besorolt user skillt kezel;
 a védett LVL3 [hyperactive_life](../robot_skills/hyperactive_life.py) az első
-helyi S1–S4-szelet. `brain.life.start/ready/next/complete/blocked/review/yield/finish`
+helyi S1–S4-szelet. A [home_life](../robot_skills/home_life.py) ugyanazzal a
+[közös életciklussal](../r2b4_orchestration/life_execution.py) működik; a HOME
+kezdőpózt és ownerrel igazolt, megnevezett tárgylátogatást ad, H2–H5 még nyitott.
+`brain.life.start/ready/next/complete/blocked/review/yield/finish`
 csak az aktív főskill invokációjából kérhető. A Brain a saját goalján tartja az activityt és célgráfot, eredeti
 host-méréshez/behavior-idhez köti a lezárást; a worker nem szolgáltat sikerflaget.
 A `measure_sensors(after_ns=...)` új, eredeti monotonic mintára várhat;
