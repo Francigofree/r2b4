@@ -7,16 +7,17 @@ A projekt célja egy agentikus mobilrobot létrehozása, amely képes önálló 
 A rendszer a kognitív robotika, az autonóm mobilrobotika és az Embodied AI metszetében helyezkedik el.
 
 [English overview](README.md) · [Dokumentációs térkép](docs/README.md) ·
-[GOLDEN roadmap és session-belépő](docs/AGENTIKUS_KEPESSEGEK.md)
+[HOME roadmap és új session-belépő](docs/HOME_KEPESSEGEK.md)
 
-**2026-12-26-tól az egyetlen fejlesztési terv a GOLDEN / LVL3 HYPERACTIVE LIFE.**
-Önálló robotélet, proaktivitás, tervezés, kommunikáció, önfelügyelet és összehangolt
-lifecycle egyesül benne. A cél automatikus indulás és változatos helyi autonómia,
-legalább három 300 s futással, 5 Hz FULL capture-rel és független minősítéssel.
-A HYPERACTIVE LIFE célállapot; minden GOLDEN kritérium jelenleg NOT PROVEN.
+**2026-12-28-tól a következő fejlesztési irány a HOME / `home_life`.**
+A [GOLDEN / HYPERACTIVE LIFE funkcionálisan lezárt, humán elfogadású alap](docs/AGENTIKUS_KEPESSEGEK.md):
+helyi autonómia, környezetfigyelés, feladattervezés és kommunikáció működő integrációja.
+A korábbi teljes K01–K15 mérési verdict NOT PROVEN marad. A HOME konkrét otthoni
+feladatokat valósít meg a meglévő Brain, World, TaskGraph, SDK és skill ownerekkel;
+a `home_life` még nem implementált skill.
 Az elfogadott RC/FP, az M1 rövidített fizikai demonstrációja és az M2/M3
 2026-12-23-i funkcionális elfogadása megőrzendő alap, saját mérési korlátaival.
-Szerkezeti és infrastruktúraváltozást GOLDEN-kritérium vagy bizonyított működési/
+Szerkezeti és infrastruktúraváltozást konkrét HOME-funkció vagy bizonyított működési/
 biztonsági probléma indokolhat; a korábbi programok megőrzött háttéranyagok.
 
 Működő kutatási rendszer; a felügyelet nélküli megbízható autonómia nincs általánosan

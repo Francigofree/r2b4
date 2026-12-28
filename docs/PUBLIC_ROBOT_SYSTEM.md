@@ -3,12 +3,12 @@
 [Dokumentációs térkép](README.md) · [SDK és skillek](ROBOT_SDK_AND_SKILLS.md) ·
 [Perception/voice](PERCEPTION_AND_VOICE.md)
 
-Az [egyetlen aktív GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md) célja a LVL3
-HYPERACTIVE LIFE. M1–M3 elfogadott alap saját mérési korlátokkal; az integrált
-GOLDEN robotélet még NOT PROVEN. A meglévő LCE/Brain, taskgráf, lifecycle és
-memória ownereit kell fejleszteni a főskill igényei szerint, párhuzamos executive
-vagy planner nélkül. A jelenlegi egy behavior/worker és soros műveleti út
-nem bizonyítja a célként kért párhuzamos működést.
+Az [egyetlen következő roadmap a HOME / `home_life`](HOME_KEPESSEGEK.md).
+A [GOLDEN robotélet funkcionálisan elfogadott alap](AGENTIKUS_KEPESSEGEK.md),
+M1–M3 eredményeivel és saját mérési korlátaival; a teljes korábbi K-verdict
+NOT PROVEN marad. A meglévő LCE/Brain, taskgráf, lifecycle és memória ownereit
+kell fejleszteni a konkrét otthoni feladatokhoz, párhuzamos executive vagy
+planner nélkül. Az egy behavior/worker önmagában nem általános párhuzamos skill-gráf.
 Az agent feladatot/skillt javasol,
 a világmodell megfigyelést és tudást ad, a robotikai végrehajtás önálló marad.
 A geometriai térképet továbbra is a SLAM Toolbox birtokolja.

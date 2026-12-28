@@ -3,12 +3,12 @@
 [Magyar áttekintés](../README.hu.md) · [English overview](../README.md) ·
 [Agent belépő](../AGENTS.md)
 
-**Aktív irány, 2026-12-26:** [GOLDEN / LVL3 HYPERACTIVE LIFE](AGENTIKUS_KEPESSEGEK.md).
-Ez az egyetlen terv és session-belépő: A1–A6, K01–K15, source-first kezdőmátrix,
-függő fejlesztési szeletek és független validáció. A GOLDEN jelenleg NOT PROVEN;
-az elfogadott RC/FP és M1–M3 alapállapot megmarad saját bizonyítási korlátaival.
-A korábbi programok nem külön feladatok; érintett változást K-kritérium vagy
-bizonyított működési/biztonsági hiba indokolhat.
+**Következő irány, 2026-12-28:** [HOME / `home_life`](HOME_KEPESSEGEK.md).
+Ez az egyetlen aktív terv és új session-belépő, konkrét otthoni feladatokkal.
+A [GOLDEN funkcionálisan lezárt, humán elfogadású alap](AGENTIKUS_KEPESSEGEK.md);
+a korábbi teljes K01–K15 mérési verdict NOT PROVEN marad. Az RC/FP és M1–M3
+eredményei is megmaradnak saját bizonyítási korlátaikkal. A régi programok
+nem külön feladatok; változást konkrét HOME-funkció vagy bizonyított hiba indokol.
 
 A működést leíró lapok saját dátumú production source/config állapotot írnak
 le, nem új live elfogadást. A konkrét plugin, algoritmus, tuning, processzszám
@@ -18,7 +18,8 @@ le, nem új live elfogadást. A konkrét plugin, algoritmus, tuning, processzsz�
 
 | Kérdés | Első olvasás | Következő source |
 | --- | --- | --- |
-| Mi a következő fejlesztés, honnan induljon az új session? | [GOLDEN roadmap, coverage matrix és S0–S7](AGENTIKUS_KEPESSEGEK.md), [agent belépő](../AGENTS.md) | [Skillek](../robot_skills/README.md), [SDK](../r2b4_orchestration/robot_sdk.py) |
+| Mi a következő fejlesztés, honnan induljon az új session? | [HOME roadmap, H0–H5 és session-belépő](HOME_KEPESSEGEK.md), [agent belépő](../AGENTS.md) | [Skillek](../robot_skills/README.md), [SDK](../r2b4_orchestration/robot_sdk.py) |
+| Mi lett a GOLDEN eredménye? | [Funkcionális lezárás, humán elfogadás és mérési határ](AGENTIKUS_KEPESSEGEK.md) | [Archivált követelmények](history/20261228_golden_roadmap.md) |
 | Mi maradt meg a decentralizálásból? | [Megőrzött állapot és felfüggesztett lezárási lista](DECENTRALIZACIO.md) | [Motion Core](../r2b4_motion/core.py), [producer](../r2b4_hardware/peripheral_owner.py) |
 | Mi ez a robot? | [README](../README.hu.md) | [konfiguráció/hardver](CONFIGURATION.md) |
 | Mi a Motion Core határa? | [Motion Core](MOTION_CORE.md) | [core](../r2b4_motion/core.py), [production adapter](../v3/composition/native_control.py) |
@@ -53,8 +54,9 @@ Markdownot is megtalálhatja: a lap eleji státuszt mindig együtt kell olvasni 
 
 - **Egész-robot authority:** a [robotalkotmány](../ROBOT_ALKOTMANY.md).
   Ez rögzíti a végrehajtás, idő, lifecycle és bizonyítás tartós garanciáit is.
-- **Egyetlen fejlesztési terv és GOLDEN mérési szerződés:** a [GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md).
-  A régi lezárási listák megőrzött háttéranyagok, nem új feladatok.
+- **Egyetlen következő fejlesztési terv:** a [HOME roadmap](HOME_KEPESSEGEK.md).
+  A [GOLDEN lezárása](AGENTIKUS_KEPESSEGEK.md) és archivált mérési szerződése
+  megőrzött háttéranyag, nem új feladatlista.
 - **Jelenlegi implementáció:** a fenti célzott lapok, forrás/config hivatkozásokkal.
 - **Bizonyítási korlát:** a mérés/replay/test scope-ja; összefoglaló a
   [validációs lapon](../ROBOT_ALKOTMANY.md#validáció-és-bizonyítási-határok). A beállított érték nem mért teljesítménygarancia.

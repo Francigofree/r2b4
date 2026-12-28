@@ -4,18 +4,20 @@ Egyszemélyes hobbi K+F projekt: működő, érthető, jó robotikai minőségű
 kevés fejlesztési kvótával és karbantartási teherrel. Ipari minőségbiztosítás,
 formális bizonyítás és minden elképzelhető hibamód lefedése nem alapkövetelmény.
 
-**Aktív fejlesztési irány (2026-12-26): GOLDEN / LVL3 HYPERACTIVE LIFE.**
-Az [egyetlen aktív roadmap és session-belépő](docs/AGENTIKUS_KEPESSEGEK.md)
-egyesíti az A1–A6 képességeket és a K01–K15 kilépési kritériumokat. Az S0 szűk
-source-check után működő szeleteket implementálj; ne állj meg új auditnál/tervnél.
-A cél az automatikusan életre kelő, helyben működő, önálló és életszerű robot,
-három 300 s / 5 Hz FULL GOLDEN futással és független minősítéssel.
+**Következő fejlesztési irány (2026-12-28): HOME / `home_life`.**
+Az [egyetlen aktív roadmap és új session-belépő](docs/HOME_KEPESSEGEK.md)
+konkrét otthoni tevékenységeket valósít meg a meglévő robotikai és kognitív
+ownerekben. Az első cél H0 és egy teljes H1 tárgylátogatás működő szelete;
+szűk source-check után implementálj, ne állj meg új auditnál/tervnél.
+A [GOLDEN funkcionálisan lezárt, humán elfogadású alap](docs/AGENTIKUS_KEPESSEGEK.md).
 Az elfogadott RC/FP, az M1 30 s / 5 s fizikai demonstrációja és a 2026-12-23-án
 funkcionálisan lezárt M2/M3 megőrzendő alap, saját mérési korlátaival.
-A HYPERACTIVE LIFE még célállapot; a GOLDEN jelenleg NOT PROVEN.
+A HYPERACTIVE LIFE működő integrációja megőrzendő; a `home_life` még fejlesztendő.
+A korábbi teljes K01–K15 mérési verdict NOT PROVEN marad; a felhasználó
+funkcionális lezárása nem hiányzó vizsgálatok PASS-ra átminősítése.
 Architektúra-, SDK-, lifecycle-, mozgás- és infrastruktúraváltozás csak konkrét
-K-kritériumhoz vagy bizonyított működési/biztonsági hibához szükséges scope-ban
-végezhető. A korábbi lezárási programok nem külön aktív feladatok.
+HOME-funkcióhoz vagy bizonyított működési/biztonsági hibához szükséges scope-ban
+végezhető. A korábbi GOLDEN-kapuk és lezárási programok nem aktív feladatok.
 
 - Dolgozz az aktuális working tree-ben; kezdéskor `git status --short`.
   Őrizd meg a meglévő felhasználói módosításokat. Commit/push csak kifejezett kérésre.
@@ -34,7 +36,7 @@ végezhető. A korábbi lezárási programok nem külön aktív feladatok.
   tesztek átvezetésével együtt módosítsd. A jelenlegi réteg-, processz- és
   csomaghatárok fejleszthetők.
 - Az agent feladatot és skillt választ, nem motorparancsot vagy motorjogot.
-  A HYPERACTIVE LIFE az alsóbb képességeket használja, nem birtokolja őket.
+  A HYPERACTIVE LIFE és a rá épülő HOME az alsóbb képességeket használja, nem birtokolja őket.
   A meglévő LCE/Brain, planner, lifecycle és memória ownereit fejleszd;
   párhuzamos implementációt ne építs. PASSIVE/ACTIVE/CUSTOM profil most nem készül.
   A világmodell megfigyelést/tudást ad; a geometriai térkép ownere a SLAM Toolbox.
@@ -84,7 +86,8 @@ végezhető. A korábbi lezárási programok nem külön aktív feladatok.
   ne ugyanazt az anyagot auditálják újra.
 - Záráskor röviden: mi változott, mivel ellenőrizted, mi maradt nyitva.
   GOLDEN verdict: PASS / FAIL / NOT PROVEN; a főskill nem saját validátora.
-  A teljes fejlesztés csak minden K01–K15 bizonyított PASS után zárható.
+  A GOLDEN funkcionális lezárása elfogadott; a régi K01–K15 hiányai nem
+  automatikus HOME-előfeltételek. A HOME elfogadását a konkrét feladatok vezetik.
   Motormentes részmunka lezárása nem fizikai vagy teljes GOLDEN elfogadás.
   Teszt, sim, replay és live eredményét csak a tényleges scope-jában állítsd;
   hiányzó bizonyíték nem PASS. Csak a feladathoz tartozó korlátokat sorold fel.

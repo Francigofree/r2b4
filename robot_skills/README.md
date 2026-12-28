@@ -10,7 +10,9 @@ alapműveletet ad. Lekérdezés: `robot.skill.list(level=0)`, részlet:
 eredeti runtime-ban nem módosítható és nem törölhető; másolata szerkeszthető.
 A meglévő `invoke` és az SDK `sequence` ugyanabban az invokációban kombinálja őket.
 
-**Egyetlen aktív fejlesztés:** [GOLDEN / LVL3 HYPERACTIVE LIFE](../docs/AGENTIKUS_KEPESSEGEK.md).
+**Következő fejlesztés:** [HOME / `home_life`](../docs/HOME_KEPESSEGEK.md).
+A [GOLDEN funkcionálisan lezárt, humán elfogadású alap](../docs/AGENTIKUS_KEPESSEGEK.md).
+A `home_life` még nem implementált vagy regisztrált skill; a meglévő ownerekre épül majd.
 Az [hyperactive_life](hyperactive_life.py) védett LVL3 katalóguselem,
 `origin=repository`; az SDK `list(level=0..3)` szűrést ad. A Brain választ és
 eredeti host-mérésből/behaviorből ellenőrzi az activityt, az alsó skill ugyanazt
@@ -32,8 +34,8 @@ kérés nem hat az új munkára. Az OutcomeLearner ugyanabban a közös memóri�
 Az S2 bekötés alapértelmezésben saját háttérbeli `objects()` sessionnel figyel
 navigáció közben is. Az eredeti észlelések a közös World/Spatial memóriába
 kerülnek; a kamera degradációja külön látszik, a saját session lezárása más
-megfigyelőt nem állít le. A beszéd, követés és az összes fázisátmenet integrált
-GOLDEN-minősítése még feladat.
+megfigyelőt nem állít le. A teljes korábbi GOLDEN mérési minősítés NOT PROVEN;
+nyitott kapui nem automatikus HOME-feladatok.
 Az M1 [patrol_greet](patrol_greet.md) rövidített fizikai demonstrációja, valamint
 az M2 hely-/célpontmemória és az M3 tárgymemória funkcionális elfogadása teljesült.
 A jelenlegi RC/FP elfogadott alapállapot.
@@ -58,7 +60,7 @@ A könyvtár nem automatikusan jóváhagyott vagy bizonyított viselkedések lis
 
 | Skill | Szerep / bizonyítási határ |
 | --- | --- |
-| [hyperactive_life](hyperactive_life.py) | Helyi élet: önellenőrzés, Brain-owned környezetfüggő célgráf, revízió és prioritásos friss folytatás, párhuzamos megfigyelés/beszéd, eredmény és bounded recovery; a boot és a teljes GOLDEN-bizonyítás még feladat. |
+| [hyperactive_life](hyperactive_life.py) | Funkcionálisan elfogadott helyi élet: önellenőrzés, Brain-owned célgráf, revízió és prioritásos folytatás, párhuzamos megfigyelés/beszéd és bounded recovery. A HOME fejlesztés alapja, saját mérési korlátaival. |
 | [room_cruise](room_cruise.py) | Véges Room Cruise behavior. Az aktív időablak nem teljes szobabejárási bizonyíték. |
 | [follow_person](follow_person.py) | Véges követés, friss detektorral és kamera-demanddel; nem név szerinti felismerés. |
 | [patrol_greet](patrol_greet.md) | Feltételes RC → kötött FP → hallható üdvözlés → hátralévő RC; egy találkozás, friss közelségi végfeltétel. |

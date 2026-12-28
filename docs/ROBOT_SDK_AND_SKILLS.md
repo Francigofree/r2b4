@@ -9,11 +9,12 @@ az aktív műveleteket egységes, paraméterezhető belépőkkel teszi elérhet�
 újrafelhasználást; a basic eredetit a library írásvédetten kezeli.
 
 Az M2 tartós térbeli memória és az M3 tárgymemória funkcionálisan elfogadott.
-Az [egyetlen GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md) a LVL3 HYPERACTIVE LIFE
-igényeiből vezeti le a következő munkát: eredmény/cancel/timeout/preempt,
-igény-release és mozgás melletti érzékelés/beszéd/memória. Ezek célok;
-a jelenlegi egy worker / egy behavior és a soros `sequence` nem általános
-párhuzamos skill-gráf. A katalógus 0–3 szintet és nem besorolt user skillt kezel;
+Az [egyetlen következő roadmap a HOME](HOME_KEPESSEGEK.md); a
+[GOLDEN / HYPERACTIVE LIFE funkcionálisan lezárt alap](AGENTIKUS_KEPESSEGEK.md).
+A `home_life` konkrét otthoni feladatokhoz használja majd a meglévő eredmény-,
+cancel-, timeout-, preempt- és igény-release utakat, valamint a mozgás melletti
+érzékelést/beszédet/memóriát. A jelenlegi egy worker / egy behavior és a soros
+`sequence` nem általános párhuzamos skill-gráf. A katalógus 0–3 szintet és nem besorolt user skillt kezel;
 a védett LVL3 [hyperactive_life](../robot_skills/hyperactive_life.py) az első
 helyi S1–S4-szelet. `brain.life.start/ready/next/complete/blocked/review/yield/finish`
 csak az aktív főskill invokációjából kérhető. A Brain a saját goalján tartja az activityt és célgráfot, eredeti

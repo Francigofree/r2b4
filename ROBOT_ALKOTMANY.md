@@ -1,6 +1,6 @@
 # R2B4 robotalkotmány
 
-**Authority:** `R2B4_ROBOT_CONSTITUTION_V1`, 2026-12-26.
+**Authority:** `R2B4_ROBOT_CONSTITUTION_V1`, 2026-12-28.
 
 A cél minimális infrastruktúrával működő, moduláris, erőforrás-hatékony embodied
 AI robot. Az intelligencia önálló képességekből építhet viselkedést. A V3
@@ -9,13 +9,16 @@ futtatási modellje.
 
 ## Fejlesztési cél és alapállapot
 
-Az egyetlen aktív terv a [GOLDEN / LVL3 HYPERACTIVE LIFE](docs/AGENTIKUS_KEPESSEGEK.md).
-Az A1–A6 képességek integrált, önálló és életszerű robotot céloznak; a fejlesztés
-csak minden K01–K15 függetlenül bizonyított PASS eredményével zárható.
+Az egyetlen következő fejlesztési terv a [HOME / `home_life`](docs/HOME_KEPESSEGEK.md).
+A [GOLDEN / LVL3 HYPERACTIVE LIFE](docs/AGENTIKUS_KEPESSEGEK.md) a felhasználó
+2026-12-28-i döntésével funkcionálisan lezárt, humán elfogadású alap. A korábbi
+teljes K01–K15 mérési verdict NOT PROVEN marad; hiányzó vizsgálat nem lesz PASS.
+Az új programot a konkrét otthoni feladatok vezetik, a régi K-kapuk nem
+automatikus HOME-előfeltételek. A `home_life` még fejlesztendő.
 Az elfogadott RC/FP, M1 rövidített fizikai demonstráció és M2/M3 funkcionális
 lezárás megőrzendő alap. A célállapot még nem implementációs vagy mérési állítás.
 Korábbi architektúra-, decentralizációs és infrastruktúra-program nem indul újra;
-érintett változást konkrét GOLDEN-kritérium vagy bizonyított működési/safety-hiba indokol.
+érintett változást konkrét HOME-funkció vagy bizonyított működési/safety-hiba indokol.
 Source-first, robot/functionality-first és replay/simulator-first alapján a
 fejlesztő a célhoz és meglévő evidence-hez illő módszert önállóan választja.
 Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korlátait.
@@ -27,7 +30,7 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   A világmodell megfigyeléseket és ismereteket szolgáltat, nem közvetlen
   mozgásparancsokat. A geometriai térkép ownere továbbra is a SLAM Toolbox;
   a szemantikus memória nem második geometriai térkép vagy motion-authority.
-- A HYPERACTIVE LIFE LVL3 viselkedés az alsóbb képességeket használja,
+- A HYPERACTIVE LIFE és a rá épülő HOME viselkedés az alsóbb képességeket használja,
   nem birtokolja őket. A meglévő cél-/terv-/lifecycle-/memória-ownerek fejlődnek;
   párhuzamos executive vagy planner nem épülhet melléjük. Az automatikus élet
   nem igényelhet külső magas szintű LLM-et. Az S1 helyi policy és activity-állapot
@@ -162,7 +165,7 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   A másolat önálló, szerkeszthető user skill. A level/origin metaadatot a
   könyvtári katalógus adja, nem a skill saját állítása. Ez nem Python sandbox.
 - Egyszerre egy fizikai mozgásmission van. Jelenleg egy aktív skillinvokáció
-  és egy host-behavior fut; ez implementációs kiindulópont. A GOLDEN-hez szükséges
+  és egy host-behavior fut; ez implementációs kiindulópont. A HOME-hoz szükséges
   párhuzamos érzékelés/beszéd/memória/tervezés a meglévő ownerekben rendezendő,
   az SDK, fogyasztók és tesztek együttes átvezetésével, második motor-owner nélkül.
   A részskill ugyanazt az invokációt és SDK-t használja; normál fázisváltás a saját behavior

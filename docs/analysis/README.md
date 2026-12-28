@@ -2,9 +2,10 @@
 
 [Dokumentációs térkép](../README.md) · [Bizonyítási határok](../../ROBOT_ALKOTMANY.md#validáció-és-bizonyítási-határok)
 
-2026-12-21-től az [agentikus képességek roadmapje](../AGENTIKUS_KEPESSEGEK.md)
-az aktív irány. A korábbi architektúra-, decentralizációs, mozgásoptimalizálási
-és infrastruktúra-program felfüggesztve; az itteni javaslatok nem M1-előfeltételek.
+2026-12-28-tól a [HOME roadmap](../HOME_KEPESSEGEK.md) a következő irány.
+A [GOLDEN funkcionális lezárása](../AGENTIKUS_KEPESSEGEK.md) megőrzi a humán
+elfogadást és a mérési korlátokat. A korábbi architektúra-, decentralizációs,
+mozgásoptimalizálási és infrastruktúra-javaslatok nem automatikus HOME-feladatok.
 
 Konkrét futások és fejlesztési állapotok; az eredeti eredmények megmaradtak.
 A source/config/tuning, tesztszám, parancs és következő lépés az akkori

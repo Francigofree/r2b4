@@ -1,6 +1,7 @@
 # Korábbi funkcionálisrobot-terv
 
-Egyetlen aktív terv és session-belépő: [GOLDEN / HYPERACTIVE LIFE](AGENTIKUS_KEPESSEGEK.md).
+Egyetlen következő terv és session-belépő: [HOME / `home_life`](HOME_KEPESSEGEK.md).
+A [GOLDEN funkcionálisan lezárt alap](AGENTIKUS_KEPESSEGEK.md).
 
 Jelenlegi működés: [publikus rendszer/LCE](PUBLIC_ROBOT_SYSTEM.md),
 [SDK és skill lifecycle](ROBOT_SDK_AND_SKILLS.md),

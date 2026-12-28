@@ -10,6 +10,7 @@ minősíti át az eredeti mérési állítást újonnan ellenőrzött bizonyít�
 
 | Idő / fájl | Téma |
 | --- | --- |
+| [20261228_golden_roadmap](20261228_golden_roadmap.md) | A humán döntéssel funkcionálisan lezárt GOLDEN program korábbi A1–A6 / S0–S7 / K01–K15 követelményei; a következő sessiont a HOME roadmap vezeti |
 | [20261116_19_pwm_encoder_validation](20261116_19_pwm_encoder_validation.md) | PWM és encoder — 2026-11-16-i evidence |
 | [20261115_simulator_validation](20261115_simulator_validation.md) | Navigációs szimulátor — 2026-11-15-i evidence |
 | [20261115_room_cruise](20261115_room_cruise.md) | Room-cruise mérés és javítás, 2026-11-15 |

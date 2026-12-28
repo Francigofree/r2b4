@@ -3,9 +3,10 @@
 [Dokumentációs térkép](README.md) · [SDK](ROBOT_SDK_AND_SKILLS.md) ·
 [evidence-eszközök](TOOLS.md)
 
-Az [egyetlen aktív GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md) a HYPERACTIVE LIFE
-által igényelt képességeket és független elfogadásukat vezeti. A learning loop
-nem a főskill GOLDEN validátora; a robot saját sikerközlése nem minősítés.
+Az [egyetlen következő roadmap a HOME](HOME_KEPESSEGEK.md), a
+[funkcionálisan elfogadott GOLDEN-alapra](AGENTIKUS_KEPESSEGEK.md) építve.
+A konkrét otthoni feladatok vezetik a fejlesztést. A learning loop nem a főskill
+független validátora; a robot saját sikerközlése nem minősítés.
 Source-first, robot/functionality-first és replay/simulator-first alapján a
 fejlesztő önállóan választja a célt igazoló legolcsóbb megfelelő utat.
 Az alábbi learning loop meglévő lehetőség, nem kötelező módszertan vagy

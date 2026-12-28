@@ -1,6 +1,7 @@
 # Korábbi LCE–LLM együttműködési terv
 
-Egyetlen aktív terv és session-belépő: [GOLDEN / HYPERACTIVE LIFE](AGENTIKUS_KEPESSEGEK.md).
+Egyetlen következő terv és session-belépő: [HOME / `home_life`](HOME_KEPESSEGEK.md).
+A [GOLDEN funkcionálisan lezárt alap](AGENTIKUS_KEPESSEGEK.md).
 
 A régi terv megvalósítási leírásai helyett az aktuális belépők:
 [LCE/agent](PUBLIC_ROBOT_SYSTEM.md), [SDK/skill runtime](ROBOT_SDK_AND_SKILLS.md),

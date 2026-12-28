@@ -6,9 +6,10 @@ Aktuális discovery: `./r tools`, `./r commands --json`,
 `./r help PARANCS`. A fájl jelenléte nem live bekötés vagy érvényes elfogadási
 kapu. Az alábbi térkép az owning entrypointokat mutatja; az argumentumokhoz a
 saját parser/source tartozik. A diagnosztikai név nem garantál motormentességet.
-Az aktív [GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md) a meglévő eszközökből választ
-a funkcionális célhoz. A K01–K15 független validátora és az automatikus lossless
-archiválás/összegzés még fejlesztési feladat; a lenti programok nem kész GOLDEN CLI.
+Az aktív [HOME roadmap](HOME_KEPESSEGEK.md) a meglévő eszközökből választ
+a konkrét otthoni funkcióhoz. A [GOLDEN funkcionálisan lezárt](AGENTIKUS_KEPESSEGEK.md);
+a korábbi K01–K15 teljes validátora nem kész, és nem automatikus HOME-előfeltétel.
+A lenti programok nem kész teljes GOLDEN CLI.
 Az első [S1 offline értékelő](../tools/golden_life.py) a host-journalból vizsgálja
 a döntés/eredmény/új választás láncot és a helyi policy replayjét; nem a teljes
 K01–K15 minősítés. Teljes új infrastruktúra vagy általános audit nem előfeltétel.

@@ -14,9 +14,10 @@ kovariancia-minősítést. Az eredeti source idő, folytonosság és generáció
 a globális anchor lejárata továbbra is megállítja a map-navigációt.
 A korábbi fizikai időminősítési és navigációs hiányok a
 [megőrzött állapotban](DECENTRALIZACIO.md) szerepelnek, nem aktív fejlesztési kapuk.
-Az [aktív GOLDEN roadmap](AGENTIKUS_KEPESSEGEK.md) az elfogadott M2/M3 alapból
-indul; a térképezés/lokalizáció, visszatérés és memória K04/K08 bizonyítása még
-külön integrált feladat. A geometriai owner továbbra is a SLAM Toolbox.
+Az [aktív HOME roadmap](HOME_KEPESSEGEK.md) az elfogadott M2/M3 és
+[funkcionálisan lezárt GOLDEN-alapból](AGENTIKUS_KEPESSEGEK.md) indul;
+a kezdőpózra visszatérést a konkrét otthoni feladatban kell igazolni.
+A geometriai owner továbbra is a SLAM Toolbox.
 Natív térképmentés/visszatöltés, map-id/gráfverzió és indulási prior
 megmarad.
 

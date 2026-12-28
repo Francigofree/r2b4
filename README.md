@@ -7,17 +7,17 @@ The project aims to develop an agentic mobile robot capable of autonomous activi
 The system lies at the intersection of cognitive robotics, autonomous mobile robotics, and Embodied AI.
 
 [Magyar áttekintés](README.hu.md) · [Documentation map](docs/README.md) ·
-[GOLDEN roadmap and session entry point (Hungarian)](docs/AGENTIKUS_KEPESSEGEK.md)
+[HOME roadmap and next-session entry point (Hungarian)](docs/HOME_KEPESSEGEK.md)
 
-**As of 26 December 2026, the single development plan is GOLDEN / LVL3
-HYPERACTIVE LIFE.** It joins autonomous life, proactive behavior, planning,
-communication, self-supervision and lifecycle management. The target is automatic
-startup and varied local autonomy, independently validated over at least three
-300 s runs with 5 Hz FULL capture. HYPERACTIVE LIFE is a target, not an implemented
-or accepted capability; all GOLDEN criteria are currently NOT PROVEN.
+**As of 28 December 2026, the next development direction is HOME / `home_life`.**
+[GOLDEN / HYPERACTIVE LIFE is functionally closed with human acceptance](docs/AGENTIKUS_KEPESSEGEK.md).
+Its integrated local autonomy, perception, planning and communication form the
+baseline. The former full K01–K15 measurement verdict remains NOT PROVEN.
+HOME develops concrete household activities using the existing Brain, World,
+TaskGraph, SDK and skill owners; `home_life` is not implemented yet.
 Accepted RC/FP, the shortened physical M1 demonstration and the M2/M3 functional
 acceptance on 23 December remain the baseline within their evidence limits.
-Structural and infrastructure work must serve a GOLDEN criterion or a demonstrated
+Structural and infrastructure work must serve a concrete HOME function or a demonstrated
 functional/safety issue; earlier programs are preserved background.
 
 The repository contains a working research system, not evidence of reliable

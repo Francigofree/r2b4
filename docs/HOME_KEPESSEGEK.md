@@ -1,0 +1,129 @@
+# HOME roadmap — otthoni robottevékenységek
+
+**2026-12-28 · Egyetlen következő fejlesztési irány és új session-belépő.**
+[AGENTS](../AGENTS.md) · [Robotalkotmány](../ROBOT_ALKOTMANY.md) ·
+[GOLDEN lezárás és elfogadott alap](AGENTIKUS_KEPESSEGEK.md) · [Eszközök](TOOLS.md)
+
+A felhasználó a GOLDEN működési alapját elfogadta. A következő session feladata
+a **`home_life`** megvalósítása: értelmes otthoni tevékenységek a már működő
+robotikai és kognitív képességekkel. Ez a dokumentum előkészítés; a `home_life`
+még nem implementált vagy katalógusba regisztrált skill. Új élő futás,
+autostart/deploy vagy bootváltozás nem része ennek az átadásnak.
+
+## Elvárt működés
+
+A robot önellenőrzéssel indul, érvényes lokalizációt szerez és rögzíti a
+kezdőpózt. A tényleges készenléttől számított **300 s munkafázisban** a friss
+észlelések, a meglévő tudás és a saját eredményei alapján választ otthoni
+feladatot. A térképezés/lokalizáció, környezetfigyelés és kommunikáció a
+tevékenységekkel együtt működik, saját erőforrásigényekkel.
+
+A robot a szoba felismerhető, elérhető tárgyait egyenként felkeresi. Tárgyhoz
+megközelítés, felé fordulás, új megfigyelés, nevének kimondása és szemantikus
+térképi megjegyzése tartozik. A cél **1,0 m** tárgytávolság; a fejlesztési
+kiinduló tolerancia **±0,2 m és ±15°**. A tényleges pozíció-/távolságmérés és
+a felhasználó megfigyelése külön bizonyíték. Elérhetetlen, mozgó vagy elveszett
+cél kihagyható, indokolt eredménnyel. A robot ugyanazt a tárgypéldányt a
+futásban egyszer járja végig; két külön szék két külön cél.
+
+Ismeretlen embernél a robot friss, kötött észlelésből megközelít, üdvözöl,
+megkérdezi a nevét, meghallgatja és megjegyzi a választ. Egy emberhez egy
+futásban egyszer kezdeményez bemutatkozást. A ruhaszín, trackfolytonosság és
+térbeli mozgás együtt segítse a futáson belüli társítást; az opcionális
+hangszín későbbi kiegészítés, nem az első szelet előfeltétele. Ruhaszín nem
+biztos személyazonosság: hasonló öltözet, takarás vagy forrásváltás esetén
+bizonytalanságot kell kezelni, nem neveket összecserélni. A név emberi válaszhoz
+és friss személyhez kötött állítás; restart utáni felismerés ebből nem következik.
+
+A kommunikáció változatos, érthető és eseményhez kötött: mit lát, mihez indul,
+mit jegyzett meg, mi sikerült, mi maradt ki és miért. Új tény nélkül ne ismételje
+a felfedezési szándékot vagy ugyanannak az embernek a névkérését. A `PLAYED`
+kézbesítési bizonyíték; a hallhatóságot a fizikai próba külön értékeli.
+
+300 s után új tárgylátogatás vagy bemutatkozás már nem indul. A robot
+korlátozott ideig embert keres. Ha talál, friss cél alapján **1 m-re megközelíti,
+felé fordul**, és tényszerűen elmondja, mit csinált, mit látott és kivel
+találkozott. Ezután visszatér a kezdő **x/y/yaw** pózhoz. Ember hiányában rövid
+helyi összegzés után tér vissza. A beszámoló és visszatérés külön bounded
+lezárási szakasz: a teljes futás hosszabb lehet öt percnél. Kezdeti keret
+emberkeresésre 30 s, megközelítésre 45 s, beszámolóra 60 s, visszatérésre 90 s;
+ezeket a konkrét fizikai tapasztalat alapján kell beállítani, nem sikert várva
+korlátlanul hosszabbítani.
+
+## Meglévő ownerek és szükséges funkcionális bővítések
+
+| HOME eredmény | Meglévő út, első forrás | Konkrét fejlesztési igény |
+| --- | --- | --- |
+| Önálló otthoni feladatválasztás | [hyperactive_life](../robot_skills/hyperactive_life.py), [BrainCore](../r2b4_orchestration/brain_core.py), [LocalTaskPlanner](../r2b4_orchestration/local_task_planner.py), [TaskGraph](../r2b4_orchestration/task_graph.py) | `home_life` főskill, otthoni célok és munkafázis/lezárás ugyanazon Brain-goalon; közös életciklus újrahasználata. |
+| Kezdőpóz és visszatérés | [SpatialService](../r2b4_orchestration/spatial_service.py), [teach_place](../robot_skills/teach_place.py), [go_to_place](../robot_skills/go_to_place.py), [SLAM owner](../tools/slam_toolbox.py) | Futáshoz kötött teljes kezdőpóz, frame-/map-/odometria-azonosság, tényleges visszaérkezés. |
+| Tárgylátogatás | [ObjectPerception](../r2b4_perception/object_perception.py), [ObjectMemory](../r2b4_orchestration/object_memory.py), [approach_object](../robot_skills/approach_object.py), [navigate_object](../r2b4_orchestration/behavior_system.py), [observe_objects](../robot_skills/observe_objects.py) | Következő még fel nem keresett példány; végső célirány/yaw, 1 m standoff, újrafelismerés, magyar név és mentés utófeltételei. |
+| Egyszeri emberi bemutatkozás | [PersonIdentity](../r2b4_orchestration/person_identity.py), [follow_person](../robot_skills/follow_person.py), [face_person](../robot_skills/face_person.py), [teach_person](../robot_skills/teach_person.py), [listen](../robot_skills/listen.py) | Ruhaszín-megfigyelés a meglévő vision/tracker útban; bizonytalan futáson belüli társítás, friss célhoz kötött névkérdés/válasz és egyszeriség. |
+| Beszámoló és együttműködés | [HRI audio](../r2b4_orchestration/hri_audio.py), [voice service](../r2b4_voice/voice_service.py), [World](../r2b4_orchestration/world_model.py), [search_person](../robot_skills/search_person.py) | Ownerrel igazolt eredményekből helyi összegzés; lezárási emberkeresés és célhoz fordulás a visszatérés előtt. |
+| SDK, worker és minősítés | [Robot SDK](../r2b4_orchestration/robot_sdk.py), [runtime](../r2b4_orchestration/robot_runtime.py), [skill library](../r2b4_orchestration/skill_library.py), [tesztpolitika](PYTEST_POLICY.md) | Katalógus/grant csak a ténylegesen használt képességekre; célzott production SDK/worker teszt, megfelelő replay/sim, külön fizikai elfogadás. |
+
+A `home_life` a `hyperactive_life` képességeire épül. A közös mechanizmust
+az eddigi ownerben kell fejleszteni; új executive, második tracker, világmodell,
+geometriai térkép, lifecycle-manager vagy motion-authority nem készül.
+Csak konkrét HOME feladat vagy bizonyított működési/biztonsági hiba indokol
+SDK-, algoritmus-, csomag- és ownership-változást. Új driver/algoritmus előtt
+célzott hivatalos forrásellenőrzés szükséges. PASSIVE/ACTIVE/CUSTOM, általános
+robot-framework és korábbi GOLDEN-kapuk újbóli lezárása nincs a scope-ban.
+
+## Állapot, azonosság és bizonyítható eredmény
+
+- A Brain a cél-/terv-/cursor-owner. A World és meglévő személy-/tárgymemória
+  tárolja az entitásokat, kapcsolatokat és eredményepizódokat. A munkafázis
+  ugyanahhoz a run-idhez tartozik; nincs második mutable „feldolgozott célok” lista.
+- Tárgy-egyszeriséghez osztálynév helyett példányazonosság, hely és folytonosság
+  kell. Új tracker-id önmagában nem új tárgy; bizonytalan társítás nem válhat
+  automatikusan új tartós entitássá. A stabil tárgyhely szemantikus bejegyzés,
+  a geometriai térképet továbbra is a SLAM Toolbox írja.
+- A bemutatkozás eredményében különüljön el a megközelítés, üdvözlés,
+  névkérdés kézbesítése és elfogadott válasz. Timeout/csend/félrehallás esetén
+  maradhat ismeretlen a név; ne fusson újra az egész találkozás minden döntésnél.
+  Több ember beszéde nem köthető automatikusan az éppen kiválasztott személyhez.
+- A normál SLAM térképezés/lokalizáció futás közben működik. A mentett térképhez
+  kötött hely és a jelen futás odometriájához kötött kezdőpóz külön érvényességi
+  scope; egyiket sem szabad a másikként használni. Térképmódváltás és új mentett
+  térkép kiválasztása ne legyen minden feladatváltás része.
+- Beszámolóba csak tényleges észlelés, elfogadott név és ownerrel igazolt
+  eredmény kerüljön. A kihagyás és bizonytalanság is eredmény, nem kitalált siker.
+  A visszatérésnek önálló utófeltétele van; Python `SUCCEEDED` nem elég.
+- STOP/cancel/fault/ownerhalál lezárja a munkát és a saját erőforrásigényeket.
+  Ilyenkor beszámolóhoz odamenés vagy hazatérés sem indul automatikusan.
+  Restart nem folytathat régi TaskGraph-ot vagy anonim személyazonosságot;
+  az érvényes tartós tárgy-/helytudás megmaradhat.
+
+## Megvalósítási szeletek és elfogadási pontok
+
+| Szelet | Látható eredmény | Célzott ellenőrzés |
+| --- | --- | --- |
+| **H0 — futáskeret és kezdőpóz** | `home_life` a közös SDK/Brain úton elindul; új önellenőrzés, readiness és érvényes kezdőpóz után kezdi a munkaórát. | Kontrollált ownerrel teljes SDK/worker út; STOP/restart nem folytat, megszakadt nested TaskGraph export/restore JSON-képes marad, minden saját igény lezárul. |
+| **H1 — egy teljes tárgylátogatás, majd több példány** | Megkeres → megközelít → felé fordul → újraészlel → megnevez → megjegyez; következőként másik példányt választ. | Előbb egy működő függőleges szelet; utána ≥3 felismerhető tárgy, két azonos osztályú példánnyal, egyszeriség és elmozdított/eltűnt/elérhetetlen cél. A 3 tárgy próbahelyzet, nem production bemutatósorrend. |
+| **H2 — emberi találkozás és név** | Friss személyhez egyszer odamegy, köszön, nevet kér és megjegyzi; ruhaszín segíti a társítást. | Két ember, hasonló ruházat, takarás, névválasz és csend; nevet nem cserélhet össze, forrásváltás nem éleszthet régi kötést. |
+| **H3 — informatív helyi kommunikáció** | Észlelés, szándék, megjegyzett tudás, eredmény és probléma releváns, ismétlésszegény közlése. | Mozgás melletti audio és saját hangra reagálás ellenőrzése; tényszerűség, egyszeri kérdés, timeout és fél-duplex névválasz. |
+| **H4 — 5 perc utáni lezárás** | Új munka megszűnik; bounded emberkeresés, 1 m-es szembefordulás és beszámoló, majd teljes kezdőpózra visszatérés. | Ember jelen/hiányzik/elveszik; korlátozott keresés és visszatérés; map-/odometriaváltás és STOP esetén nincs kitalált hazaérkezés. |
+| **H5 — integrált otthoni próba** | 300 s érdemi munkafázis és lezárás a fenti funkciókkal, párhuzamos érzékeléssel és kommunikációval. | Kifejezetten engedélyezett fizikai próba, eredeti MCAP és humán értékelés; feladat-/példány-/név-/póz-eredmények, erőforrásterhelés és tényleges korlátok. |
+
+Minden szeletnél az adott működési kérdéshez legolcsóbb meglévő eszköz kell.
+Érdemi kód/config után célzott ellenőrzés és `./r test`; közös command/safety/
+composition határ módosításakor `./r test release` is. A teszt és replay az
+adott lezárt határt igazolja, nem fizikai pontosságot. A HOME funkcionális
+elfogadása a megvalósult feladatokból és humán tapasztalatból áll; a régi GOLDEN
+K01–K15 teljesítése nem új automatikus előfeltétel. Ismert hibát nem minősítünk át.
+
+## A következő session konkrét belépője
+
+Olvasd az [AGENTS](../AGENTS.md) szabályait, ezt a lapot és a
+[GOLDEN lezárását](AGENTIKUS_KEPESSEGEK.md), majd `git status --short`.
+Őrizd a working tree módosításait; commit/push csak külön kérésre.
+A H0/H1 érintett útját szűken kövesd: symbol → hívó → production bekötés →
+aktív config → célzott ellenőrzés. Ne indíts új általános auditot vagy roadmapet.
+
+Az első implementációs cél a **H0 és egy H1 tárgylátogatás működő szelete**:
+futáskeret, érvényes kezdőpóz, egy friss tárgy teljes meglátogatása és
+valós eredményének visszaadása a Brainnek. A sorrendet és a legkisebb szükséges
+strukturális változást a source alapján válaszd; a teljes HOME tervet ne váltsa
+fel új infrastruktúra-program. Az itt még nem implementált részek a H0–H5
+táblában maradnak nyilván. Új sessionben az élő mozgáshoz külön kifejezett
+felhasználói engedély kell; a korábbi GOLDEN-futások engedélye nem bootengedély.
