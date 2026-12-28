@@ -7,6 +7,7 @@ is called to advance an admitted plan.
 from __future__ import annotations
 
 import math
+import hashlib
 import json
 import os
 import re
@@ -18,6 +19,7 @@ from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from enum import Enum
+from pathlib import Path
 
 from v3.action_catalog import action_descriptor
 from r2b4_orchestration.vision_contracts import VisionJpeg
@@ -26,6 +28,9 @@ from .world_model import ValidityScope, WorldFact, WorldQuery, _jsonable
 from .task_graph import (TaskGraph, TaskNode, TaskNodeKind, FailureCode, classify_failure,
                          is_retryable_failure)
 from .goal_origin import GoalOrigin, capture_goal_origin
+
+
+LIFE_SOURCE_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
 class GoalLifecycle(str, Enum):

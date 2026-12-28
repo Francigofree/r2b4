@@ -1437,6 +1437,9 @@ class PublicRobotRuntime:
             raise RuntimeError(self._skill_cleanup_error)
         if set(params) - {"name", "parameters", "goal_id", "subtask_id"}:
             raise ValueError("unknown skill invocation parameters")
+        if params.get("name") in {"home_life", "hyperactive_life"}:
+            from .life_policy import require_current_sources
+            require_current_sources()
         goal_id = params.pop("goal_id", None)
         subtask_id = params.pop("subtask_id", None)
         if goal_id is None:

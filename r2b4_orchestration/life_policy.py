@@ -13,12 +13,33 @@ from collections.abc import Mapping
 from .object_names import object_name
 
 
+LIFE_SOURCE_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+
+
+def _source_modules():
+    # Each owner captures its own source when imported, even if it predates us.
+    from . import brain_core, life_policy, local_task_planner, outcome_learning, object_names, life_execution
+    return (("brain", brain_core), ("policy", life_policy), ("planner", local_task_planner),
+            ("learning", outcome_learning), ("object_names", object_names), ("execution", life_execution))
+
+
 def policy_identity():
-    return {"policy_version": "R2B4_LOCAL_LIFE_S4_V4",
-            **{name + "_source_hash": hashlib.sha256(Path(__file__).with_name(filename).read_bytes()).hexdigest()
-               for name, filename in (("policy", "life_policy.py"), ("planner", "local_task_planner.py"),
-                                      ("learning", "outcome_learning.py"), ("object_names", "object_names.py"),
-                                      ("execution", "life_execution.py"))}}
+    return {"policy_version": "R2B4_LOCAL_LIFE_S4_V5",
+            **{name + "_source_hash": module.LIFE_SOURCE_HASH for name, module in _source_modules()}}
+
+
+def require_current_sources():
+    """Reject a new LIFE invocation on an edited, still-loaded public owner."""
+    changed = []
+    for name, module in _source_modules():
+        try:
+            current = hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
+        except OSError:
+            current = None
+        if current != module.LIFE_SOURCE_HASH:
+            changed.append(name)
+    if changed:
+        raise RuntimeError("LIFE_OWNER_SOURCE_CHANGED:" + ",".join(changed) + "; restart idle public host")
 
 
 def life_parameters(exercise_motion, activity_s, observe_environment=False):

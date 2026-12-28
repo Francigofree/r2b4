@@ -9,10 +9,13 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from types import SimpleNamespace
 
 from .person_skills import skill_descriptor
 from .world_model import KnowledgeState, WorldQuery, _encoded_size, _jsonable
+
+LIFE_SOURCE_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 SCHEMA = "R2B4_EXECUTIVE_LEARNING_V1"
 ENTITY = "experience:executive"

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import hashlib
+from pathlib import Path
 import re
 import unicodedata
 
@@ -16,6 +18,9 @@ from .execution_mode import is_stop_intent
 from .world_model import WorldQuery
 from .person_skills import skill_descriptor
 from .outcome_learning import read_learning_snapshot
+
+
+LIFE_SOURCE_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
 def _fold(text: str) -> str:

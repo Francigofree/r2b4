@@ -27,6 +27,11 @@ a magyar névhez az adott voice-owner job `PLAYED` eredménye kell. A Brain ezut
 World-futásepizódot és helyhez kötött szemantikus megjegyzést ír; a sikeres
 visszatéréshez tartós mentés is kell. A megjegyzés a tényleges megfigyelés keretét
 őrzi, mentett térképkötést nem talál ki. STOP/restart nem folytat régi munkát.
+A friss, konfliktusmentes `LIKELY` tárgyat is a meglévő tárgyowner minősíti;
+a World `KNOWN` bizonyossági küszöbe nem külön navigációs előfeltétel. Új stabil
+tárgy a HOME cirkálását a közös, STOP-pal igazolt megszakítási úton lezárhatja;
+új natív mérés és friss döntés kell a tárgylátogatás indításához. Az objektum-wire
+üres jelenetnél is megőrzi az eredeti `processed_image` mérési időt.
 
 Az egyszeriséget World-futásnapló őrzi (legfeljebb 16 kísérlet); azonos odometriai
 scope-ban a közeli, azonos osztályú új track konzervatívan ugyanannak számít.
@@ -39,11 +44,28 @@ H2–H5 emberi bemutatkozás, teljes kommunikáció, beszámoló és hazatérés
 Motormentes evidence: production SDK/socket/worker teszt a teljes látogatással,
 üres vagy forrást váltott újraészlelés, hibás végpóz, hanghiba, STOP, nested
 TaskGraph JSON export/restore és lezárt döntési input replay.
-Az első engedélyezett élő próbát a hangos STOP-út a readiness előtt megszakította:
-`e9e24d90da0f4e54a02dec895dabc6a8`, `CANCELLED/STOP`, nulla igazolt látogatás.
-Eredeti [MCAP](../runtime/captures/v3_20261228_214238_5908_capture.mcap);
-[terminális állapot](../tmp/20261228_home_h0_h1/live_terminal.json).
-Fizikai H0/H1 elfogadás: **NOT PROVEN**. Automatikus mozgásos újrapróba nem történt.
+A felhasználó által lefuttatott
+[21:54-es élő próba](../runtime/captures/v3_20261228_215447_7461_capture.mcap)
+(`ca5a8452b22e4107b4319102e256db52`) önellenőrzést, kezdőpózt/readinesst és két
+befejezett cirkálást adott, de tárgylátogatást és tárgynév-kimondást nem.
+Terminális eredmény: `FAILED / OBJECT_SOURCE_STARTUP_TIMEOUT` az új nézőpont
+megfigyelésénél. A humán tapasztalat szerint a mozgás rendben volt, az elvárt
+viselkedés nem teljesült. **A futás H1 eredménye FAIL.**
+A [forrásalapú elemzés és javítás](analysis/20261228_home_h1_live_followup.md)
+rögzíti a túl szűk `KNOWN` szűrést, a cirkálás közbeni feladatváltás hiányát és
+az objektumválaszból kimaradt kép-időbélyeget. Ezek javítva, production wire-t
+használó SDK/worker regresszióval; a régi kép snapshot-megújítással sem válik újjá.
+A [22:12-es következő próba](../runtime/captures/v3_20261228_221252_7461_capture.mcap)
+ugyanazzal a korábban indult public hosttal futott: az új kép-időbélyeg már
+megjelent, de a 18 visszaépített stabil tárgyablaknál sem történt feladatváltás.
+H1 ismét **FAIL**; a futás felhasználói STOP-pal zárult. A forrásazonosító eddig
+a lemezt olvasta újra, így nem igazolta a betöltött owner verzióját.
+A LIFE-azonosító most az egyes modulok betöltéskor rögzített hashét tartalmazza,
+a Brainét is. Új HOME/HYPERACTIVE indítás előtt a módosított, még betöltött
+ownert `LIFE_OWNER_SOURCE_CHANGED` hibával utasítja el, feladatcsere és
+mozgás-előkészítés előtt; a tétlen public host újraindítása szükséges.
+Javítás utáni fizikai H0/H1 elfogadás: **NOT PROVEN**; a hostfrissítés után
+új élő próba még nem indult.
 
 ## Elvárt működés
 

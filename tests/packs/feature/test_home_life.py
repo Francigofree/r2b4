@@ -2,6 +2,7 @@
 import asyncio
 from copy import deepcopy
 import json
+from pathlib import Path
 import time
 from types import SimpleNamespace
 
@@ -14,7 +15,7 @@ from r2b4_orchestration.world_model import PublicWorldModel
 from r2b4_perception.person_protocol import compact_person_snapshot
 from tests.packs.feature.test_hyperactive_life import LifeBackend, configure, poll, ROOT
 from tests.packs.feature.test_hyperactive_life_perception import SceneClient
-from tests.packs.feature.test_robot_skill_sdk import robot_service, eventually
+from tests.packs.feature.test_robot_skill_sdk import robot_service, eventually, WAITING_SOURCE
 from tests.packs.feature.test_skill_audio import audio_stack
 
 
@@ -81,6 +82,38 @@ async def setup_home(owner, backend):
     owner.object_observation.client_factory = lambda: HomeScene(backend)
     owner._slam_status_reader = lambda root: {"running": False}
     owner.ingest_status(backend.read("v3.status"), runtime_pid=123)
+
+
+@pytest.mark.parametrize("skill, changed_owner", [("home_life", "brain"), ("hyperactive_life", "policy")])
+def test_edited_loaded_life_owner_rejects_before_replacing_work(tmp_path, monkeypatch, skill, changed_owner):
+    from r2b4_orchestration.life_policy import policy_identity, _source_modules
+
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
+            await setup_home(owner, backend)
+            await sdk.skill.create("wait_locally", WAITING_SOURCE)
+            old = await sdk.skill.run("wait_locally")
+            await eventually(lambda: owner.skills.status(old["run_id"])["state"] == "RUNNING")
+            operations_before = list(backend.operations)
+            identity = policy_identity()
+            edited = Path(dict(_source_modules())[changed_owner].__file__)
+            read_bytes = Path.read_bytes
+            monkeypatch.setattr(Path, "read_bytes", lambda path:
+                read_bytes(path) + b"\n# source edited after import\n" if path == edited else read_bytes(path))
+            assert policy_identity() == identity  # Disk edits cannot relabel loaded code.
+            with pytest.raises(RuntimeError, match="LIFE_OWNER_SOURCE_CHANGED:" + changed_owner):
+                await sdk.skill.run(skill)
+            assert owner.skills.status(old["run_id"])["state"] == "RUNNING"
+            assert not backend.calls and backend.operations == operations_before
+            assert not owner.measurements.handles
+            assert not any(e.kind == "LIFE_STARTED" for e in owner.brain.history())
+            # A request without an owner/source mismatch can be admitted again.
+            monkeypatch.setattr(Path, "read_bytes", read_bytes)
+            run = await sdk.skill.run("hyperactive_life", exercise_motion=False, observe_environment=False,
+                                      duration_s=.2, activity_s=.1, announce=False)
+            await eventually(lambda: not owner.skills.active)
+            assert (await sdk.skill.status(run["run_id"]))["state"] == "SUCCEEDED"
+    asyncio.run(scenario())
 
 
 def test_home_ready_pose_full_visit_and_durable_note(tmp_path):

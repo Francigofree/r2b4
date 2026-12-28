@@ -1,5 +1,10 @@
 """Hungarian speech names for the detector's COCO classes; no identity inference."""
 
+import hashlib
+from pathlib import Path
+
+LIFE_SOURCE_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+
 _NAMES = dict(zip(
     ("person|bicycle|car|motorcycle|airplane|bus|train|truck|boat|traffic light|fire hydrant|"
      "stop sign|parking meter|bench|bird|cat|dog|horse|sheep|cow|elephant|bear|zebra|giraffe|"

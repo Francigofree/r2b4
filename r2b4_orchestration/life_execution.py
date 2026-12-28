@@ -5,9 +5,14 @@ then a fresh decision. No evaluator, fixed demonstration order
 or automatic rearm. duration_s bounds a measurement window, not normal life.
 """
 import asyncio
+import hashlib
 import math
+from pathlib import Path
 
 from r2b4_orchestration.life_policy import life_parameters
+
+
+LIFE_SOURCE_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
 async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, announce=True, observe_environment=True, *, home=False):

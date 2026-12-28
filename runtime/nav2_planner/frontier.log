@@ -6146,3 +6146,23 @@ Failed to publish log message to rosout: publisher's context is invalid, at /hom
 [ERROR] [1798491342.263102925] [explore_node.rclcpp_action]: unknown cancel response, ignoring...
 [INFO] [1798491342.280276706] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1798491342.281637565] [explore_node]: Exploration stopped.
+[WARN] [1798492395.792722234] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798492395.794883747] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798492395.898266824] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798492399.156563833] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1798492399.157313078] [explore_node]: Connected to move_base nav2 server
+[WARN] [1798492399.220970494] [explore_node]: No frontiers found, stopping.
+[INFO] [1798492399.221146699] [explore_node]: Exploration stopped.
+[ERROR] [1798492399.359512375] [explore_node.rclcpp_action]: unknown cancel response, ignoring...
+[INFO] [1798492399.382687216] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798492399.382968014] [explore_node]: Exploration stopped.
+[WARN] [1798492430.839819523] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798492430.839876931] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798492430.959500152] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798492434.062897618] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1798492434.063762530] [explore_node]: Connected to move_base nav2 server
+[WARN] [1798492434.135336333] [explore_node]: No frontiers found, stopping.
+[INFO] [1798492434.135806706] [explore_node]: Exploration stopped.
+[ERROR] [1798492434.151345707] [explore_node.rclcpp_action]: unknown cancel response, ignoring...
+[INFO] [1798492434.171419865] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798492434.172169296] [explore_node]: Exploration stopped.
