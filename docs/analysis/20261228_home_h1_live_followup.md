@@ -236,3 +236,30 @@ Ez nem a hiányos régebbi capture-ek átminősítése.
 A kapcsoló végállapotán a HRI/audio ellenőrzés **58 PASS**, az alapkapu
 **24 PASS**, a release **34 PASS**. A későbbi vizuális közlés bővítését és az
 új teljesméretű capture lezárását ezek az eredmények még nem igazolják.
+
+## 2026-12-29 20:49–21:10 — névkimondás, majd feladatváltási hibák
+
+Négy új HOME-futás eredeti MCAP-ja és a későbbi terminális host-journal alapján:
+
+| MCAP / run-id | Tényleges eredmény |
+| --- | --- |
+| [20:49](../../runtime/captures/v3_20261229_204900_5037_capture.mcap) / `12ae7358f4fc443ab86443fe2305e199` | „Az imént ezt a tárgyat láttam: szék.” saját jobja `PLAYED`. Stabil tárgyra `HOME_OBJECT_AVAILABLE`, canonical `CANCELLED / LIFE_REPLAN`, majd `LIFE_CHILD_CLEANUP_FAILED`. |
+| [20:51](../../runtime/captures/v3_20261229_205122_5037_capture.mcap) / `e72c50b0f336496b8302cc1784f78e2f` | Igazolt cirkálás-megszakítás után kanapé megközelítését választotta; dispatch előtt `PLACE_LOCALIZATION_TIMEOUT`. Teljes látogatás nincs. |
+| [21:08](../../runtime/captures/v3_20261229_210819_5037_capture.mcap) / `da2a40b608f447dd96386bedaccdf293` | Stabil tévécél kiválasztva; a végső admissionnél `OBJECT_SOURCE_UNAVAILABLE`, majd `LIFE_BLOCKED_OUTCOME_UNPROVEN`. Pozitív navigációs parancs nincs. |
+| [21:09](../../runtime/captures/v3_20261229_210911_5037_capture.mcap) / `b82603e6285546c894675d9cdcc917e5` | Szék-közlés `PLAYED`, stabil cél miatt megszakítás, majd ugyanaz a `LIFE_CHILD_CLEANUP_FAILED`; a journal külön runtime-shutdown timeoutot is rögzít. |
+
+A betöltött Brain/policy/worker/planner hash mind a tényleges új forrással
+egyezik. A 20:49 és 21:09 capture `complete=false`, producer-loss és sequence-gap
+okkal; a másik kettő konfigurált streamje `complete=true`. A hiányzó terminális
+MCAP-eseményeket a journal külön forrásként adja, nem javítja át a capture-t.
+A tárgynév-közlés így már voice-ownerrel igazolt; a hallhatóság humán megfigyelés,
+a teljes fizikai H1 mind a négy futásban **FAIL**.
+
+A cancel-hibát SDK/socket/worker próbában reprodukáltuk: a host előbb vonja
+vissza a behavior-t, mint ahogy a YIELD-válasz megérkezik. A gyermek közben már
+`ROOM_CRUISE_CANCELLED:LIFE_REPLAN` eredménnyel zárhat. A közös worker ezt az
+adott gyermek normál megszakítási eredményeként kezeli; ezután a Brain változatlanul
+ellenőrzi az eredeti behavior-azonosságot, generációt és friss canonical STOP-ot.
+Más cleanup-hiba továbbra is megbuktatja a futást. A késleltetett válasszal
+korábban két FAIL-t adó teljes látogatás most két PASS; külön negatív SDK-esetek
+igazolják, hogy stale STOP és ismeretlen gyermek-cleanup hiba nem indít új mozgást.

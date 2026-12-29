@@ -63,6 +63,8 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
                 work.append(asyncio.create_task(optional_speech(choice["speech"])))
         visual_audio = None
         yielded = False
+        before_dispatch = False
+        target_timeout = "PLACE_LOCALIZATION_TIMEOUT:" + str(choice["parameters"].get("entity_id"))
         try:
             # Speech is a separate owned audio request, never a motion preempt.
             while True:
@@ -79,10 +81,20 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
                             and (visual_audio is None or visual_audio.done()))
                     if review["status"] == "YIELD":
                         yielded = True
+                        before_dispatch = review.get("before_dispatch") is True
                         break
                     if review.get("speech"):
                         with robot.activity_scope(choice["activity_id"]):
                             visual_audio = asyncio.create_task(optional_speech(review["speech"]))
+        except TimeoutError as exc:
+            if choice["skill"] != "approach_object" or str(exc) != target_timeout:
+                raise
+            # A waiting child is not an outcome owner. Ask the host whether
+            # this original target really disappeared before any dispatch.
+            review = await robot.call("brain.life.review", activity_id=choice["activity_id"])
+            if review["status"] != "YIELD" or review.get("before_dispatch") is not True:
+                raise
+            yielded, before_dispatch = True, True
         except RuntimeError as exc:
             # Only the host can qualify a failed original behavior and its STOP.
             # Error text from a worker is never recovery evidence.
@@ -102,8 +114,27 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
                     task.cancel()
             cleanup = await asyncio.gather(*cleanup_tasks, return_exceptions=True)
             if yielded:
-                for result in cleanup:
+                # The host revokes the behavior before replying YIELD. A child
+                # can observe that cancellation before this task cancels it.
+                # These terminal reports still require brain.life.yield's
+                # independent behavior identity and fresh canonical STOP proof.
+                cancelled_child = {
+                    "room_cruise": "ROOM_CRUISE_CANCELLED:LIFE_REPLAN",
+                    "follow_person": "FOLLOW_PERSON_CANCELLED:LIFE_REPLAN",
+                    "search_person": "BEHAVIOR_FAILED:LIFE_REPLAN",
+                    "go_to_place": "PLACE_NAVIGATION_CANCELLED:LIFE_REPLAN",
+                    "approach_object": "PLACE_NAVIGATION_CANCELLED:LIFE_REPLAN",
+                }.get(choice["skill"])
+                for index, result in enumerate(cleanup):
                     if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError):
+                        if index == 0 and isinstance(result, RuntimeError) and str(result) == cancelled_child:
+                            continue
+                        if (index == 0 and before_dispatch and choice["skill"] == "approach_object"
+                                and isinstance(result, TimeoutError) and str(result) == target_timeout):
+                            continue
+                        if (index == 0 and before_dispatch and isinstance(result, RuntimeError)
+                                and str(result).removeprefix("RuntimeError:") == "LIFE_ACTIVITY_REQUEST_REVOKED"):
+                            continue  # The host fenced this child's late dispatch.
                         raise RuntimeError("LIFE_CHILD_CLEANUP_FAILED") from result
         if yielded:
             await robot.call("brain.life.yield", activity_id=choice["activity_id"])

@@ -329,6 +329,21 @@ def test_home_ready_pose_full_visit_and_durable_note(tmp_path, hold_cruise):
             async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
                 await setup_home(owner, backend)
                 backend.hold_cruise = hold_cruise
+                # The canonical owner may cancel before the review reply reaches
+                # the worker. Let the child observe that terminal result first.
+                child_saw_cancel = threading.Event()
+                dispatch = owner.dispatch
+                def delayed_yield(request):
+                    result = dispatch(request)
+                    if (request.get("resource") == "behavior.state"
+                            and result.get("lifecycle") == "CANCELLED"
+                            and result.get("reason") == "LIFE_REPLAN"):
+                        child_saw_cancel.set()
+                    if (request.get("action") == "brain.life.review"
+                            and result.get("status") == "YIELD"):
+                        assert child_saw_cancel.wait(2), "child did not observe canonical cancellation"
+                    return result
+                owner.dispatch = delayed_yield
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:

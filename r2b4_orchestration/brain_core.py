@@ -1076,6 +1076,7 @@ class BrainCore:
     def review_life_activity(self, run_id, activity_id, status, memory_context, speech_available=False):
         """Request a two-phase yield; only this owner chooses the interruption."""
         from .life_policy import runtime_evidence, choose_opportunity, choose_home_object, plan_activity, visual_speech
+        from v3.resident_status import stop_is_acknowledged
         if type(speech_available) is not bool:
             raise ValueError("speech_available must be bool")
         with self._lock:
@@ -1099,8 +1100,12 @@ class BrainCore:
             # still needs acknowledged STOP, fresh measurement and require_ready.
             self._life_generation(life, readiness)
             state = self.behaviors.snapshot()
-            if (state.behavior_id != activity.get("behavior_id")
-                    or state.lifecycle not in {BehaviorLifecycle.STARTING, BehaviorLifecycle.ACTIVE}
+            before_dispatch = (life.get("mode") == "home" and activity["skill"] == "approach_object"
+                and activity.get("behavior_id") is None
+                and state.lifecycle not in {BehaviorLifecycle.STARTING, BehaviorLifecycle.ACTIVE}
+                and stop_is_acknowledged(status))
+            if (not before_dispatch and (state.behavior_id != activity.get("behavior_id")
+                    or state.lifecycle not in {BehaviorLifecycle.STARTING, BehaviorLifecycle.ACTIVE})
                     or activity["skill"] in {"measure_sensors", "observe_objects"}):
                 return {"status": "CONTINUE"}
             life["memory_context"] = memory_context
@@ -1131,6 +1136,9 @@ class BrainCore:
             life["yield_request"] = {"reason": reason, "requested_ns": now,
                 "evidence": priority.get("target_evidence") if reason in {"PERSON_PRIORITY", "HOME_OBJECT_AVAILABLE"} else memory_context,
                 "generation": readiness["generation"], "readiness": readiness}
+            if before_dispatch:
+                life["yield_request"].update(before_dispatch=True,
+                    idle_behavior_id=state.behavior_id, idle_behavior_revision=state.revision)
             self._change(goal.goal_id, "LIFE_YIELD_REQUESTED", life=tuple(sorted(life.items())), reason=reason)
             return {"status": "YIELD", **life["yield_request"]}
 
@@ -1147,10 +1155,16 @@ class BrainCore:
             state = self.behaviors.snapshot()
             stopped = require_ready(status, self.clock_ns())
             self._life_generation(life, stopped)
-            if (state.behavior_id != activity.get("behavior_id")
+            before_dispatch = request.get("before_dispatch") is True
+            binding_invalid = (activity.get("behavior_id") is not None
+                or state.lifecycle in {BehaviorLifecycle.STARTING, BehaviorLifecycle.ACTIVE}
+                or state.behavior_id != request.get("idle_behavior_id")
+                or state.revision != request.get("idle_behavior_revision")) if before_dispatch else (
+                    state.behavior_id != activity.get("behavior_id")
                     or state.lifecycle is not BehaviorLifecycle.CANCELLED or state.reason != "LIFE_REPLAN"
-                    or state.measurement_time_ns < request["requested_ns"]
-                    or not stop_is_acknowledged(status) or stopped["monotonic_ns"] < state.measurement_time_ns
+                    or state.measurement_time_ns < request["requested_ns"])
+            if (binding_invalid or not stop_is_acknowledged(status)
+                    or stopped["monotonic_ns"] < max(state.measurement_time_ns or 0, request["requested_ns"])
                     or stopped["generation"] != request["generation"]):
                 raise RuntimeError("LIFE_YIELD_STOP_UNPROVEN")
             if request["reason"] == "PERSON_PRIORITY":
@@ -1162,9 +1176,13 @@ class BrainCore:
                     "observed_ns": (life.get("environment") or {}).get("observed_monotonic_ns", 0)}
             life["plan"] = {**life["plan"], "state": "SUSPENDED" if request["reason"] == "PERSON_PRIORITY" else "REVISED",
                             "revision": life["plan"]["revision"] + 1, "reason": request["reason"]}
-            outcome = {"behavior_id": state.behavior_id, "mission_id": state.mission_id,
-                       "execution_started_ns": state.execution_started_ns, "measurement_time_ns": state.measurement_time_ns,
-                       "reason": state.reason, "interruption_reason": request["reason"], "stop_evidence": stopped}
+            outcome = {"behavior_id": None if before_dispatch else state.behavior_id,
+                       "mission_id": None if before_dispatch else state.mission_id,
+                       "execution_started_ns": None if before_dispatch else state.execution_started_ns,
+                       "measurement_time_ns": stopped["monotonic_ns"] if before_dispatch else state.measurement_time_ns,
+                       "reason": "NOT_DISPATCHED" if before_dispatch else state.reason,
+                       "interruption_reason": request["reason"], "stop_evidence": stopped,
+                       "before_dispatch": before_dispatch}
             if life.get("mode") == "home" and activity["skill"] == "approach_object":
                 self._remember_home_attempt(goal, activity, "SKIPPED", outcome)
             life.pop("yield_request")
@@ -1530,7 +1548,8 @@ class BrainCore:
             allowed = {"room_cruise": {"REQUESTED_EXECUTION_UNPROVEN"},
                        "search_person": {"SEARCH_VIEWS_EXHAUSTED"},
                        "go_to_place": {"NO_PATH", "NAV2_FAILED", "NAVIGATION_STALLED", "DURATION_LIMIT"},
-                       "approach_object": {"NO_PATH", "NAV2_FAILED", "NAVIGATION_STALLED", "DURATION_LIMIT"}}
+                       "approach_object": {"NO_PATH", "NAV2_FAILED", "NAVIGATION_STALLED", "DURATION_LIMIT",
+                                           "OBJECT_TARGET_UNAVAILABLE"}}
             if (state.behavior_id != activity.get("behavior_id") or state.lifecycle is not BehaviorLifecycle.FAILED
                     or state.reason not in allowed.get(activity["skill"], ())
                     or state.started_ns is None or state.started_ns < activity["selected_ns"]):

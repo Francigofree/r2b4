@@ -14,6 +14,7 @@ async def navigate(robot, entity_id, *, behavior="navigate_place", timeout_s=90,
     if not (await robot.spatial_query(entity_id=entity_id)).get("entities"):
         raise ValueError("SPATIAL_TARGET_UNKNOWN:" + entity_id)
     await robot.call("motion.prepare")
+    await robot.call("motion.prepare", navigation=True)
     deadline = time.monotonic() + localization_timeout_s
     while True:
         if observations is not None:
@@ -23,7 +24,6 @@ async def navigate(robot, entity_id, *, behavior="navigate_place", timeout_s=90,
         if time.monotonic() >= deadline:
             raise TimeoutError("PLACE_LOCALIZATION_TIMEOUT:" + entity_id)
         await asyncio.sleep(.2)
-    await robot.call("motion.prepare", navigation=True)
     if observations is not None:
         await observations.snapshot()
     state = await robot.call("behavior.start", name=behavior, entity_id=entity_id,

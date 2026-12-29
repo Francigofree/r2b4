@@ -348,6 +348,10 @@ class _PlaceNavigation(_MissionProgram):
         return update
 
 
+class _ObjectTargetUnavailable(ValueError):
+    pass
+
+
 class _ObjectNavigation(_PlaceNavigation):
     """Approach current tracked objects or stationary knowledge with native Nav2."""
     domain = "object_landmark"
@@ -357,6 +361,14 @@ class _ObjectNavigation(_PlaceNavigation):
         super().__init__()
         self.clock_ns = clock_ns
 
+    def start(self, robot, parameters):
+        try:
+            return super().start(robot, parameters)
+        except _ObjectTargetUnavailable:
+            # A target may expire after preparation, before any command exists.
+            # The behavior owner still closes this ordinary attempt with STOP.
+            return BehaviorUpdate(BehaviorLifecycle.FAILED, "OBJECT_TARGET_UNAVAILABLE")
+
     def _place(self, robot, *, require_current=True):
         if not self.entity_id.startswith("object:"):
             return super()._place(robot, require_current=require_current)
@@ -364,7 +376,7 @@ class _ObjectNavigation(_PlaceNavigation):
         facts = [fact for entity in robot.spatial_query(SpatialQuery(entity_id=self.entity_id)).entities
                  for fact in entity.facts if fact.attribute == "location" and fact.domain == "object_position"]
         if len(facts) != 1:
-            raise ValueError("OBJECT_LOCATION_UNQUALIFIED")
+            raise _ObjectTargetUnavailable("OBJECT_LOCATION_UNQUALIFIED")
         fact = facts[0]
         value, pose = fact.value, context.get("local_pose") or {}
         point, epoch = value.get("tracking_position_odom_m"), value.get("odometry_epoch") or {}
@@ -380,7 +392,7 @@ class _ObjectNavigation(_PlaceNavigation):
                 or not value.get("tracker_generation") or value.get("label") == "person"
                 or fact.conflicts or fact.freshness != "FRESH"
                 or fact.state not in {KnowledgeState.KNOWN, KnowledgeState.LIKELY}):
-            raise ValueError("OBJECT_SOURCE_UNAVAILABLE")
+            raise _ObjectTargetUnavailable("OBJECT_SOURCE_UNAVAILABLE")
         return fact
 
     def _unchanged(self, fact):
