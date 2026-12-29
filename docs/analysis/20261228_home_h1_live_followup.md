@@ -252,7 +252,9 @@ A betöltött Brain/policy/worker/planner hash mind a tényleges új forrással
 egyezik. A 20:49 és 21:09 capture `complete=false`, producer-loss és sequence-gap
 okkal; a másik kettő konfigurált streamje `complete=true`. A hiányzó terminális
 MCAP-eseményeket a journal külön forrásként adja, nem javítja át a capture-t.
-A tárgynév-közlés így már voice-ownerrel igazolt; a hallhatóság humán megfigyelés,
+A tárgynév-közlés így már voice-ownerrel igazolt. A felhasználó megfelelő
+beszédet és hallható TV-/kanapé-/székneveket jelzett, hozzátéve, hogy a robot
+csak a megjegyzett tárgyak neveit mondta. Ez nem igazol teljesített látogatást;
 a teljes fizikai H1 mind a négy futásban **FAIL**.
 
 A cancel-hibát SDK/socket/worker próbában reprodukáltuk: a host előbb vonja
@@ -263,3 +265,63 @@ ellenőrzi az eredeti behavior-azonosságot, generációt és friss canonical ST
 Más cleanup-hiba továbbra is megbuktatja a futást. A késleltetett válasszal
 korábban két FAIL-t adó teljes látogatás most két PASS; külön negatív SDK-esetek
 igazolják, hogy stale STOP és ismeretlen gyermek-cleanup hiba nem indít új mozgást.
+
+A második javítás az előkészítés és célminősítés sorrendjét rendezi: a közös
+SpatialNavigation előbb készíti elő a navigációt, utána vár az eredeti friss
+célra. A végső admissionnél elveszett cél az ObjectNavigation saját
+`OBJECT_TARGET_UNAVAILABLE` eredménye; identity/target/generáció és friss STOP
+után ordinary BLOCKED lehet, új mérés követi. Dispatch előtt elveszett célnál
+a meglévő Brain review csak ténylegesen megállt natív állapot és változatlan
+idle behavior mellett kérhet megszakítást; az utólagos ACK új STOP-ot követel.
+Sem worker-timeout, sem késői elutasított kérés nem válik mozgásengedéllyé.
+A hibák javítása motormentesen ellenőrzött; javítás utáni fizikai H1 **NOT PROVEN**.
+
+Integrált végállapot: HOME/HYPERACTIVE SDK-, worker-, TaskGraph- és negatív
+cleanup-ellenőrzés **62 PASS**; új célvesztési/admission esetek **5 PASS**;
+meglévő objektumnavigáció **10 PASS**. `./r test`: **24 PASS**;
+`./r test release`: **34 PASS**. A hallható névkimondás elfogadása nem minősíti
+át a négy sikertelen fizikai tárgylátogatást.
+
+A lezárt bemeneteken a tényleges Brain review a 20:51-es ponton már
+`YIELD / TARGET_KNOWLEDGE_CHANGED / before_dispatch=True` eredményt ad az
+eredeti STOP/generáció és üres spatial input mellett. A 21:08-as eredeti
+TV-fact 77,6 ms-mal lejárt tartományával a tényleges ObjectNavigation.start
+`OBJECT_TARGET_UNAVAILABLE`, 0 pozitív parancs. Az eredeti operator.status
+read nincs külön rögzítve; jelenlétét az addig eljutott régi hívás igazolja.
+A replay nem állít elő STOP-ACK-et, cleanupot, új admissiont vagy fizikai pályát.
+
+## Javítás utáni 22:54-es indítás
+
+Motormentes SDK-szenzorkérésben az encoder, IMU, LiDAR és lokális odometria
+friss/érvényes volt, motor- vagy motion-runtime-kérés nélkül. Az ezt követő
+engedélyezett HOME-próba run-idje `c6d7972327ec4fa2b601337a038e3aed`;
+[MCAP](../../runtime/captures/v3_20261229_225453_5825_capture.mcap),
+20 435 418 byte, a konfigurált stream `complete=true`, 172 mintavett tick.
+A HOME még `LIFE_STARTED`/H0 előtt, az első `motion.prepare(navigation=True)`
+alatt megállt: `Nav2 readiness timeout (BRIDGE_STARTING)`. Feladatmozgás nem
+indult. A natív terminális eredmény `SHUTDOWN_SAFE_LOW`, a runtime leállt;
+a csak erre a próbára indított HRI-only voice owner is lezárult.
+
+Az első Nav2-lifecycle query a 30 s-os külső indulási keret végén indult,
+az utolsó readiness probe-nál csak 0,477 s-os volt. A cold Python/ROS bootstrap
+és inicializáció együtt közel 28 s-ot használt el, miközben a lifecycle saját
+25 s-os indulási keretét a külső stopper már előbb megszakította. Ez indulási
+fázishatár-probléma; a meglévő friss lifecycle-READY és motoradmission kapuk
+eredménye ebből nem következtethető ki. A próba a javított H1 útig nem jutott.
+
+A Nav2 monitor 25 s-os indulási kerete most az első tényleges polltól indul;
+a host és supervisor közös, véges 60 s-os teljes keretet használ (30 s cold
+bootstrap + 25 s lifecycle + 5 s margó). A READY frissessége, query-timeout és
+motorlease nem változott. Lifecycle/readiness/recovery: **39 PASS**;
+alap **24 PASS**, release **34 PASS**.
+
+A következő, 23:01-es próba `03724fbe3473413d9caeafab073c7aa2`
+([MCAP](../../runtime/captures/v3_20261229_230126_7421_capture.mcap)) már eljutott
+a natív önellenőrzésig. A Nav2 egy technikai recovery után RUNNING lett;
+a HOME munkaablaka mégsem indult: `LIFE_STATUS_STALE`. A lezárt eseményekből
+látszik az olvasási sorrend hibája: a `brain.life.ready` bemenete
+1690957566867 ns-os státusz, a kezdőpózhoz kért canonical STOP után viszont
+már 1695878055129 ns-os friss mérésből készült origin. A Brain az eredeti,
+közel 5 s-mal korábbi státuszt kapta. Ez nem igazol stale adatokkal történő
+indulást; új státuszolvasás kell a STOP/origin-rögzítés után. A próba a
+munkafázis előtt megszakadt; runtime és ideiglenes HRI-owner lezárult.

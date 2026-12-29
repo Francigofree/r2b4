@@ -211,8 +211,10 @@ def test_taught_person_brain_results_and_learning_survive_hub_journal_both_captu
             return {"capabilities": {"person.validate_target": {"supported": True, "available": True}}}
 
         def read(self, resource):
+            # The direct behavior port needs the same independent completed
+            # person snapshot as the host's PersonPort below.
             return {"operator.status": self.runtime, "v3.status": self.status,
-                    "camera.status": self.vision}[resource]
+                    "camera.status": self.vision, "person.state": self.person}[resource]
 
         def query(self, request):
             return self.owner.world.query(request)
@@ -272,6 +274,13 @@ def test_taught_person_brain_results_and_learning_survive_hub_journal_both_captu
         assert learned.value["methods"][0][2:4] == (3, 0)
         assert learned.observation.source == SOURCE
         owner._flush_evidence()
+        # Production flush only wakes the passive writer. Close-time EOF may
+        # be compared after its actual journal receipt, never after the wake.
+        sequence = owner.evidence_status()["last_sequence"]
+        deadline = time.monotonic()+2
+        while owner.evidence_status()["written_sequence"] < sequence and time.monotonic() < deadline:
+            time.sleep(.005)
+        assert owner.evidence_status()["written_sequence"] == sequence
         completed_tick = record()
         for session in sessions:
             session.observe(completed_tick)

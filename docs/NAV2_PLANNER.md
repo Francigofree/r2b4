@@ -208,6 +208,15 @@ reconnectionje kikapcsolt. A supervisor teljes Nav2-csoportot cserélhet, miköz
 a SLAM map/session megmarad; a friss provider-generation elfogadása és zero-motion
 hold a V3 transport/acceptance feladata.
 
+A hideg Python/ROS-bootstrap és a lifecycle-konvergencia külön időszak.
+A monitor saját 25 s-os indulási kerete az első tényleges `poll` hívásnál
+kezdődik; a korábbi import és ROS-inicializálás ezt nem fogyasztja el.
+A host és a supervisor ugyanazt a véges 60 s-os teljes keretet használja:
+30 s hideg bootstrap + 25 s lifecycle + 5 s indítási margó. A READY továbbra is
+friss, pozitív manager-válaszhoz kötött; ez nem hosszabbít meg sem lifecycle-
+frissességet, sem szenzor- vagy motorengedélyt. A hiányzó READY a keret végén
+indulási hibát és a saját gyermekfolyamatok leállítását eredményezi.
+
 A startup/readiness a meglévő Unix datagram service socketen kér közvetlen,
 csak olvasó választ az élő bridge-től. A
 [readiness protokoll](../r2b4_navigation/service_readiness.py) kérésazonosítót,

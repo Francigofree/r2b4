@@ -41,6 +41,7 @@ def readiness_response(packet, *, service, pid, state, lifecycle, now_ns):
             or now_ns-requested > PROBE_MAX_AGE_NS):
         return None
     current = {key: lifecycle.get(key) for key in ("active", "last_response_checked_ns",
+        "startup_started_ns", "startup_deadline_ns",
         "query_pending", "query_timeouts", "max_poll_gap_ns")}
     reason = _reason(state, current, now_ns)
     return dict(schema=READINESS_SCHEMA, token=token, service=service, pid=pid,

@@ -85,6 +85,10 @@ lépést; friss személy prioritásosan megszakíthatja a fizikai activityt.
 és canonical STOP történik. A worker lezárja a gyermekmunkát; csak ezután kér
 `brain.life.yield(activity_id=...)` visszaigazolást. Friss STOP/zero, azonos
 generáció, új natív szenzorminta és új célminősítés kell a folytatáshoz.
+A HOME dispatch előtt elveszett tárgycélja `before_dispatch=True` YIELD-et
+kaphat: a Brain a ténylegesen nem indított megközelítést, a változatlan idle
+behavior-azonosságot és az új canonical STOP-ot igazolja. A gyermek timeoutja
+vagy visszavont késői kérése önmagában nem ad folytatási jogot.
 A HOME `brain.life.review(..., speech_available=True)` hívása cirkálás közben
 friss, forráshoz kötött vizuális tárgynevet is visszaadhat. Távolságmérés nélkül
 ezt szóban jelzi; ebből nem keletkezik tárgyhely vagy teljesített látogatás.

@@ -1203,7 +1203,8 @@ class BrainCore:
                         **({"origin": goal.origin.to_jsonable()} if goal.origin else {})}
             ready = True
             if life["exercise_motion"]:
-                require_ready(status, self.clock_ns())
+                runtime = require_ready(status, self.clock_ns())
+                self._life_generation(life, runtime)
                 readiness = navigation_readiness(status)
                 life["navigation_readiness"] = readiness
                 ready = readiness["ready"]
@@ -1218,6 +1219,12 @@ class BrainCore:
             if life.get("mode") == "home":
                 if origin is None or origin_context is None:
                     raise RuntimeError("HOME_ORIGIN_UNPROVEN")
+                if (origin.localization_generation != life.get("runtime_generation")
+                        or origin_context.get("localization_generation") != origin.localization_generation
+                        or origin_context.get("runtime_pid") != origin.runtime_pid
+                        or origin_context.get("clock_epoch") != origin.clock_epoch
+                        or origin.clock_epoch != self.memory.clock_epoch):
+                    raise RuntimeError("HOME_ORIGIN_CONTEXT_CHANGED")
                 life["origin_context"] = origin_context
                 goal = self._change(goal.goal_id, "HOME_ORIGIN_CAPTURED", origin=origin,
                                     life=tuple(sorted(life.items())))

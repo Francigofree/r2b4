@@ -788,8 +788,7 @@ class PublicRobotRuntime:
                     raise ValueError("life.next accepts no parameters")
                 goal = self.brain._life_goal(run_id)
                 status = self.interface.read("v3.status") if dict(goal.life)["exercise_motion"] else None
-                self._queue_evidence("life_input", {"run_id": run_id, "action": action, "status": status})
-                origin = origin_context = None
+                origin = origin_context = origin_runtime = None
                 if action == "brain.life.ready" and invocation["name"] == "home_life" and goal.origin is None:
                     from .life_policy import navigation_readiness
                     if navigation_readiness(status)["ready"] and dict(goal.life).get("sensor_evidence"):
@@ -798,6 +797,17 @@ class PublicRobotRuntime:
                         origin_context = self.spatial.qualify_run_origin(origin)
                         self._queue_evidence("home_origin", {"run_id": run_id,
                             "origin": origin.to_jsonable(), "context": origin_context})
+                        # Capturing the origin includes canonical STOP, which
+                        # may wait. Read readiness after that work, preserving
+                        # the original origin and its completed pose context.
+                        status = self.interface.read("v3.status")
+                        origin_runtime = self.interface.read("operator.status")
+                self._queue_evidence("life_input", {"run_id": run_id, "action": action, "status": status})
+                if origin is not None and (origin_runtime.get("runtime_running") is not True
+                        or origin_runtime.get("runtime_pid") != origin.runtime_pid
+                        or origin_runtime.get("capture_mode") != origin.capture_mode
+                        or origin_runtime.get("capture_hz") != origin.capture_hz):
+                    raise RuntimeError("HOME_ORIGIN_RUNTIME_CHANGED")
                 with self._state_lock:
                     if not self.skills.accepts(run_id):
                         raise RuntimeError("SKILL_INVOCATION_REVOKED")

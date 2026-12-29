@@ -6,6 +6,7 @@ from pathlib import Path
 import socket
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -126,3 +127,20 @@ def test_old_probe_cannot_be_answered_with_a_new_observation():
         expected_pid=os.getpid(), requested_ns=now-PROBE_MAX_AGE_NS-1)
     assert readiness_response(packet, pid=os.getpid(), service="following", state="RUNNING",
         lifecycle=dict(active=True, last_response_checked_ns=now), now_ns=now) is None
+
+
+def test_cold_service_can_become_ready_after_bootstrap_without_extending_lifecycle_freshness(tmp_path, monkeypatch):
+    from tools import nav2_planner as host
+    now = [0.]
+    ready_at = host._COLD_BOOTSTRAP_TIMEOUT_S+10
+    monkeypatch.setattr(host, "time", SimpleNamespace(monotonic=lambda: now[0],
+        sleep=lambda seconds: now.__setitem__(0, now[0]+seconds)))
+
+    def status(*args, **kwargs):
+        assert kwargs["include_observation"] is False
+        return dict(pid=10, running=True, state="RUNNING" if now[0] >= ready_at else "STARTING",
+                    ready=now[0] >= ready_at)
+
+    monkeypatch.setattr(host, "status", status)
+    assert host._wait_ready(tmp_path, 10)["ready"]
+    assert ready_at <= now[0] < host._STARTUP_TIMEOUT_S

@@ -23,6 +23,13 @@ from r2b4_navigation.service_readiness import probe_service
 
 
 _RECOVERY_STABLE_S = 60.0
+# One outer contract for cold Python/ROS bootstrap plus the monitor's own
+# convergence window. Neither readiness freshness nor a motion lease uses it.
+_COLD_BOOTSTRAP_TIMEOUT_S = 30.0
+_STARTUP_MARGIN_S = 5.0
+_STARTUP_TIMEOUT_S = (_COLD_BOOTSTRAP_TIMEOUT_S
+                      + Nav2LifecycleMonitor.STARTUP_TIMEOUT_NS/1_000_000_000
+                      + _STARTUP_MARGIN_S)
 
 def _socket_identity(path):
     try:
@@ -309,7 +316,7 @@ def status(root, *, service="navigation", include_observation=True):
 
 
 def _wait_ready(root, pid, child=None, *, service="navigation"):
-    deadline = time.monotonic()+30
+    deadline = time.monotonic()+_STARTUP_TIMEOUT_S
     current = {}
     while time.monotonic() < deadline:
         # Passive diagnostics may be missing, stale or blocked on disk. Only
@@ -555,7 +562,7 @@ def _supervise(root, ros_domain_id, *, service="navigation"):
                 if name == "bridge":
                     state["bridge_pid"] = child.pid
             _write_json(paths["state"], state)
-            ready_deadline = time.monotonic() + 30
+            ready_deadline = time.monotonic() + _STARTUP_TIMEOUT_S
             stable_since = None
             reason = ""
             while not stopped:

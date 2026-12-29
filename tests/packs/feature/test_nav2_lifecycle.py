@@ -103,6 +103,21 @@ def test_manager_missing_or_query_exception_never_enables_bridge():
         watch.poll(1_100_000_000)
 
 
+def test_cold_ros_bootstrap_does_not_consume_first_lifecycle_query_window():
+    watch, client = monitor()
+    # Construction/import delay predates the monitor's first executable turn.
+    first_poll = 31_000_000_000
+    assert not watch.poll(first_poll)
+    snapshot = watch.snapshot(first_poll)
+    assert snapshot["startup_started_ns"] == first_poll
+    assert snapshot["startup_deadline_ns"] == first_poll+watch.STARTUP_TIMEOUT_NS
+    assert snapshot["max_poll_gap_ns"] == 0
+    client.clock[0] = first_poll+100_000_000
+    client.calls[-1].set_result(SimpleNamespace(success=True))
+    assert watch.poll(client.clock[0])
+    assert watch.snapshot(client.clock[0])["last_response_checked_ns"] == client.clock[0]
+
+
 def test_monitor_reports_timeout_and_loop_gap_without_extending_readiness():
     watch, client = monitor()
     watch.poll(1_000_000_000)
@@ -315,7 +330,7 @@ def test_existing_failed_or_permanently_stale_session_cannot_pass_start(monkeypa
     monkeypatch.setattr(host.time, "sleep", lambda value: clock.__setitem__(0, clock[0]+value))
     with pytest.raises(RuntimeError, match="readiness timeout"):
         host._wait_ready(tmp_path, 10)
-    assert 30 <= clock[0] < 31
+    assert host._STARTUP_TIMEOUT_S <= clock[0] < host._STARTUP_TIMEOUT_S+1
 
 
 def test_lost_supervisor_cannot_start_over_its_live_children(monkeypatch, tmp_path):

@@ -82,8 +82,27 @@ az eredeti határidőn belül ismételhető, új beszédküldés nélkül.
 A javítás utáni [23:11-es élő próba](../runtime/captures/v3_20261228_231157_11698_capture.mcap)
 H0/readiness után 60 s-os cirkálást kért, de a hangfelismerő `állj` találatára
 STOP-pal megszakadt. Új tárgylátogatásig nem jutott; a saját mozgási runtime
-leállt. Javítás utáni fizikai H1 és hallható tárgynév: **NOT PROVEN**.
-Motormentes integrált ellenőrzés: **52 célzott / 24 alap / 34 release PASS**.
+leállt. Ekkor a javítás utáni fizikai H1 és hallható tárgynév még **NOT PROVEN** volt.
+A felhasználó téves felismerést jelzett; a helyi háttérbeli hang-STOP ezért
+kapcsolható, alapértelmezésben OFF (`R2B4_VOICE_STOP_INTERRUPT_ENABLED=0`).
+
+A [2026-12-29-i további négy HOME-próba](analysis/20261228_home_h1_live_followup.md)
+már friss kóddal futott. A szék vizuális megnevezése saját audiojobbal `PLAYED`;
+a felhasználó megfelelő beszédet és hallható TV-/kanapé-/székneveket igazolt.
+A HOME cirkálás közben friss, forráshoz kötött vizuális felismerést is közölhet;
+ha nincs távolságmérés, ezt jelzi. Ebből nem keletkezik teljesített látogatás
+vagy tárgyhely. Bizonytalan beszéd-submitot ugyanarra a címkére nem ismétel.
+
+A teljes H1-et két reprodukált hiba akasztotta meg: a canonical cancel eredménye
+előbb ért a gyermekhez a YIELD-válasznál, illetve a cél elveszett az indulási
+előkészítés közben. A worker most a normál cancel eredményét a változatlan
+host STOP-igazolásig vezeti; más cleanup-hiba továbbra is végleges hiba.
+A navigáció előkészítése megelőzi a végső friss célminősítést. Dispatch előtti
+célvesztést a Brain csak friss canonical STOP, változatlan idle behavior és
+generáció mellett hagyhat ki; végső admissionnél elveszett cél saját owneri
+eredménnyel BLOCKED, majd új mérés követi. Frissességi és mozgási kapu nem lazult.
+A négy futás teljes H1 eredménye **FAIL**; javítás utáni fizikai H1 **NOT PROVEN**.
+Motormentes végállapot: **77 célzott / 24 alap / 34 release PASS**.
 
 ## Elvárt működés
 

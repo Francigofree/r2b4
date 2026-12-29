@@ -26,13 +26,15 @@ class Nav2LifecycleMonitor:
         if manager not in {"navigation", "following"}:
             raise ValueError("unsupported navigation lifecycle manager")
         self._client = node.create_client(service_type, f"/lifecycle_manager_{manager}/is_active")
-        self._started_ns = started_ns
+        # Process/ROS construction is bounded by the supervisor. The manager's
+        # convergence window starts only once this monitor can actually poll.
+        self._started_ns = None
         self._future = None
         self._requested_ns = 0
         self._checked_ns = 0
         self._active = False
         self._ever_active = False
-        self._last_poll_ns = started_ns
+        self._last_poll_ns = None
         self._max_poll_gap_ns = 0
         self._timeouts = 0
         self._late_completed = 0
@@ -46,6 +48,9 @@ class Nav2LifecycleMonitor:
     def snapshot(self, now_ns):
         """Fixed scalar evidence; no extra ROS query, queue or control payload."""
         return {"query_requested_ns": self._requested_ns,
+                "startup_started_ns": self._started_ns,
+                "startup_deadline_ns": (None if self._started_ns is None else
+                                        self._started_ns+self.STARTUP_TIMEOUT_NS),
                 "last_response_checked_ns": self._checked_ns,
                 "last_response_age_ns": None if not self._checked_ns else now_ns-self._checked_ns,
                 "query_pending": self._future is not None,
@@ -56,6 +61,8 @@ class Nav2LifecycleMonitor:
                 "active": self._active}
 
     def poll(self, now_ns):
+        if self._started_ns is None:
+            self._started_ns = self._last_poll_ns = now_ns
         self._max_poll_gap_ns = max(self._max_poll_gap_ns, now_ns-self._last_poll_ns)
         self._last_poll_ns = now_ns
         if self._future is not None:
