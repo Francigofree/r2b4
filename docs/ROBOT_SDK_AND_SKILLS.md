@@ -85,6 +85,14 @@ lépést; friss személy prioritásosan megszakíthatja a fizikai activityt.
 és canonical STOP történik. A worker lezárja a gyermekmunkát; csak ezután kér
 `brain.life.yield(activity_id=...)` visszaigazolást. Friss STOP/zero, azonos
 generáció, új natív szenzorminta és új célminősítés kell a folytatáshoz.
+A HOME `brain.life.review(..., speech_available=True)` hívása cirkálás közben
+friss, forráshoz kötött vizuális tárgynevet is visszaadhat. Távolságmérés nélkül
+ezt szóban jelzi; ebből nem keletkezik tárgyhely vagy teljesített látogatás.
+A közlés saját audiojob, igazolt eredménye csak `PLAYED`; futásonként egy
+osztálynevet egyszer próbál. Bizonytalan submitot nem ismétel, explicit BUSY
+elutasítás után később újrapróbálhat. Az opcionális közlés hibája nem buktatja
+a mozgási feladatot; a teljes H1-látogatás kötelező névkimondása továbbra is
+kézbesítési utófeltétel. `announce=False` ezt az opcionális közlést kikapcsolja.
 Legfeljebb egy gráf függeszthető fel; megváltozott cél eldobódik. A főskill
 `with robot.activity_scope(activity_id):` alatt hozza létre a gyermek taskokat;
 a ContextVar az eredeti activity-idt tartja a kéréseken és cleanupban. Késői

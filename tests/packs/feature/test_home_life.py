@@ -74,6 +74,8 @@ class HomeBackend(LifeBackend):
 class HomeScene(SceneClient):
     def snapshot(self):
         state = super().snapshot()
+        if getattr(self.backend, "visual_new_source", False):
+            state.update(tracker_generation="new-tracker", vision_generation="new-camera")
         state["objects"][0]["object_id"] = "chair-1:tracker"
         # Match the live detector's accepted LIKELY observations and pass the
         # exact production wire projection, including empty-frame provenance.
@@ -132,6 +134,11 @@ def test_home_names_visual_only_object_during_cruise_without_claiming_visit(tmp_
                 polling = asyncio.create_task(poll(owner, done))
                 try:
                     run = await sdk.skill.run("home_life", duration_s=2.5, activity_s=10, announce=announce)
+                    if announce:
+                        await eventually(lambda: any(e.kind == "HOME_VISUAL_NAME_PLAYED" for e in owner.brain.history()))
+                        seen = owner.brain.snapshot()["primary_goal"]["life"]["communication"]["visual_last_played"]
+                        backend.visual_image_ns = seen["observation"]["image_measurement_ns"]
+                        backend.visual_new_source = True  # A new envelope/source cannot renew that old image.
                     await eventually(lambda: not owner.skills.active, timeout=7)
                     result = await sdk.skill.status(run["run_id"])
                     assert result["state"] == "SUCCEEDED", result
@@ -153,6 +160,11 @@ def test_home_names_visual_only_object_during_cruise_without_claiming_visit(tmp_
                     done.set()
                     await polling
     asyncio.run(scenario())
+    records = [json.loads(line) for line in (tmp_path/"runtime/public_world/events.ndjson").read_text().splitlines()]
+    review_inputs = [row["value"] for row in records
+                     if row["kind"] == "life_input" and row["value"]["action"] == "brain.life.review"]
+    assert review_inputs and all(type(row["speech_available"]) is bool for row in review_inputs)
+    assert any(row["speech_available"] for row in review_inputs) is announce
     if announce:
         assert played[0][0] == "Az imént ezt a tárgyat láttam: tévé. A távolságát nem tudtam meghatározni."
 
@@ -188,7 +200,7 @@ def test_home_visual_name_requires_original_fresh_qualified_image(tmp_path, prob
 @pytest.mark.parametrize("failure", ["busy", "timeout", "uncertain"])
 def test_home_optional_visual_audio_failure_preserves_cruise_without_played_claim(tmp_path, monkeypatch, failure):
     async def scenario():
-        with audio_stack(tmp_path) as (_, requests, _):
+        with audio_stack(tmp_path) as (_, requests, audio):
             request = requests.request
             attempts = []
             def unavailable(action, parameters, **kwargs):
@@ -197,6 +209,7 @@ def test_home_optional_visual_audio_failure_preserves_cruise_without_played_clai
                     if failure == "busy":
                         raise RuntimeError("HRI_AUDIO_BUSY")
                     if failure == "uncertain":
+                        request(action, parameters, **kwargs)  # Accepted, possibly played, but its receipt is lost.
                         raise RuntimeError("HRI_VOICE_SERVICE_TIMEOUT")
                     return {"job_id": "controlled-timeout", "status": "QUEUED"}
                 if action == "hri.job" and parameters.get("job_id") == "controlled-timeout":
@@ -219,6 +232,8 @@ def test_home_optional_visual_audio_failure_preserves_cruise_without_played_clai
                     life = owner.brain.snapshot()["primary_goal"]["life"]
                     assert not life.get("communication", {}).get("visual_names")
                     assert len(attempts) >= 1 if failure == "busy" else len(attempts) == 1
+                    if failure == "uncertain":
+                        assert sum(row[0] == "played" and row[1].startswith("Az imént") for row in audio) == 1
                     assert sum(action == "v3.command.explore" for action, _ in backend.calls) == 1
                     assert not backend.active
                 finally:

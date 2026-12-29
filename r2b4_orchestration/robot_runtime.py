@@ -848,7 +848,9 @@ class PublicRobotRuntime:
                     raise ValueError("life review/yield requires activity_id")
                 status = self.interface.read("v3.status")
                 self._queue_evidence("life_input", {"run_id": run_id, "action": action,
-                    "activity_id": params["activity_id"], "status": status})
+                    "activity_id": params["activity_id"], "status": status,
+                    **({"speech_available": params.get("speech_available", False)}
+                       if action == "brain.life.review" else {})})
                 with self._state_lock:
                     if not self.skills.accepts(run_id):
                         raise RuntimeError("SKILL_INVOCATION_REVOKED")

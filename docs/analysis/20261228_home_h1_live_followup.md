@@ -207,14 +207,15 @@ runtime a végén leállt. A futó, felhasználó által megtartott voice-szolg�
 nem indítottuk át más üzemmódba.
 
 Az eredeti adatok a változatlan
-[MCAP partialban](../../runtime/captures/.v3_20261229_180139_2052_capture.mcap.4808.2217852563907.partial)
-maradtak: 159 146 526 byte, SHA-256
+[MCAP-ban](../../runtime/captures/v3_20261229_180139_2052_capture.mcap)
+elérhetők: 159 146 526 byte, SHA-256
 `a768d9f24c76acd3a9d91a7502271f791bbb08909717f370c35570a710b71827`.
 Adat-/summary-CRC, teljes footer és a belső `complete=true` ellenőrzött,
 596 mintavett tickkel. A név szerinti publikálás viszont nem történt meg:
 `capture sidecar did not stop`, `no finalized MCAP`. A partialt nem neveztük át
-és nem írtuk újra; ez a belső stream ellenőrzését és a fájl tartós publikálását
-külön kezeli.
+és nem írtuk újra. Az ellenőrzés után offline `fsync`, no-clobber hard link és
+könyvtár-`fsync` publikálta ugyanazt az inode-ot a kívánt MCAP-néven; az eredeti
+partial is megmaradt. Ez az adatmentés nem igazolja az új automatikus lezárást.
 
 A H1-replay 694 megfigyelésből, 291 eredeti Spatial-inputból és az eredeti
 elfogadott tárgymérésekből **0 felkereshető jelöltet** ad. A tévé 33 vizuális
