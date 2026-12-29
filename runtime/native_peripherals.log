@@ -16,3 +16,5 @@ Traceback (most recent call last):
 TimeoutError: localization owner startup timed out; see /home/alba/project_r2b4/tmp/robot_localization_rhm5_oif/owner.log
 /usr/lib/python3.11/multiprocessing/resource_tracker.py:224: UserWarning: resource_tracker: There appear to be 11 leaked semaphore objects to clean up at shutdown
   warnings.warn('resource_tracker: There appear to be %d '
+/usr/lib/python3.11/multiprocessing/resource_tracker.py:224: UserWarning: resource_tracker: There appear to be 11 leaked semaphore objects to clean up at shutdown
+  warnings.warn('resource_tracker: There appear to be %d '
