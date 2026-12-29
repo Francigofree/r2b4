@@ -18,3 +18,24 @@ TimeoutError: localization owner startup timed out; see /home/alba/project_r2b4/
   warnings.warn('resource_tracker: There appear to be %d '
 /usr/lib/python3.11/multiprocessing/resource_tracker.py:224: UserWarning: resource_tracker: There appear to be 11 leaked semaphore objects to clean up at shutdown
   warnings.warn('resource_tracker: There appear to be %d '
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/alba/project_r2b4/r2b4_hardware/peripheral_owner.py", line 457, in <module>
+    main()
+  File "/home/alba/project_r2b4/r2b4_hardware/peripheral_owner.py", line 453, in main
+    run(args.project_root, manual=args.manual)
+  File "/home/alba/project_r2b4/r2b4_hardware/peripheral_owner.py", line 424, in run
+    pipeline = open_native_pipeline(root)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alba/project_r2b4/r2b4_hardware/peripheral_owner.py", line 235, in open_native_pipeline
+    lidar = open_process_lidar_port(resolved.lidar, history,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alba/project_r2b4/r2b4_hardware/process_lidar_port.py", line 1298, in open_process_lidar_port
+    return ProcessLidarPort(
+           ^^^^^^^^^^^^^^^^^
+  File "/home/alba/project_r2b4/r2b4_hardware/process_lidar_port.py", line 901, in __init__
+    raise RuntimeError("process-isolated LiDAR owner did not become ready")
+RuntimeError: process-isolated LiDAR owner did not become ready
+/usr/lib/python3.11/multiprocessing/resource_tracker.py:224: UserWarning: resource_tracker: There appear to be 11 leaked semaphore objects to clean up at shutdown
+  warnings.warn('resource_tracker: There appear to be %d '

@@ -11486,3 +11486,18 @@ Warning: class_loader.ClassLoader: SEVERE WARNING!!! Attempting to unload librar
 [WARN] [1798571090.490861360] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
 [INFO] [1798571144.413707267] [global_costmap.global_costmap]: Destroying
 [INFO] [1798571144.449778753] [planner_server]: Destroying
+[WARN] [1798573753.352947320] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798573753.353680194] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798573821.115050206] [global_costmap.global_costmap]: Destroying
+[INFO] [1798573821.143558486] [planner_server]: Destroying
+[WARN] [1798573892.759186837] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798573892.759254078] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798573916.999421120] [global_costmap.global_costmap]: Destroying
+[INFO] [1798573917.851334267] [planner_server]: Destroying
+[WARN] [1798574910.528221447] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798574910.528266522] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798574926.042356231] [global_costmap.global_costmap]: Destroying
+[INFO] [1798574926.053630393] [planner_server]: Destroying
+[WARN] [1798574961.215103859] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798574961.215255675] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798575022.818585883] [global_costmap.global_costmap]: Destroying

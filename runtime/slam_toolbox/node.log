@@ -10556,3 +10556,60 @@ Unregistering sensor: Custom Described Lidar
 Registering sensor: [Custom Described Lidar]
 [INFO] [1798571154.866208311] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 Unregistering sensor: Custom Described Lidar
+[WARN] [1798573702.038172562] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798573702.043621057] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798573702.215044555] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1798573702.626019020] [slam_toolbox]: Configuring
+[INFO] [1798573702.695207386] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1798573702.695441147] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1798573702.695466091] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1798573702.774037845] [slam_toolbox]: Activating
+[INFO] [1798573725.636777266] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[WARN] [1798573741.543064368] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798573741.543152350] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798573741.569300910] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1798573741.873070780] [slam_toolbox]: Configuring
+[INFO] [1798573741.894844240] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1798573741.895036593] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1798573741.895067130] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1798573741.912043174] [slam_toolbox]: Activating
+[WARN] [1798573752.098970106] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[INFO] [1798573830.522633948] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar
+[WARN] [1798573883.622450000] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798573883.622493445] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798573883.663135890] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1798573884.125332171] [slam_toolbox]: Configuring
+[INFO] [1798573884.165344668] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1798573884.165544261] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1798573884.165563113] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1798573884.191503027] [slam_toolbox]: Activating
+[WARN] [1798573891.403904044] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[INFO] [1798573931.890533057] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar
+[WARN] [1798574900.912054075] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798574900.912166372] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798574900.936419818] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1798574901.237313416] [slam_toolbox]: Configuring
+[INFO] [1798574901.260858525] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1798574901.261053211] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1798574901.261072267] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1798574901.280442368] [slam_toolbox]: Activating
+[WARN] [1798574909.439154241] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[INFO] [1798574936.438210936] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar
+[WARN] [1798574952.454242940] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798574952.454285737] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798574952.472326218] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1798574952.822515660] [slam_toolbox]: Configuring
+[INFO] [1798574952.844186275] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1798574952.844381850] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1798574952.844401480] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1798574952.861092231] [slam_toolbox]: Activating
+[WARN] [1798574960.043280694] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[INFO] [1798575034.445071835] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+Unregistering sensor: Custom Described Lidar
