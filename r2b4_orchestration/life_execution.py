@@ -27,7 +27,13 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
     if exercise_motion:
         await robot.call("motion.prepare", navigation=True, capture_mode="full", capture_hz=5)
     started = await robot.call("brain.life.start", exercise_motion=exercise_motion, activity_s=activity_s,
-                               observe_environment=observe_environment)
+                               observe_environment=observe_environment, announce=announce)
+
+    async def optional_speech(text):
+        try:
+            await robot.hri.speak(text, timeout_s=15)
+        except (OSError, RuntimeError, TimeoutError):
+            pass  # Incidental audio cannot fail the ongoing physical task.
 
     async def watch_environment():
         while True:
@@ -54,7 +60,8 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
         with robot.activity_scope(choice["activity_id"]):
             work = [asyncio.create_task(execute())]
             if announce and choice.get("speech") and choice["skill"] != "speak":
-                work.append(asyncio.create_task(robot.hri.speak(choice["speech"])))
+                work.append(asyncio.create_task(optional_speech(choice["speech"])))
+        visual_audio = None
         yielded = False
         try:
             # Speech is a separate owned audio request, never a motion preempt.
@@ -67,10 +74,15 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
                 if not pending:
                     break
                 if choice["skill"] not in {"measure_sensors", "observe_objects", "speak"}:
-                    review = await robot.call("brain.life.review", activity_id=choice["activity_id"])
+                    review = await robot.call("brain.life.review", activity_id=choice["activity_id"],
+                        speech_available=announce and all(task.done() for task in work[1:])
+                            and (visual_audio is None or visual_audio.done()))
                     if review["status"] == "YIELD":
                         yielded = True
                         break
+                    if review.get("speech"):
+                        with robot.activity_scope(choice["activity_id"]):
+                            visual_audio = asyncio.create_task(optional_speech(review["speech"]))
         except RuntimeError as exc:
             # Only the host can qualify a failed original behavior and its STOP.
             # Error text from a worker is never recovery evidence.
@@ -81,13 +93,14 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
                 raise exc
             await robot.call("brain.life.blocked", activity_id=choice["activity_id"])
             if announce:
-                await robot.hri.speak("Ez a kísérlet nem sikerült. Új érzékelési ellenőrzés után más lehetőséget keresek.")
+                await optional_speech("Ez a kísérlet nem sikerült. Új érzékelési ellenőrzés után más lehetőséget keresek.")
             return
         finally:
-            for task in work:
+            cleanup_tasks = [*work, *([visual_audio] if visual_audio is not None else [])]
+            for task in cleanup_tasks:
                 if not task.done():
                     task.cancel()
-            cleanup = await asyncio.gather(*work, return_exceptions=True)
+            cleanup = await asyncio.gather(*cleanup_tasks, return_exceptions=True)
             if yielded:
                 for result in cleanup:
                     if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError):
@@ -95,7 +108,7 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
         if yielded:
             await robot.call("brain.life.yield", activity_id=choice["activity_id"])
             if announce:
-                await robot.hri.speak("Új helyzetet észleltem. Módosítom a tervemet.")
+                await optional_speech("Új helyzetet észleltem. Módosítom a tervemet.")
             return
         await robot.call("brain.life.complete", activity_id=choice["activity_id"])
 
@@ -106,7 +119,7 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
             # Preparation and the actual native self-check do not consume the life window.
             await activity()
             if announce:
-                await robot.hri.speak("A helyi érzékelési önellenőrzés kész. " +
+                await optional_speech("A helyi érzékelési önellenőrzés kész. " +
                     ("Ellenőrzöm a navigációt, majd felfedezek." if exercise_motion else "Álló helyzetben figyelem az érzékelőimet."))
             async with asyncio.timeout(90):
                 while True:
@@ -126,7 +139,7 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
             finished = await robot.call("brain.life.finish")
             if announce:
                 summary = finished["life"].get("summary") or {"completed": 0, "blocked": 0}
-                await robot.hri.speak("Az önálló életablak véget ért. "
+                await optional_speech("Az önálló életablak véget ért. "
                     f"{summary['completed']} tevékenységet fejeztem be, "
                     f"{summary['blocked']} kísérlet akadályba ütközött. A mozgást leállítottam." +
                     (" A környezeti megfigyelés közben nem volt folyamatos." if

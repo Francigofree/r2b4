@@ -940,9 +940,12 @@ class BrainCore:
         return goal
 
     def start_life(self, run_id, source_hash, *, exercise_motion=True, activity_s=20, observe_environment=False,
-                   skill="hyperactive_life"):
+                   skill="hyperactive_life", announce=True):
         from .life_policy import life_parameters, policy_identity
         config = {**life_parameters(exercise_motion, activity_s, observe_environment), **policy_identity()}
+        if type(announce) is not bool:
+            raise ValueError("announce must be bool")
+        config["announce"] = announce
         if skill not in {"hyperactive_life", "home_life"}:
             raise ValueError("unknown life skill")
         if skill == "home_life":
@@ -1070,9 +1073,11 @@ class BrainCore:
             life.pop("plan_input", None)
         return goal
 
-    def review_life_activity(self, run_id, activity_id, status, memory_context):
+    def review_life_activity(self, run_id, activity_id, status, memory_context, speech_available=False):
         """Request a two-phase yield; only this owner chooses the interruption."""
-        from .life_policy import runtime_evidence, choose_opportunity, choose_home_object, plan_activity
+        from .life_policy import runtime_evidence, choose_opportunity, choose_home_object, plan_activity, visual_speech
+        if type(speech_available) is not bool:
+            raise ValueError("speech_available must be bool")
         with self._lock:
             goal = self._life_goal(run_id)
             life, now = dict(goal.life), self.clock_ns()
@@ -1114,6 +1119,14 @@ class BrainCore:
                     and priority["type"] == "person_interaction"):
                 reason = "PERSON_PRIORITY"
             if reason is None:
+                speech = visual_speech(life, now) if speech_available and activity["skill"] == "room_cruise" else None
+                if speech is not None:
+                    communication = dict(life.get("communication") or {})
+                    communication["visual_pending"] = {**speech, "activity_id": activity_id, "requested_ns": now}
+                    communication["visual_attempted"] = [*communication.get("visual_attempted", ()), speech["observation"]["label"]]
+                    life["communication"] = communication
+                    self._change(goal.goal_id, "HOME_VISUAL_SPEECH_REQUESTED", life=tuple(sorted(life.items())))
+                    return {"status": "CONTINUE", "speech": speech["text"]}
                 return {"status": "CONTINUE"}
             life["yield_request"] = {"reason": reason, "requested_ns": now,
                 "evidence": priority.get("target_evidence") if reason in {"PERSON_PRIORITY", "HOME_OBJECT_AVAILABLE"} else memory_context,
@@ -1204,6 +1217,36 @@ class BrainCore:
                 return
             life = dict(goal.life)
             activity = life.get("activity") or {}
+            communication = dict(life.get("communication") or {})
+            pending = dict(communication.get("visual_pending") or {})
+            if (life.get("mode") == "home" and life["phase"] == "ACTIVE"
+                    and pending and pending["activity_id"] == activity_id):
+                changed = False
+                if action == "hri.speak" and parameters.get("text") == pending["text"] and result.get("job_id"):
+                    pending["job_id"] = result["job_id"]
+                    communication["visual_pending"], changed = pending, True
+                if (action == "hri.speak" and parameters.get("text") == pending["text"]
+                        and result.get("status") in {"REJECTED", "UNCONFIRMED"}):
+                    if result["status"] == "REJECTED":
+                        communication["visual_attempted"] = [label for label in communication.get("visual_attempted", ())
+                            if label != pending["observation"]["label"]]
+                    communication["visual_last_unconfirmed"] = {**pending, **result}
+                    communication.pop("visual_pending", None)
+                    communication["visual_retry_after_ns"] = self.clock_ns()+2_000_000_000
+                    changed = True
+                if (result.get("job_id") and result["job_id"] == pending.get("job_id")
+                        and result.get("status") in {"PLAYED", "FAILED", "TIMEOUT", "CANCELLED"}):
+                    if result["status"] == "PLAYED":
+                        communication["visual_names"] = [*communication.get("visual_names", ()), pending["observation"]["label"]]
+                        communication["visual_last_played"] = {**pending, "status": "PLAYED", "played_ns": self.clock_ns()}
+                    communication.pop("visual_pending", None)
+                    communication["visual_retry_after_ns"] = self.clock_ns()+2_000_000_000
+                    changed = True
+                if changed:
+                    life["communication"] = communication
+                    self._change(goal.goal_id, "HOME_VISUAL_NAME_PLAYED" if result.get("status") == "PLAYED"
+                        else "HOME_VISUAL_AUDIO_OBSERVED", life=tuple(sorted(life.items())))
+                    return
             if (life.get("mode") != "home" or life["phase"] != "ACTIVE"
                     or activity.get("skill") != "speak" or activity.get("activity_id") != activity_id):
                 return
@@ -1272,6 +1315,9 @@ class BrainCore:
                 "observed_monotonic_ns": state.get("observed_monotonic_ns"),
                 "fresh_object_ids": [obj["object_id"] for obj in objects[:32]],
                 "world_revision": getattr(self.memory, "revision", None)}
+            if life.get("mode") == "home":
+                from .life_policy import visual_objects
+                environment["visual_objects"] = visual_objects(state, now) if ready and not failure else []
             from .person_identity import _context, _fresh_tracks, _source_values
             try:
                 context, measured, _, tracks = _context(dict(state, schema="R2B4_PERSON_STATE_V1"), now)

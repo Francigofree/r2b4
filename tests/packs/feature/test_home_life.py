@@ -3,6 +3,7 @@ import asyncio
 from copy import deepcopy
 import json
 from pathlib import Path
+import threading
 import time
 from types import SimpleNamespace
 
@@ -84,6 +85,22 @@ class HomeScene(SceneClient):
             state["observed_monotonic_ns"], objects=True)
 
 
+class VisualOnlyScene(HomeScene):
+    def snapshot(self):
+        state = super().snapshot()
+        obj = state["objects"][0]
+        obj.update(object_id="tv-1:"+state["tracker_generation"], label="tv", confidence=.75,
+                   position_odom_m=None, range_status="NO_DATA", range_measurement_ns=None,
+                   range_scan_ns=None, range_valid_until_ns=None, prediction_valid_until_ns=None)
+        if getattr(self.backend, "visual_image_ns", None) is not None:
+            obj["image_measurement_ns"] = self.backend.visual_image_ns
+        if getattr(self.backend, "visual_source_mismatch", False):
+            state["tracker_generation"] = "replacement-tracker"
+        if getattr(self.backend, "visual_low_confidence", False):
+            obj["confidence"] = .3
+        return state
+
+
 async def setup_home(owner, backend):
     await configure(owner)
     for name in ("home_life", "approach_object", "speak"):
@@ -91,6 +108,171 @@ async def setup_home(owner, backend):
     owner.object_observation.client_factory = lambda: HomeScene(backend)
     owner._slam_status_reader = lambda root: {"running": False}
     owner.ingest_status(backend.read("v3.status"), runtime_pid=123)
+
+
+@pytest.mark.parametrize("announce", [True, False])
+def test_home_names_visual_only_object_during_cruise_without_claiming_visit(tmp_path, announce):
+    played = []
+    backend = None
+    def play(text, *, cancel_event):
+        if "Új, felkereshető" in text:
+            time.sleep(.35)  # Incidental names must wait for this owned intent job.
+        if text.startswith("Az imént"):
+            played.append((text, backend.active, backend.calls[-1][0]))
+        return "test-player"
+
+    async def scenario():
+        nonlocal backend
+        with audio_stack(tmp_path, play=play):
+            async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, device, sdk):
+                backend = device
+                await setup_home(owner, backend)
+                owner.object_observation.client_factory = lambda: VisualOnlyScene(backend)
+                done = asyncio.Event()
+                polling = asyncio.create_task(poll(owner, done))
+                try:
+                    run = await sdk.skill.run("home_life", duration_s=2.5, activity_s=10, announce=announce)
+                    await eventually(lambda: not owner.skills.active, timeout=7)
+                    result = await sdk.skill.status(run["run_id"])
+                    assert result["state"] == "SUCCEEDED", result
+                    life = owner.brain.snapshot()["primary_goal"]["life"]
+                    assert life.get("communication", {}).get("visual_names", []) == (["tv"] if announce else [])
+                    if announce:
+                        evidence = life["communication"]["visual_last_played"]
+                        assert evidence["status"] == "PLAYED" and evidence["job_id"]
+                        assert evidence["observation"]["vision_generation"] == "camera"
+                        assert evidence["observation"]["tracker_generation"] == "tracker"
+                        assert evidence["observation"]["image_measurement_ns"] < evidence["requested_ns"]
+                    assert len(played) == int(announce)
+                    assert all(active and command == "v3.command.explore" for _, active, command in played)
+                    assert not any(action == "v3.command.navigate" for action, _ in backend.calls)
+                    assert not owner.world.read("object:tv-1:tracker", "location").observation
+                    assert not owner.world.read("home:run:"+run["run_id"], "visits").observation
+                    assert result["result"]["visits_completed"] == 0
+                finally:
+                    done.set()
+                    await polling
+    asyncio.run(scenario())
+    if announce:
+        assert played[0][0] == "Az imént ezt a tárgyat láttam: tévé. A távolságát nem tudtam meghatározni."
+
+
+@pytest.mark.parametrize("problem", ["stale_image", "source_mismatch", "low_confidence"])
+def test_home_visual_name_requires_original_fresh_qualified_image(tmp_path, problem):
+    async def scenario():
+        with audio_stack(tmp_path) as (_, _, audio):
+            async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
+                await setup_home(owner, backend)
+                if problem == "stale_image":
+                    backend.visual_image_ns = time.monotonic_ns()-2_000_000_000
+                elif problem == "source_mismatch":
+                    backend.visual_source_mismatch = True
+                else:
+                    backend.visual_low_confidence = True
+                owner.object_observation.client_factory = lambda: VisualOnlyScene(backend)
+                done = asyncio.Event()
+                polling = asyncio.create_task(poll(owner, done))
+                try:
+                    run = await sdk.skill.run("home_life", duration_s=1.2, activity_s=10)
+                    await eventually(lambda: not owner.skills.active, timeout=6)
+                    assert (await sdk.skill.status(run["run_id"]))["state"] == "SUCCEEDED"
+                    assert not any(e.kind == "HOME_VISUAL_SPEECH_REQUESTED" for e in owner.brain.history())
+                    assert not any("Az imént" in str(row) for row in audio)
+                    assert any(action == "v3.command.explore" for action, _ in backend.calls)
+                finally:
+                    done.set()
+                    await polling
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("failure", ["busy", "timeout", "uncertain"])
+def test_home_optional_visual_audio_failure_preserves_cruise_without_played_claim(tmp_path, monkeypatch, failure):
+    async def scenario():
+        with audio_stack(tmp_path) as (_, requests, _):
+            request = requests.request
+            attempts = []
+            def unavailable(action, parameters, **kwargs):
+                if action == "hri.speak" and parameters.get("text", "").startswith("Az imént"):
+                    attempts.append(action)
+                    if failure == "busy":
+                        raise RuntimeError("HRI_AUDIO_BUSY")
+                    if failure == "uncertain":
+                        raise RuntimeError("HRI_VOICE_SERVICE_TIMEOUT")
+                    return {"job_id": "controlled-timeout", "status": "QUEUED"}
+                if action == "hri.job" and parameters.get("job_id") == "controlled-timeout":
+                    return {"job_id": "controlled-timeout", "status": "TIMEOUT"}
+                return request(action, parameters, **kwargs)
+            monkeypatch.setattr(requests, "request", unavailable)
+            async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
+                await setup_home(owner, backend)
+                owner.object_observation.client_factory = lambda: VisualOnlyScene(backend)
+                done = asyncio.Event()
+                polling = asyncio.create_task(poll(owner, done))
+                try:
+                    run = await sdk.skill.run("home_life", duration_s=3.2, activity_s=10)
+                    await eventually(lambda: not owner.skills.active, timeout=6)
+                    result = await sdk.skill.status(run["run_id"])
+                    assert result["state"] == "SUCCEEDED", result
+                    events = list(owner.brain.history())
+                    assert any(e.kind == "HOME_VISUAL_SPEECH_REQUESTED" for e in events)
+                    assert not any(e.kind == "HOME_VISUAL_NAME_PLAYED" for e in events)
+                    life = owner.brain.snapshot()["primary_goal"]["life"]
+                    assert not life.get("communication", {}).get("visual_names")
+                    assert len(attempts) >= 1 if failure == "busy" else len(attempts) == 1
+                    assert sum(action == "v3.command.explore" for action, _ in backend.calls) == 1
+                    assert not backend.active
+                finally:
+                    done.set()
+                    await polling
+    asyncio.run(scenario())
+
+
+def test_home_window_cancels_motion_before_waiting_for_visual_audio_cancel(tmp_path, monkeypatch):
+    timing = {}
+    visual_started = threading.Event()
+    class TimedBackend(HomeBackend):
+        def execute(self, action, **parameters):
+            if action == "v3.command.stop" and self.active:
+                timing["motion_stopped_ns"] = time.monotonic_ns()
+            return super().execute(action, **parameters)
+    def play(text, *, cancel_event):
+        if text.startswith("Az imént"):
+            visual_started.set()
+            deadline = time.monotonic()+4
+            while not cancel_event.is_set() and time.monotonic() < deadline:
+                time.sleep(.005)
+            assert cancel_event.is_set()
+        return "test-player"
+
+    async def scenario():
+        with audio_stack(tmp_path, play=play) as (_, requests, _):
+            request = requests.request
+            def delayed_cancel(action, parameters, **kwargs):
+                if action == "hri.cancel":
+                    time.sleep(.3)
+                result = request(action, parameters, **kwargs)
+                if action == "hri.cancel":
+                    timing["audio_cancel_response_ns"] = time.monotonic_ns()
+                return result
+            monkeypatch.setattr(requests, "request", delayed_cancel)
+            async with robot_service(tmp_path, backend_factory=TimedBackend) as (owner, backend, sdk):
+                await setup_home(owner, backend)
+                owner.object_observation.client_factory = lambda: VisualOnlyScene(backend)
+                done = asyncio.Event()
+                polling = asyncio.create_task(poll(owner, done))
+                try:
+                    run = await sdk.skill.run("home_life", duration_s=1.5, activity_s=10)
+                    await eventually(visual_started.is_set)
+                    await eventually(lambda: not owner.skills.active, timeout=7)
+                    result = await sdk.skill.status(run["run_id"])
+                    assert result["state"] == "SUCCEEDED", result
+                    assert timing["motion_stopped_ns"] < timing["audio_cancel_response_ns"]
+                    assert not owner.brain.snapshot()["primary_goal"]["life"].get("communication", {}).get("visual_names")
+                    assert not backend.active
+                finally:
+                    done.set()
+                    await polling
+    asyncio.run(scenario())
 
 
 @pytest.mark.parametrize("skill, changed_owner", [("home_life", "brain"), ("hyperactive_life", "policy")])

@@ -195,3 +195,43 @@ hangalapú STOP-interrupt kapcsolható és alapértelmezésben OFF lett;
 A szándékos szöveges STOP és a canonical motorbiztonsági út változatlan.
 A próba után az általunk indított előtéri HRI-only ownert is lezártuk;
 a korábbi inactive/disabled voice-szolgáltatás állapota és az autostart megmaradt.
+
+## 2026-12-29 18:01 — a STOP-interrupt kikapcsolása után
+
+Az új élő run `891968d01c414276bf6566b1f4ff3f51`, 90 s-os HOME-munkaablakkal.
+A már futó voice owner `stop_interrupt_enabled=false` állapota ellenőrzött;
+a téves hangalapú STOP nem ismétlődött. H0/kezdőpóz/readiness létrejött,
+a skill `SUCCEEDED / HOME_WORK_WINDOW_ENDED`, de **0 teljes H1-látogatással**
+zárult. A négy beszédkérés mind `PLAYED`; egyik sem tárgynév. A saját natív
+runtime a végén leállt. A futó, felhasználó által megtartott voice-szolgáltatást
+nem indítottuk át más üzemmódba.
+
+Az eredeti adatok a változatlan
+[MCAP partialban](../../runtime/captures/.v3_20261229_180139_2052_capture.mcap.4808.2217852563907.partial)
+maradtak: 159 146 526 byte, SHA-256
+`a768d9f24c76acd3a9d91a7502271f791bbb08909717f370c35570a710b71827`.
+Adat-/summary-CRC, teljes footer és a belső `complete=true` ellenőrzött,
+596 mintavett tickkel. A név szerinti publikálás viszont nem történt meg:
+`capture sidecar did not stop`, `no finalized MCAP`. A partialt nem neveztük át
+és nem írtuk újra; ez a belső stream ellenőrzését és a fájl tartós publikálását
+külön kezeli.
+
+A H1-replay 694 megfigyelésből, 291 eredeti Spatial-inputból és az eredeti
+elfogadott tárgymérésekből **0 felkereshető jelöltet** ad. A tévé 33 vizuális
+snapshotban szerepelt LiDAR-mérés nélkül; a kanapéhoz egyetlen eredeti térbeli
+mérés volt. Ebből az ObjectMemory nem állíthat elő legalább 3 mérésből, legalább
+1 s-on át igazolt stabil helyet. A confidence-, póz- és stabilitási kapuk
+változatlanok. Az utólagos helyi kamerakép főleg közeli asztallábat, asztalaljat
+és részben takart bútort mutat; ez külön, későbbi kép, nem a futás visszajátszása.
+
+A rögzítőnek a végső `fsync`/close utáni publikáláshoz korábban csak 3 s
+kerete volt. A [passzív sidecar](../../v3/process_sidecars.py) most 15 s bounded
+keretet kap, a tényleges STOP és igazolt erőforrás-release után. A késleltetett
+`fsync` reprodukcióban a teljes CRC-vel ellenőrizhető fájl publikálódik;
+explicit rövid timeoutnál a gyermek megáll és a partial megmarad. Handoff,
+release-sorrend és temporal-budget célzott ellenőrzés: **14 PASS**.
+Ez nem a hiányos régebbi capture-ek átminősítése.
+
+A kapcsoló végállapotán a HRI/audio ellenőrzés **58 PASS**, az alapkapu
+**24 PASS**, a release **34 PASS**. A későbbi vizuális közlés bővítését és az
+új teljesméretű capture lezárását ezek az eredmények még nem igazolják.

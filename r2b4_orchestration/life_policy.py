@@ -285,6 +285,52 @@ def fresh_people(life, now):
             and now < p.get("expires_ns", 0)]
 
 
+def visual_objects(snapshot, now):
+    """Original tracker image evidence, independent of physical range knowledge."""
+    tracker, vision = (snapshot.get(key) for key in ("tracker_generation", "vision_generation"))
+    if any(not isinstance(value, str) or not 0 < len(value) <= 64 for value in (tracker, vision)):
+        return []
+    result = []
+    for obj in snapshot.get("objects", ())[:16]:
+        stamp, label, identifier = (obj.get(key) for key in ("image_measurement_ns", "label", "object_id"))
+        confidence = obj.get("confidence")
+        if (type(stamp) is not int or not 0 <= now-stamp < 500_000_000
+                or not isinstance(label, str) or not 0 < len(label) <= 64 or label == "person"
+                or not isinstance(identifier, str) or not identifier.endswith(":"+tracker)
+                or type(confidence) not in (int, float) or not .45 <= confidence <= 1):
+            continue
+        result.append(dict(track_id=identifier, label=label, image_measurement_ns=stamp,
+            confidence=confidence, tracker_generation=tracker, vision_generation=vision,
+            range_known=(obj.get("range_status") == "FRESH"
+                         and type(obj.get("range_scan_ns")) is int
+                         and 0 <= now-obj["range_scan_ns"] < 500_000_000
+                         and type(obj.get("range_valid_until_ns")) is int
+                         and now < obj["range_valid_until_ns"])))
+    return result
+
+
+def visual_speech(life, now):
+    communication, env = life.get("communication") or {}, life.get("environment") or {}
+    pending = communication.get("visual_pending") or {}
+    if (life.get("mode") != "home" or not life.get("announce", True)
+            or len(communication.get("visual_attempted", ())) >= 16
+            or now < communication.get("visual_retry_after_ns", 0)
+            or pending and now-pending["requested_ns"] < (20_000_000_000 if pending.get("job_id") else 2_000_000_000)
+            or env.get("state") != "OBSERVING"
+            or type(env.get("observed_monotonic_ns")) is not int
+            or not 0 <= now-env["observed_monotonic_ns"] < 500_000_000):
+        return None
+    for obj in env.get("visual_objects", ()):
+        if (obj["label"] not in communication.get("visual_attempted", ())
+                and 0 <= now-obj["image_measurement_ns"] < 500_000_000
+                and all(obj[key] == env.get(key) for key in ("tracker_generation", "vision_generation"))):
+            text = "Az imént ezt a tárgyat láttam: " + object_name(obj["label"]) + "."
+            if not obj["range_known"]:
+                text += " A távolságát nem tudtam meghatározni."
+            return {"text": text, "observation": obj}
+    return None
+
+
 def choose_home_object(life, now):
     """One instance per run; position continuity conservatively joins changed IDs.
 

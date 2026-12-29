@@ -680,7 +680,18 @@ class PublicRobotRuntime:
                 raise ValueError("STOP accepts no parameters")
             return self.preempt("STOP")
         if self.hri_audio is not None and action in self.hri_audio.capability_names:
-            result = self.hri_audio.call(action, dict(params), invocation_id=invocation)
+            try:
+                result = self.hri_audio.call(action, dict(params), invocation_id=invocation)
+            except (OSError, RuntimeError) as exc:
+                if invocation is not None and action == "hri.speak":
+                    # A lost submission receipt may already have played. Only
+                    # an explicit BUSY rejection proves that retry is safe.
+                    failed = {"status": "REJECTED" if str(exc).removeprefix("RuntimeError:") == "HRI_AUDIO_BUSY"
+                              else "UNCONFIRMED", "error": str(exc)[:256]}
+                    self.brain.life_audio(invocation, action, params, failed, request.get("activity_id"))
+                    self._queue_evidence("skill_audio", {"run_id": invocation, "action": action,
+                        "parameters": dict(params), "result": failed})
+                raise
             if invocation is not None and not self.skills.accepts(invocation):
                 self.hri_audio.close_invocation(invocation)
                 raise RuntimeError("SKILL_INVOCATION_REVOKED")
@@ -765,7 +776,7 @@ class PublicRobotRuntime:
             if invocation.get("name") not in {"hyperactive_life", "home_life"}:
                 raise RuntimeError("LIFE_REQUIRES_LIFE_SKILL")
             if action == "brain.life.start":
-                if set(params) - {"exercise_motion", "activity_s", "observe_environment"}:
+                if set(params) - {"exercise_motion", "activity_s", "observe_environment", "announce"}:
                     raise ValueError("unknown life parameters")
                 with self._state_lock:
                     if not self.skills.accepts(run_id):
@@ -832,7 +843,8 @@ class PublicRobotRuntime:
                         "decision_id": choice["decision_id"]}
                     return choice
             if action in {"brain.life.review", "brain.life.yield"}:
-                if set(params) != {"activity_id"}:
+                if ("activity_id" not in params or set(params) - ({"activity_id", "speech_available"}
+                        if action == "brain.life.review" else {"activity_id"})):
                     raise ValueError("life review/yield requires activity_id")
                 status = self.interface.read("v3.status")
                 self._queue_evidence("life_input", {"run_id": run_id, "action": action,
