@@ -1,5 +1,6 @@
 """Capture backpressure, projection and failure checks never block control publication."""
 from types import SimpleNamespace
+import multiprocessing
 import threading
 import time
 
@@ -22,6 +23,100 @@ def wait_for(predicate, timeout=1.):
     while not predicate() and time.monotonic() < deadline:
         time.sleep(.002)
     assert predicate()
+
+
+def _capture_with_delayed_final_sync(entered, release, *arguments):
+    from v3 import mcap_capture, process_sidecars
+    original = mcap_capture.os.fsync
+    first = True
+
+    def sync(descriptor):
+        nonlocal first
+        if first:
+            first = False
+            entered.set()
+            deadline = time.monotonic()+30
+            while not release.value:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("test capture fsync was not released")
+                time.sleep(.005)
+        original(descriptor)
+
+    mcap_capture.os.fsync = sync
+    process_sidecars._capture_sidecar_main(*arguments)
+
+
+def _session_with_delayed_sync(tmp_path, *, finish_timeout_s=None):
+    context = multiprocessing.get_context("spawn")
+    entered, release = context.Event(), context.RawValue("b", False)
+    options = {} if finish_timeout_s is None else {"finish_timeout_s": finish_timeout_s}
+    session = ProcessMcapCaptureSession("sync", tmp_path/"sync.mcap", configuration={},
+        project_root=tmp_path, config=McapCaptureConfig(mode="append_only", tick_sample_hz=5),
+        **options)
+    session._process = context.Process(target=_capture_with_delayed_final_sync,
+        args=(entered, release, *session._process._args))
+    return session, entered, release
+
+
+def test_durable_capture_publication_allows_sync_longer_than_old_three_second_budget(tmp_path):
+    session, entered, release = _session_with_delayed_sync(tmp_path)
+    session.start()
+    session.observe(closed_stop_record())
+    outcomes = []
+
+    def finish():
+        try:
+            outcomes.append(session.finalize(SimpleNamespace(status=0, timing=None)))
+        except BaseException as exc:
+            outcomes.append(exc)
+
+    worker = threading.Thread(target=finish, daemon=True)
+    worker.start()
+    try:
+        assert entered.wait(3), "capture never reached terminal fsync"
+        # A footer is already visible at this point, just as in the two live
+        # partials. Publication must still wait for durable file completion.
+        partial, = tmp_path.glob(".*.partial")
+        reader = McapReader(partial)
+        assert reader.verify_data_crc() and reader.verify_summary_crc()
+        assert not (tmp_path/"sync.mcap").exists()
+        time.sleep(3.2)
+        assert worker.is_alive(), "capture was killed at the former three-second deadline"
+        release.value = True
+        worker.join(3)
+        assert not worker.is_alive()
+        assert outcomes == [tmp_path/"sync.mcap"]
+        assert not partial.exists()
+        reader = McapReader(outcomes[0])
+        assert reader.inspect().valid
+        assert reader.capture_integrity()["integrity"]["complete"] is True
+    finally:
+        release.value = True
+        worker.join(3)
+        if session._process.is_alive():
+            session._terminate()
+
+
+def test_capture_sync_timeout_is_bounded_and_preserves_original_partial(tmp_path):
+    session, entered, release = _session_with_delayed_sync(tmp_path, finish_timeout_s=.3)
+    session.start()
+    session.observe(closed_stop_record())
+    started = time.monotonic()
+    try:
+        with pytest.raises(RuntimeError, match="capture sidecar did not stop"):
+            session.finalize(SimpleNamespace(status=0, timing=None))
+        assert entered.is_set()
+        assert time.monotonic()-started < 3
+        assert not session._process.is_alive()
+        assert not (tmp_path/"sync.mcap").exists()
+        partial, = tmp_path.glob(".*.partial")
+        reader = McapReader(partial)
+        assert reader.verify_data_crc() and reader.verify_summary_crc()
+        assert partial.exists()  # No automatic repair, deletion or renaming.
+    finally:
+        release.value = True
+        if session._process.is_alive():
+            session._terminate()
 
 
 def test_observation_never_starts_an_unprepared_capture_process(tmp_path, monkeypatch):

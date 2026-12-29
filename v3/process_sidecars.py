@@ -43,7 +43,10 @@ _SPAWN_METHOD = "spawn"
 _CAPTURE_LOCAL_CAPACITY = 4096
 _CAPTURE_TRANSPORT_MIN_CAPACITY = 512
 _SIDECAR_READY_TIMEOUT_S = 10.0
-_SIDECAR_FINISH_TIMEOUT_S = 3.0
+# Hardware, command ingress and owned compute demands are released before this
+# passive drain. Large captures can need several seconds for the final fsync;
+# allow that durable publication without turning capture into a cleanup gate.
+_SIDECAR_FINISH_TIMEOUT_S = 15.0
 _SIDECAR_IO_TIMEOUT_S = 2.0
 _SIDECAR_TERMINATE_TIMEOUT_S = 2.0
 _STATUS_FINISH_TIMEOUT_S = 10.0

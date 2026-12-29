@@ -22,6 +22,11 @@ map-packinget, processzliveness/Event ellenőrzést és a meglévő multiprocess
 IPC publikálását; a control-oldali `failed` csak cache-t olvas. Telített helyi
 vagy IPC queue esetén jelölt capture-adatvesztés történik. Lezáráskor, a canonical
 STOP után, bounded relay-drain előzi meg a sidecar számlálóhoz kötött finishét.
+Az eszközök és a supervisor saját compute-igényeinek igazolt elengedése után a
+capture sidecar legfeljebb 15 másodpercet kap a drainre és a tartós
+fájlvéglegesítésre. A végső `fsync` után történik a no-clobber publikálás;
+időtúllépésnél a `.partial` megmarad, és a hiány jelzett. Ez a külön
+véglegesítés nem tartja fel a STOP-ot, az erőforrás-release-t vagy az új feladatot.
 Ez eltávolítja a tapból a Condition/Event várakozás lehetőségét; a tényleges
 control jittert külön futás méri, a queue típusa önmagában nem időzítési bizonyíték.
 
