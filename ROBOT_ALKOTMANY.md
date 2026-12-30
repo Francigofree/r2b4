@@ -42,6 +42,13 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   megfelelő esemény-, aszinkron vagy periodikus végrehajtást használhat.
 - Szenzor, hajtás, lokalizáció, navigáció, vision, hang és skill önálló
   képesség. Saját életciklusuk nem következik a V3 lifecycle-jából.
+- A HRI opcionális képesség, a hang és a mikrofon ownere a voice szolgáltatás.
+  Autonóm működés és tényszerű memória nem függ hangkészültségtől vagy
+  beszédkézbesítéstől. A voice indulása alapból csak explicit speak/listen/ask
+  kéréseket enged; ébresztős párbeszédhez külön aktiválás kell. Normál
+  felismerés és lejátszás szigorúan fél-duplex, régi PCM nem indíthat új kört.
+  A meglévő, külön konfigurált pontos STOP-interrupt és a canonical biztonsági
+  STOP-ok változatlanok. A hangkézbesítés és a robotfeladat eredménye külön tény.
 - Közvetlen producer → fogyasztó kapcsolat az alapértelmezés, ha az adatra
   szükség van. Nem kötelező központi busz, teljes robottick vagy új broker.
 - A Robot SDK szemantikus műveletet, eredményt, megfigyelést, megszakítást és

@@ -18,7 +18,11 @@ cancel-, timeout-, preempt- és igény-release utakat, valamint a mozgás mellet
 a védett LVL3 [hyperactive_life](../robot_skills/hyperactive_life.py) az első
 helyi S1–S4-szelet. A [home_life](../robot_skills/home_life.py) ugyanazzal a
 [közös életciklussal](../r2b4_orchestration/life_execution.py) működik; a HOME
-kezdőpózt és ownerrel igazolt, megnevezett tárgylátogatást ad, H2–H5 még nyitott.
+kezdőpózt, ownerrel igazolt és megjegyzett tárgylátogatást, valamint naplóalapú
+helyi beszámolót ad. A HRI opcionális; `announce=false` minden beszédet tilt.
+A `visits_completed` robotikai/memóriaeredmény, a külön `visits_announced`
+kizárólag saját `PLAYED` eredményt számol. A megjegyzés `announcement` mezője
+megőrzi a tiltott/hibás/bizonytalan hangkézbesítést is. H2 és H4/H5 még nyitott.
 `brain.life.start/ready/next/complete/blocked/review/yield/finish`
 csak az aktív főskill invokációjából kérhető. A Brain a saját goalján tartja az activityt és célgráfot, eredeti
 host-méréshez/behavior-idhez köti a lezárást; a worker nem szolgáltat sikerflaget.

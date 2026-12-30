@@ -55,3 +55,28 @@ Traceback (most recent call last):
   File "/home/alba/project_r2b4/r2b4_hardware/pico_drive_process.py", line 328, in __init__
     raise TimeoutError('Pico owner initialization timed out')
 TimeoutError: Pico owner initialization timed out
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/alba/project_r2b4/r2b4_hardware/peripheral_owner.py", line 457, in <module>
+    main()
+  File "/home/alba/project_r2b4/r2b4_hardware/peripheral_owner.py", line 453, in main
+    run(args.project_root, manual=args.manual)
+  File "/home/alba/project_r2b4/r2b4_hardware/peripheral_owner.py", line 424, in run
+    pipeline = open_native_pipeline(root)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alba/project_r2b4/r2b4_hardware/peripheral_owner.py", line 228, in open_native_pipeline
+    slam_lease = slam_toolbox.acquire(root)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alba/project_r2b4/tools/slam_toolbox.py", line 302, in acquire
+    return demand.acquire(paths, lambda: status(root), lambda: _start_locked(root), lambda: _stop_locked(root))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alba/project_r2b4/tools/ros_service_demand.py", line 74, in acquire
+    current = start()
+              ^^^^^^^
+  File "/home/alba/project_r2b4/tools/slam_toolbox.py", line 302, in <lambda>
+    return demand.acquire(paths, lambda: status(root), lambda: _start_locked(root), lambda: _stop_locked(root))
+                                                               ^^^^^^^^^^^^^^^^^^^
+  File "/home/alba/project_r2b4/tools/slam_toolbox.py", line 324, in _start_locked
+    raise RuntimeError(f"SLAM input socket already exists; inspect it before starting: {paths['socket']}")
+RuntimeError: SLAM input socket already exists; inspect it before starting: /home/alba/project_r2b4/runtime/slam_toolbox.sock

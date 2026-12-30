@@ -46,8 +46,8 @@ class HriAudioAdapter:
         return {name: {"name": name, "kind": "read" if name == "hri.state" else "action",
                 "description": descriptions[name], "parameters": params.get(name, {}),
                 "supported": True, "available": available if name != "hri.state" else True,
-                "ready": available and (name not in {"hri.listen", "hri.ask"} or state.get("microphone_state") == "CAPTURING"),
-                "owner": "host", "reason": None if available else "HRI_VOICE_SERVICE_UNAVAILABLE"}
+                "ready": available,
+                "owner": "voice", "reason": None if available else "HRI_VOICE_SERVICE_UNAVAILABLE"}
                 for name in self.capability_names}
 
     def call(self, action, parameters, *, invocation_id=None):

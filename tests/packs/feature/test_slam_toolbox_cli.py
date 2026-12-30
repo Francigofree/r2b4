@@ -5,12 +5,35 @@ import json
 import hashlib
 from pathlib import Path
 import subprocess
+import socket
 import sys
 from types import SimpleNamespace
 
 import pytest
 
 from tools import slam_toolbox
+
+
+def test_slam_reclaims_only_recorded_dead_session_endpoint(tmp_path, monkeypatch):
+    endpoint = tmp_path / "slam.sock"
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    sock.bind(str(endpoint))
+    sock.close()
+    state = {"root": str(tmp_path), "pid": 10, "socket": str(endpoint),
+             "child_process_starts": {"11": "bridge-start"},
+             "socket_identity": slam_toolbox._socket_identity(endpoint)}
+    starts = {11: "bridge-start"}
+    monkeypatch.setattr(slam_toolbox, "_process_start", lambda pid: starts.get(pid))
+    paths = {"socket": endpoint}
+    assert not slam_toolbox._remove_owned_socket(paths, state, tmp_path)
+    starts.clear()
+    assert not slam_toolbox._remove_owned_socket(paths, dict(state, socket_identity=None), tmp_path)
+    assert not slam_toolbox._remove_owned_socket(paths, dict(state, root="other"), tmp_path)
+    # A replaced endpoint belongs to somebody else, even under the same name.
+    assert not slam_toolbox._remove_owned_socket(paths, dict(state, socket_identity=[0, 0]), tmp_path)
+    assert endpoint.exists()
+    assert slam_toolbox._remove_owned_socket(paths, state, tmp_path)
+    assert not endpoint.exists()
 
 
 @pytest.mark.parametrize("mode", ["localization", "mapping"])

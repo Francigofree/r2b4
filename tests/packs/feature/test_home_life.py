@@ -1,5 +1,6 @@
 """HOME H0/H1 across production SDK/socket/worker and controlled device owners."""
 import asyncio
+from contextlib import nullcontext
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -347,7 +348,7 @@ def test_home_ready_pose_full_visit_and_durable_note(tmp_path, hold_cruise):
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=5, activity_s=10, announce=False)
+                    run = await sdk.skill.run("home_life", duration_s=5, activity_s=10, announce=True)
                     await eventually(lambda: not owner.skills.active, timeout=9)
                     result = await sdk.skill.status(run["run_id"])
                     assert result["state"] == "SUCCEEDED", result
@@ -436,22 +437,35 @@ def test_home_held_activity_cannot_replan_from_invalid_runtime_status(tmp_path, 
     asyncio.run(scenario())
 
 
-def test_home_voice_failure_cannot_create_completed_visit(tmp_path):
+@pytest.mark.parametrize("audio_mode", ["failed", "absent", "disabled"])
+def test_home_visit_and_durable_note_do_not_depend_on_optional_audio(tmp_path, audio_mode):
     def failed_play(speech, *, cancel_event):
         raise RuntimeError("CONTROLLED_SPEAKER_FAILURE")
 
     async def scenario():
-        with audio_stack(tmp_path, play=failed_play):
+        with (audio_stack(tmp_path, play=failed_play) if audio_mode == "failed" else nullcontext()):
             async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
                 await setup_home(owner, backend)
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=4, activity_s=.15, announce=False)
+                    run = await sdk.skill.run("home_life", duration_s=4, activity_s=.15, announce=audio_mode != "disabled")
                     await eventually(lambda: not owner.skills.active, timeout=8)
                     state = await sdk.skill.status(run["run_id"])
-                    assert state["state"] == "FAILED", state
-                    assert not owner.world.read("object:chair-1:tracker", "home_visit").observation
+                    assert state["state"] == "SUCCEEDED", state
+                    assert state["result"]["visits_completed"] == 1
+                    assert state["result"]["visits_announced"] == 0
+                    report = state["result"]["report"]
+                    assert len(report["visits"]) == 1 and not report["incomplete"]
+                    assert report["text"] == "Felkerestem és megjegyeztem: 1 szék."
+                    note = owner.world.read("object:chair-1:tracker", "home_visit").to_jsonable()["value"]
+                    assert note["status"] == "COMPLETED" and note["name_hu"] == "szék"
+                    assert note["announcement"]["status"] == {"failed": "FAILED", "absent": "UNCONFIRMED", "disabled": "DISABLED"}[audio_mode]
+                    assert note["evidence"]["approach"]["result"]["arrival_verified"] is True
+                    assert note["evidence"]["inspection"]["target_observed"] is True
+                    assert sum(action == "v3.command.navigate" for action, _ in backend.calls) == 1
+                    restored = PublicWorldModel.from_state(json.loads((tmp_path/"runtime/public_world/state.json").read_text()), clock_epoch="next-boot")
+                    assert restored.read("object:chair-1:tracker", "home_visit").observation
                     assert not backend.active
                 finally:
                     done.set()

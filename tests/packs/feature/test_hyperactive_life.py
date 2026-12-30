@@ -262,16 +262,17 @@ def test_native_epoch_change_stops_life_without_automatic_recovery(tmp_path):
     asyncio.run(scenario())
 
 
-def test_missing_required_voice_fails_before_preparing_motion(tmp_path):
+def test_missing_optional_voice_preserves_autonomous_motion_and_cleanup(tmp_path):
     async def scenario():
         async with robot_service(tmp_path, backend_factory=LifeBackend) as (owner, backend, sdk):
             await configure(owner)
             run = await sdk.skill.run("hyperactive_life", observe_environment=False, duration_s=.2, activity_s=.1)
             await eventually(lambda: not owner.skills.active)
             result = await sdk.skill.status(run["run_id"])
-            assert result["state"] == "FAILED" and "VOICE_SERVICE_UNAVAILABLE" in result["error"]
-            assert not backend.calls and not owner.measurements.handles
-            assert not owner.brain.history()
+            assert result["state"] == "SUCCEEDED", result
+            assert any(action == "v3.command.explore" for action, _ in backend.calls)
+            assert not backend.active and not owner.measurements.handles
+            assert any(event.kind == "LIFE_READY" for event in owner.brain.history())
     asyncio.run(scenario())
 
 

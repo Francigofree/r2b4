@@ -84,7 +84,7 @@ class VoiceServiceState(str, Enum):
     STARTING = "STARTING"
     MIC_RETRY = "MIC_RETRY"
     WAKE_LISTENING = "WAKE_LISTENING"
-    HRI_TEST_IDLE = "HRI_TEST_IDLE"
+    HRI_IDLE = "HRI_IDLE"
     WAKE_TRANSCRIBING = "WAKE_TRANSCRIBING"
     STARTING_ROBOT = "STARTING_ROBOT"
     CONVERSATION_LISTENING = "CONVERSATION_LISTENING"
@@ -332,14 +332,15 @@ class VoiceConversationService:
                     continue
                 if self._config.llm_enabled and self._deliver_behavior_feedback():
                     continue
-                if not self._ensure_microphone():
-                    continue
                 if not self._config.llm_enabled:
                     self._hri_test_idle_cycle()
-                elif self._session_open:
-                    self._conversation_cycle()
                 else:
-                    self._wake_cycle()
+                    if not self._ensure_microphone():
+                        continue
+                    if self._session_open:
+                        self._conversation_cycle()
+                    else:
+                        self._wake_cycle()
             return 0
         except Exception as exc:
             self._last_error = f"{type(exc).__name__}: {exc}"
@@ -363,10 +364,8 @@ class VoiceConversationService:
             self._set_state(VoiceServiceState.STOPPED)
 
     def _hri_test_idle_cycle(self) -> None:
-        self._set_state(VoiceServiceState.HRI_TEST_IDLE)
-        frame = self._microphone.port.read_after(self._last_sequence, timeout_s=.1)
-        if frame is not None:
-            self._last_sequence = frame.sequence
+        self._set_state(VoiceServiceState.HRI_IDLE)
+        self._stop_event.wait(.1)
         self._publish_status_periodically()
 
     def _require_llm(self) -> None:
@@ -398,6 +397,8 @@ class VoiceConversationService:
                     self._interrupt_enabled.clear()
                     self._settle_and_discard()
             if job.action in {"hri.listen", "hri.ask"} and not job.is_set():
+                if self._transcriber is None:
+                    raise RuntimeError("HRI_STT_UNAVAILABLE")
                 if not self._ensure_microphone():
                     raise RuntimeError("HRI_MICROPHONE_UNAVAILABLE")
                 self._discard_audio_history()
@@ -440,6 +441,8 @@ class VoiceConversationService:
         finally:
             self._interrupt_enabled.clear()
             self._settle_and_discard()
+            if not self._config.llm_enabled:
+                self._microphone.stop()
             self._resume_session_timeout(refresh=False)
             # Reap timeout/cancel even when no STT or playback result arrived.
             self._audio_requests.finish(job, "CANCELLED")
@@ -949,6 +952,14 @@ class VoiceConversationService:
         )
         if cancellation.is_set():
             raise RuntimeError("SPEECH_CANCELLED")
+        # Speech never opens a listening session. Normal ASR/wake capture is
+        # suspended; the explicitly configured exact-STOP lane keeps its
+        # existing microphone access and canonical STOP behavior.
+        if self._config.stop_interrupt_enabled:
+            self._ensure_microphone()
+        elif self._microphone.health().state is MicrophoneState.CAPTURING:
+            self._microphone.stop()
+        self._discard_audio_history()
         speech = self._tts.synthesize(text)
         if cancellation.is_set():
             raise RuntimeError("SPEECH_CANCELLED")
@@ -958,6 +969,7 @@ class VoiceConversationService:
             return self._playback.play(speech, cancel_event=cancellation)
         finally:
             self._input_guard.spoken(text, self._monotonic_ns())
+            self._discard_audio_history()
 
     def _next_interaction_id(self) -> str:
         self._interaction_counter += 1
@@ -1382,6 +1394,17 @@ def _resolved_stop_interrupt(project_env: Mapping[str, str], override: bool | No
     raise ValueError("R2B4_VOICE_STOP_INTERRUPT_ENABLED must be 0/1, false/true, no/yes or off/on")
 
 
+def _resolved_wake(project_env: Mapping[str, str], override: bool | None = None) -> bool:
+    if override is not None:
+        return override
+    value = (_setting(project_env, "R2B4_VOICE_WAKE_ENABLED") or "0").lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError("R2B4_VOICE_WAKE_ENABLED must be 0/1, false/true, no/yes or off/on")
+
+
 def _diagnostic_check(root: Path, *, llm_enabled: bool = True,
                       stop_interrupt_enabled: bool | None = None) -> int:
     from v3.adapters.microphone import resolve_usb_microphone
@@ -1476,6 +1499,8 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="r2b4-voice")
     parser.add_argument("--check", action="store_true", help="check mic/keys/LLM/TTS/speaker without network calls")
     parser.add_argument("--hri-only", action="store_true", help="HRI test: only explicit speak/listen/ask; wake and all LLM calls disabled")
+    parser.add_argument("--wake", action=argparse.BooleanOptionalAction, default=None,
+                        help="enable wake-word conversation (default: off; R2B4_VOICE_WAKE_ENABLED)")
     parser.add_argument("--stop-interrupt", action=argparse.BooleanOptionalAction, default=None,
                         help="enable local spoken STOP interruption (default: off; R2B4_VOICE_STOP_INTERRUPT_ENABLED)")
     parser.add_argument("--keyword", default="robot")
@@ -1489,10 +1514,15 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    llm_enabled = not args.hri_only and llm_calls_enabled()
+    root = _project_root()
+    try:
+        project_env = _load_project_env(root)
+        llm_enabled = not args.hri_only and _resolved_wake(project_env, args.wake) and llm_calls_enabled()
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
     if not llm_enabled:
         os.environ["R2B4_LLM_ENABLED"] = "0"
-    root = _project_root()
     from v3.runtime_performance import apply_host_affinity
     apply_host_affinity(root, "voice")
     if args.check:
@@ -1500,7 +1530,6 @@ def main(argv: list[str] | None = None) -> int:
                                  stop_interrupt_enabled=args.stop_interrupt)
 
     try:
-        project_env = _load_project_env(root)
         stop_interrupt_enabled = _resolved_stop_interrupt(project_env, args.stop_interrupt)
         groq_key = _setting(project_env, "GROQ_API_KEY")
         gemini_key = _setting(project_env, "GEMINI_API_KEY")
@@ -1514,9 +1543,9 @@ def main(argv: list[str] | None = None) -> int:
         action_watchdog_s = float(watchdog_raw)
         if not 1.0 <= action_watchdog_s <= 600.0:
             raise RuntimeError("voice action watchdog must be within [1, 600] seconds")
-        if not groq_key:
+        if llm_enabled and not groq_key:
             raise RuntimeError("GROQ_API_KEY is required for STT")
-        transcriber = GroqWakeTranscriber(api_key=groq_key)
+        transcriber = GroqWakeTranscriber(api_key=groq_key) if groq_key else None
         stop_recognizer = LocalKeywordRecognizer("stop") if stop_interrupt_enabled else None
         if stop_recognizer is not None:
             stop_recognizer.prepare()
@@ -1593,11 +1622,11 @@ def main(argv: list[str] | None = None) -> int:
         audio_server = SkillAudioServer(root, audio_requests, state_reader=lambda: {
             "state": service._state.value,
             "microphone_state": service._microphone.health().state.value,
-            "stt_provider": "groq", "tts_model": tts.model, "llm_provider": provider,
+            "stt_provider": "groq" if transcriber is not None else None, "tts_model": tts.model, "llm_provider": provider,
             "keyword": service._matcher.keyword if llm_enabled else None,
             "llm_enabled": llm_enabled, "wake_enabled": llm_enabled,
             "stop_interrupt_enabled": stop_interrupt_enabled,
-            "mode": "AGENTIC" if llm_enabled else "HRI_TEST",
+            "mode": "AGENTIC" if llm_enabled else "REQUEST_ONLY",
             "wake_provider": "pocketsphinx" if llm_enabled else None,
             "stop_provider": "pocketsphinx" if stop_interrupt_enabled else None,
         })

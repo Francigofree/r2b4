@@ -173,6 +173,13 @@ a [conversation_service](../r2b4_voice/conversation_service.py) hostoldali útta
 a külön [wake_service](../r2b4_voice/wake_service.py) önálló wake/HAL belépőként is megmaradt.
 Az integrált skill-hanghoz a `voice_service` szükséges: ez az egyetlen
 mikrofon-owner szolgálja ki a „Robot” ébresztést és az explicit skill-kéréseket.
+Az alapmód `REQUEST_ONLY`: csak explicit speak/listen/ask működik, idle alatt
+nincs mikrofonigény vagy felismerés. Ébresztős párbeszédet külön a
+`R2B4_VOICE_WAKE_ENABLED=1` és a voice újraindítása, közvetlen indításnál
+`--wake` engedélyez; `--no-wake` tiltja. A `--hri-only` mindig tiltja a wake-et.
+Az autonóm HOME/HYPERACTIVE nem indítja a voice szolgáltatást, és hiánya vagy
+hibája nem állítja le a robotikai munkát. A HOME `announce=false` minden
+beszédet tilt; a meglátogatott tárgy magyar neve ettől még szemantikus tény.
 STT → szöveges kérés → helyi planner/AgentCore → Brain-javaslat → canonical
 végrehajtás; a hang- és modell-I/O nem a fizikai tick feladata.
 
@@ -222,7 +229,10 @@ A `--session-max-s` alapértéke 120 s, és ezt elfogadott kör sem hosszabbítj
 Lejárat után új ébresztés kell; késői STT/LLM-válasz nem indít új robotműveletet
 vagy beszédet; a már függő hálózati I/O visszatérése túlnyúlhat a határon.
 Minden TTS-út közös megszakítást és fél-duplex pufferürítést
-használ. A [szöveges bemeneti guard](../r2b4_voice/voice_input.py) elutasítja
+használ. Normál mikrofoncapture lejátszás előtt leáll, a következő explicit
+listen/ask vagy aktív wake-ciklus indítja újra; a meglévő, bekapcsolt pontos
+STOP-interrupt kivételével nincs párhuzamos felismerés. A lejátszás nem nyit
+párbeszédet. A [szöveges bemeneti guard](../r2b4_voice/voice_input.py) elutasítja
 az egybetűs/ismétlődő alakokat és a legutóbbi saját közléssel egyező vagy
 erősen hasonló szöveget 15 s-ig. Ez heurisztikus echo-/zajvédelem, nem akusztikus
 beszélőazonosítás; a STOP elsőbbséget élvez a szövegszűréssel szemben.
@@ -302,9 +312,11 @@ composition is `LLM_DISABLED` hibával elutasított. Nem épül Agent/conversati
 kliens vagy hangutasítás-végrehajtó. A wake/agent belépők külön tiltottak,
 idle alatt nincs STT vagy ébresztőszó-feldolgozás. Az explicit `listen` és
 `ask` továbbra a felhős Groq STT-t használja, a beszédhez helyi Piper szükséges.
-A `hri.state` ilyenkor `mode=HRI_TEST`, `llm_enabled=false`,
+A `hri.state` ilyenkor `mode=REQUEST_ONLY`, `llm_enabled=false`,
 `wake_enabled=false`, `llm_provider=null` értéket ad. Az idle állapot
-`HRI_TEST_IDLE`; a mikrofon ettől `CAPTURING` marad. A tiltás különbözik a
+`HRI_IDLE`; mikrofon csak explicit hallgatáshoz vagy az engedélyezett
+STOP-interrupthoz kell. Groq-kulcs nélkül a helyi beszéd továbbra működik,
+a hallgatás `HRI_STT_UNAVAILABLE`. A tiltás különbözik a
 `shadow` módtól, amely továbbra enged LLM-fordulót.
 
 Második terminálban ellenőrizd az állapotot:

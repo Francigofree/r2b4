@@ -683,7 +683,7 @@ class PublicRobotRuntime:
             try:
                 result = self.hri_audio.call(action, dict(params), invocation_id=invocation)
             except (OSError, RuntimeError) as exc:
-                if invocation is not None and action == "hri.speak":
+                if invocation is not None and action in {"hri.speak", "hri.job"}:
                     # A lost submission receipt may already have played. Only
                     # an explicit BUSY rejection proves that retry is safe.
                     failed = {"status": "REJECTED" if str(exc).removeprefix("RuntimeError:") == "HRI_AUDIO_BUSY"

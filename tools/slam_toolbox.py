@@ -228,6 +228,29 @@ def _owned_supervisor(state: dict, root: Path) -> bool:
         return False
 
 
+def _socket_identity(path):
+    try:
+        value = path.lstat()
+        return [value.st_dev, value.st_ino] if stat.S_ISSOCK(value.st_mode) else None
+    except FileNotFoundError:
+        return None
+
+
+def _remove_owned_socket(paths, state, root):
+    # Match the existing Nav2 lifecycle rule: only a recorded own endpoint
+    # whose supervisor and every identified child have exited is reclaimable.
+    children = state.get("child_process_starts", {})
+    identity = state.get("socket_identity")
+    if (state.get("root") != str(root) or state.get("socket") != str(paths["socket"])
+            or _process_start(state.get("pid")) is not None
+            or not identity or not children or any(value is None for value in children.values())
+            or any(_process_start(int(pid)) == started for pid, started in children.items())
+            or _socket_identity(paths["socket"]) != identity):
+        return False
+    paths["socket"].unlink(missing_ok=True)
+    return True
+
+
 @contextmanager
 def _command_lock(paths: dict[str, Path]):
     paths["work"].mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -310,8 +333,13 @@ def release(root, lease):
 
 def _start_locked(root: Path) -> dict:
     paths = _paths(root)
-    if _owned_supervisor(_read_json(paths["state"]), root):
+    previous = _read_json(paths["state"])
+    if _owned_supervisor(previous, root):
         return status(root)
+    if previous.get("root") == str(root) and any(
+            started is not None and _process_start(int(pid)) == started
+            for pid, started in previous.get("child_process_starts", {}).items()):
+        raise RuntimeError("SLAM previous session still has live children")
     selected = _selection(paths)
     node = _node_executable(paths, selected["mode"] if selected else "mapping")
     for dependency in (paths["prefix"] / "bin" / "python",
@@ -320,7 +348,7 @@ def _start_locked(root: Path) -> dict:
                        paths["params"]):
         if not dependency.is_file():
             raise RuntimeError(f"SLAM dependency/configuration missing: {dependency}")
-    if paths["socket"].exists():
+    if paths["socket"].exists() and not _remove_owned_socket(paths, previous, root):
         raise RuntimeError(f"SLAM input socket already exists; inspect it before starting: {paths['socket']}")
     paths["bridge"].unlink(missing_ok=True)
     paths["maps"].mkdir(exist_ok=True)
@@ -396,7 +424,7 @@ def _supervise(root: Path) -> int:
     signal.signal(signal.SIGINT, request_stop)
     state = {"pid": os.getpid(), "process_start": _process_start(os.getpid()), "root": str(root),
              "state": "STARTING", "started_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
-             "socket": str(paths["socket"]), "children": {}}
+             "socket": str(paths["socket"]), "children": {}, "child_process_starts": {}}
     _write_json(paths["state"], state)
     children: list[subprocess.Popen] = []
     logs = []
@@ -439,6 +467,8 @@ def _supervise(root: Path) -> int:
                                      preexec_fn=partial(_terminate_with_parent, os.getpid()))
             children.append(child)
             state["children"][name] = child.pid
+            state["child_process_starts"][str(child.pid)] = _process_start(child.pid)
+            _write_json(paths["state"], state)
         deadline = time.monotonic() + 10
         while not requested:
             failed = next((child for child in children if child.poll() is not None), None)
@@ -448,6 +478,7 @@ def _supervise(root: Path) -> int:
                 raise RuntimeError("SLAM resident memory budget exceeded (768 MiB)")
             if state["state"] == "STARTING":
                 if paths["socket"].exists():
+                    state["socket_identity"] = _socket_identity(paths["socket"])
                     state["state"] = "RUNNING"
                     _write_json(paths["state"], state)
                 elif time.monotonic() >= deadline:
@@ -470,7 +501,7 @@ def _supervise(root: Path) -> int:
         for log in logs:
             log.close()
         try:
-            if stat.S_ISSOCK(paths["socket"].lstat().st_mode):
+            if state.get("socket_identity") and _socket_identity(paths["socket"]) == state["socket_identity"]:
                 paths["socket"].unlink()
         except FileNotFoundError:
             pass

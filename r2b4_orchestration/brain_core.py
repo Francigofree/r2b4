@@ -1278,8 +1278,12 @@ class BrainCore:
             if action == "hri.speak" and parameters.get("text") == activity["parameters"]["text"]:
                 life["name_audio_job"] = result.get("job_id")
                 life.pop("name_audio_played", None)
-            if (action in {"hri.speak", "hri.job"} and result.get("job_id")
-                    and result["job_id"] == life.get("name_audio_job") and result.get("status") == "PLAYED"):
+                life["name_audio_outcome"] = dict(result)
+            if (action in {"hri.job", "hri.cancel"} and parameters.get("job_id")
+                    and parameters["job_id"] == life.get("name_audio_job")):
+                life["name_audio_outcome"] = dict(result)
+            if (result.get("job_id") and result["job_id"] == life.get("name_audio_job")
+                    and result.get("status") == "PLAYED"):
                 life["name_audio_played"] = {"job_id": result["job_id"], "status": "PLAYED"}
             self._change(goal.goal_id, "HOME_NAME_AUDIO_OBSERVED", life=tuple(sorted(life.items())))
 
@@ -1436,15 +1440,25 @@ class BrainCore:
             elif activity["skill"] == "speak" and life.get("mode") == "home":
                 approach, inspection = life.get("visit_approach") or {}, life.get("visit_inspection") or {}
                 evidence = life.pop("name_audio_played", None)
-                if (evidence is None or any(row.get("target") != activity["target"]
-                        or row.get("plan_id") != activity["plan_id"] for row in (approach, inspection))):
+                if any(row.get("target") != activity["target"]
+                        or row.get("plan_id") != activity["plan_id"] for row in (approach, inspection)):
                     raise RuntimeError("HOME_VISIT_OUTCOME_UNPROVEN")
+                if not life["announce"]:
+                    evidence = {"status": "DISABLED"}
+                if evidence is None:
+                    audio = life.get("name_audio_outcome") or {}
+                    if audio.get("status") not in {"REJECTED", "UNCONFIRMED", "FAILED", "TIMEOUT", "CANCELLED"}:
+                        raise RuntimeError("HOME_VISIT_AUDIO_OUTCOME_UNPROVEN")
+                    evidence = audio
                 evidence = {**evidence, "approach": approach["evidence"], "inspection": inspection["evidence"]}
                 self._remember_home_attempt(goal, activity, "COMPLETED", evidence)
                 life["home_visits_completed"] = life.get("home_visits_completed", 0) + 1
+                if evidence["status"] == "PLAYED":
+                    life["home_visits_announced"] = life.get("home_visits_announced", 0) + 1
                 life.pop("visit_approach", None)
                 life.pop("visit_inspection", None)
                 life.pop("name_audio_job", None)
+                life.pop("name_audio_outcome", None)
             else:
                 state = self.behaviors.snapshot()
                 if (state.behavior_id != activity.get("behavior_id")
@@ -1499,6 +1513,8 @@ class BrainCore:
         note = {"run_id": goal.skill_run_id, "target": activity["target"], "label": target["label"],
                 "x_m": target["x_m"], "y_m": target["y_m"], "scope": home_object_scope(target),
                 "status": status, "reason": evidence.get("interruption_reason") or evidence.get("reason"), "time_ns": stamp}
+        if status == "COMPLETED":
+            note["announcement"] = {key: evidence[key] for key in ("status", "job_id", "error") if key in evidence}
         event = self.memory.observe("home:run:" + goal.skill_run_id, "visits", {"attempts": attempts + [note]},
             domain="task_experience", measurement_time_ns=stamp, confidence=1, source="brain.home")
         if not event.accepted:
@@ -1603,6 +1619,19 @@ class BrainCore:
             goal = self._life_goal(run_id)
             life = dict(goal.life)
             life["phase"] = "WINDOW_ENDED"
+            if life.get("mode") == "home":
+                from collections import Counter
+                from .object_names import object_name
+                fact = self.memory.read("home:run:" + run_id, "visits")
+                attempts = list(fact.to_jsonable()["value"].get("attempts", ())) if fact.observation else []
+                visits = [row for row in attempts if row["status"] == "COMPLETED"]
+                names = Counter(object_name(row["label"]) for row in visits)
+                text = ("Felkerestem és megjegyeztem: " + ", ".join(f"{count} {name}" for name, count in names.items()) + "."
+                        if visits else "Ebben a futásban nem fejeztem be tárgylátogatást.")
+                incomplete = [row for row in attempts if row["status"] != "COMPLETED"]
+                if incomplete:
+                    text += f" {len(incomplete)} tárgylátogatási kísérlet kimaradt vagy akadályba ütközött."
+                life["home_report"] = {"visits": visits, "incomplete": incomplete, "text": text}
             for key in ("suspended_plan", "plan_input", "yield_request", "priority_pending", "awaiting_priority_context"):
                 life.pop(key, None)
             return self._change(goal.goal_id, "LIFE_WINDOW_ENDED",

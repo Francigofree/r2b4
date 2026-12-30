@@ -1,6 +1,7 @@
 """HOME H0/H1: ready start pose and owner-verified object visits.
 
-H2-H5 (introductions, closing report and return) remain unimplemented.
+An optional local factual report uses the World-owned visit ledger.
+Introductions, person-directed report and return remain unimplemented.
 The bounded work window ends with canonical STOP, without an automatic return.
 """
 from r2b4_orchestration.life_execution import run_life

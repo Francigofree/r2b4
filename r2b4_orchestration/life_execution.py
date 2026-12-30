@@ -22,16 +22,14 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
         raise ValueError("duration_s must be None or finite and in (0, 3600]")
     if type(announce) is not bool:
         raise ValueError("announce must be bool")
-    if (announce or home) and (await robot.read("hri.state")).get("available") is not True:
-        raise RuntimeError("HRI_VOICE_SERVICE_UNAVAILABLE")
     if exercise_motion:
         await robot.call("motion.prepare", navigation=True, capture_mode="full", capture_hz=5)
     started = await robot.call("brain.life.start", exercise_motion=exercise_motion, activity_s=activity_s,
                                observe_environment=observe_environment, announce=announce)
 
-    async def optional_speech(text):
+    async def optional_speech(text, timeout_s=15):
         try:
-            await robot.hri.speak(text, timeout_s=15)
+            return await robot.hri.speak(text, timeout_s=timeout_s)
         except (OSError, RuntimeError, TimeoutError):
             pass  # Incidental audio cannot fail the ongoing physical task.
 
@@ -56,6 +54,12 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
         async def execute():
             if choice["wait_s"]:
                 await asyncio.sleep(choice["wait_s"])
+            if home and choice["skill"] == "speak":
+                # Naming is also a semantic result. The host independently
+                # records audio delivery, including disabled/unavailable HRI.
+                if announce:
+                    return await optional_speech(**choice["parameters"])
+                return None
             return await robot.skill.invoke(choice["skill"], **choice["parameters"])
         with robot.activity_scope(choice["activity_id"]):
             work = [asyncio.create_task(execute())]
@@ -170,9 +174,11 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
             finished = await robot.call("brain.life.finish")
             if announce:
                 summary = finished["life"].get("summary") or {"completed": 0, "blocked": 0}
-                await optional_speech("Az önálló életablak véget ért. "
+                text = ((finished["life"]["home_report"]["text"] + " A mozgást leállítottam.") if home else
+                    "Az önálló életablak véget ért. "
                     f"{summary['completed']} tevékenységet fejeztem be, "
-                    f"{summary['blocked']} kísérlet akadályba ütközött. A mozgást leállítottam." +
+                    f"{summary['blocked']} kísérlet akadályba ütközött. A mozgást leállítottam.")
+                await optional_speech(text +
                     (" A környezeti megfigyelés közben nem volt folyamatos." if
                      (finished["life"].get("communication") or {}).get("environment_was_degraded") else ""))
         except Exception as exc:
@@ -186,4 +192,6 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
             "goal_id": started["goal_id"], "goal_satisfaction": "UNASSESSED",
             **({"scope": "H0_H1", "origin": ready["origin"],
                 "visits_completed": finished["life"].get("home_visits_completed", 0),
+                "visits_announced": finished["life"].get("home_visits_announced", 0),
+                "report": finished["life"]["home_report"],
                 "summary": finished["life"].get("summary", {})} if home else {})}

@@ -231,12 +231,14 @@ def test_llm_disabled_preserves_speak_listen_and_ask(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("stop_interrupt_enabled", [False, True])
-def test_hri_test_main_builds_no_agent_or_llm_and_idle_does_not_transcribe(tmp_path, monkeypatch, stop_interrupt_enabled):
+@pytest.mark.parametrize("arguments", [[], ["--hri-only"]])
+def test_request_only_main_builds_no_agent_or_llm_and_idle_does_not_capture(tmp_path, monkeypatch, stop_interrupt_enabled, arguments):
     from r2b4_voice import voice_service
     from v3 import operator_controller, robot_interface, runtime_performance
     monkeypatch.setenv("R2B4_LLM_ENABLED", "1")  # fixture restores process policy after main
     monkeypatch.setenv("R2B4_VOICE_STOP_INTERRUPT_ENABLED", str(int(stop_interrupt_enabled)))
     monkeypatch.setenv("R2B4_TTS_PROVIDER", "piper")
+    monkeypatch.setenv("R2B4_VOICE_WAKE_ENABLED", "0")
     monkeypatch.setattr(voice_service, "_project_root", lambda: tmp_path)
     monkeypatch.setattr(voice_service, "_load_project_env", lambda root: {"GROQ_API_KEY": "test"})
     def forbidden(*args, **kwargs):
@@ -263,23 +265,52 @@ def test_hri_test_main_builds_no_agent_or_llm_and_idle_does_not_transcribe(tmp_p
         assert state["stop_interrupt_enabled"] is stop_interrupt_enabled
         assert state["stop_provider"] == ("pocketsphinx" if stop_interrupt_enabled else None)
         assert prepared == (["stop"] if stop_interrupt_enabled else [])
-        assert state["llm_provider"] is None and state["mode"] == "HRI_TEST"
+        assert state["llm_provider"] is None and state["mode"] == "REQUEST_ONLY"
         service._status_file = None
-        def idle_read(sequence, timeout_s):
-            if mic.reads == 4:
-                service.request_stop()
-            return Microphone.read_after(mic, sequence, timeout_s)
-        mic.read_after = idle_read
         for name in ("_wake_cycle", "_conversation_cycle", "_open_session"):
             with pytest.raises(RuntimeError, match="LLM_DISABLED"):
                 getattr(service, name)()
         with pytest.raises(RuntimeError, match="LLM_DISABLED"):
             service._execute_selected_plan(None, interaction_id="test")
-        assert original_run(service) == 0
-        assert mic.reads == 5
+        timer = threading.Timer(.05, service.request_stop)
+        timer.start()
+        try:
+            assert original_run(service) == 0
+        finally:
+            timer.cancel()
+        assert mic.reads == 0
         return 0
     monkeypatch.setattr(VoiceConversationService, "run_forever", run)
-    assert voice_service.main(["--hri-only"]) == 0
+    assert voice_service.main(arguments) == 0
+
+
+def test_wake_requires_explicit_activation(monkeypatch):
+    from r2b4_voice.voice_service import _resolved_wake
+    monkeypatch.delenv("R2B4_VOICE_WAKE_ENABLED", raising=False)
+    assert _resolved_wake({}) is False
+    assert _resolved_wake({"R2B4_VOICE_WAKE_ENABLED": "1"}) is True
+    assert _resolved_wake({"R2B4_VOICE_WAKE_ENABLED": "1"}, False) is False
+    assert _resolved_wake({}, True) is True
+
+
+def test_request_only_speech_suspends_normal_capture_and_does_not_open_session(tmp_path):
+    stopped = []
+    def play(text, *, cancel_event):
+        assert stopped
+        assert service._microphone.reads == 0
+        assert not service._session_open
+        return "test-player"
+    with audio_stack(tmp_path, play=play, llm_enabled=False) as (service, _, _):
+        service._microphone.stop = lambda: stopped.append(True)
+        receipt = audio_request(tmp_path, "hri.speak", {"text": "Szia!", "timeout_s": 1})
+        deadline = time.monotonic()+2
+        while time.monotonic() < deadline:
+            result = audio_request(tmp_path, "hri.job", {"job_id": receipt["job_id"]})
+            if result["status"] == "PLAYED":
+                break
+            time.sleep(.01)
+        assert result["status"] == "PLAYED"
+        assert service._microphone.reads == 0 and not service._session_open
 
 
 @pytest.mark.parametrize("stop_interrupt_enabled", [False, True])
