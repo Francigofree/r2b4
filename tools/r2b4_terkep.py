@@ -617,7 +617,8 @@ class Archive:
         now=time.monotonic_ns()
         if now-self.last_status_poll_ns<200_000_000:return
         self.last_status_poll_ns=now
-        p=self.root/"runtime"/"nav2_planner"/"bridge_status.json"
+        from v3.live_io_paths import runtime_mailbox_path
+        p=runtime_mailbox_path(None, self.root, filename="nav2_status.json")
         try:
             if p.stat().st_size >131072:return
             st=json.loads(p.read_text(encoding="utf-8"))

@@ -1363,6 +1363,7 @@ class BrainCore:
                 new_objects = [obj for obj in objects
                     if type(obj.get("image_measurement_ns")) is int
                     and activity["selected_ns"] <= obj["image_measurement_ns"] <= now
+                    and now-obj["image_measurement_ns"] < 500_000_000
                     and activity["selected_ns"] <= obj["range_scan_ns"]]
                 if new_objects or (type(image_ns) is int and activity["selected_ns"] <= image_ns <= now
                                    and now-image_ns < 500_000_000):
@@ -1370,6 +1371,7 @@ class BrainCore:
                     source_matches = all(state.get(key) == target.get(key) for key in
                                          ("vision_generation", "tracker_generation", "odometry_epoch"))
                     life["pending_object_evidence"] = {**environment,
+                        "activity_id": activity["activity_id"],
                         "image_measurement_ns": image_ns,
                         "target_observed": any(obj.get("object_id") == target.get("track_id")
                             and (life.get("mode") != "home" or obj.get("label") == target.get("label")) for obj in new_objects)
@@ -1420,7 +1422,9 @@ class BrainCore:
                 life.pop("recovery_pending", None)
             elif activity["skill"] == "observe_objects":
                 evidence = life.pop("pending_object_evidence", None)
-                if evidence is None or not 0 <= self.clock_ns()-evidence["observed_monotonic_ns"] < 500_000_000:
+                # This is an already admitted inspection result, not a new
+                # motion observation. Incidental speech may finish later.
+                if evidence is None or evidence.get("activity_id") != activity_id:
                     raise RuntimeError("LIFE_OBJECT_INSPECTION_UNPROVEN")
                 if activity.get("target") and not evidence.get("target_observed"):
                     raise RuntimeError("LIFE_OBJECT_TARGET_UNPROVEN")

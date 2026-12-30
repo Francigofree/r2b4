@@ -20,6 +20,7 @@ from tools.slam_toolbox import (_read_json, _write_json, _process_start, _ros_en
                                _terminate_with_parent, _apply_ros_affinity)
 from r2b4_navigation.lifecycle import Nav2LifecycleMonitor
 from r2b4_navigation.service_readiness import probe_service
+from v3.live_io_paths import runtime_mailbox_path
 
 
 _RECOVERY_STABLE_S = 60.0
@@ -81,7 +82,9 @@ def _paths(root, service="navigation"):
         raise ValueError("unsupported navigation service")
     work = root / "runtime" / ("following_server" if service == "following" else "nav2_planner")
     full = _read_json(root / "conf" / "vezerles.json").get("runtime", {}).get("nav2_navigation") is not None
-    return {"work": work, "state": work / "supervisor.json", "status": work / "bridge_status.json",
+    status_path = runtime_mailbox_path(None, root, filename=(
+        "following_status.json" if service == "following" else "nav2_status.json"))
+    return {"work": work, "state": work / "supervisor.json", "status": status_path,
             "socket": root / "runtime" / ("following_server.sock" if service == "following" else "nav2_navigation.sock" if full else "nav2_planner.sock"),
             "prefix": root / "runtime" / "deps" / "nav2-planner",
             "overlay": root / "runtime" / "deps" / "nav2-wheel-adapter",

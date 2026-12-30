@@ -22,12 +22,14 @@ import subprocess
 import sys
 import time
 import uuid
+from v3.live_io_paths import runtime_mailbox_path
 
 
 def _paths(root: Path) -> dict[str, Path]:
     work = root / "runtime" / "slam_toolbox"
     return {"work": work, "state": work / "supervisor.json",
-            "bridge": work / "bridge_status.json", "socket": root / "runtime" / "slam_toolbox.sock",
+            "bridge": runtime_mailbox_path(None, root, filename="slam_status.json"),
+            "socket": root / "runtime" / "slam_toolbox.sock",
             "prefix": root / "runtime" / "deps" / "slam-toolbox",
             "solver": root / "runtime" / "deps" / "slam-toolbox-solver",
             "params": root / "conf" / "slam_toolbox.yaml", "maps": work / "maps",

@@ -169,6 +169,32 @@ def test_facade_uses_ram_but_explicit_and_unit_controllers_keep_their_paths(live
     assert legacy.status_file == root / "runtime" / "v3_status.json"
 
 
+def test_ros_status_producers_and_observers_share_ram_without_old_disk_fallback(live_project):
+    from tools import nav2_planner, slam_toolbox
+    from r2b4_navigation.diagnostics import Nav2ObservationSampler
+    from r2b4_orchestration.status_writer import Nav2StatusWriter
+
+    root, directory = live_project
+    navigation = nav2_planner._paths(root)["status"]
+    following = nav2_planner._paths(root, "following")["status"]
+    slam = slam_toolbox._paths(root)["bridge"]
+    assert {navigation.parent, following.parent, slam.parent} == {directory}
+    assert len({navigation, following, slam}) == 3
+    for service, path in (("navigation", navigation), ("following", following)):
+        sampler = Nav2ObservationSampler(root, service=service)
+        assert sampler.path == path and sampler.slam_path == slam
+    # A previous boot's on-disk snapshot cannot become live again.
+    old = root / "runtime" / "slam_toolbox" / "bridge_status.json"
+    old.parent.mkdir(parents=True)
+    old.write_text('{"state":"ACTIVE"}')
+    assert slam_toolbox.status(root)["bridge"].get("state") != "ACTIVE"
+    writer = Nav2StatusWriter(slam)
+    writer.publish('{"measurement_ns":123}')
+    assert writer.close()
+    assert slam_toolbox.status(root)["bridge"]["measurement_ns"] == 123
+    assert stat.S_IMODE(slam.stat().st_mode) == 0o600
+
+
 def test_runtime_and_control_producer_receive_identical_canonical_paths(live_project, monkeypatch):
     import v3.operator_controller as module
 

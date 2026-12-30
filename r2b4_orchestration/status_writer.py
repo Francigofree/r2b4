@@ -14,7 +14,7 @@ class Nav2StatusWriter:
     callbacks, command state or navigation authority crosses this thread.
     """
 
-    def __init__(self, path, *, file_mode=None):
+    def __init__(self, path, *, file_mode=0o600):
         self.path = Path(path)
         self._file_mode = file_mode
         self._condition = threading.Condition()

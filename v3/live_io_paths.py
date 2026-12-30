@@ -9,7 +9,8 @@ import stat
 
 
 _TMPFS_ROOT = Path('/dev/shm')
-_MAILBOX_NAMES = frozenset({'v3_command.json', 'v3_status.json'})
+_MAILBOX_NAMES = frozenset({'v3_command.json', 'v3_status.json', 'nav2_status.json',
+                          'following_status.json', 'slam_status.json'})
 
 
 def _directory(project_root: Path | str) -> Path:

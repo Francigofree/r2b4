@@ -523,9 +523,10 @@ class Nav2ObservationSampler:
     def __init__(self, project_root, *, service="navigation"):
         if service not in {"navigation", "following"}:
             raise ValueError("unsupported navigation observation service")
-        self.path = Path(project_root)/"runtime"/("following_server" if service == "following"
-                                                else "nav2_planner")/"bridge_status.json"
-        self.slam_path = Path(project_root)/"runtime"/"slam_toolbox"/"bridge_status.json"
+        from v3.live_io_paths import runtime_mailbox_path
+        self.path = runtime_mailbox_path(None, project_root, filename=(
+            "following_status.json" if service == "following" else "nav2_status.json"))
+        self.slam_path = runtime_mailbox_path(None, project_root, filename="slam_status.json")
         self._next_poll_ns = 0
         self._identity = None
         self._previous = None
