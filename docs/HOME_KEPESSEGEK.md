@@ -19,8 +19,17 @@ után a meglévő GoalOriginben rögzíti a teljes lokális kezdőpózt. A Spati
 runtime-/odometria-/frame-kötést és az opcionális SLAM-kontextust ad hozzá;
 ez futáspóz, nem mentett térképi hely. Csak ezután indul a 300 s-os munkaablak.
 
-A meglévő ObjectMemory stabilitási evidence-ével minősített friss tárgyhoz a
-planner `approach_object → observe_objects → speak` gráfot készít. A megközelítés
+A meglévő ObjectMemory stabilitási evidence-ével minősített friss tárgyhoz és
+érvényes térképi tárgyhelyéhez a planner
+`approach_object → observe_objects → speak` gráfot készít (`home.object_visit` v2).
+A megközelítés az észlelés után a tárgy térképi helyéhez kötődik, nem igényli a
+folyamatos képi láthatóságot vagy a kamerás range folyamatos megújulását.
+Mentett térképnél az eredeti map/revision-kötés él; mapping közben a
+`RUN_MAP` tárgyhely az eredeti runtime-, boot-, SLAM-/odometria-session- és
+folytonossági scope-ban használható. A null revízió nem mentett térkép.
+A SpatialService friss lokalizációt követel; scope-váltás vagy igazolt
+elmozdulás érvényteleníti a célt. Restart nem éleszti újra a futástérképi helyet.
+A megközelítés
 végső yaw-t kér, és friss natív pózból ellenőrzi az 1,0 m ±0,2 m / ±15° végfeltételt.
 Az újraészlelésnek az eredeti tracker-/vision-/odometria-kötésű célt kell mutatnia.
 A Brain World-futásepizódot és magyar névvel helyhez kötött szemantikus
@@ -46,7 +55,8 @@ Az objektum-wire
 Az egyszeriséget World-futásnapló őrzi (legfeljebb 16 kísérlet); azonos odometriai
 scope-ban a közeli, azonos osztályú új track konzervatívan ugyanannak számít.
 Közeli azonos tárgyak szétválasztása, a ≥3 tárgyas próba és fizikai pontosság még
-nincs igazolva. Forrás-/hely-/stabilitásváltozás tervrevízióval kihagyható; az
+nincs igazolva. Térképi scope-/hely-/stabilitásváltozás tervrevízióval kihagyható;
+a képi forráskötést az érkezés utáni újraészlelés ellenőrzi. Az
 engedett navigációs kudarc a meglévő STOP-pal igazolt BLOCKED útba kerül.
 Más hiba megszakítja a futást. A munkaablak végén STOP és saját cleanup történik;
 A H3 első helyi lezáró beszámolója a World ugyanazon futásnaplójából sorolja fel
@@ -130,6 +140,20 @@ A javítás utáni harmadik próba H0 előtt Pico-feedback-hiány miatt STOP-pal
 lezárt. Az aznapi három H1-próba **FAIL**, az utóbbi célvesztési javítás
 fizikai H1-eredménye **NOT PROVEN**. H2 és H4/H5 továbbra is nyitott.
 
+A megadott [18:19-es futás](../runtime/captures/v3_20261230_181906_12141_capture.mcap)
+H0-t, kezdőpózt, cirkálást és tárgyközléseket adott, teljes látogatást nem.
+A tévé és a szék a dispatch előtt, rövid range-lejáratnál végleg kimaradt;
+a terminális hiba `NO_LIVE_RUNTIME_STATUS`. **H1: FAIL.** A capture strukturálisan
+ép, de a public eseménystream veszteséges. A felhasználó kérésére az új
+megközelítés térképi tárgyhelyet követ. Production SDK/worker teszt igazolja a
+képi kiesés melletti térképi megközelítést, a kötelező újraészlelést és a
+scope-váltás/elmozdulás utáni leállást. A futás eredeti adatain végzett szűk
+offline újraszámítás a tévé korábbi kiesési pontján megtartja a térképi célt;
+ez nem az új működés fizikai bizonyítéka. Részletek az
+[aznapi feljegyzésben](analysis/20261230_home_hri.md#1819-es-folytatás--térképi-tárgymegközelítés).
+A térképi H1 fizikai eredménye **NOT PROVEN**; a futásvégi státuszhiány konkrét
+oka továbbra is nyitott.
+
 ## Elvárt működés
 
 A robot önellenőrzéssel indul, érvényes lokalizációt szerez és rögzíti a
@@ -140,7 +164,9 @@ tevékenységekkel együtt működik, saját erőforrásigényekkel.
 
 A robot a szoba felismerhető, elérhető tárgyait egyenként felkeresi. Tárgyhoz
 megközelítés, felé fordulás, új megfigyelés, nevének kimondása és szemantikus
-térképi megjegyzése tartozik. A cél **1,0 m** tárgytávolság; a fejlesztési
+térképi megjegyzése tartozik. Az észlelés után a megközelítés a minősített
+térképi tárgyhelyet használja; a képből eltűnés önmagában nem törli a célt.
+A cél **1,0 m** tárgytávolság; a fejlesztési
 kiinduló tolerancia **±0,2 m és ±15°**. A tényleges pozíció-/távolságmérés és
 a felhasználó megfigyelése külön bizonyíték. Elérhetetlen, mozgó vagy elveszett
 cél kihagyható, indokolt eredménnyel. A robot ugyanazt a tárgypéldányt a

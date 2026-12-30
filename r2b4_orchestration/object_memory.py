@@ -23,7 +23,8 @@ class ObjectMemory:
 
     @staticmethod
     def _scope(scope):
-        return scope.frame_id, scope.map_id, scope.map_revision, scope.runtime_pid if scope.map_revision is None else None
+        saved = scope.frame_id, scope.map_id, scope.map_revision
+        return saved if scope.map_revision is not None else (*saved, scope.runtime_pid)
 
     def _landmarks(self, scope):
         return [fact.value for fact in self.world.snapshot().facts.values()
@@ -83,7 +84,8 @@ class ObjectMemory:
         state = self.tracks.get(key)
         if state is None or state.get("source") != self._track_source(value):
             owned = [item for item in self._landmarks(scope) if mapped
-                     if item.get("track_epoch") == observation.clock_epoch and item.get("track_id") == track]
+                     if item.get("track_epoch") == observation.clock_epoch and item.get("track_id") == track
+                     and (scope.map_revision is not None or item.get("odometry_epoch") == value.get("odometry_epoch"))]
             state = dict(first_scan=scan, last_scan=-1, samples=0, anchor=tracking_point, point=point,
                          scope=self._scope(scope),
                          label=label, source=self._track_source(value), landmark=owned[0] if len(owned) == 1 else None)
@@ -112,6 +114,7 @@ class ObjectMemory:
         state["scope"] = self._scope(scope)
         if landmark is None:
             candidates = [item for item in self._landmarks(scope) if item["label"] == label
+                          and (scope.map_revision is not None or item.get("odometry_epoch") == value.get("odometry_epoch"))
                           and dist(point, (item["x_m"], item["y_m"])) <= self.MATCH_RADIUS_M]
             if len(candidates) > 1:
                 return None  # Association ambiguity is not physical re-identification.

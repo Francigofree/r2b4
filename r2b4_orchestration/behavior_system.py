@@ -408,6 +408,8 @@ class _ObjectNavigation(_PlaceNavigation):
                         ("track_id", "label", "tracker_generation", "vision_generation", "odometry_epoch"))
                     and math.dist(new.value["tracking_position_odom_m"], old.value["tracking_position_odom_m"]) <= .25)
         return (new.validity_scope == old.validity_scope and new.value.get("state") == "STATIONARY"
+                and (old.value.get("navigation_scope") != "RUN_MAP"
+                     or new.value.get("odometry_epoch") == old.value.get("odometry_epoch"))
                 and math.hypot(new.value["x_m"]-old.value["x_m"],
                                new.value["y_m"]-old.value["y_m"]) <= .25)
 

@@ -105,12 +105,13 @@ def test_home_map_change_or_moved_object_stops_without_a_visit(tmp_path, monkeyp
                 try:
                     run = await sdk.skill.run("home_life", duration_s=4, activity_s=10, announce=False)
                     await eventually(lambda: any(action == "v3.command.navigate" for action, _ in backend.calls), timeout=3)
+                    backend.stop_seen.clear()
                     changed = True
                     await eventually(lambda: not backend.active, timeout=2)
                     await eventually(lambda: not owner.skills.active, timeout=7)
                     assert not owner.world.read("object:chair-1:tracker", "home_visit").observation
                     assert sum(action == "v3.command.navigate" for action, _ in backend.calls) == 1
-                    assert any(action == "v3.command.stop" for action, _ in backend.calls)
+                    assert backend.stop_seen.is_set()
                 finally:
                     done.set()
                     await polling

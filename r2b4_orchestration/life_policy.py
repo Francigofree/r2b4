@@ -369,8 +369,8 @@ def choose_home_object(life, now):
                and math.hypot(old["x_m"]-obj["x_m"], old["y_m"]-obj["y_m"]) <= .5 for old in attempts):
             continue
         landmark = landmarks[0]
-        candidates.append(dict(obj, navigation_target={key: landmark[key]
-            for key in ("entity_id", "x_m", "y_m", "validity_scope")}))
+        candidates.append(dict(obj, navigation_target={key: landmark.get(key)
+            for key in ("entity_id", "x_m", "y_m", "validity_scope", "odometry_epoch")}))
     if not candidates:
         return None
     obj = min(candidates, key=lambda row: (row["distance_m"], row["entity_id"]))
@@ -405,7 +405,8 @@ def plan_activity(graph, node_id, life, now):
     if original["type"] == "home_object_visit" and activity["skill"] == "approach_object" and navigation_target:
         current = next((row for row in memory.get("object_landmarks", ())
                         if row["entity_id"] == navigation_target["entity_id"]), None)
-        if current is None or current.get("validity_scope") != navigation_target["validity_scope"]:
+        if (current is None or current.get("validity_scope") != navigation_target["validity_scope"]
+                or current.get("odometry_epoch") != navigation_target.get("odometry_epoch")):
             return None, "TARGET_KNOWLEDGE_CHANGED"
         if math.hypot(current["x_m"]-navigation_target["x_m"], current["y_m"]-navigation_target["y_m"]) > .25:
             return None, "OBJECT_LOCATION_CHANGED"

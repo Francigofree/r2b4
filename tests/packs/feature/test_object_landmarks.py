@@ -16,16 +16,17 @@ def owner_at(root, clock, epoch):
                               clock_ns=clock), motion
 
 
-def observe(owner, clock, *, point=(2., 0.), track='chair-1:tracker', scan=None, localized=True):
-    status, slam = localized_status(clock, pid=456)
+def observe(owner, clock, *, point=(2., 0.), track='chair-1:tracker', scan=None, localized=True,
+            mapping=False, source_session_id=2):
+    status, slam = localized_status(clock, pid=456, **({'mode': 'mapping', 'revision': None} if mapping else {}))
     status['estimate']['localization_quality']['generation'] = 7
-    slam['bridge'].update(generation=7, bridge_generation=1)
+    slam['bridge'].update(generation=7, bridge_generation=1, session_id=source_session_id)
     status['estimate']['map_to_odom'] = dict(frame_id='R2B4_BOOT_ROBOT_MAP', x_m=1., y_m=2., yaw_rad=0.)
     if not localized:
         status['estimate']['localization_quality']['global_position'] = 'LOST'
     owner.ingest_status(status, runtime_pid=456, slam_status=slam)
     state = objects(clock)
-    state['odometry_epoch'].update(source_pid=1456, bridge_generation=1)
+    state['odometry_epoch'].update(source_pid=1456, bridge_generation=1, source_session_id=source_session_id)
     obj = state['objects'][0]
     obj.update(object_id=track, position_odom_m=list(point))
     if scan is not None:
@@ -46,16 +47,17 @@ def stable(owner, clock, **kwargs):
     return landmarks(owner)
 
 
-def test_only_distinct_continuous_scans_build_knowledge_and_motion_invalidates_it(tmp_path):
+@pytest.mark.parametrize('mapping', [False, True])
+def test_only_distinct_continuous_scans_build_knowledge_and_motion_invalidates_it(tmp_path, mapping):
     clock = Clock()
     owner, motion = owner_at(tmp_path, clock, 'a')
     try:
-        sample = observe(owner, clock)
+        sample = observe(owner, clock, mapping=mapping)
         for _ in range(4):
             clock.now += 50_000_000
-            observe(owner, clock, scan=sample['range_scan_ns'])
+            observe(owner, clock, scan=sample['range_scan_ns'], mapping=mapping)
         assert not landmarks(owner)
-        fact, = stable(owner, clock)
+        fact, = stable(owner, clock, mapping=mapping)
         assert (fact.value['x_m'], fact.value['y_m']) == (3., 2.)
         assert fact.value['state'] == 'STATIONARY' and fact.value['motion_authority'] is False
         start = owner.behaviors.start('navigate_object', {'entity_id': fact.entity_id, 'standoff_m': 1.})
@@ -64,13 +66,13 @@ def test_only_distinct_continuous_scans_build_knowledge_and_motion_invalidates_i
         # Goal lies before the object; the object itself is never a free-space goal.
         assert command['x_m'] == pytest.approx(2.) and command['y_m'] == pytest.approx(2.)
         clock.now += 250_000_000
-        observe(owner, clock, point=(3., 0.))
+        observe(owner, clock, point=(3., 0.), mapping=mapping)
         motion.status = {'monotonic_ns': clock.now-1}
         assert not landmarks(owner)
         terminal = owner.behaviors.step()
         assert terminal.lifecycle.value == 'FAILED'
         assert any(action.endswith('.stop') for action, _ in motion.calls)
-        moved, = stable(owner, clock, point=(3., 0.))
+        moved, = stable(owner, clock, point=(3., 0.), mapping=mapping)
         assert moved.entity_id == fact.entity_id and moved.value['x_m'] == 4.
     finally:
         owner.close()
@@ -167,5 +169,58 @@ def test_current_object_approach_is_bound_to_original_source_and_stops_when_inva
         assert terminal.lifecycle.value == "FAILED", terminal
         assert any(a.endswith(".stop") for a, _ in motion.calls)
         assert sum(a.endswith(".navigate") for a, _ in motion.calls) == 1
+    finally:
+        owner.close()
+
+
+@pytest.mark.parametrize('boundary', ['camera', 'map', 'session', 'generation', 'revision', 'restart'])
+def test_run_map_knowledge_outlives_visual_expiry_only_in_its_original_scope(tmp_path, boundary):
+    clock = Clock()
+    owner, motion = owner_at(tmp_path, clock, 'a')
+    try:
+        fact, = stable(owner, clock, mapping=True)
+        assert fact.observation.validity_scope.runtime_pid == 456
+        assert fact.observation.validity_scope.map_revision is None
+        original = fact.observation
+        if boundary == 'restart':
+            assert owner._persist(force=True)
+            owner.close()
+            owner, motion = owner_at(tmp_path, clock, 'a')  # Even the same boot/PID cannot revive a restored session anchor.
+        clock.now += 1_000_000_000
+        status, slam = localized_status(clock, pid=456, revision=None, mode='mapping')
+        status['estimate']['localization_quality']['generation'] = 7
+        slam['bridge'].update(generation=7, bridge_generation=1)
+        if boundary == 'map':
+            slam['bridge']['map_id'] = 'slam:'+'c'*32
+        elif boundary == 'session':
+            slam['bridge']['session_id'] = 3
+        elif boundary == 'generation':
+            status['estimate']['localization_quality']['generation'] = 8
+            slam['bridge']['generation'] = 8
+        elif boundary == 'revision':
+            slam['bridge'].update(map_revision='c'*64, slam_mode='localization')
+        owner.ingest_status(status, runtime_pid=456, slam_status=slam)
+        owner.spatial.completed_object_state(dict(running=False, error='CAMERA_ABSENT'))
+        current = landmarks(owner)
+        assert bool(current) is (boundary == 'camera')
+        assert landmarks(owner, False)[0].observation == original
+        assert not owner.spatial_query(SpatialQuery(entity_id='object:chair-1:tracker', require_current=True)).entities
+        started = owner.behaviors.start('navigate_object', {'entity_id': fact.entity_id})
+        assert started.lifecycle.value == ('STARTING' if boundary == 'camera' else 'FAILED')
+        assert any(action.endswith('.navigate') for action, _ in motion.calls) is (boundary == 'camera')
+    finally:
+        owner.close()
+
+
+def test_new_observations_in_replaced_odometry_session_cannot_revive_old_run_map_target(tmp_path):
+    clock = Clock()
+    owner, _ = owner_at(tmp_path, clock, 'a')
+    try:
+        previous, = stable(owner, clock, mapping=True)
+        current, = stable(owner, clock, mapping=True, source_session_id=3)
+        assert current.entity_id != previous.entity_id
+        assert current.value['odometry_epoch']['source_session_id'] == 3
+        assert not owner.spatial_query(SpatialQuery(entity_id=previous.entity_id, require_current=True)).entities
+        assert owner.world.read(previous.entity_id, 'location').observation == previous.observation
     finally:
         owner.close()
