@@ -6360,3 +6360,22 @@ terminate called after throwing an instance of 'rclcpp::exceptions::RCLError'
 [INFO] [1798574978.664587877] [explore_node]: Exploration stopped.
 [INFO] [1798574978.677020027] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1798574978.677305807] [explore_node]: Exploration stopped.
+[WARN] [1798582414.009037256] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798582414.014391934] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798582414.217207683] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798582417.833198911] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1798582417.850799374] [explore_node]: Connected to move_base nav2 server
+[WARN] [1798582417.954823871] [explore_node]: No frontiers found, stopping.
+[INFO] [1798582417.955008648] [explore_node]: Exploration stopped.
+[INFO] [1798582417.988619797] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798582418.009894126] [explore_node]: Exploration stopped.
+[WARN] [1798582428.213751942] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798582428.214035297] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798582428.640349523] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798582431.691244529] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1798582431.692073636] [explore_node]: Connected to move_base nav2 server
+[WARN] [1798582431.755601851] [explore_node]: No frontiers found, stopping.
+[INFO] [1798582431.755770306] [explore_node]: Exploration stopped.
+[ERROR] [1798582431.777673520] [explore_node.rclcpp_action]: unknown cancel response, ignoring...
+[INFO] [1798582431.786088753] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798582431.788011177] [explore_node]: Exploration stopped.
