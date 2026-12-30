@@ -17,7 +17,8 @@ def assert_no_visit_or_navigation(owner, backend, run_id):
     assert len(attempts) == 1 and attempts[0]["status"] != "COMPLETED"
 
 
-def test_home_target_expiring_at_behavior_admission_recovers_after_verified_stop(tmp_path, monkeypatch):
+@pytest.mark.parametrize("loss_at", ["admission", "active"])
+def test_home_target_expiring_recovers_after_verified_stop(tmp_path, monkeypatch, loss_at):
     async def scenario():
         with audio_stack(tmp_path):
             async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
@@ -27,7 +28,17 @@ def test_home_target_expiring_at_behavior_admission_recovers_after_verified_stop
                     backend.empty_scene = True
                     time.sleep(.35)  # Original range expires while the native pose stays fresh.
                     return factory()
-                monkeypatch.setitem(owner.behaviors._factories, "navigate_object", expired_target)
+                if loss_at == "admission":
+                    monkeypatch.setitem(owner.behaviors._factories, "navigate_object", expired_target)
+                else:
+                    execute = backend.execute
+                    def lose_active_target(action, **parameters):
+                        result = execute(action, **parameters)
+                        if action == "v3.command.navigate":
+                            backend.empty_scene = True
+                            time.sleep(.35)
+                        return result
+                    monkeypatch.setattr(backend, "execute", lose_active_target)
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
@@ -41,7 +52,13 @@ def test_home_target_expiring_at_behavior_admission_recovers_after_verified_stop
                     assert blocked["life"]["activity"]["outcome"]["stop_evidence"]["safety_reason"] == "NOT_ACTIVE"
                     assert any(e["kind"] == "LIFE_SENSOR_OBSERVED" and e["measurement_time_ns"] > blocked["measurement_time_ns"]
                                for e in events)
-                    assert_no_visit_or_navigation(owner, backend, run["run_id"])
+                    if loss_at == "admission":
+                        assert_no_visit_or_navigation(owner, backend, run["run_id"])
+                    else:
+                        assert sum(action == "v3.command.navigate" for action, _ in backend.calls) == 1
+                        assert not owner.world.read("object:chair-1:tracker", "home_visit").observation
+                        attempts = owner.world.read("home:run:"+run["run_id"], "visits").to_jsonable()["value"]["attempts"]
+                        assert len(attempts) == 1 and attempts[0]["status"] == "BLOCKED"
                     assert not backend.active
                 finally:
                     done.set()

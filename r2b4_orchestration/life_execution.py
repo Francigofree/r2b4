@@ -142,7 +142,7 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
                         raise RuntimeError("LIFE_CHILD_CLEANUP_FAILED") from result
         if yielded:
             await robot.call("brain.life.yield", activity_id=choice["activity_id"])
-            if announce:
+            if announce and not home:
                 await optional_speech("Új helyzetet észleltem. Módosítom a tervemet.")
             return
         await robot.call("brain.life.complete", activity_id=choice["activity_id"])

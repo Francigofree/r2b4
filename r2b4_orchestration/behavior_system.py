@@ -332,6 +332,8 @@ class _PlaceNavigation(_MissionProgram):
             fact = self._place(robot, require_current=False)
             if fact.conflicts or not self._unchanged(fact):
                 raise ValueError("place or runtime changed")
+        except _ObjectTargetUnavailable:
+            return BehaviorUpdate(BehaviorLifecycle.FAILED, "OBJECT_TARGET_UNAVAILABLE")
         except (ValueError, RuntimeError, OSError) as exc:
             return BehaviorUpdate(BehaviorLifecycle.FAILED, "PLACE_LOCALIZATION_INVALIDATED:" + str(exc)[:160])
         update = super().step(robot, state, status)

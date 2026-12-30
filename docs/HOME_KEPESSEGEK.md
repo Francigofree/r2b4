@@ -118,6 +118,18 @@ eredménnyel BLOCKED, majd új mérés követi. Frissességi és mozgási kapu n
 A négy futás teljes H1 eredménye **FAIL**; javítás utáni fizikai H1 **NOT PROVEN**.
 Motormentes végállapot: **77 célzott / 24 alap / 34 release PASS**.
 
+A [2026-12-30-i folytatás](analysis/20261230_home_hri.md) leválasztotta az
+opcionális HRI-t, megtartotta a szigorú fél-duplex és STOP-utat, és naplóalapú
+helyi beszámolót adott. A HRI nélküli H0 elindult; a következő, hangos futás
+mozgást és humán visszajelzéssel hallható/érthető tárgyközlést adott, teljes
+látogatást még nem. Az elhalt SLAM-endpoint, elakadt frontier-child és a
+publikált command utáni diagnosztikai várakozás célzott javítást kapott.
+Az aktív megközelítés közbeni célvesztés most is ownerrel és friss STOP-pal
+zárható BLOCKED-ra; a HOME nem vár feladatváltás utáni általános beszédre.
+A javítás utáni harmadik próba H0 előtt Pico-feedback-hiány miatt STOP-pal
+lezárt. Az aznapi három H1-próba **FAIL**, az utóbbi célvesztési javítás
+fizikai H1-eredménye **NOT PROVEN**. H2 és H4/H5 továbbra is nyitott.
+
 ## Elvárt működés
 
 A robot önellenőrzéssel indul, érvényes lokalizációt szerez és rögzíti a
