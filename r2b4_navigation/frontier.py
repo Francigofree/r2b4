@@ -130,6 +130,7 @@ class Ros2FrontierExplorer:
             return False  # Reap the old generation before accepting another.
         from tools.slam_toolbox import _terminate_with_parent
         self.started_ns = time.monotonic_ns()
+        self.kill_started_ns = None
         self.status = None
         generation = self.started_ns
         status_topic = f"/r2b4/frontier/status_{generation}"
@@ -167,7 +168,15 @@ class Ros2FrontierExplorer:
                 self.process.wait()
                 self.process = None
             elif time.monotonic_ns() - self.stop_started_ns > 2_000_000_000:
-                raise RuntimeError("FRONTIER_EXPLORER_STOP_TIMEOUT")
+                # explore_lite can hang in ROS teardown after SIGTERM. It no
+                # longer owns a proposal: reap this child without restarting
+                # the healthy Nav2 provider or admitting another generation.
+                now = time.monotonic_ns()
+                if getattr(self, "kill_started_ns", None) is None:
+                    self.process.kill()
+                    self.kill_started_ns = now
+                elif now - self.kill_started_ns > 2_000_000_000:
+                    raise RuntimeError("FRONTIER_EXPLORER_STOP_TIMEOUT")
         if self.proposal is not None and self.proposal.handle.is_cancel_requested:
             self.finish(self.proposal, "CANCELLED")
         return self.proposal

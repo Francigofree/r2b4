@@ -18,6 +18,11 @@ Az [aktív HOME roadmap](HOME_KEPESSEGEK.md) az elfogadott M2/M3 és
 [funkcionálisan lezárt GOLDEN-alapból](AGENTIKUS_KEPESSEGEK.md) indul;
 a kezdőpózra visszatérést a konkrét otthoni feladatban kell igazolni.
 A geometriai owner továbbra is a SLAM Toolbox.
+Az elhalt saját supervisor után a lifecycle csak a rögzített device/inode
+azonosítójú socketet takaríthatja el, ha a supervisor és minden azonosított
+gyermeke kilépett. Élő/azonosítatlan gyermek vagy lecserélt endpoint mellett
+nincs automatikus törlés. Régi, endpoint-azonosság nélküli session külön
+ellenőrzést igényel; a fájlban maradt `RUNNING` nem működő SLAM.
 Natív térképmentés/visszatöltés, map-id/gráfverzió és indulási prior
 megmarad.
 

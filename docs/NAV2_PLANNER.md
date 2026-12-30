@@ -85,6 +85,13 @@ hibamentességi garancia. A teljes mérés és korlát:
 
 ## Room Cruise
 
+A frontier-gyermek leállítása saját lifecycle-feladat: SIGTERM után 2 s
+elteltével csak az adott child kap SIGKILL-t, majd legfeljebb további 2 s
+keretben ki kell lépnie. Addig nincs új frontier-generáció vagy régi javaslat.
+A ROS-teardownban elakadt explorer önmagában nem indítja újra az egész Nav2
+providert; a sikertelen kill/reap továbbra is explicit hiba. A canonical
+STOP, guidance-lejárat és végső motorengedély nem változik.
+
 A [mentett skill](../robot_skills/room_cruise.py) az SDK-n keresztül kéri a
 session és Nav2 előkészítését, majd a host behavior acceptance-ét és véges
 befejezését figyeli. `./r rc` a skillworker útvonalát használja.

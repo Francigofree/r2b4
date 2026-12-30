@@ -6379,3 +6379,35 @@ terminate called after throwing an instance of 'rclcpp::exceptions::RCLError'
 [ERROR] [1798582431.777673520] [explore_node.rclcpp_action]: unknown cancel response, ignoring...
 [INFO] [1798582431.786088753] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 [INFO] [1798582431.788011177] [explore_node]: Exploration stopped.
+[WARN] [1798648746.330416754] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798648746.332082006] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798648746.425655840] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798648750.512276173] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1798648750.515031314] [explore_node]: Connected to move_base nav2 server
+[WARN] [1798648750.575448109] [explore_node]: No frontiers found, stopping.
+[INFO] [1798648750.575640619] [explore_node]: Exploration stopped.
+[INFO] [1798648750.593812833] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798648750.594139479] [explore_node]: Exploration stopped.
+Failed to publish log message to rosout: publisher's context is invalid, at /home/runner/conda-bld/bld/rattler-build_ros2-rcl_1791449373/work/ros2-rcl/src/work/src/rcl/publisher.c:423
+[WARN] [1798648763.393694019] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798648763.393745503] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798648763.438180717] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798648773.426102719] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+terminate called after throwing an instance of 'rclcpp::exceptions::RCLError'
+  what():  failed to create guard condition: the given context is not valid, either rcl_init() was not called or rcl_shutdown() was called., at /home/runner/conda-bld/bld/rattler-build_ros2-rcl_1791449373/work/ros2-rcl/src/work/src/rcl/guard_condition.c:67
+[WARN] [1798648800.158244147] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798648800.158296242] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798648800.409056209] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798648802.144609939] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+terminate called after throwing an instance of 'rclcpp::exceptions::RCLError'
+  what():  could not initialize rcl action client: rcl node's context is invalid, at /home/runner/conda-bld/bld/rattler-build_ros2-rcl_1791449373/work/ros2-rcl/src/work/src/rcl/node.c:404
+[WARN] [1798649165.117684944] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798649165.119321918] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798649165.193842496] [explore_node]: Waiting for costmap to become available, topic: /global_costmap/costmap
+[INFO] [1798649170.705505459] [explore_node]: Waiting to connect to move_base nav2 server
+[INFO] [1798649170.706039802] [explore_node]: Connected to move_base nav2 server
+[WARN] [1798649170.811207132] [explore_node]: No frontiers found, stopping.
+[INFO] [1798649170.811440051] [explore_node]: Exploration stopped.
+[ERROR] [1798649170.816890278] [explore_node.rclcpp_action]: unknown cancel response, ignoring...
+[INFO] [1798649170.824728609] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [1798649170.825039940] [explore_node]: Exploration stopped.

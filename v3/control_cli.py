@@ -174,12 +174,16 @@ def _run_active(
 
     client.set_active_guard(guard_reason)
     try:
+        # stdout is passive and may block on its consumer or disk. Report the
+        # attempt before issuing any lease; runtime acknowledgement remains
+        # the authority for ACTIVE. No diagnostic I/O belongs between live
+        # heartbeat publications.
+        print(json.dumps(_result("STARTING", command_id=command_id), sort_keys=True), flush=True)
         reason = guard_reason()
         if reason is not None:
             return stop_with_reason(reason, 0)
         next_heartbeat_ns = monotonic_ns() + heartbeat_ns
-        revision = publish(command_id)
-        print(json.dumps(_result("ACTIVE", command_id=command_id, revision=revision), sort_keys=True), flush=True)
+        publish(command_id)
         while True:
             reason = guard_reason()
             if reason is not None:

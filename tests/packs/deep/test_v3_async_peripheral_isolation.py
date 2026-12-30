@@ -439,3 +439,37 @@ def test_encoder_process_preserves_source_time_through_stall_and_crash(tmp_path,
     with pytest.raises(RuntimeError, match='startup failed|exited during startup'):
         ProcessEncoderBackend(inputs.encoder_counter, inputs.encoder_backend,
                               process_config=process_config)
+def test_slow_command_diagnostic_does_not_consume_a_published_lease(monkeypatch):
+    from v3 import control_cli
+    now = [0]
+    publications = []
+    receipts = []
+
+    class Client:
+        def set_active_deadline(self, deadline):
+            pass
+
+        def set_active_guard(self, guard):
+            pass
+
+        def publish_stop(self, command_id, **kwargs):
+            return 4
+
+    def diagnostic(text, **kwargs):
+        receipts.append(text)
+        if len(receipts) == 1:
+            now[0] += 500_000_000  # A blocked log sink, beyond command TTL.
+
+    def publish(command_id):
+        if publications:
+            assert now[0]-publications[-1] < 250_000_000
+        publications.append(now[0])
+        return len(publications)
+
+    monkeypatch.setattr(control_cli, "print", diagnostic, raising=False)
+    monkeypatch.setattr(control_cli, "_pid_alive", lambda _: len(publications) < 3)
+    assert control_cli._run_active(Client(), publish, command_id="bounded-session",
+        ttl_ns=250_000_000, heartbeat_ns=100_000_000, owner_pid=123,
+        monotonic_ns=lambda: now[0], sleep=lambda seconds: now.__setitem__(0, now[0]+int(seconds*1e9))) == 0
+    assert publications == [500_000_000, 600_000_000, 700_000_000]
+    assert '"status": "STARTING"' in receipts[0]

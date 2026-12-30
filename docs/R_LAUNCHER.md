@@ -28,6 +28,10 @@ Véges manual mozgásnál a parancsproducer a kért másodpercben lejáró abszo
 sessionhatárt ad minden heartbeatnek. ACK-várakozás nem indít új teljes
 mozgásablakot. Pico-ágban ALLOW + saját mission + friss, azonos permithez kötött
 nem nulla MCU-alkalmazás a mozgás-visszaigazolás; az ARM-zero önmagában nem az.
+A transport `v3.control_cli` indulási receiptje `STARTING`, még az első lease
+kiadása előtt. A tényleges ACTIVE/ALLOW visszaigazolást továbbra is a host
+az élő runtime-ból olvassa. Lassú stdout/log nem tarthatja fel a már kiadott
+parancs heartbeatjét; a TTL és a session abszolút határa változatlan.
 
 | Feladat | Belépési pont / részletek |
 | --- | --- |

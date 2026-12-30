@@ -7,7 +7,7 @@
 A felhasználó a GOLDEN működési alapját elfogadta. A következő session feladata
 a **`home_life`** megvalósítása: értelmes otthoni tevékenységek a már működő
 robotikai és kognitív képességekkel. A `home_life` H0/H1 első szelete implementált és védett LVL3 katalóguselem;
-az alábbi célállapot H2–H5 része még fejlesztendő. Autostart/deploy vagy
+H3-ból naplóalapú helyi beszámoló is működik; a többi H2–H5 rész még fejlesztendő. Autostart/deploy vagy
 bootváltozás nem történt.
 
 ## Aktuális implementáció — H0/H1 első szelet
@@ -22,10 +22,15 @@ ez futáspóz, nem mentett térképi hely. Csak ezután indul a 300 s-os munkaab
 A meglévő ObjectMemory stabilitási evidence-ével minősített friss tárgyhoz a
 planner `approach_object → observe_objects → speak` gráfot készít. A megközelítés
 végső yaw-t kér, és friss natív pózból ellenőrzi az 1,0 m ±0,2 m / ±15° végfeltételt.
-Az újraészlelésnek az eredeti tracker-/vision-/odometria-kötésű célt kell mutatnia;
-a magyar névhez az adott voice-owner job `PLAYED` eredménye kell. A Brain ezután
-World-futásepizódot és helyhez kötött szemantikus megjegyzést ír; a sikeres
-visszatéréshez tartós mentés is kell. A megjegyzés a tényleges megfigyelés keretét
+Az újraészlelésnek az eredeti tracker-/vision-/odometria-kötésű célt kell mutatnia.
+A Brain World-futásepizódot és magyar névvel helyhez kötött szemantikus
+megjegyzést ír; a sikeres skillvisszatéréshez tartós mentés is kell.
+A HRI opcionális: `announce=false` minden beszédet tilt, a voice hiánya vagy
+hanghibája sem állítja le a robotikai munkát. A `visits_completed` az igazolt
+odaérést/újraészlelést/megjegyzést számolja. A külön `visits_announced` és a
+megjegyzés `announcement.status` mezője kizárólag saját `PLAYED` esetén igazol
+kimondást; DISABLED/FAILED/UNCONFIRMED nem hallható név bizonyítéka.
+A H1 hangos bemutatása továbbra is külön elfogadási pont. A megjegyzés a tényleges megfigyelés keretét
 őrzi, mentett térképkötést nem talál ki. STOP/restart nem folytat régi munkát.
 A friss, konfliktusmentes `LIKELY` tárgyat is a meglévő tárgyowner minősíti;
 a World `KNOWN` bizonyossági küszöbe nem külön navigációs előfeltétel. Új stabil
@@ -44,7 +49,16 @@ Közeli azonos tárgyak szétválasztása, a ≥3 tárgyas próba és fizikai po
 nincs igazolva. Forrás-/hely-/stabilitásváltozás tervrevízióval kihagyható; az
 engedett navigációs kudarc a meglévő STOP-pal igazolt BLOCKED útba kerül.
 Más hiba megszakítja a futást. A munkaablak végén STOP és saját cleanup történik;
-H2–H5 emberi bemutatkozás, teljes kommunikáció, beszámoló és hazatérés még nincs.
+A H3 első helyi lezáró beszámolója a World ugyanazon futásnaplójából sorolja fel
+a ténylegesen meglátogatott tárgyakat és a kimaradt kísérletek számát; eredmény
+nélkül nem állít látogatást. A strukturált `report` hang nélkül is visszatér.
+H2 bemutatkozás, emberhez vitt beszámoló és H4/H5 hazatérés még nincs.
+
+A voice külön fogyasztói kérésre aktiválható; indulása alapból `REQUEST_ONLY`,
+nem indít ébresztős párbeszédet vagy mikrofoncapture-t. Wake-hez explicit
+`R2B4_VOICE_WAKE_ENABLED=1` vagy `--wake` kell. A közös voice-owner szigorú
+fél-duplex működése és a korábbi STOP-út megmarad;
+részletek a [hang leírásában](PERCEPTION_AND_VOICE.md#voice-és-modellkapcsolat).
 
 Motormentes evidence: production SDK/socket/worker teszt a teljes látogatással,
 üres vagy forrást váltott újraészlelés, hibás végpóz, hanghiba, STOP, nested

@@ -85,6 +85,9 @@ class _Process:
     def terminate(self):
         self.terminations += 1
 
+    def kill(self):
+        self.returncode = -9
+
     def wait(self):
         assert self.returncode is not None
         self.waits += 1
@@ -151,6 +154,22 @@ def test_frontier_process_crash_is_not_treated_as_exploration_completion():
     explorer.process.returncode = 1
     with pytest.raises(RuntimeError, match="FRONTIER_EXPLORER_EXITED"):
         explorer.poll()
+
+
+def test_stuck_frontier_teardown_reaps_child_before_new_generation(monkeypatch):
+    explorer = _explorer()
+    proposal, process = explorer.proposal, explorer.process
+    now = [NOW]
+    monkeypatch.setattr("r2b4_navigation.frontier.time.monotonic_ns", lambda: now[0])
+    explorer.stop()
+    now[0] += 2_000_000_001
+    assert not explorer.start(("new", "goal", 2))
+    assert explorer.poll() is None
+    assert process.returncode == -9
+    assert explorer.process is process and process.waits == 0
+    assert explorer.session is None and proposal.completion.result() == ("CANCELLED", 0)
+    assert explorer.poll() is None
+    assert explorer.process is None and process.waits == 1
 
 
 def test_frontier_status_is_isolated_from_previous_explorer_generation(monkeypatch):
