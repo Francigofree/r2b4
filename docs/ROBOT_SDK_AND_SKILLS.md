@@ -209,7 +209,7 @@ régi hardverowner mellé nem indul új pozitív owner. Capture állapota külö
 | `await robot.query(...)`, `spatial_query(...)` | Bounded szemantikus/térbeli lekérdezés |
 | `await robot.call(action, **parameters)` | Publikált action; `execute` alias |
 | `await robot.stop()` | Host preemption és canonical STOP |
-| `await robot.hri.speak(text, timeout_s=30)` | Közös Piper/lejátszó; `PLAYED` a lejátszó befejezése |
+| `await robot.hri.speak(text, timeout_s=30)` | Közös TTS provider/lejátszó; `PLAYED` a lejátszó befejezése |
 | `await robot.hri.listen(timeout_s=10)` | Egy Groq-transzkript (`HEARD`) vagy `TIMEOUT`, automatikus végrehajtás nélkül |
 | `await robot.hri.ask(question, timeout_s=30)` | Kérdés és egy válasz egyetlen, megszakítható hangkérésben |
 | `robot.measurements()` | Owning, nem mozgási szenzor/lokális-pose session |

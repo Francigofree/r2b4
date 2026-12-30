@@ -1,7 +1,7 @@
 """R2B4 TTS provider selection.
 
-Piper is the production default. Gemini TTS remains available only when selected
-explicitly with R2B4_TTS_PROVIDER=gemini.
+Piper is the production default. Offline eSpeak NG and cloud Gemini TTS are
+available through R2B4_TTS_PROVIDER.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import stat
 from pathlib import Path
 from typing import Mapping
 
+from .espeak_tts import EspeakTtsClient, EspeakTtsConfig
 from .gemini_tts import GeminiTtsClient, GeminiTtsConfig
 from .piper_tts import (
     PiperTtsClient,
@@ -67,11 +68,18 @@ def _setting(project_env: Mapping[str, str] | None, name: str) -> str | None:
 
 def resolve_tts_provider(value: str | None) -> str:
     provider = (value or DEFAULT_TTS_PROVIDER).strip().lower()
-    aliases = {"local": "piper", "cloud": "gemini"}
+    aliases = {"local": "piper", "cloud": "gemini", "espeak": "espeak-ng", "espeak_ng": "espeak-ng"}
     provider = aliases.get(provider, provider)
-    if provider not in {"piper", "gemini"}:
-        raise ValueError("R2B4_TTS_PROVIDER must be piper or gemini")
+    if provider not in {"piper", "espeak-ng", "gemini"}:
+        raise ValueError("R2B4_TTS_PROVIDER must be piper, espeak-ng or gemini")
     return provider
+
+
+def _espeak_config(project_env: Mapping[str, str] | None) -> EspeakTtsConfig:
+    return EspeakTtsConfig(
+        voice=_setting(project_env, "R2B4_ESPEAK_VOICE") or "hu",
+        speed_wpm=int(_setting(project_env, "R2B4_ESPEAK_SPEED_WPM") or "175"),
+    )
 
 
 def _piper_voice_and_model(
@@ -120,6 +128,8 @@ def build_tts_client(
     if project_env is None:
         project_env = _load_project_env(root)
     provider = resolve_tts_provider(_setting(project_env, "R2B4_TTS_PROVIDER"))
+    if provider == "espeak-ng":
+        return EspeakTtsClient(_espeak_config(project_env))
     if provider == "piper":
         voice, model_path = _piper_voice_and_model(root, project_env)
         dependency_dir = _piper_dependency_dir(project_env)
@@ -153,6 +163,24 @@ def diagnose_tts(
     if project_env is None:
         project_env = _load_project_env(root)
     provider = resolve_tts_provider(_setting(project_env, "R2B4_TTS_PROVIDER"))
+    if provider == "espeak-ng":
+        config = _espeak_config(project_env)
+        result: dict[str, object] = {
+            "tts_provider": "espeak-ng",
+            "tts_model": "espeak-ng",
+            "tts_voice": config.voice,
+            "tts_speed_wpm": config.speed_wpm,
+            "tts_api_key": "NOT_REQUIRED",
+            "tts_status": "FAIL",
+        }
+        try:
+            # A silent local render also checks voice/data availability, not
+            # merely the presence of the executable. It never plays audio.
+            EspeakTtsClient(config).synthesize("Próba.")
+            result["tts_status"] = "PASS"
+        except Exception as exc:
+            result["tts_error"] = f"{type(exc).__name__}: {exc}"
+        return result
     if provider == "piper":
         voice, model_path = _piper_voice_and_model(root, project_env)
         config_path = Path(str(model_path) + ".json")

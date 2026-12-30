@@ -66,7 +66,7 @@ A könyvtár nem automatikusan jóváhagyott vagy bizonyított viselkedések lis
 | [follow_person](follow_person.py) | Véges követés, friss detektorral és kamera-demanddel; nem név szerinti felismerés. |
 | [patrol_greet](patrol_greet.md) | Feltételes RC → kötött FP → hallható üdvözlés → hátralévő RC; egy találkozás, friss közelségi végfeltétel. |
 | [greet](greet.py) | Rövid hangos üdvözlés a közös voice-owneren, friss STOP mellett; lejátszási siker nem hallhatósági bizonyíték. |
-| [speak](speak.py) | Paraméterezett beszéd a közös Piper/lejátszóval, mozgás nélkül. |
+| [speak](speak.py) | Paraméterezett beszéd a közös TTS providerrel/lejátszóval, mozgás nélkül. |
 | [listen](listen.py) | Egy Groq STT-válasz ébresztőszó és automatikus végrehajtás nélkül. |
 | [ask](ask.py) | Kérdés kimondása és egy válasz átvétele egyetlen hangkérésben. |
 | [teach_place](teach_place.md) | Aktuális hely tartós tanítása a lokalizált mentett SLAM-gráfban; pozitív mozgás nélkül. |

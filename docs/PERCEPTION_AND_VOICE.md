@@ -189,7 +189,7 @@ végrehajtás; a hang- és modell-I/O nem a fizikai tick feladata.
 | Lokális wake / STOP | [local_keywords](../r2b4_voice/local_keywords.py), [wake_core](../r2b4_voice/wake_core.py), [wake_service](../r2b4_voice/wake_service.py) |
 | LLM | [llm_provider](../r2b4_voice/llm_provider.py): OpenAI/ChatGPT alias, Gemini, Groq; modell- és auth-választás |
 | Failover / cooldown | [llm_failover](../r2b4_voice/llm_failover.py); providerhiba nem robotikai recovery |
-| TTS | [tts_provider](../r2b4_voice/tts_provider.py): alap Piper, explicit Gemini lehetőség; [resident TTS](../r2b4_voice/resident_tts.py), [daemon](../r2b4_voice/tts_daemon.py) |
+| TTS | [tts_provider](../r2b4_voice/tts_provider.py): alap Piper, választható offline [eSpeak NG](../r2b4_voice/espeak_tts.py) vagy Gemini; Piperhez [resident TTS](../r2b4_voice/resident_tts.py), [daemon](../r2b4_voice/tts_daemon.py) |
 | Prompt és kontextus | [prompting](../r2b4_voice/prompting.py), [robot_context](../r2b4_voice/robot_context.py), [system prompt](../conf/r2b4_agent_system.md) |
 | Actionvalidáció / végrehajtás | [action_validation](../r2b4_voice/action_validation.py), [action_executor](../r2b4_voice/action_executor.py), [Brain HRI](../r2b4_orchestration/brain_hri.py) |
 | ER2 | Külön preview/streaming és agent-specialista felület; [ER2 útmutató](ER2_NAVIGATION.md) |
@@ -200,6 +200,21 @@ az agent/provider/voice loader csak 0600 jogosultsággal fogadja el. A stock
 [systemd unit](../deploy/systemd/r2b4-wake.service) a voice_service-t indítja,
 külön EnvironmentFile nélkül; [environment példa](../deploy/systemd/wake.env.example).
 A credentialtartalom nem része a docs-nak.
+
+Az alacsony erőforrásigényű, offline magyar beszédhez a rendszer `espeak-ng`
+csomagja szükséges (Debian/Raspberry Pi OS: `sudo apt-get install espeak-ng`).
+A `conf/.wake.env` fájlban `R2B4_TTS_PROVIDER=espeak-ng` választja ki;
+`R2B4_TTS_PROVIDER=piper` visszavált a megőrzött Piperre, amely az alapérték.
+Opcionális eSpeak-beállítások: `R2B4_ESPEAK_VOICE=hu` és
+`R2B4_ESPEAK_SPEED_WPM=175` (szó/perc). A process environment felülírja a
+projektfájlt; a voice szolgáltatás a következő indulásakor veszi át a váltást.
+Az eSpeak NG nem tölt be neurális modellt, nem indít resident TTS-ownert, és
+nem igényel hálózatot vagy API-kulcsot. UTF-8 stdinből WAV-ot állít elő,
+amelyből a provider a közös mono, 16 bites PCM-szerződést adja vissza;
+a lejátszás és a HRI-életciklus a meglévő voice ownernél marad.
+A szöveglimit 2000 karakter, a szintézis subprocess időkorlátja 10 s;
+hiba esetén nincs automatikus másik provider. A TTS-diagnosztika csendes helyi
+szintézissel ellenőrzi a kiválasztott hangot, lejátszás nélkül.
 
 A wake és az opcionális helyi STOP-figyelés PocketSphinx
 kulcsszófelismerést használ, Groq fallback nélkül. A helyi, folyamatos
@@ -280,7 +295,7 @@ nincs automatikus második mikrofon vagy TTS-owner.
 
 Egy hangkérés aktív egyszerre. Az invokáció megszűnése, STOP, hosthalál és a
 határidő visszavonja a saját kérést. A lejátszó megszakítható; a folyamatban
-lévő Piper-/Groq-hívás késői eredménye eldobódik. Az STT-hívás visszatéréséig
+lévő TTS-/Groq-hívás késői eredménye eldobódik. Az STT-hívás visszatéréséig
 a voice főciklus foglalt maradhat; a canonical STOP és a host cleanup nem vár
 rá. Belépés/kilépés a mikrofonkurzort és az utterance-buildert is igazítja,
 lejátszás után akusztikus várakozással. A skill-listen alatt felismert pontos
@@ -311,7 +326,8 @@ A tesztfolyamatban `R2B4_LLM_ENABLED=0`: az LLM-kliensgyár és a conversation
 composition is `LLM_DISABLED` hibával elutasított. Nem épül Agent/conversation
 kliens vagy hangutasítás-végrehajtó. A wake/agent belépők külön tiltottak,
 idle alatt nincs STT vagy ébresztőszó-feldolgozás. Az explicit `listen` és
-`ask` továbbra a felhős Groq STT-t használja, a beszédhez helyi Piper szükséges.
+`ask` továbbra a felhős Groq STT-t használja, a beszédhez helyi Piper vagy
+eSpeak NG választható.
 A `hri.state` ilyenkor `mode=REQUEST_ONLY`, `llm_enabled=false`,
 `wake_enabled=false`, `llm_provider=null` értéket ad. Az idle állapot
 `HRI_IDLE`; mikrofon csak explicit hallgatáshoz vagy az engedélyezett
@@ -363,4 +379,5 @@ teszt lezárása után külön `./r voice on` szükséges.
 A meglévő adapterek upstream szerződései:
 [Groq transcription API](https://console.groq.com/docs/speech-to-text),
 [Piper Python API](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/API_PYTHON.md),
+[eSpeak NG CLI](https://github.com/espeak-ng/espeak-ng/blob/master/src/espeak-ng.1.ronn),
 [OpenAI eszközhívás](https://developers.openai.com/api/docs/guides/function-calling).

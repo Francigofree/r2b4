@@ -4,7 +4,7 @@ Data path:
     NativeUsbMicrophone -> local wake/STOP keywords; dialogue utterances -> Groq STT
     -> RobotInterface conversation.submit_text -> ChatGPT OAuth/OpenAI API key/Gemini/Groq LLM
     -> Agent proposal -> Brain admission/lifecycle -> canonical RobotInterface
-    -> local Piper TTS (Gemini optional) -> Linux/PipeWire speaker.
+    -> configured TTS (local Piper/eSpeak NG, optional Gemini) -> Linux/PipeWire speaker.
 
 The service is host-side orchestration only.  It never writes motor/GPIO state; optional
 LLM proposals can execute only through the fresh-state canonical RobotInterface gate.  One process owns the microphone
@@ -1413,8 +1413,8 @@ def _diagnostic_check(root: Path, *, llm_enabled: bool = True,
         project_env = _load_project_env(root)
         stop_interrupt_enabled = _resolved_stop_interrupt(project_env, stop_interrupt_enabled)
         provider, model, llm_key = _resolved_llm(project_env) if llm_enabled else (None, None, None)
-        if not llm_enabled and resolve_tts_provider(_setting(project_env, "R2B4_TTS_PROVIDER")) != "piper":
-            raise RuntimeError("HRI_TEST_REQUIRES_LOCAL_PIPER")
+        if not llm_enabled and resolve_tts_provider(_setting(project_env, "R2B4_TTS_PROVIDER")) not in {"piper", "espeak-ng"}:
+            raise RuntimeError("HRI_TEST_REQUIRES_LOCAL_TTS")
     except Exception as exc:
         print(json.dumps({"project_root": str(root), "config": "FAIL", "error": str(exc)}, ensure_ascii=False, indent=2))
         return 1
@@ -1534,8 +1534,8 @@ def main(argv: list[str] | None = None) -> int:
         groq_key = _setting(project_env, "GROQ_API_KEY")
         gemini_key = _setting(project_env, "GEMINI_API_KEY")
         provider, model, llm_key = _resolved_llm(project_env) if llm_enabled else (None, None, None)
-        if not llm_enabled and resolve_tts_provider(_setting(project_env, "R2B4_TTS_PROVIDER")) != "piper":
-            raise RuntimeError("HRI_TEST_REQUIRES_LOCAL_PIPER")
+        if not llm_enabled and resolve_tts_provider(_setting(project_env, "R2B4_TTS_PROVIDER")) not in {"piper", "espeak-ng"}:
+            raise RuntimeError("HRI_TEST_REQUIRES_LOCAL_TTS")
         action_mode = (args.action_mode or _setting(project_env, "R2B4_VOICE_ACTION_MODE") or DEFAULT_ACTION_MODE).strip().lower() if llm_enabled else "shadow"
         if action_mode not in {"shadow", "execute"}:
             raise RuntimeError("R2B4_VOICE_ACTION_MODE must be shadow or execute")

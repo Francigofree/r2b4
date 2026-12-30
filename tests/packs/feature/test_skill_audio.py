@@ -3,6 +3,7 @@ import asyncio
 from contextlib import contextmanager
 from pathlib import Path
 import struct
+import shutil
 import subprocess
 import sys
 import threading
@@ -122,6 +123,29 @@ def test_sdk_speak_and_listen_cross_host_and_voice_socket_without_robot_commands
             runtime.close()
 
 
+def test_espeak_hungarian_speech_reaches_existing_hri_player_offline(tmp_path, monkeypatch):
+    from r2b4_voice.tts_provider import build_tts_client, diagnose_tts
+    from robot_skills import speak
+    if not shutil.which("espeak-ng"):
+        pytest.skip("optional espeak-ng system package is not installed")
+    monkeypatch.setenv("R2B4_TTS_PROVIDER", "espeak-ng")
+    monkeypatch.setenv("R2B4_ESPEAK_VOICE", "hu")
+    monkeypatch.setenv("R2B4_ESPEAK_SPEED_WPM", "175")
+    client = build_tts_client(tmp_path, {}, resident=True)
+    assert diagnose_tts(tmp_path, {})["tts_status"] == "PASS"
+    with audio_stack(tmp_path, synthesize=client.synthesize, llm_enabled=False) as (_, _, calls):
+        runtime = PublicRobotRuntime(Backend(), hri_audio=HriAudioAdapter(tmp_path))
+        try:
+            result = asyncio.run(speak.run(LocalSDK(runtime), "Szia! Árvíztűrő tükörfúrógép."))
+            assert result["status"] == "PLAYED"
+            speech = calls[0][1]
+            assert speech.model == "espeak-ng" and speech.voice == "hu"
+            assert speech.channels == 1 and speech.sample_width_bytes == 2
+            assert speech.sample_rate_hz > 0 and len(speech.pcm) > 1000
+        finally:
+            runtime.close()
+
+
 @pytest.mark.parametrize("transport", ["local", "public"])
 def test_accepted_speech_survives_delayed_audio_job_receipt_without_resubmission(tmp_path, monkeypatch, transport):
     with audio_stack(tmp_path) as (_, requests, calls):
@@ -232,12 +256,13 @@ def test_llm_disabled_preserves_speak_listen_and_ask(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("stop_interrupt_enabled", [False, True])
 @pytest.mark.parametrize("arguments", [[], ["--hri-only"]])
-def test_request_only_main_builds_no_agent_or_llm_and_idle_does_not_capture(tmp_path, monkeypatch, stop_interrupt_enabled, arguments):
+@pytest.mark.parametrize("tts_provider", ["piper", "espeak-ng"])
+def test_request_only_main_builds_no_agent_or_llm_and_idle_does_not_capture(tmp_path, monkeypatch, stop_interrupt_enabled, arguments, tts_provider):
     from r2b4_voice import voice_service
     from v3 import operator_controller, robot_interface, runtime_performance
     monkeypatch.setenv("R2B4_LLM_ENABLED", "1")  # fixture restores process policy after main
     monkeypatch.setenv("R2B4_VOICE_STOP_INTERRUPT_ENABLED", str(int(stop_interrupt_enabled)))
-    monkeypatch.setenv("R2B4_TTS_PROVIDER", "piper")
+    monkeypatch.setenv("R2B4_TTS_PROVIDER", tts_provider)
     monkeypatch.setenv("R2B4_VOICE_WAKE_ENABLED", "0")
     monkeypatch.setattr(voice_service, "_project_root", lambda: tmp_path)
     monkeypatch.setattr(voice_service, "_load_project_env", lambda root: {"GROQ_API_KEY": "test"})
@@ -314,13 +339,14 @@ def test_request_only_speech_suspends_normal_capture_and_does_not_open_session(t
 
 
 @pytest.mark.parametrize("stop_interrupt_enabled", [False, True])
-def test_hri_diagnostic_loads_only_enabled_local_keywords(tmp_path, monkeypatch, capsys, stop_interrupt_enabled):
+@pytest.mark.parametrize("tts_provider", ["piper", "espeak-ng"])
+def test_hri_diagnostic_loads_only_enabled_local_keywords(tmp_path, monkeypatch, capsys, stop_interrupt_enabled, tts_provider):
     import json
     from r2b4_voice import voice_service
     from v3.adapters import microphone
     from v3 import runtime_performance
     monkeypatch.setenv("R2B4_LLM_ENABLED", "0")
-    monkeypatch.setenv("R2B4_TTS_PROVIDER", "piper")
+    monkeypatch.setenv("R2B4_TTS_PROVIDER", tts_provider)
     monkeypatch.delenv("R2B4_VOICE_STOP_INTERRUPT_ENABLED", raising=False)
     monkeypatch.setattr(voice_service, "_project_root", lambda: tmp_path)
     monkeypatch.setattr(voice_service, "_load_project_env", lambda root: {"GROQ_API_KEY": "test"})
