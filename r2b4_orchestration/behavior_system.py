@@ -281,13 +281,17 @@ class _PlaceNavigation(_MissionProgram):
             raise ValueError("PLACE_LOCATION_UNQUALIFIED")
         fact = facts[0]
         scope, location = fact.observation.validity_scope, fact.location
-        if (scope is None or scope.map_id is None or scope.map_revision is None
-                or scope.runtime_pid is not None or location is None
+        run_object = self.domain == "object_landmark" and fact.value.get("navigation_scope") == "RUN_MAP"
+        if (scope is None or scope.map_id is None
+                or (scope.map_revision is None or scope.runtime_pid is not None) and not run_object
+                or run_object and (scope.runtime_pid != self.runtime_pid or fact.freshness != "FRESH"
+                                   or fact.state not in {KnowledgeState.KNOWN, KnowledgeState.LIKELY})
+                or location is None
                 or location.frame_id != "R2B4_BOOT_ROBOT_MAP"
                 or location.x_m is None or location.y_m is None):
             raise ValueError("PLACE_MAP_SCOPE_UNAVAILABLE")
         persistent = context.get("persistent_map")
-        if (isinstance(persistent, Mapping) and (persistent.get("mode") != "localization"
+        if (isinstance(persistent, Mapping) and (persistent.get("mode") != ("mapping" if run_object else "localization")
                 or persistent.get("map_id") != scope.map_id or persistent.get("map_revision") != scope.map_revision)):
             raise ValueError("PLACE_MAP_CHANGED")
         if require_current and not isinstance(persistent, Mapping):

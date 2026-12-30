@@ -1469,7 +1469,7 @@ class BrainCore:
                             or state.measurement_time_ns-state.execution_started_ns < int(activity["parameters"]["duration_s"]*1e9)):
                         raise RuntimeError("LIFE_BEHAVIOR_COMPLETION_UNPROVEN")
                 elif activity["skill"] in {"go_to_place", "approach_object"}:
-                    if dict(state.result).get("entity_id") != activity["target"]:
+                    if dict(state.result).get("entity_id") != activity["parameters"]["entity_id"]:
                         raise RuntimeError("LIFE_NAVIGATION_TARGET_UNPROVEN")
                     if life.get("mode") == "home" and dict(state.result).get("arrival_verified") is not True:
                         raise RuntimeError("HOME_OBJECT_ARRIVAL_UNPROVEN")

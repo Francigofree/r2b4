@@ -23,7 +23,7 @@ class ObjectMemory:
 
     @staticmethod
     def _scope(scope):
-        return scope.frame_id, scope.map_id, scope.map_revision
+        return scope.frame_id, scope.map_id, scope.map_revision, scope.runtime_pid if scope.map_revision is None else None
 
     def _landmarks(self, scope):
         return [fact.value for fact in self.world.snapshot().facts.values()
@@ -49,11 +49,16 @@ class ObjectMemory:
             track_id=source["track_id"], track_epoch=observation.clock_epoch,
             range_scan_ns=source["range_scan_ns"], image_measurement_ns=source["image_measurement_ns"],
             motion_authority=False)
+        run_map = scope.map_revision is None
+        if run_map:
+            value.update(navigation_scope="RUN_MAP", tracker_generation=source["tracker_generation"],
+                vision_generation=source["vision_generation"], odometry_epoch=source["odometry_epoch"])
         event = self.world.observe(value["landmark_id"], "location", value,
             domain="object_landmark", measurement_time_ns=observation.measurement_time_ns,
             confidence=observation.confidence, source="object_memory", lineage=observation.lineage,
             validity_scope=ValidityScope(frame_id=scope.frame_id, map_id=scope.map_id,
-                                         map_revision=scope.map_revision))
+                                         map_revision=scope.map_revision,
+                                         runtime_pid=scope.runtime_pid if run_map else None))
         if event.accepted:
             state["landmark"] = value
             for other in self.tracks.values():
@@ -67,7 +72,7 @@ class ObjectMemory:
         if observation.domain != "object_position" or scope is None:
             return None
         mapped = (scope.frame_id == "R2B4_BOOT_ROBOT_MAP" and scope.map_id is not None
-                  and scope.map_revision is not None)
+                  and (scope.map_revision is not None or scope.runtime_pid is not None))
         track, label, scan = value["track_id"], value["label"], value["range_scan_ns"]
         point = float(value["x_m"]), float(value["y_m"])
         # Stability is a tracker/odometry property. A brief global localization

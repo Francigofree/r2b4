@@ -56,7 +56,7 @@ class HomeBackend(LifeBackend):
                 state["fault_layer"] = "PICO"
         if self.active and self.calls[-1][0] == "v3.command.navigate":
             state["mission"]["mode"] = "NAVIGATE"
-            if time.monotonic()-self.nav_started > .25:
+            if time.monotonic()-self.nav_started > getattr(self, "nav_duration", .25):
                 goal = self.calls[-1][1]
                 self.x, self.y = goal["x_m"], goal["y_m"]
                 if self.bad_distance:
@@ -68,8 +68,16 @@ class HomeBackend(LifeBackend):
             pose.pop("yaw_rad")
         state["estimate"]["local_pose"] = pose
         state["estimate"]["global_pose"] = dict(pose, frame_id="R2B4_BOOT_ROBOT_MAP")
+        state["estimate"]["map_to_odom"] = dict(frame_id="R2B4_BOOT_ROBOT_MAP", x_m=0., y_m=0., yaw_rad=0.)
+        state["estimate"]["localization_quality"]["global_fix_last_accepted_ns"] = state["monotonic_ns"]-1
         state["estimate"]["localization_quality"]["pose_discontinuity"] = False
         return state
+
+    def slam_status(self):
+        return dict(running=True, children={"bridge": 999}, bridge=dict(pid=999, state="ACTIVE",
+            observed_monotonic_ns=time.monotonic_ns(), bridge_generation=1, odometry_source_pid=1123,
+            session_id=2, generation=1, map_messages=1, map_id="slam:"+"a"*32,
+            map_revision=None, slam_mode="mapping"))
 
 
 class HomeScene(SceneClient):
@@ -109,8 +117,8 @@ async def setup_home(owner, backend):
     for name in ("home_life", "approach_object", "speak"):
         owner.skill_library.create(name, (ROOT/"robot_skills"/(name+".py")).read_text())
     owner.object_observation.client_factory = lambda: HomeScene(backend)
-    owner._slam_status_reader = lambda root: {"running": False}
-    owner.ingest_status(backend.read("v3.status"), runtime_pid=123)
+    owner._slam_status_reader = lambda root: backend.slam_status()
+    owner.ingest_status(backend.read("v3.status"), runtime_pid=123, slam_status=backend.slam_status())
 
 
 @pytest.mark.parametrize("announce", [True, False])
@@ -356,7 +364,8 @@ def test_home_ready_pose_full_visit_and_durable_note(tmp_path, hold_cruise):
                     ready = next(e for e in events if e["kind"] == "LIFE_READY")
                     assert ready["origin"]["yaw_rad"] == .4
                     assert ready["life"]["origin_context"]["scope"] == "RUN_ODOMETRY"
-                    assert ready["life"]["origin_context"]["persistent_map"] is None
+                    assert ready["life"]["origin_context"]["persistent_map"]["mode"] == "mapping"
+                    assert ready["life"]["origin_context"]["persistent_map"]["map_revision"] is None
                     assert ready["life"]["autonomous_started_ns"] >= ready["origin"]["observation_time_ns"]
                     assert any(e["kind"] == "LIFE_ACTIVITY_INTERRUPTED" and e["reason"] == "HOME_OBJECT_AVAILABLE"
                                for e in events)
@@ -500,7 +509,9 @@ def test_home_empty_new_view_completes_survey_and_continues(tmp_path):
 def test_home_instance_continuity_does_not_repeat_a_changed_track_id():
     obj = dict(kind="live", entity_id="object:chair-new", track_id="chair-new", stationary=True,
                label="chair", x_m=2., y_m=0., distance_m=1., odometry_epoch={"odom_generation": 1})
-    life = dict(memory_context={"objects": [obj], "home_attempts": []},
+    landmark = dict(entity_id="object_landmark:chair", track_id="chair-new", label="chair",
+                    x_m=2., y_m=0., validity_scope={"map_id": "slam:room"})
+    life = dict(memory_context={"objects": [obj], "object_landmarks": [landmark], "home_attempts": []},
                 environment={"state": "OBSERVING", "observed_monotonic_ns": 100,
                              "fresh_object_ids": ["chair-new"]})
     first = choose_home_object(life, 100)

@@ -492,6 +492,21 @@ class SpatialService:
                     or not 0 <= now - context["status_time_ns"] < _CONTEXT_MAX_AGE_NS
                     or persistent["map_id"] != scope.map_id):
                 return replace(fact, state=KnowledgeState.STALE, freshness="MAP_LOCALIZATION_REQUIRED", age_ns=age)
+            if fact.domain == "object_landmark" and fact.value.get("navigation_scope") == "RUN_MAP":
+                current = self.world.read(fact.entity_id, fact.attribute, now_ns=now)
+                if (scope.frame_id != "R2B4_BOOT_ROBOT_MAP" or scope.runtime_pid != context["runtime_pid"]
+                        or scope.map_revision is not None or persistent["map_revision"] is not None
+                        or persistent["mode"] != "mapping" or not validated
+                        or observation.clock_epoch != self.world.clock_epoch
+                        or fact.value.get("odometry_epoch") != persistent["odometry_epoch"]
+                        or generation != context["localization_generation"] or continuity != self._continuity
+                        or self._global_context_boundary_ns is not None
+                           and observation.measurement_time_ns <= self._global_context_boundary_ns
+                        or current.observation != observation):
+                    return replace(fact, state=KnowledgeState.STALE, freshness="RUN_MAP_SCOPE_MISMATCH", age_ns=age)
+                if fact.value.get("state") != "STATIONARY":
+                    return replace(current, state=KnowledgeState.STALE, freshness="OBJECT_MOVING", age_ns=age)
+                return current
             # Fixed places and last-known stationary object knowledge can
             # outlive a session. Live object/person measurements keep their TTL.
             if (fact.domain == "room_topology" and observation.source in {"place_teaching:HUMAN", "place_memory:AUTONOMOUS"}

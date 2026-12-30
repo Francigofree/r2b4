@@ -215,7 +215,17 @@ def _choose_activity(life, now):
 
 def spatial_opportunities(spatial, context, now):
     """Close a small decision input from the spatial owner's qualified view."""
-    result = {"places": [], "objects": [], "revision": spatial.get("revision"), "qualified": False}
+    result = {"places": [], "objects": [], "object_landmarks": [],
+              "revision": spatial.get("revision"), "qualified": False}
+    if not spatial.get("truncated"):
+        for entity in spatial.get("entities", ()):
+            for fact in entity.get("facts", ()):
+                value = fact.get("value") or {}
+                if (fact.get("domain") == "object_landmark" and fact.get("source") == "object_memory"
+                        and fact.get("freshness") == "FRESH" and fact.get("state") in {"KNOWN", "LIKELY"}
+                        and not fact.get("conflicts") and value.get("state") == "STATIONARY"):
+                    result["object_landmarks"].append(dict(value, entity_id=entity["entity_id"],
+                        validity_scope=fact.get("validity_scope"), measurement_time_ns=fact.get("measurement_time_ns")))
     context = context or {}
     persistent, pose = context.get("persistent_map") or {}, context.get("global_pose") or {}
     stamp = context.get("status_time_ns")
@@ -350,16 +360,22 @@ def choose_home_object(life, now):
         if (obj.get("kind") != "live" or not obj.get("stationary")
                 or obj.get("track_id") not in env.get("fresh_object_ids", ())):
             continue
+        landmarks = [row for row in memory.get("object_landmarks", ())
+                     if row.get("track_id") == obj["track_id"] and row.get("label") == obj.get("label")]
+        if len(landmarks) != 1:
+            continue
         if any(old.get("target") == obj["entity_id"] or
                old.get("label") == obj.get("label") and old.get("scope") == home_object_scope(obj)
                and math.hypot(old["x_m"]-obj["x_m"], old["y_m"]-obj["y_m"]) <= .5 for old in attempts):
             continue
-        candidates.append(obj)
+        landmark = landmarks[0]
+        candidates.append(dict(obj, navigation_target={key: landmark[key]
+            for key in ("entity_id", "x_m", "y_m", "validity_scope")}))
     if not candidates:
         return None
     obj = min(candidates, key=lambda row: (row["distance_m"], row["entity_id"]))
     return {"type": "home_object_visit", "skill": "approach_object",
-        "parameters": {"entity_id": obj["entity_id"], "standoff_m": 1., "verify_arrival": True,
+        "parameters": {"entity_id": obj["navigation_target"]["entity_id"], "standoff_m": 1., "verify_arrival": True,
                        "timeout_s": 45, "localization_timeout_s": 3},
         "wait_s": 0, "target": obj["entity_id"], "target_evidence": obj,
         "speech": "Felkeresem ezt a tárgyat: " + object_name(obj.get("label")) + ".",
@@ -385,7 +401,15 @@ def plan_activity(graph, node_id, life, now):
                 or not 0 <= now-stamp < 500_000_000):
             return None, "OBSERVATION_CAPABILITY_UNAVAILABLE"
         activity["parameters"]["after_ns"] = now
-    if target and original["skill"] in {"go_to_place", "approach_object", "observe_objects"}:
+    navigation_target = (original.get("target_evidence") or {}).get("navigation_target")
+    if original["type"] == "home_object_visit" and activity["skill"] == "approach_object" and navigation_target:
+        current = next((row for row in memory.get("object_landmarks", ())
+                        if row["entity_id"] == navigation_target["entity_id"]), None)
+        if current is None or current.get("validity_scope") != navigation_target["validity_scope"]:
+            return None, "TARGET_KNOWLEDGE_CHANGED"
+        if math.hypot(current["x_m"]-navigation_target["x_m"], current["y_m"]-navigation_target["y_m"]) > .25:
+            return None, "OBJECT_LOCATION_CHANGED"
+    elif target and original["skill"] in {"go_to_place", "approach_object", "observe_objects"}:
         bucket = "places" if original["skill"] == "go_to_place" else "objects"
         current = next((row for row in memory.get(bucket, ()) if row["entity_id"] == target), None)
         previous = original.get("target_evidence") or {}
