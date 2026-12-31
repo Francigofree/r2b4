@@ -1,6 +1,6 @@
 # HOME roadmap — otthoni robottevékenységek
 
-**2026-12-31 · Egyetlen aktív roadmap és új session-belépő.**
+**2027-01-01 · Egyetlen aktív roadmap és új session-belépő.**
 [AGENTS](../AGENTS.md) · [Robotalkotmány](../ROBOT_ALKOTMANY.md) ·
 [GOLDEN lezárás és elfogadott alap](AGENTIKUS_KEPESSEGEK.md) · [Eszközök](TOOLS.md)
 
@@ -18,7 +18,11 @@ bootváltozás nem történt.
 
 A [home_life](../robot_skills/home_life.py) és a HYPERACTIVE ugyanazt a
 [közös worker-életciklust](../r2b4_orchestration/life_execution.py), Brain-goalt és
-TaskGraph-ownert használja. A HOME friss natív önellenőrzés és navigációs readiness
+TaskGraph-ownert használja. A LIFE/HOME szakmai döntéseit a
+[LifePolicy](../r2b4_orchestration/life_policy.py) alkalmazza a Brain szűk,
+futáshoz kötött goal-API-ján. A host az invokáció admissionjét, lineage-ét és
+cleanupját kezeli; nem épít második feladatmemóriát vagy cursort.
+A HOME friss natív önellenőrzés és navigációs readiness
 után a meglévő GoalOriginben rögzíti a teljes lokális kezdőpózt. A SpatialService
 runtime-/odometria-/frame-kötést és az opcionális SLAM-kontextust ad hozzá;
 ez futáspóz, nem mentett térképi hely. Csak ezután indul a 300 s-os munkaablak.
@@ -106,7 +110,10 @@ a lemezt olvasta újra, így nem igazolta a betöltött owner verzióját.
 A LIFE-azonosító most az egyes modulok betöltéskor rögzített hashét tartalmazza,
 a Brainét is. Új HOME/HYPERACTIVE indítás előtt a módosított, még betöltött
 ownert `LIFE_OWNER_SOURCE_CHANGED` hibával utasítja el, feladatcsere és
-mozgás-előkészítés előtt; a tétlen public host újraindítása szükséges.
+mozgás-előkészítés előtt. A 2027-01-01-i host-életciklus ezt a tétlen határon
+automatikus, tartós checkpoint utáni interpretercserével oldja meg; a védelem
+megmarad, aktív munka mellett várakozik. Részletek a
+[publikus rendszer leírásában](PUBLIC_ROBOT_SYSTEM.md#összeállítás-és-végrehajtás).
 A [22:45-ös futás](../runtime/captures/v3_20261228_224557_2597_capture.mcap)
 már friss kóddal futott; a környezeti hiba jelzése és a folytatás működött,
 de a három friss/stabil tárgyablak mind natív STOP/HOLD alatt jelent meg.
@@ -270,6 +277,28 @@ megfigyelés és lezárt policy-input replay. Ezek szoftveres eredmények.
 A H1-M fizikai elfogadás után a következő HOME funkció a H2 találkozás, majd
 az emberhez vitt H4-beszámoló; ezeket az alábbi aktív prioritás őrzi.
 
+## H3 helyi beszámoló és ownership-rendezés — 2027-01-01
+
+A LVL1 [report_home_run](../robot_skills/report_home_run.py) a meglévő LVL0
+`query_world` és opcionális `speak` útját használja. A policy a Worldban rögzíti
+a lezárt munkafázis summaryját; a magyar riport és hangkézbesítése a skillben
+készül, a goal nem tárol második riport-/látogatáslistát. A HOME és a véges
+`visit_object` normál lezárása ugyanazt az eljárást hívja.
+
+```python
+report = await robot.skill.invoke("report_home_run", run_id="KORABBI_RUN_ID", announce=False)
+```
+
+A konkrét `home:run:ID` ledgerét használja. Restart és RAM-eviction után ugyanaz
+az eredmény az eredeti World-eseményarchívumból is felidézhető. A korábbi ledger-
+verziókat nem fűzi össze; az utolsó summary és ledger számainak egyezniük kell.
+Hiányos ledger, ismeretlen/nem lezárt futás vagy levágott/hibás archívum explicit
+hiba, nem bizonyítatlan nulla látogatás. Az opcionális hanghiba a strukturált
+riportot nem teszi sikertelenné; az `announcement` külön jelzi a kézbesítést.
+Ez H3/memóriafunkció, nem H2 vagy emberhez vitt H4-beszámoló.
+Az [audit és mérési határ](analysis/20270101_high_level_ownership.md) rögzíti a
+host-/Brain-problémák forrásbizonyítékát és a refaktor ellenőrzését.
+
 ## Elvárt működés
 
 A robot önellenőrzéssel indul, érvényes lokalizációt szerez és rögzíti a
@@ -324,7 +353,8 @@ A meglévő skillnevek és az SDK közvetlen owner-műveletei tovább használha
 | Szint | Felelősség és eredmény | Implementált váz / kapcsolatok |
 | --- | --- | --- |
 | **LVL0 — elemi szemantikus művelet** | Egy owner körülhatárolt művelete vagy megfigyelése, eredeti idővel/scope-pal és saját eredménnyel. Nem választ otthoni célt. | Állapot/readiness: `get_capabilities`, `read_state`, `report`, `wait`, `call_service`; észlelés: `measure_sensors`, `observe_person`, `observe_objects`, `validate_person_target`; média: `take_photo`, `record_video`; HRI: `speak`, `listen`, `ask`; tudás: `query_world`, `query_spatial`, `observe_world`, `save_memory`, `manage_map`; véges mozgás: `move_relative`, `turn_by`, `navigate_to`, `cancel_motion`. A natív navigáció bonyolultsága nem teszi a koordinátás SDK-műveletet háztartási feladattá. |
-| **LVL1 — robotikai eljárás** | Egy konkrét észlelési/térbeli/kommunikációs részfeladat végrehajtása, saját bounded lifecycle-lal. A cél adott; a működő alsó ownerek végzik a követést, navigációt és safety-t. | `monitor_region`, `teach_place`, `teach_person`, `remember_objects`, `go_to_place`, `approach_object`, `room_cruise`, `follow_person`, `face_person`, `search_person`, `return_to_origin`, `greet`. Például `approach_object` a térbeli minősítést, a saját megfigyelési igényt és a meglévő Nav2-behaviort használja. |
+| **LVL1 — robotikai eljárás** | Egy konkrét észlelési/térbeli/kommunikációs részfeladat végrehajtása, saját bounded lifecycle-lal. A cél adott; a működő alsó ownerek végzik a követést, navigációt és safety-t. | `monitor_region`, `teach_place`, `teach_person`, `remember_objects`, `go_to_place`, `approach_object`, `room_cruise`, `follow_person`, `face_person`, `search_person`, `return_to_origin`, `greet`, `report_home_run`. Az utóbbi motormentes,
+egy konkrét futás eredményéből helyi beszámolót készít. Például `approach_object` a térbeli minősítést, a saját megfigyelési igényt és a meglévő Nav2-behaviort használja. |
 | **LVL2 — véges funkcionális feladat** | Több részfeladatból és ellenőrzött utófeltételből álló eredmény; friss tudás alapján revideálható. A terv/cursor a Brain goalján marad. | `visit_object(entity_id, timeout_s, announce)` → `approach_object` → `observe_objects` → opcionális `speak` + host által tartósított World-látogatás. Az önálló SDK-hívás és a HOME ugyanazt a `skill.visit_object` planner-receptet használja. A megőrzött M1 `patrol_greet` szintén LVL2: saját, működő Python-fázisait használja. Következő: emberi bemutatkozás és emberhez vitt beszámoló, az alábbi prioritás szerint. |
 | **LVL3 — életvezetési policy** | Feladatválasztás, időkeret, prioritás és funkcionális lezárás a meglévő Brain-goalon. Alsó képességet használ, nem válik annak ownerévé. | `hyperactive_life`, `home_life`. A HOME a minősített tárgylehetőségből ugyanazt az LVL2-receptet kéri, majd normál ablakvégén beszámol és visszatér. |
 
@@ -357,7 +387,8 @@ a worker nem adhat visszatérési koordinátát. Régi origin nem mozgásjog.
 | Owner | Egyetlen állapottartó felelősség | Másik komponens feladata |
 | --- | --- | --- |
 | **Orchestration/public host** | Kliens-/invokációazonosság, admission/revokáció, saját demand/cleanup, eredeti owner-inputok és eredmények bekötése. | Nem választ új háztartási célt és nem tárol második cursort vagy feldolgozott tárgylistát. |
-| **Brain + stateless life policy** | Goal, kiválasztott objective, gráf/cursor, tervrevízió, munkafázis/lezárás, eredményminősítés. | A Worldból és owner-inputból dönt; nem hajt motoralgoritmust. |
+| **BrainCore** | Egyetlen goal registry, végrehajtási binding, gráf/cursor és goal-lifecycle. | A futáshoz kötött policy-API-n enged átmenetet; nem tartalmaz HOME-tárgy-, beszéd- vagy riportlogikát. |
+| **LifePolicy** | LIFE/HOME döntési és outcome-szabályok a Brain ugyanazon goalján, saját registry/cursor nélkül. | A World/Spatial/ObjectMemory nézeteiből dönt; konkrét lépést az SDK-worker hajt végre, pozitív motorjogot nem ad. |
 | **LocalTaskPlanner** | Állapotmentes recept-/TaskGraph-képzés és paraméterezés. | Nem futtat, nem pollol és nem tárol második feladatsort. |
 | **Közös worker-végrehajtó** | A Brain által kijelölt egy lépés `invoke`-ja, párhuzamos saját megfigyelés/hang, cancel és cleanup. | Nem választ célpontot és nem minősíti saját visszatérési flagjével a robotikai sikert. |
 | **Behavior / Spatial / World / perception / voice** | Saját robotikai végrehajtás, térbeli érvényesség, tények/epizódok, tracker és hang. | A geometriai térképet továbbra is a SLAM Toolbox írja; a végső pozitív mozgásauthority változatlan. |

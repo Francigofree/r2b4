@@ -33,6 +33,17 @@ completed robotállapot → SemanticProjector → Public World / Spatial / outco
 
 A [BrainCore](../r2b4_orchestration/brain_core.py) a szemantikus célt,
 feladatlépéseket/gráfot, végrehajtási bindingot és lifecycle-t tartja.
+A [LifePolicy](../r2b4_orchestration/life_policy.py) ugyanennek a goalnak a
+LIFE/HOME-szabályait alkalmazza: önellenőrzés, lehetőségek, tervrevízió,
+owner-outcome és a munkaablak lezárása. Saját goal registryje vagy cursora nincs.
+A Brain szűk `policy_transaction/policy_goal/begin_policy_goal/update_policy_goal`
+API-ja a még aktuális goalon enged átmenetet; terminális állapotból nem éleszt futást.
+A Public Host az invokáció admissionjét, lineage-ét, revokációját és saját
+igényeinek cleanupját kezeli. Nem épít HOME-memóriát és nem olvas Brain-privát állapotot.
+A konkrét lépést továbbra is az SDK-worker hívja a skillhierarchiában.
+A helyi beszámoló a [report_home_run](../robot_skills/report_home_run.py) eljárás;
+a relokalizációt a meglévő [localization recovery owner](../r2b4_orchestration/localization_recovery.py)
+kezeli a host szándékvisszavonási határán, régi feladat újraindítása nélkül.
 A [BehaviorSystem](../r2b4_orchestration/behavior_system.py) a tartós behavior
 állapotát és megszakítását kezeli. A [TaskGraph](../r2b4_orchestration/task_graph.py)
 action, world_wait, branch és report node-okat, explicit bounded retryt ír le;
@@ -51,6 +62,20 @@ A [run_agent_prompt](../r2b4_orchestration/agent_runner.py) szöveges belépés 
 conversation eredményét a [Brain HRI](../r2b4_orchestration/brain_hri.py) útján
 adoptálja; a véges actiontervek lezárását megvárhatja. A hosszú feladat
 elfogadása és fizikai befejezése eltérő eredmény.
+
+Forrásváltozáskor a `serve` életciklusa automatikusan cseréli az inaktív hostot.
+A [LoadedSources](../r2b4_orchestration/host_lifecycle.py) a betöltött baseline-t őrzi;
+aktív/pending goal, worker/finalizing, behavior, recovery, publikus demand vagy
+nem igazoltan leállt natív kimenet mellett a csere vár. A normál admission
+befagyasztása után újra ellenőriz, tartós World/Brain/Spatial checkpointot készít,
+majd a közös operator-tranzakcióban még egyszer ellenőrzi az inaktivitást és lezár.
+A checkpoint alatt a prioritásos STOP továbbra is kérhető. Sikertelen mentésnél
+nincs interpretercsere. A friss interpreter a tartós tudást visszatölti, régi
+feladatot vagy motorjogot nem folytat. A `LIFE_OWNER_SOURCE_CHANGED` védelem él,
+az aktív, módosult ownert nem lehet vele új munkára használni.
+A `host.state` instance-idt, PID-et, indulási időt, restartállapotot és okot ad.
+A szinkron kliens és SDK csak a dispatch **előtti** `PUBLIC_HOST_RESTARTING`
+receiptet ismétli; elveszett választ és alkalmazáshibát nem játszik újra.
 
 ## Állapot és képességfelfedezés
 

@@ -34,7 +34,9 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   nem birtokolja őket. A meglévő cél-/terv-/lifecycle-/memória-ownerek fejlődnek;
   párhuzamos executive vagy planner nem épülhet melléjük. Az automatikus élet
   nem igényelhet külső magas szintű LLM-et. Az S1 helyi policy és activity-állapot
-  a Brain skill-goalján él; a worker azonos invokációban hívja az alsó skilleket.
+  a Brain skill-goalján él; szakmai átmeneteit a LifePolicy a Brain futáshoz
+  kötött goal-API-ján alkalmazza, második állapotowner nélkül. A worker azonos
+  invokációban hívja az alsó skilleket.
   Az S4 célgráfja/cursora és legfeljebb egy felfüggesztett terve ugyanezen a
   goalon él; a meglévő LocalTaskPlanner komponál, a worker ugyanazon SDK-val
   hajt végre. PASSIVE/ACTIVE/CUSTOM későbbi lehetőség.

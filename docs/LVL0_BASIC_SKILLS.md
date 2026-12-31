@@ -5,7 +5,7 @@
 
 A meglévő műveletek neve és implementációja megmaradt. A 2026-12-31-i
 [HOME-hierarchia](HOME_KEPESSEGEK.md#lvl0lvl3-skillhierarchia-és-felelősségi-szerződés)
-23 LVL0 műveletet, 12 LVL1 eljárást, a két LVL2 feladatot (`visit_object`, `patrol_greet`) és a két
+23 LVL0 műveletet, 13 LVL1 eljárást, a két LVL2 feladatot (`visit_object`, `patrol_greet`) és a két
 LVL3 életvezetési skillt publikálja. A `basic.json` a védett repository-katalógus
 neve; nem jelenti azt, hogy minden bejegyzése LVL0. A táblázat a kapcsolódó
 LVL0/LVL1 belépőket együtt mutatja; a pontos szintet és `uses` kapcsolatokat

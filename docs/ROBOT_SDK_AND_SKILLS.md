@@ -34,8 +34,14 @@ friss újraészleléshez kötött teljesítést és tartós mentést követelve.
 ehhez azonos gráfrevízió friss lokalizációja kell. Aktív objective fölé
 nem indul második; explicit új kérés befejezett/abortált objective után kérhető.
 Az `abort` saját execution-idhez kötött, canonical STOP-pal zár; nem indít hazatérést.
-A [szintek és ownership egyetlen terve a HOME-roadmap](HOME_KEPESSEGEK.md#lvl0lvl3-skillhierarchia-és-felelősségi-szerződés). A Brain a saját goalján tartja az activityt és célgráfot, eredeti
-host-méréshez/behavior-idhez köti a lezárást; a worker nem szolgáltat sikerflaget.
+A [szintek és ownership egyetlen terve a HOME-roadmap](HOME_KEPESSEGEK.md#lvl0lvl3-skillhierarchia-és-felelősségi-szerződés). A Brain a saját goalján tartja az activityt és célgráfot; a LifePolicy a futáshoz
+kötött goal-API-n eredeti owner-méréshez/behavior-idhez köti a lezárást.
+A worker nem szolgáltat sikerflaget.
+A motormentes LVL1 `report_home_run(run_id, announce=True)` eljárás egy lezárt
+HOME-munkafázis tényszerű riportját adja, akár restart után, az archívumból.
+A HOME és a `visit_object` ugyanezt `invoke`-olja. Hiányos futás-/ledger-evidence
+explicit hiba; az opcionális hangkézbesítés külön `announcement`, nem robotikai
+sikerfeltétel. A struktúra és a számlálók a World saját naplójából származnak.
 A `measure_sensors(after_ns=...)` új, eredeti monotonic mintára várhat;
 timeoutnál visszaadott adat nem lesz igazolt siker. A külön
 [értékelő](../tools/golden_life.py) a journalból ellenőriz, és a helyi
@@ -87,7 +93,7 @@ a `cleanup` külön `PENDING/CLOSED/FAILED` állapotot adhat. A natív kliens a 
 I/O-/szolgáltatás-release-ét a háttérben fejezi be, más fogyasztó igénye megmarad.
 A már lezárt peer válaszának elvesztése nem állíthatja le a Following ownert.
 
-A Brain S3 policyja a friss anonim személytrack, a minősített térbeli memória
+A LifePolicy S3-szabálya a friss anonim személytrack, a minősített térbeli memória
 és a saját korábbi eredmények alapján választ követést, elveszett személy
 keresését, tárgyvizsgálatot/megközelítést, helyre visszatérést vagy RC-t.
 A SpatialService a mentett térképhez és friss lokalizációhoz köti a célokat;
@@ -107,7 +113,7 @@ minősítését a [roadmap](AGENTIKUS_KEPESSEGEK.md) tartja nyilván.
 Az S4 a kiválasztott célhoz szükséges megközelítést/visszatérést és új
 megfigyelést a meglévő TaskGraph-on komponálja. Eltűnt cél módosítja a következő
 lépést; friss személy prioritásosan megszakíthatja a fizikai activityt.
-`brain.life.review(activity_id=...)` a hostban választ, majd saját behavior-cancel
+`brain.life.review(activity_id=...)` a LifePolicyban választ, majd saját behavior-cancel
 és canonical STOP történik. A worker lezárja a gyermekmunkát; csak ezután kér
 `brain.life.yield(activity_id=...)` visszaigazolást. Friss STOP/zero, azonos
 generáció, új natív szenzorminta és új célminősítés kell a folytatáshoz.
@@ -213,7 +219,9 @@ nem előfeltétele a cleanupnak, a pollernek vagy a következő skillnek.
 ez enqueue-átvétel, nem tartós kézbesítés. Az `evidence.status` adja a queued,
 inflight, dropped, written_sequence és integrity/error tényeket. A periodikus és
 hostkilépéskori állapotmentés is passzív; elakadt storage nem tartja meg a host
-socketjét vagy a következő sessiont.
+socketjét vagy a következő sessiont. Az automatikus forráscsere külön inaktív
+karbantartási határ: ehhez sikeres tartós checkpoint kell, de ezalatt a
+prioritásos STOP továbbra is kérhető; sikertelen mentésnél a csere elmarad.
 
 A resident a lezárt hardver/input/command út és a leállított régi status-writer
 után külön release-jelet ad. Supervisora saját ROS-demandjeit elengedi, majd
