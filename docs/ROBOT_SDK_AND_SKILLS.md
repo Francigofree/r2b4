@@ -29,7 +29,9 @@ a célzott H1-próbán kikapcsolja. H2, az emberhez vitt beszámoló és a H5 m�
 csak aktív skillinvokációból kérhető. A `program` a meglévő LIFE vagy a véges
 `visit_object` receptet választja; a top-level skill neve ettől eltérhet.
 A LVL2 `visit_object` ugyanazzal a végrehajtóval más skillből is `invoke`-olható,
-friss célhoz kötött teljesítést és tartós mentést követelve. Aktív objective fölé
+friss újraészleléshez kötött teljesítést és tartós mentést követelve. Mentett
+`object_landmark:*` emléket reboot után, új detekció nélkül is felkereshet;
+ehhez azonos gráfrevízió friss lokalizációja kell. Aktív objective fölé
 nem indul második; explicit új kérés befejezett/abortált objective után kérhető.
 Az `abort` saját execution-idhez kötött, canonical STOP-pal zár; nem indít hazatérést.
 A [szintek és ownership egyetlen terve a HOME-roadmap](HOME_KEPESSEGEK.md#lvl0lvl3-skillhierarchia-és-felelősségi-szerződés). A Brain a saját goalján tartja az activityt és célgráfot, eredeti
@@ -51,6 +53,15 @@ lokalizáció eredeti runtime-, map- és időazonosságát teszi olvashatóvá.
 
 A [remember_objects](../robot_skills/remember_objects.md) a közös kamera–LiDAR
 tracker stabil nem ember észleléseiből tartós `object_landmark` tényt készít.
+LVL0 `query_world` / `await robot.query(kind="memories", entity_id=...,
+since_utc="2026-12-31T00:00:00Z", until_utc="2027-01-01T00:00:00Z")` a
+World tartós, dátumozott eseményeit olvassa. A dátumtartomány balról zárt,
+jobbról nyílt, explicit időzónát kíván; `limit` legfeljebb 64. Következő oldal:
+`after_sequence=result["memory_status"]["next_after_sequence"]`. A történeti
+kurzor különbözik a rövid `episodes` sorozatától. `memory_view` jelzi az aktuális
+észlelés / utolsó ismert állapot / történeti esemény jelentését;
+`history_gap`, `truncated` és `memory_status` a hiányokat. A `world.save`
+lezárja a snapshot és az archívum tartós írását; a lekérdezés nem flushol.
 Az [approach_object](../robot_skills/approach_object.md) ezt az utolsó ismert
 helyet vagy egy friss, példányhoz kötött `object_position` észlelést használ a
 közös navigációs lifecycle-lal, tárgy előtti megállási céllal. A friss cél saját

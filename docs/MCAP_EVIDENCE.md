@@ -48,6 +48,12 @@ python3 -m tools.replay_object_memory CAPTURE.mcap --initial-state tmp/kezdo-vil
 ./r mcap activity CAPTURE.mcap --run-id SDK_RUN_ID --output tmp/masik-tevekenyseg
 ```
 
+A tárgymemória-replay a lezárt, befogadott észleléstől a landmarkig és az
+explicit társítási bizonytalanságig fut. Megőrzi a forrás mérési UTC-idejét,
+csak a származtatott publikáció monotonic/UTC-idejét nem hasonlítja. Új producer
+és boot eldobja a trackkötést, az előző térképi tudás megmarad. Ez nem fizikai
+tárgyazonosság-, tracker- vagy SLAM-replay.
+
 A `mcap activity` a meglévő Scannerrel közvetlenül az eredeti MCAP-ból készít
 `activity.html` és `activity.json` vizsgálati nézetet. Nincs új rögzítő vagy
 runtime-folyamat. A HOME teljes capture-je megőrzi a Brain/behavior/SDK/hang

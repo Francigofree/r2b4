@@ -268,3 +268,47 @@ def test_recalled_visit_through_sdk_worker_requires_new_canonical_instance_obser
     asyncio.run(scenario())
     rows = [json.loads(line) for line in (tmp_path/'runtime/public_world/events.ndjson').read_text().splitlines()]
     assert replay_policy(rows)['verdict'] == 'MATCH'
+
+
+def test_legacy_undated_memory_import_is_idempotent_and_does_not_invent_dates(tmp_path):
+    clock = Clock()
+    original = PublicWorldModel(clock_ns=clock, clock_epoch='old')
+    original.observe('room:old', 'name', 'Old room', domain='room_topology',
+        measurement_time_ns=clock.now, confidence=1, source='human')
+    state = original.export_state()
+    for raw in [item['observation'] for item in state['facts']] + [item['observation'] for item in state['history']]:
+        raw.pop('measurement_utc_ns', None)
+        raw.pop('observation_utc_ns', None)
+    restored = PublicWorldModel.from_state(state, clock_ns=clock, clock_epoch='new')
+    archive = WorldMemoryArchive(tmp_path/'legacy.sqlite3')
+    restored.memory_archive = archive
+    archive.seed(restored)
+    assert archive.flush()
+    # The same observation may later survive only as a retained fact, after
+    # the small event ring has rolled over. Import must still deduplicate it.
+    state['history'] = []
+    again = PublicWorldModel.from_state(state, clock_ns=clock, clock_epoch='next')
+    archive.seed(again)
+    assert archive.flush()
+    result = restored.query(WorldQuery(kind='memories')).to_jsonable()
+    assert len(result['memories']) == 1
+    assert result['memories'][0]['measurement_utc'] is None
+    assert result['memories'][0]['date_status'] == 'UNDATED'
+    assert not restored.query(WorldQuery(kind='memories', since_utc='2020-01-01T00:00:00Z')).memories
+
+
+def test_legacy_full_history_byte_budget_remains_restorable_without_utc_inflation():
+    clock = Clock()
+    world = PublicWorldModel(clock_ns=clock, wall_clock_ns=lambda: 0, clock_epoch='old', history_capacity=8)
+    for number in range(12):
+        clock.now += 1
+        world.observe('task:old', 'result', number, domain='task_outcome',
+            measurement_time_ns=clock.now, confidence=1, source='test')
+    state = world.export_state()
+    assert all('measurement_utc_ns' not in row['observation'] for row in state['history'])
+    # Legacy data may fill its configured byte budget exactly. Restoration
+    # must not add null UTC fields and reject otherwise valid durable evidence.
+    state['max_history_bytes'] = sum(len(json.dumps(row, separators=(',', ':')).encode()) for row in state['history'])
+    restored = PublicWorldModel.from_state(state, clock_ns=clock, clock_epoch='new')
+    assert len(restored.history()) == 8
+    assert restored.read('task:old', 'result').value == 11

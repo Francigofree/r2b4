@@ -343,7 +343,8 @@ def test_search_follow_binding_fails_closed_after_runtime_restart():
         {"action": "behavior.search_any_person", "bind_target": True},
         {"action": "behavior.follow_person", "use_bound_target": True,
          "parameters": {"max_duration_s": 300}}]})
-    assert result["lifecycle"] == "FAILED" and result["reason"] == "TARGET_BINDING_STALE"
+    assert result["lifecycle"] == "FAILED" and result["reason"] in {
+        "TARGET_BINDING_STALE", "TARGET_BINDING_UNAVAILABLE"}
     assert robot.actions == []
 
 

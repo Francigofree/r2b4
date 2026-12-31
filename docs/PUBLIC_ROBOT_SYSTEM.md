@@ -86,7 +86,13 @@ az előbbi nem helyettesíti az utóbbit.
 | OutcomeLearner | Forráshoz kötött feladat-/navigation-outcome tapasztalat | [outcome_learning](../r2b4_orchestration/outcome_learning.py) |
 | Személy-/stratégiai behaviorök | Qualified cél, keresés/follow/megközelítés és bounded feladatlépések | [person_skills](../r2b4_orchestration/person_skills.py), [search_person](../r2b4_orchestration/search_person.py), [strategic_explore](../r2b4_orchestration/strategic_explore.py) |
 
-A tartós állapot a `runtime/public_world/state.json` fájlba kerül. Restore nem
+A tartós állapot a `runtime/public_world/state.json` fájlba kerül. A World
+[szemantikus eseményarchívuma](../r2b4_orchestration/world_memory.py) ugyanitt
+`memory.sqlite3`: indexelt, dátumozott, többnapos megfigyelés/találkozás/eredmény,
+nyers szenzoradat nélkül. A `world.save` mindkét tároló írását igazolja;
+háttérírási hiányt a `memory_status` jelez. `world.query(kind="memories")`
+lapozható, történeti nézetet ad, UTC-dátumszűréssel; a régi, dátum nélküli
+evidence nem kap utólag kitalált időpontot. Restore nem
 változtat történeti koordinátát aktuális céllá; aktív Brain visszaállításakor a
 runtime STOP-ot kér. A `require_current` query és scope-ellenőrzés különbözteti
 meg a jelenlegi tényt a stale/conflicting/unknown tudástól. A tartós név nem
@@ -112,7 +118,12 @@ megfigyeléseiből `object_landmark` utolsó ismert helyet képez ugyanebben a t
 Az élő `object_position` eredeti mérési TTL-je megmarad. A landmark map-idhoz és
 gráfverzióhoz kötött tudás, friss lokalizációval újra használható. Észlelt mozgás
 `MOVING` állapotra vált; új stabil pozíció ismételt mérésből keletkezik. Közeli,
-azonos osztályú trackek társítása kétértelműség esetén elmarad, globális fizikai
+azonos osztályú trackek társítása kétértelműség esetén jelölt-ID-s
+`AMBIGUOUS`/`UNRESOLVED` megfigyelés marad. A tartós ID és a látogatási
+megjegyzés trackváltáson és rebooton át megmarad; új képi forrás csak új
+stabilitási bizonyítékkal társítható. A HOME/LVL2 látogatás érvényes mentett
+landmarkot friss detekció nélkül is kereshet, de a sikerhez új, ugyanahhoz az
+ID-hoz társított megfigyelés kell. Globális fizikai
 újraazonosítást nem állít. A `navigate_object` a `navigate_place` közös mission-
 lifecycle-ját használja. A tárgy előtti célt a meglévő Nav2 tervezi és igazolja;
 közben érkező mozgás-észlelés érvényteleníti a kiválasztott landmarkot.

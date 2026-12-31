@@ -9,6 +9,8 @@ a **`home_life`** megvalósítása: értelmes otthoni tevékenységek a már mű
 robotikai és kognitív képességekkel. A `home_life` H0/H1 első szelete implementált és védett LVL3 katalóguselem;
 H3-ból naplóalapú helyi beszámoló is működik. Az LVL0–LVL3 katalógus, a közös
 LVL2 `visit_object` és a H4 bounded kezdőpózra visszatérése implementált;
+H1-M-ből a tartós tárgyazonosság, dátumozott eseményarchívum és új észlelés
+nélküli, mentett térképi tárgyfelidézés is implementált, motormentes scope-ban.
 az emberi találkozás és az emberhez vitt beszámoló még fejlesztendő. Autostart/deploy vagy
 bootváltozás nem történt.
 
@@ -60,9 +62,9 @@ változatlan. Az explicit `activity_s` felülírható, a HYPERACTIVE alapja mara
 Az objektum-wire
 üres jelenetnél is megőrzi az eredeti `processed_image` mérési időt.
 
-Az egyszeriséget World-futásnapló őrzi (legfeljebb 16 kísérlet); azonos odometriai
-scope-ban a közeli, azonos osztályú új track konzervatívan ugyanannak számít.
-Közeli azonos tárgyak szétválasztása, a ≥3 tárgyas próba és fizikai pontosság még
+Az egyszeriséget World-futásnapló őrzi (legfeljebb 16 kísérlet), elsődlegesen
+tartós landmark-ID-val; régi, ID nélküli kísérlethez marad a konzervatív helyegyezés.
+Közeli azonos tárgyak fizikai szétválasztása, a ≥3 tárgyas próba és fizikai pontosság még
 nincs igazolva. Térképi scope-/hely-/stabilitásváltozás tervrevízióval kihagyható;
 a képi forráskötést az érkezés utáni újraészlelés ellenőrzi. Az
 engedett navigációs kudarc a meglévő STOP-pal igazolt BLOCKED útba kerül.
@@ -210,6 +212,64 @@ Ebből nincs visszatérési bizonyíték. A következő fizikai iteráció előt
 Pico-visszajelzés kiesésének konkrét okát kell tisztázni; a szoftveres
 visszatérési javítás célzottan ellenőrzött, fizikai eredménye **NOT PROVEN**.
 
+## H1-M — hosszú távú memória, 2026-12-31
+
+Az egyetlen szemantikus authority a [PublicWorldModel](../r2b4_orchestration/world_model.py).
+Az ObjectMemory társítja a tárgypéldányt, a SpatialService minősíti a hely
+használhatóságát, a Brain választ feladatot; a host a meglévő passzív íróba köti
+a tárolást. Az élő `object_position`, az utolsó ismert `object_landmark` és a
+történeti esemény külön nézet (`memory_view`). A térkép ownere marad a SLAM Toolbox.
+
+A meglévő `runtime/public_world/state.json` mentése atomikus csere, fájl- és
+könyvtár-fsync után sikeres. A `world.save` az új eseményarchívum tranzakcióját
+is lezárja; hiba `MEMORY_ONLY` és explicit ok. Az 5 s-os háttérmentés nem az
+utolsó öt másodperc áramszüneti garanciája. Restore megőrzi az eredeti bootot,
+mérési időt és scope-ot; aktív cél nem folytatódik.
+
+A látogatási megjegyzés és egyszeriség a tartós `object_landmark:*` ID-hoz
+kötődik. Új track csak egyetlen, 25 cm-en belüli helyegyezéssel, az 50 cm-es
+jelöltkörzet másik jelöltje nélkül társítható. Külön, együtt észlelt székek
+külön példányok; követett elmozdulás ugyanazt az ID-t frissíti `MOVING`, majd
+új stabil helyre. Generációváltás új stabilitási bizonyítékot kíván.
+Bizonytalan közeli vagy korábbi, távoli azonos osztályú emlék mellett az új
+észlelés `AMBIGUOUS`/`UNRESOLVED` társítás, jelölt-ID-kkel; a régi helyét nem
+írja felül. Új együttészlelés vagy egyértelmű helyegyezés oldhatja fel.
+Külsőleg azonos, észrevétlenül áthelyezett tárgyak globális fizikai
+újraazonosítása nincs bizonyítva.
+
+A [World saját archívuma](../r2b4_orchestration/world_memory.py)
+`runtime/public_world/memory.sqlite3` alatt indexeli a szemantikus megfigyeléseket,
+találkozásokat és tevékenységeredményeket. SQLite standard könyvtárral,
+`synchronous=EXTRA`, korlátos batch és 512 KiB cache;
+[hivatalos tartóssági szerződés](https://www.sqlite.org/pragma.html#pragma_synchronous).
+Nyers szenzorfolyam nem kerül ide; változatlan tárgy-/találkozás-evidence
+legfeljebb ötpercenként ismétlődik. A RAM állapot és rövid epizódgyűrű korlátos,
+régebbi események lemezről lapozhatók. Hiány/íráshiba a `memory_status` és
+`history_gap` alatt látható; a memória sora független a diagnosztikai queue-tól.
+A meglévő, dátum nélküli emlék `UNDATED` marad. Új eseménynél a rendszer UTC
+faliórájából és az eredeti mérési korból számolt dátum tárolódik, külön a
+monotonic frissességtől; be nem állított óra dátuma hiány.
+
+LVL0 `query_world(kind="memories", since_utc=..., until_utc=...,
+after_sequence=...)`, LVL1 `remember_objects`/`approach_object`, LVL2
+`visit_object(entity_id="object_landmark:...")`, LVL3 `home_life` és a meglévő
+HYPERACTIVE ugyanazt a World/Spatial memóriát használja. A HOME új detekció
+nélkül is kiválaszt érvényes mentett landmarkot: azonos `map_id`, pontos
+gráfrevízió és friss lokalizáció kell. `RUN_MAP` restart után nem használható;
+archív koordinátából nem lesz aktuális navigációs cél. Újrafelismeréshez az
+érkezés utáni friss kép/range és ugyanazon tartós ID-hoz kötött új társítás
+kell az aktuális forrásgenerációból. Hiány esetén `UNCONFIRMED`, a régi emlék marad.
+
+[Motormentes ellenőrzés](../tests/packs/feature/test_home_long_term_memory.py):
+külön folyamat mentés utáni szabálytalan kilépése és kisebb monotonic órájú
+új boot; két szék, hely és esemény felidézése; új trackerrel társítás;
+elmozdítás/bizonytalanság; három nap 660 eseménye nyolcelemű RAM-gyűrű mellett;
+SDK/socket/worker látogatás üres induló jelenetből, pozitív/hiányzó új
+megfigyelés és lezárt policy-input replay. Ezek szoftveres eredmények.
+**Valódi teljes kikapcsolás, lokalizálás és fizikai visszakeresés: NOT PROVEN.**
+A H1-M fizikai elfogadás után a következő HOME funkció a H2 találkozás, majd
+az emberhez vitt H4-beszámoló; ezeket az alábbi aktív prioritás őrzi.
+
 ## Elvárt működés
 
 A robot önellenőrzéssel indul, érvényes lokalizációt szerez és rögzíti a
@@ -321,17 +381,21 @@ meglévő ownerből komponáljon; új állapot csak a ténylegesen új felelőss
    A határidőt a host a döntésnél és közvetlenül a dispatch előtt is ellenőrzi;
    a behavior és a natív watchdog csak a maradék keretet kapja.
    STOP/cancel/fault/ownerhalál esetén nincs lezáró mozgás.
-3. **H2 emberi találkozás:** a meglévő person ownerben szükséges LVL1
+3. **H1-M memória:** a fenti szoftveres szelet implementált. Következő
+   elfogadás: teljes kikapcsolás → emlékek felidézése új észlelés nélkül →
+   azonos mentett gráf friss lokalizációja → két külön szék felkeresése,
+   újraészlelés, tartós aktualizálás. Fizikai próba csak külön engedéllyel.
+4. **H2 emberi találkozás:** a meglévő person ownerben szükséges LVL1
    `approach_person` friss trackhez kötött 1 m / irány utófeltétellel; erre
    LVL2 `introduce_person`: megközelítés → üdvözlés/`ask` → megfelelő személyhez
    kötött válasz → `teach_person` és futásepizód. A jelenlegi időablakos
    `follow_person`/`face_person` önmagában nem igazolja ezt. Ruhaszín a meglévő
    tracker megfigyelése legyen, bizonytalan társítással; név csendből vagy több
    ember nem társítható válaszából nem keletkezhet. Még nincs publikált skill.
-4. **H4 emberhez vitt beszámoló:** LVL2 `report_to_person` a meglévő keresés,
+5. **H4 emberhez vitt beszámoló:** LVL2 `report_to_person` a meglévő keresés,
    a H2-ben elkészült megközelítés és a World ugyanazon futásnaplója alapján;
    ember hiányában helyi riport. Ezután a már meglévő visszatérés. Még nyitott.
-5. **H3/H5 integráció és fizikai elfogadás:** ismétlésszegény közlések,
+6. **H3/H5 integráció és fizikai elfogadás:** ismétlésszegény közlések,
    ≥3 tárgypéldány, emberi találkozás, teljes 300 s-os munka és lezárás eredeti
    MCAP-pal/humán értékeléssel. A javítások után a célzott motormentes ellenőrzés,
    `./r test` és közös composition-változásnál `./r test release` szükséges.
@@ -386,6 +450,7 @@ robot-framework és korábbi GOLDEN-kapuk újbóli lezárása nincs a scope-ban.
 | --- | --- | --- |
 | **H0 — futáskeret és kezdőpóz** | `home_life` a közös SDK/Brain úton elindul; új önellenőrzés, readiness és érvényes kezdőpóz után kezdi a munkaórát. | Kontrollált ownerrel teljes SDK/worker út; STOP/restart nem folytat, megszakadt nested TaskGraph export/restore JSON-képes marad, minden saját igény lezárul. |
 | **H1 — egy teljes tárgylátogatás, majd több példány** | Megkeres → megközelít → felé fordul → újraészlel → megnevez → megjegyez; következőként másik példányt választ. | Előbb egy működő függőleges szelet; utána ≥3 felismerhető tárgy, két azonos osztályú példánnyal, egyszeriség és elmozdított/eltűnt/elérhetetlen cél. A 3 tárgy próbahelyzet, nem production bemutatósorrend. |
+| **H1-M — hosszú távú memória** | Kikapcsolás után felidézhető tárgypéldány, hely és dátumozott esemény; érvényes lokalizáció mellett emlékből keresés és új társítás. | Motormentes szelet implementált; valódi teljes kikapcsolás és fizikai visszakeresés NOT PROVEN, a fenti H1-M scope szerint. |
 | **H2 — emberi találkozás és név** | Friss személyhez egyszer odamegy, köszön, nevet kér és megjegyzi; ruhaszín segíti a társítást. | Két ember, hasonló ruházat, takarás, névválasz és csend; nevet nem cserélhet össze, forrásváltás nem éleszthet régi kötést. |
 | **H3 — informatív helyi kommunikáció** | Észlelés, szándék, megjegyzett tudás, eredmény és probléma releváns, ismétlésszegény közlése. | Mozgás melletti audio és saját hangra reagálás ellenőrzése; tényszerűség, egyszeri kérdés, timeout és fél-duplex névválasz. |
 | **H4 — 5 perc utáni lezárás** | Új munka megszűnik; bounded emberkeresés, 1 m-es szembefordulás és beszámoló, majd teljes kezdőpózra visszatérés. | Ember jelen/hiányzik/elveszik; korlátozott keresés és visszatérés; map-/odometriaváltás és STOP esetén nincs kitalált hazaérkezés. |
@@ -406,8 +471,8 @@ Olvasd az [AGENTS](../AGENTS.md) szabályait, ezt a lapot és a
 A H0/H1 érintett útját szűken kövesd: symbol → hívó → production bekötés →
 aktív config → célzott ellenőrzés. Ne indíts új általános auditot vagy roadmapet.
 
-A H0/H1, az SDK-ból elérhető LVL2 tárgylátogatás és a H4 visszatérési szelete elkészült a fenti scope-ban.
-A következő cél a hierarchia fejezet prioritásai szerint a fizikai H0/H1 és visszatérés próbája, majd a H2 találkozás és H4 emberhez vitt beszámoló:
+A H0/H1, az SDK-ból elérhető LVL2 tárgylátogatás, a H4 visszatérési és a H1-M memória szoftveres szelete elkészült a fenti scope-ban.
+A következő cél a hierarchia fejezet prioritásai szerint a fizikai H0/H1, a H1-M teljes kikapcsolás utáni visszakeresése és a visszatérés próbája, majd a H2 találkozás és H4 emberhez vitt beszámoló:
 futáskeret, érvényes kezdőpóz, egy friss tárgy teljes meglátogatása és
 valós eredményének visszaadása a Brainnek. A sorrendet és a legkisebb szükséges
 strukturális változást a source alapján válaszd; a teljes HOME tervet ne váltsa

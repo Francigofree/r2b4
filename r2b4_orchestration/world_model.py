@@ -325,6 +325,11 @@ class WorldObservation:
 
     def to_jsonable(self) -> dict[str, object]:
         result = {name: _jsonable(getattr(self, name)) for name in self.__dataclass_fields__}
+        # Preserve the byte accounting of legacy snapshots at a full retention
+        # boundary. Missing historical dates are not new null-valued evidence.
+        for name in ("measurement_utc_ns", "observation_utc_ns"):
+            if result[name] is None:
+                del result[name]
         result["validity_scope"] = self.validity_scope.to_jsonable() if self.validity_scope is not None else None
         return result
 
@@ -807,7 +812,7 @@ class PublicWorldModel:
             self._history_sizes.append(event_size)
             self._history_bytes += event_size
             if self.memory_archive is not None:
-                self.memory_archive.enqueue(event)
+                self.memory_archive.enqueue(event, size_bytes=event_size)
             sink = self._event_sink
         # Completed evidence is delivered after mutation and outside the model
         # lock. Capture failure can never roll back or change semantic truth.
