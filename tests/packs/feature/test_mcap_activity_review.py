@@ -37,7 +37,7 @@ def capture(path):
         writer.add_message(event_channel, log_time_ns=500_000_000, data=json.dumps(behavior).encode(), sequence=5)
         for index, frame, mission in ((1, "local", "mission-a"), (2, "changed", "unknown")):
             tick = dict(tick_id=index, monotonic_ns=500_000_000+index*100_000_000,
-                expected=dict(layers=dict(L3=dict(local_pose=dict(frame_id=frame, x_m=index, y_m=0),
+                expected=dict(layers=dict(L1=dict(device_health=[dict(device_id="WHEEL_ENCODERS", state="DEGRADED", reason="PICO_FEEDBACK_UNAVAILABLE")]), L3=dict(local_pose=dict(frame_id=frame, x_m=index, y_m=0),
                     localization_quality=dict(generation=index)), L5=dict(mission_id=mission),
                     L6=dict(status="IDLE", reason="NAV2_PENDING"), L12=dict(safety_decision="STOP", reason="ACTUATION_REVOKED"))))
             writer.add_message(tick_channel, log_time_ns=tick["monotonic_ns"], data=json.dumps(tick).encode(), sequence=index)
@@ -58,6 +58,7 @@ def test_review_preserves_identity_loss_partial_boundaries_and_original_source(t
     assert report["coverage"]["warnings"]
     assert report["native_samples"][0]["activity_ids"] == ["a-1"]
     assert report["native_samples"][1]["activity_ids"] == []
+    assert report["coverage"]["native_device_health"] == [dict(device_id="WHEEL_ENCODERS", state="DEGRADED", reason="PICO_FEEDBACK_UNAVAILABLE", samples=2)]
     assert all(e["source"]["message_id"] for e in report["events"])
     filtered = build(path, "a")
     assert [a["run_id"] for a in filtered["activities"]] == ["a"]

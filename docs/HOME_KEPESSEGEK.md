@@ -187,6 +187,24 @@ célazonosság-ellenőrzésén elbukott (**H1 FAIL**). A dispatch-elt térképi 
 ellenőrzése és a friss STOP-pal igazolt toleranciahibás kísérlet kihagyása javítva;
 a hibás/stale póz és a sikertelen látogatás továbbra sem lesz siker.
 
+Az életszerű nézőponttal futó következő hangos körben az owner **3 teljesített,
+3 PLAYED-del megnevezett látogatást** és egy UNCONFIRMED kísérletet rögzített.
+A humán megfigyelés felismerést, navigálást, tárgyneveket, sikeres célba érkezést
+és záró beszámolót igazolt; a megközelítés minősége még javítandó.
+A teljes HOME-futás a visszatérés kezdetén FAILED lett: a folyamatos
+origin-ellenőrzés a natív HOLD-ot hibásan a kezdőpóz érvénytelenségének vette.
+Az új kérés readiness-kapuja megmarad, menet közben külön scope-ellenőrzés és
+a meglévő natív kimeneti kapu él. Részletek és a következő próba eredménye az
+[élő feljegyzésben](analysis/20261231_skill_hierarchy_home.md).
+
+A viselkedés minőségének iterációjához a meglévő MCAP-rögzítésre épülő
+`./r mcap activity CAPTURE --output tmp/egyedi-vizsgalat` ad offline,
+szűrhető mozzanat-idővonalat, activity-eredményeket, megközelítési méréseket,
+beszéd-visszaigazolásokat és becsült pályát. Eltérések vizsgálatához az eredeti
+message-id és idő visszakereshető; az adatvesztés és a hiányzó határ látható.
+Az ismételt, változatlan behavior-kötés nem ír új Brain-transitiont; a tényleges
+választás/eredmény megmarad. Nincs második executive vagy rögzítési owner.
+
 ## Elvárt működés
 
 A robot önellenőrzéssel indul, érvényes lokalizációt szerez és rögzíti a

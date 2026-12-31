@@ -67,6 +67,8 @@ class ActivityReview:
                 "tick_id": value.get("tick_id"), "mission_id": mission.get("mission_id"),
                 "navigation": _pick(nav, "status", "reason"),
                 "safety": _pick(motor, "safety_decision", "reason", "enabled", "left_output", "right_output"),
+                "fault_layer": value.get("fault_layer"),
+                "device_health": (layers.get("L1") or {}).get("device_health") or [],
                 "requested_motion": _pick(command, "v_mps", "omega_rad_s", "requested_v_mps", "requested_omega_rad_s"),
                 "localization_generation": (pose.get("localization_quality") or {}).get("generation"),
                 "poses": {key: _pick(pose.get(key) or {}, "frame_id", "x_m", "y_m", "yaw_rad")
@@ -77,10 +79,11 @@ class ActivityReview:
             # Output amplitudes may change every sample. The timeline follows
             # semantic navigation/safety changes, not PWM fluctuations.
             signature = (signature[:2], sample["safety"].get("safety_decision"), sample["safety"].get("reason"))
+            signature += (json.dumps(sample["device_health"], sort_keys=True), sample["fault_layer"])
             if signature != self.last_native:
                 self._append(self.events, {"source": {**ref, "json_pointer": "/expected/layers"},
                     "time_ns": sample["time_ns"], "kind": "native", "event_type": "NATIVE_STATE_CHANGED",
-                    **_pick(sample, "tick_id", "mission_id", "navigation", "safety", "poses", "requested_motion")}, "events")
+                    **_pick(sample, "tick_id", "mission_id", "navigation", "safety", "poses", "requested_motion", "device_health", "fault_layer")}, "events")
                 self.last_native = signature
             return
         source_topic = value.get("source_topic")
@@ -126,6 +129,8 @@ class ActivityReview:
             run.update(goal_id=data.get("goal_id"), phase=life.get("phase"),
                 visits_completed=life.get("home_visits_completed", 0),
                 visits_announced=life.get("home_visits_announced", 0))
+            run["declared_context"] = {**_pick(life, "program", "started_ns", "autonomous_started_ns", "activity_s", "execution_id"),
+                                       "origin": data.get("origin")}
             if data.get("kind") == "LIFE_STARTED":
                 run["start_ns"] = event["time_ns"]
             if data.get("kind") in TERMINAL:
@@ -208,6 +213,8 @@ class ActivityReview:
         events = [e for e in self.events if run_id is None or e.get("run_id") in {None, run_id}]
         activities = [a for a in activities if run_id is None or a["run_id"] == run_id]
         warnings = []
+        health_counts = Counter((item.get("device_id"), item.get("state"), item.get("reason"))
+            for sample in self.ticks for item in sample.get("device_health", ()) if item.get("state") != "OK")
         if integrity.get("source_integrity") != "COMPLETE":
             warnings.append("Az MCAP sérült vagy befejezetlen; csak a visszanyert üzenetek látszanak.")
         if self.gaps or any(self.dropped.values()):
@@ -227,6 +234,8 @@ class ActivityReview:
             "coverage": {"warnings": warnings, "counts": dict(self.counts), "host_bytes": dict(self.bytes),
                 "reported_dropped_cumulative_by_producer": self.dropped, "gaps": self.gaps,
                 "unassigned_events": unassigned, "omitted": dict(self.omitted), "decode_errors": self.decode_errors,
+                "native_device_health": [dict(device_id=key[0], state=key[1], reason=key[2], samples=count)
+                                         for key, count in health_counts.most_common()],
                 "native_scope": "capture-wide sampled ticks; activity binding only by explicit mission_id",
                 "time_basis": "original monotonic timestamps and clock_epoch; no UTC/ROS conversion",
                 "limits": "Sampled estimates are not independent physical truth; absence of a loss marker does not prove completeness."},

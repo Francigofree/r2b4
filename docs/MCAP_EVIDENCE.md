@@ -44,7 +44,33 @@ control jittert külön futás méri, a queue típusa önmagában nem időzíté
 python3 -m tools.mcap --help
 python3 -m tools.replay_object_fusion CAPTURE.mcap --output tmp/egyedi-fusion-replay.json
 python3 -m tools.replay_object_memory CAPTURE.mcap --initial-state tmp/kezdo-vilag.json --output tmp/egyedi-memory-replay.json
+./r mcap activity CAPTURE.mcap --output tmp/egyedi-tevekenyseg
+./r mcap activity CAPTURE.mcap --run-id SDK_RUN_ID --output tmp/masik-tevekenyseg
 ```
+
+A `mcap activity` a meglévő Scannerrel közvetlenül az eredeti MCAP-ból készít
+`activity.html` és `activity.json` vizsgálati nézetet. Nincs új rögzítő vagy
+runtime-folyamat. A HOME teljes capture-je megőrzi a Brain/behavior/SDK/hang
+eseményeket és a mintavett natív állapotokat; a passzív rögzítés telítődése
+jelzett adatvesztés, nem blokkolhatja a robotot.
+
+A HTML-ben kereshető mozzanatsor, activity-nként szándék/cél/eredmény,
+megközelítési távolság/irány, beszédkérés és külön PLAYED-visszaigazolás,
+valamint natív navigációs/safety állapotváltások láthatók. A becsült lokális
+és globális pálya külön rajz; hiány, frame- vagy generációváltás megszakítja.
+Kért Nav2-cél és becsült robotpálya külön jelölés, tervezett útvonal nem lesz
+kikövetkeztetve. A natív minták capture-szintűek; activityhez csak explicit
+mission-id köti őket. Nem társított események szűrt runnál is láthatók.
+
+Minden mozzanat eredeti MCAP message-idhez, időhöz és payloadhash-hez kötött.
+A forráshash, eredeti monotonic/epoch, sequence-hiányok, kumulatív dropjelzések,
+hiányzó kezdés/lezárás és a nézet méretkorlátja is a jelentés része.
+Az SDK-goal indulása megelőzheti a capture indulását; a későbbi Brain-snapshot
+deklarált kezdőideje megjelenhet, de nem pótolja a hiányzó kezdőeseményt.
+A terminális SDK-cleanup is kilóghat a saját runtime capture-ablakából.
+Hiányból nem keletkezik siker vagy teljes felvétel. Az odometriai pálya és a
+detektor címkéje nem független fizikai igazolás; a humán megfigyelés külön marad.
+A célkönyvtárnak újnak kell lennie; az eredeti MCAP és a korábbi export nem íródik felül.
 
 A kamera–LiDAR replay a `v3.following_observation` eseményekben megőrzött
 `R2B4_CAMERA_LIDAR_FUSION_SAMPLE_V1` bemeneteken a production fúziót futtatja.

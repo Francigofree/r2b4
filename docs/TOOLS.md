@@ -20,6 +20,7 @@ K01–K15 minősítés. Teljes új infrastruktúra vagy általános audit nem el
 | --- | --- | --- |
 | CLI/catalog/completion | [launcher_cli](../v3/launcher_cli.py), [host_cli](../v3/host_cli.py) | [r launcher](R_LAUNCHER.md) |
 | MCAP inspect/query/verify | [mcap](../tools/mcap/cli.py) | [MCAP és replay](MCAP_EVIDENCE.md) |
+| Tevékenység, megközelítés és hang áttekintése | [mcap activity](../tools/mcap/activity.py) | `./r mcap activity CAPTURE --output tmp/egyedi-vizsgalat`: szűrhető HTML, JSON, becsült pálya és jelzett hiányok; csak offline olvasás |
 | Natív capture/replay | [replay](../v3/replay.py), [mcap_inspect](../v3/mcap_inspect.py) | [MCAP és replay](MCAP_EVIDENCE.md) |
 | Mintavett kamera–LiDAR fúzió replay | [replay_object_fusion](../tools/replay_object_fusion.py) | [Határ és korlátok](MCAP_EVIDENCE.md) |
 | Tartós tárgymemória replay | [replay_object_memory](../tools/replay_object_memory.py) | Eredeti MCAP és futás előtti szemantikus checkpoint, [határ](MCAP_EVIDENCE.md) |

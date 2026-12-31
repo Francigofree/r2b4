@@ -100,3 +100,46 @@ azonos landmarkhoz kötött új trackből sikeres látogatás; rossz nézőpontb
 BLOCKED, hiányzó észlelésből UNCONFIRMED, érvénytelen pózból hiba; siker és
 NO_PATH terminális publikálása csak canonical STOP után, cancel elsőbbséggel.
 Ezek szoftveres eredmények; a következő fizikai kör külön értékelendő.
+
+## Élő HOME — életszerű nézőpont, hanggal
+
+- Run: `84699a8d2b41499f863831ea9efc0883`.
+- Eredeti capture: [18:43:54](../../runtime/captures/v3_20261231_184354_20605_capture.mcap).
+- Az owner 3 teljesített és 3 PLAYED-del megnevezett látogatást rögzített:
+  2 szék, 1 tévé detektorcímkével; egy korábbi tévé-kísérlet UNCONFIRMED maradt.
+  A különböző trackek fizikai tárgypéldányainak azonosságát ez önmagában nem bizonyítja.
+- Mért sikeres megközelítések: kb. 1,59 m / 0,85°, 1,24 m / −25,08°
+  (már megfelelő nézőpont, új navigáció nélkül), 1,57 m / −3,47°.
+  Egy kb. 1,58 m-es megközelítés után nem sikerült az újraészlelés, ezért
+  abból nem lett látogatás. Az értékek ownermérések, nem független geodézia.
+- Humán visszajelzés: szépen megy, felismer és navigál, mondja a tárgyneveket,
+  sikeres célba érés is történt, eddig messze a legszebb futás, a végén beszámolt.
+  A megközelítési logika minősége a felhasználó szerint még nem elég jó.
+- A munkafázis 300 s; a teljes kérés 345 s után FAILED:
+  `GOAL_ORIGIN_INVALIDATED:GOAL_ORIGIN_SAFETY_STOP:ACTUATION_REVOKED`.
+  A visszatérés elindult, de nem igazolt. Saját runtime leállt.
+  **H1 funkcionális szelet: sikeres látogatások és humán megerősítés;
+  teljes HOME/visszatérés: FAIL.**
+- A menet közbeni origin-ellenőrzés most kizárólag a friss, minősített
+  runtime/frame/generáció/epoch és pose-folytonosság azonosságát ellenőrzi;
+  a mozgás indítása továbbra is az eredeti readiness-kaput használja.
+  Natív HOLD alatt nincs új pozitív kérés; a meglévő kimeneti kapu és az
+  abszolút behavior-határidő él. A célzott SDK-esetekben a rövid NAV2_PENDING
+  HOLD után visszatérhet; valódi fault/scope-váltás/hibás végpóz nem siker.
+- Public evidence állapot: 1662 jelzett drop, INCOMPLETE. A capture-ben
+  megmaradt események vizsgálhatók; teljes mozzanatsor nem állítható.
+
+## Vizsgálható viselkedés
+
+Az új `r mcap activity` a meglévő MCAP Scannerrel, offline készít HTML+JSON
+nézetet; a robot vezérlését és a nyers forrást nem módosítja. Választás,
+szándék, cél, behavior/mission-kötés, terminális ok, inspektrészlet és beszéd
+külön látszik. Minden esemény eredeti message-id/idő/hash alapján visszakereshető.
+Mintavett pálya és natív HOLD/safety-váltások segítik a megközelítés vizsgálatát;
+ez nem független fizikai minősítés. A hiányzó kezdés/lezárás, event-loss,
+kapcsolhatatlan esemény, frame-váltás és exportkorlát jelzett.
+
+A futás nézete 49 activityt tartalmaz; ez a sok cirkálás/újratervezés is
+vizsgálhatóvá válik, nem csak a három sikeres látogatás. A változatlan
+behavior-id ismételt Brain-kötése megszűnt; a kötés felelőssége és a valódi
+átmenetek megmaradtak. A rögzítés passzív, telítődéskor továbbra is adatot veszít.
