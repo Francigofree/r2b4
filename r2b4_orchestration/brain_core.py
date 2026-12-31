@@ -1382,6 +1382,10 @@ class BrainCore:
                     target = activity.get("target_evidence") or {}
                     source_matches = all(state.get(key) == target.get(key) for key in
                                          ("vision_generation", "tracker_generation", "odometry_epoch"))
+                    if target.get("kind") == "last_known":
+                        source_matches = bool(visit_target and visit_target.get("landmark_id") == target.get("landmark_id")
+                            and all(state.get(key) == visit_target.get(key) for key in
+                                    ("vision_generation", "tracker_generation", "odometry_epoch")))
                     observed_id = (visit_target or {}).get("track_id", target.get("track_id"))
                     evidence = {**environment,
                         "activity_id": activity["activity_id"],
@@ -1460,8 +1464,10 @@ class BrainCore:
                     matched = evidence.get("matched_target")
                     fact = self.memory.read(matched["entity_id"] if matched else activity["target"], "location")
                     target = activity["target_evidence"]
+                    expected = matched if target.get("kind") == "last_known" else target
                     if (fact.observation is None or fact.freshness != "FRESH" or fact.conflicts
-                            or any(fact.value.get(key) != target.get(key) for key in
+                            or expected is None
+                            or any(fact.value.get(key) != expected.get(key) for key in
                                    (("label", "tracker_generation", "vision_generation", "odometry_epoch") if matched else
                                     ("track_id", "label", "tracker_generation", "vision_generation", "odometry_epoch")))
                             or fact.observation.validity_scope is None):
@@ -1558,7 +1564,7 @@ class BrainCore:
         """World owns the run ledger and semantic note; Brain owns the cursor."""
         from .life_policy import home_object_scope
         target = activity.get("target_evidence") or {}
-        if not target or target.get("kind") != "live":
+        if not target or target.get("kind") not in {"live", "last_known"}:
             return
         fact = self.memory.read("home:run:" + goal.skill_run_id, "visits")
         attempts = list(fact.to_jsonable()["value"].get("attempts", ())) if fact.observation else []
@@ -1566,6 +1572,7 @@ class BrainCore:
             raise RuntimeError("HOME_VISIT_LEDGER_FULL")
         stamp = self.clock_ns()
         note = {"run_id": goal.skill_run_id, "target": activity["target"], "label": target["label"],
+                "landmark_id": target.get("landmark_id") or (target.get("navigation_target") or {}).get("entity_id"),
                 "x_m": target["x_m"], "y_m": target["y_m"], "scope": home_object_scope(target),
                 "status": status, "reason": evidence.get("interruption_reason") or evidence.get("reason"), "time_ns": stamp}
         if status == "COMPLETED":
@@ -1577,7 +1584,7 @@ class BrainCore:
         if status == "COMPLETED":
             from .object_names import object_name
             location = evidence["inspection"]["location"]
-            event = self.memory.observe(activity["target"], "home_visit", dict(note,
+            event = self.memory.observe(note["landmark_id"] or activity["target"], "home_visit", dict(note,
                 name_hu=object_name(target["label"]),
                 **{key: location[key] for key in ("frame_id", "x_m", "y_m")},
                 object_measurement_ns=location["measurement_time_ns"],

@@ -236,6 +236,7 @@ def spatial_opportunities(spatial, context, now):
                         and fact.get("freshness") == "FRESH" and fact.get("state") in {"KNOWN", "LIKELY"}
                         and not fact.get("conflicts") and value.get("state") == "STATIONARY"):
                     result["object_landmarks"].append(dict(value, entity_id=entity["entity_id"],
+                        clock_epoch=fact.get("clock_epoch"),
                         validity_scope=fact.get("validity_scope"), measurement_time_ns=fact.get("measurement_time_ns")))
     context = context or {}
     persistent, pose = context.get("persistent_map") or {}, context.get("global_pose") or {}
@@ -287,6 +288,7 @@ def spatial_opportunities(spatial, context, now):
             else:
                 continue
             result[bucket].append({"entity_id": entity["entity_id"], "label": value.get("label"),
+                "kind": "last_known" if domain == "object_landmark" else "place",
                 "track_id": value.get("track_id"), "world_revision": fact.get("world_revision"),
                 "measurement_time_ns": fact.get("measurement_time_ns"),
                 "x_m": value["x_m"], "y_m": value["y_m"],
@@ -361,29 +363,40 @@ def choose_home_object(life, now):
     """
     memory, env = life.get("memory_context") or {}, life.get("environment") or {}
     stamp = env.get("observed_monotonic_ns")
-    if env.get("state") != "OBSERVING" or type(stamp) is not int or not 0 <= now-stamp < 500_000_000:
-        return None
+    seeing = (env.get("state") == "OBSERVING" and type(stamp) is int and 0 <= now-stamp < 500_000_000)
     attempts = memory.get("home_attempts", ())
     if len(attempts) >= 16:
         return None  # Bounded ledger capacity cannot silently re-enable a visit.
     candidates = []
     for obj in memory.get("objects", ()):
-        if (obj.get("kind") != "live" or not obj.get("stationary")
+        if (not seeing or obj.get("kind") != "live" or not obj.get("stationary")
                 or obj.get("track_id") not in env.get("fresh_object_ids", ())):
             continue
         landmarks = [row for row in memory.get("object_landmarks", ())
                      if row.get("track_id") == obj["track_id"] and row.get("label") == obj.get("label")]
         if len(landmarks) != 1:
             continue
-        if any(old.get("target") == obj["entity_id"] or
-               old.get("label") == obj.get("label") and old.get("scope") == home_object_scope(obj)
-               and math.hypot(old["x_m"]-obj["x_m"], old["y_m"]-obj["y_m"]) <= .5 for old in attempts):
-            continue
         landmark = landmarks[0]
+        if _home_attempted(attempts, obj, landmark):
+            continue
         if life.get("requested_target") not in (None, obj["entity_id"], landmark["entity_id"]):
             continue
-        candidates.append(dict(obj, navigation_target={key: landmark.get(key)
+        candidates.append(dict(obj, landmark_id=landmark["entity_id"], navigation_target={key: landmark.get(key)
             for key in ("entity_id", "x_m", "y_m", "validity_scope", "odometry_epoch")}))
+    # Saved, localized map knowledge is useful before any new visual detection.
+    # The following inspection must prove a new canonical instance association.
+    if memory.get("qualified"):
+        for obj in memory.get("objects", ()):
+            if obj.get("kind") != "last_known":
+                continue
+            landmark = next((row for row in memory.get("object_landmarks", ())
+                             if row["entity_id"] == obj["entity_id"]), None)
+            if (landmark is None or _home_attempted(attempts, obj, landmark)
+                    or any(row["landmark_id"] == obj["entity_id"] for row in candidates)
+                    or life.get("requested_target") not in (None, obj["entity_id"])):
+                continue
+            candidates.append(dict(obj, landmark_id=landmark["entity_id"], navigation_target={key: landmark.get(key)
+                for key in ("entity_id", "x_m", "y_m", "validity_scope", "odometry_epoch")}))
     if not candidates:
         return None
     obj = min(candidates, key=lambda row: (row["distance_m"], row["entity_id"]))
@@ -391,8 +404,17 @@ def choose_home_object(life, now):
         "parameters": {"entity_id": obj["navigation_target"]["entity_id"], "standoff_m": 1., "verify_arrival": True,
                        "timeout_s": 45, "localization_timeout_s": 3},
         "wait_s": 0, "target": obj["entity_id"], "target_evidence": obj,
-        "speech": "Felkeresem ezt a tárgyat: " + object_name(obj.get("label")) + ".",
-        "purpose": "Approach, face, reobserve, name and remember one fresh stationary object instance."}
+        "speech": ("Felkeresem egy megjegyzett tárgy utolsó ismert helyét: " if obj.get("kind") == "last_known"
+                   else "Felkeresem ezt a tárgyat: ") + object_name(obj.get("label")) + ".",
+        "purpose": "Approach a qualified instance's last-known place, then prove a new observation before naming it."}
+
+
+def _home_attempted(attempts, obj, landmark):
+    return any(old.get("landmark_id") == landmark["entity_id"] or old.get("target") in
+        {obj["entity_id"], landmark["entity_id"]} or
+        (not old.get("landmark_id") and old.get("label") == obj.get("label")
+         and old.get("scope") == home_object_scope(obj)
+         and math.hypot(old["x_m"]-obj["x_m"], old["y_m"]-obj["y_m"]) <= .5) for old in attempts)
 
 
 def home_object_scope(obj):
@@ -423,7 +445,8 @@ def plan_activity(graph, node_id, life, now):
         if activity["skill"] == "speak":
             current = None  # Naming consumes the admitted inspection, never new motion rights.
         elif (current is None or current.get("validity_scope") != navigation_target["validity_scope"]
-                or current.get("odometry_epoch") != navigation_target.get("odometry_epoch")):
+                or ((navigation_target.get("validity_scope") or {}).get("map_revision") is None
+                    and current.get("odometry_epoch") != navigation_target.get("odometry_epoch"))):
             return None, "TARGET_KNOWLEDGE_CHANGED"
         if current and math.hypot(current["x_m"]-navigation_target["x_m"], current["y_m"]-navigation_target["y_m"]) > .6:
             return None, "OBJECT_LOCATION_CHANGED"

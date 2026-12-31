@@ -56,7 +56,7 @@ def test_home_map_approach_survives_visual_loss_but_visit_requires_reobservation
                     command, = [p for action, p in backend.calls if action == "v3.command.navigate"]
                     assert command["frame_id"] == "R2B4_BOOT_ROBOT_MAP"
                     assert command["expected_runtime_pid"] == 123 and command["capture"] is False
-                    note = owner.world.read("object:chair-1:tracker", "home_visit").observation
+                    note = owner.world.read(next(f.entity_id for f in owner.world.snapshot().facts.values() if f.domain == "object_landmark"), "home_visit").observation
                     attempts = owner.world.read("home:run:"+run["run_id"], "visits").to_jsonable()["value"]["attempts"]
                     assert len(attempts) == 1
                     if loss_at == "no_reobservation":
@@ -111,7 +111,7 @@ def test_home_map_change_or_moved_object_stops_without_a_visit(tmp_path, monkeyp
                     changed = True
                     await eventually(lambda: not backend.active, timeout=2)
                     await eventually(lambda: not owner.skills.active, timeout=7)
-                    assert not owner.world.read("object:chair-1:tracker", "home_visit").observation
+                    assert not any(f.attribute == "home_visit" for f in owner.world.snapshot().facts.values())
                     assert sum(action == "v3.command.navigate" for action, _ in backend.calls) == 1
                     assert backend.stop_seen.is_set()
                 finally:

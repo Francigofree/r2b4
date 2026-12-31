@@ -102,6 +102,12 @@ class AsyncRobotSDK:
         return await self.request("read", resource=resource)
 
     async def query(self, query=None, **parameters):
+        """Query facts, recent episodes, or dated durable ``kind='memories'``.
+
+        Memory date filters are timezone-qualified ``since_utc`` (inclusive)
+        and ``until_utc`` (exclusive); page with memory_status.next_after_sequence.
+        Historical coordinates are never current navigation evidence.
+        """
         value = query.to_jsonable() if hasattr(query, "to_jsonable") else query if query is not None else parameters
         return await self.request("query", query=value)
 

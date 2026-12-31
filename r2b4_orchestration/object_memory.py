@@ -61,15 +61,18 @@ class ObjectMemory:
                 or dist((landmark.value["x_m"], landmark.value["y_m"]),
                         (navigation["x_m"], navigation["y_m"])) > .6):
             return None
+        if landmark.value.get("track_epoch") != self.world.clock_epoch:
+            return None  # Last-known coordinates alone cannot prove re-recognition.
         track = landmark.value.get("track_id")
         fact = self.world.read("object:" + str(track), "location")
         if (fact.observation is None or fact.freshness != "FRESH" or fact.conflicts
                 or fact.observation.validity_scope is None
-                or any(fact.value.get(k) != target.get(k) for k in
+                or any(fact.value.get(k) != (landmark.value if target.get("kind") == "last_known" else target).get(k) for k in
                        ("label", "tracker_generation", "vision_generation", "odometry_epoch"))):
             return None
         return {"entity_id": fact.entity_id, "track_id": track, "label": fact.value["label"],
                 "landmark_id": navigation["entity_id"],
+                **{k: fact.to_jsonable()["value"].get(k) for k in ("tracker_generation", "vision_generation", "odometry_epoch")},
                 "location": {**{k: fact.value.get(k) for k in ("frame_id", "x_m", "y_m")},
                     "measurement_time_ns": fact.observation.measurement_time_ns,
                     "validity_scope": fact.observation.validity_scope.to_jsonable()}}
@@ -79,6 +82,8 @@ class ObjectMemory:
         value = dict(state["landmark"], label=source["label"], state=status,
             frame_id=scope.frame_id, x_m=point[0], y_m=point[1],
             track_id=source["track_id"], track_epoch=observation.clock_epoch,
+            tracker_generation=source["tracker_generation"], vision_generation=source["vision_generation"],
+            odometry_epoch=source["odometry_epoch"], association="UNIQUE",
             range_scan_ns=source["range_scan_ns"], image_measurement_ns=source["image_measurement_ns"],
             motion_authority=False)
         run_map = scope.map_revision is None
@@ -87,6 +92,7 @@ class ObjectMemory:
                 vision_generation=source["vision_generation"], odometry_epoch=source["odometry_epoch"])
         event = self.world.observe(value["landmark_id"], "location", value,
             domain="object_landmark", measurement_time_ns=observation.measurement_time_ns,
+            measurement_utc_ns=observation.measurement_utc_ns,
             confidence=observation.confidence, source="object_memory", lineage=observation.lineage,
             validity_scope=ValidityScope(frame_id=scope.frame_id, map_id=scope.map_id,
                                          map_revision=scope.map_revision,
@@ -98,6 +104,16 @@ class ObjectMemory:
                     other["landmark"] = None
                     other["first_scan"] = other["last_scan"]
         return event
+
+    def _association(self, observation, status, candidates):
+        """Keep uncertainty in World without modifying a remembered object's place."""
+        return self.world.observe("object:"+observation.value["track_id"], "association",
+            {"status": status, "candidate_ids": [item["landmark_id"] for item in candidates][:16],
+             "label": observation.value["label"], "motion_authority": False},
+            domain="observation", measurement_time_ns=observation.measurement_time_ns,
+            measurement_utc_ns=observation.measurement_utc_ns,
+            confidence=observation.confidence, source="object_memory", lineage=observation.lineage,
+            validity_scope=observation.validity_scope)
 
     def observe(self, observation):
         scope, value = observation.validity_scope, observation.value
@@ -116,6 +132,7 @@ class ObjectMemory:
         if state is None or state.get("source") != self._track_source(value):
             owned = [item for item in self._landmarks(scope) if mapped
                      if item.get("track_epoch") == observation.clock_epoch and item.get("track_id") == track
+                     and self._track_source(item) == self._track_source(value)
                      and (scope.map_revision is not None or item.get("odometry_epoch") == value.get("odometry_epoch"))]
             state = dict(first_scan=scan, last_scan=-1, samples=0, anchor=tracking_point, point=point,
                          scope=self._scope(scope),
@@ -144,22 +161,36 @@ class ObjectMemory:
             return None
         state["scope"] = self._scope(scope)
         if landmark is None:
-            candidates = [item for item in self._landmarks(scope) if item["label"] == label
-                          and (scope.map_revision is not None or item.get("odometry_epoch") == value.get("odometry_epoch"))
-                          and dist(point, (item["x_m"], item["y_m"])) <= self.MATCH_RADIUS_M]
-            if len(candidates) > 1:
-                return None  # Association ambiguity is not physical re-identification.
-            if candidates:
-                candidate = candidates[0]
-                if any(other_key != key and other["scope"] == state["scope"] and other["label"] == label
-                       and 0 <= scan-other["last_scan"] <= self.STABLE_NS
-                       and dist(other["point"], (candidate["x_m"], candidate["y_m"])) <= self.MATCH_RADIUS_M
+            known = [item for item in self._landmarks(scope) if item["label"] == label
+                     and (scope.map_revision is not None or item.get("odometry_epoch") == value.get("odometry_epoch"))]
+            # Simultaneously observed distinct tracks cannot own the same instance.
+            # A class label alone cannot distinguish a moved chair from a new chair.
+            def claimed(item):
+                return any(other_key != key and other["scope"] == state["scope"]
+                    and other.get("source") == state["source"]
+                    and 0 <= scan-other["last_scan"] <= 200_000_000
+                    and (other.get("landmark") or {}).get("landmark_id") == item["landmark_id"]
+                    and dist(other["point"], point) > self.STABLE_RADIUS_M
+                    for other_key, other in self.tracks.items())
+            available = [item for item in known if not claimed(item)]
+            candidates = [item for item in available
+                          if dist(point, (item["x_m"], item["y_m"])) <= self.MATCH_RADIUS_M]
+            close = [item for item in candidates
+                     if dist(point, (item["x_m"], item["y_m"])) <= self.STABLE_RADIUS_M]
+            if len(close) == 1 and len(candidates) == 1:
+                if any(other_key != key and other.get("source") == state["source"]
+                       and 0 <= scan-other["last_scan"] <= 200_000_000
+                       and (other.get("landmark") or {}).get("landmark_id") == close[0]["landmark_id"]
                        for other_key, other in self.tracks.items()):
-                    return None
-                landmark = candidate
+                    return self._association(observation, "AMBIGUOUS", close)
+                landmark = close[0]
+            elif available:
+                return self._association(observation, "AMBIGUOUS" if candidates else "UNRESOLVED", candidates or available)
             else:
-                identity = self._scope(scope), key, state["first_scan"]
-                digest = sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()[:16]
+                identity = self._scope(scope), key, state["first_scan"], {
+                    k: observation.to_jsonable()["value"].get(k)
+                    for k in ("tracker_generation", "vision_generation", "odometry_epoch")}
+                digest = sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:16]
                 landmark = {"landmark_id": "object_landmark:"+digest}
             state["landmark"] = landmark
         return self._write(observation, state, "STATIONARY", point)

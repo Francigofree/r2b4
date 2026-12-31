@@ -1,6 +1,7 @@
 """One finite object visit through the same Brain recipe used by HOME.
 
-entity_id selects a fresh stationary instance or its qualified landmark.
+entity_id selects a fresh stationary instance or a qualified last-known landmark,
+including after reboot without a new detection. Success needs a new association.
 Another object is never substituted. Optional audio does not gate the visit.
 """
 from r2b4_orchestration.life_execution import run_life

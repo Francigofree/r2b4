@@ -3,7 +3,8 @@
 This model stores semantic observations, never local obstacle/safety authority or
 raw sensor payloads. Its caller supplies observations and consumes immutable
 views; no control-loop callback, hardware access or automatic persistence exists.
-All timestamps use the host monotonic clock identified by ``clock_epoch``.
+Freshness uses the host monotonic clock identified by ``clock_epoch``. Optional
+UTC timestamps date memories; they never qualify live evidence.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import json
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 from collections import OrderedDict, deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -31,6 +33,7 @@ _RETENTION_BYTE_LIMITS = {"transient": 48 * 1024, "knowledge": 112 * 1024,
                           "experience": 32 * 1024}
 _KNOWLEDGE_DOMAINS = frozenset({"room_topology", "object_identity", "object_landmark", "person_identity", "user_preference"})
 _EXPERIENCE_DOMAINS = frozenset({"mission_outcome", "navigation_outcome", "task_outcome", "task_experience"})
+_AUTO_UTC = object()
 
 
 def retention_class(domain: str) -> str:
@@ -81,6 +84,26 @@ def _integer(value: object, name: str) -> int:
     return value
 
 
+def utc_query_ns(value: str | None) -> int | None:
+    """An explicit timezone is required; date ranges are [since, until)."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or len(value) > 64 or "T" not in value:
+        raise ValueError("memory dates require an ISO timestamp with timezone")
+    try:
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if stamp.tzinfo is None or stamp.utcoffset() is None:
+            raise ValueError("memory dates require a timezone")
+        return int(stamp.timestamp() * 1_000_000_000)
+    except (ValueError, OverflowError) as exc:
+        raise ValueError("invalid memory date") from exc
+
+
+def utc_text(value: int | None) -> str | None:
+    return (datetime.fromtimestamp(value / 1_000_000_000, timezone.utc).isoformat()
+            if value is not None else None)
+
+
 def _confidence(value: object) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= 1:
         raise ValueError("confidence must be finite and between zero and one")
@@ -114,14 +137,15 @@ DEFAULT_FRESHNESS_POLICIES: Mapping[str, FreshnessPolicy] = MappingProxyType({
 })
 
 
-def _freeze(value: object) -> object:
+def _freeze(value: object, *, max_depth: int = 8, max_items: int = 512,
+            max_bytes: int = 16_384) -> object:
     """Copy small JSON evidence into immutable containers; reject raw media."""
 
-    budget = [512, 16_384]
+    budget = [max_items, max_bytes]
 
     def visit(item: object, depth: int) -> object:
         budget[0] -= 1
-        if budget[0] < 0 or depth > 8:
+        if budget[0] < 0 or depth > max_depth:
             raise ValueError("public world values must be bounded semantic JSON")
         if item is None or isinstance(item, (bool, int, float, str)):
             if isinstance(item, float) and not math.isfinite(item):
@@ -262,12 +286,17 @@ class WorldObservation:
     sequence: int | None = None
     revision: int | str | None = None
     validity_scope: ValidityScope | Mapping[str, object] | None = None
+    measurement_utc_ns: int | None = None
+    observation_utc_ns: int | None = None
 
     def __post_init__(self) -> None:
         for name in ("entity_id", "attribute", "domain", "source", "clock_epoch"):
             object.__setattr__(self, name, _text(getattr(self, name), name))
         _integer(self.measurement_time_ns, "measurement_time_ns")
         _integer(self.observation_time_ns, "observation_time_ns")
+        for name in ("measurement_utc_ns", "observation_utc_ns"):
+            if getattr(self, name) is not None:
+                _integer(getattr(self, name), name)
         if self.observation_time_ns < self.measurement_time_ns:
             raise ValueError("observation time cannot precede measurement time")
         if self.sequence is not None:
@@ -339,7 +368,9 @@ class WorldFact:
         }
         result.update(state=self.state.value, freshness=self.freshness, age_ns=self.age_ns,
                       world_revision=self.world_revision,
-                      conflicts=[item.to_jsonable() for item in self.conflicts])
+                      conflicts=[item.to_jsonable() for item in self.conflicts],
+                      memory_view=("LAST_KNOWN" if self.domain and retention_class(self.domain) != "transient"
+                                   else "CURRENT_OBSERVATION" if self.freshness == "FRESH" else "LAST_KNOWN"))
         return result
 
     @classmethod
@@ -436,6 +467,8 @@ class WorldQuery:
     scope: ValidityScope | None = None
     kind: str = "facts"
     after_sequence: int = 0
+    since_utc: str | None = None
+    until_utc: str | None = None
 
     def __post_init__(self) -> None:
         for name in ("entity_id", "attribute", "domain"):
@@ -448,9 +481,16 @@ class WorldQuery:
             raise ValueError("require_current must be boolean")
         if self.scope is not None and not isinstance(self.scope, ValidityScope):
             raise ValueError("query scope must be a ValidityScope")
-        if self.kind not in {"facts", "episodes"}:
-            raise ValueError("query kind must be facts or episodes")
+        if self.kind not in {"facts", "episodes", "memories"}:
+            raise ValueError("query kind must be facts, episodes or memories")
         _integer(self.after_sequence, "after_sequence")
+        since, until = utc_query_ns(self.since_utc), utc_query_ns(self.until_utc)
+        if (since is not None or until is not None) and self.kind != "memories":
+            raise ValueError("date filters require kind=memories")
+        if since is not None and until is not None and since >= until:
+            raise ValueError("memory date range must be nonempty")
+        if self.kind == "memories" and (self.require_current or self.scope is not None):
+            raise ValueError("historical memories cannot require current evidence or qualify a scope")
 
     def to_jsonable(self) -> dict[str, object]:
         result = {name: getattr(self, name) for name in self.__dataclass_fields__}
@@ -482,6 +522,8 @@ class WorldQueryResult:
     truncated: bool = False
     history_gap: bool = False
     retention: object = ()
+    memories: tuple[object, ...] = ()
+    memory_status: object = ()
 
     def __post_init__(self) -> None:
         for name in ("revision", "observation_time_ns", "history_dropped", "facts_evicted"):
@@ -498,11 +540,18 @@ class WorldQueryResult:
                     not isinstance(item, item_type) for item in items):
                 raise ValueError("query result exceeds bounded typed capacity")
             object.__setattr__(self, name, tuple(items))
-        if (self.query.kind == "facts" and self.events) or (self.query.kind == "episodes" and self.facts):
+        if ((self.query.kind == "facts" and self.events) or (self.query.kind == "episodes" and self.facts)
+                or (self.query.kind == "memories" and (self.facts or self.events))):
             raise ValueError("query result does not match query kind")
         if type(self.truncated) is not bool or type(self.history_gap) is not bool:
             raise ValueError("query result loss indicators must be boolean")
         object.__setattr__(self, "retention", _freeze(self.retention))
+        if (not isinstance(self.memories, (tuple, list)) or len(self.memories) > self.query.limit
+                or (self.memories and self.query.kind != "memories")):
+            raise ValueError("invalid memory query capacity")
+        object.__setattr__(self, "memories", tuple(_freeze(item, max_depth=12, max_items=2048, max_bytes=65_536)
+                                                   for item in self.memories))
+        object.__setattr__(self, "memory_status", _freeze(self.memory_status))
 
     def to_jsonable(self) -> dict[str, object]:
         return {"schema": WORLD_MODEL_SCHEMA, "revision": self.revision,
@@ -513,7 +562,8 @@ class WorldQueryResult:
                 "history_last_sequence": self.history_last_sequence,
                 "history_dropped": self.history_dropped, "facts_evicted": self.facts_evicted,
                 "truncated": self.truncated, "history_gap": self.history_gap,
-                "retention": _jsonable(self.retention)}
+                "retention": _jsonable(self.retention),
+                "memories": _jsonable(self.memories), "memory_status": _jsonable(self.memory_status)}
 
     @classmethod
     def from_jsonable(cls, value: Mapping[str, object]) -> WorldQueryResult:
@@ -529,13 +579,15 @@ class WorldQueryResult:
                    tuple(WorldEvent.from_jsonable(item) for item in events),
                    value.get("history_first_sequence"), value.get("history_last_sequence"),
                    value.get("history_dropped", 0), value.get("facts_evicted", 0),
-                   value.get("truncated", False), value.get("history_gap", False), value.get("retention", ()))
+                   value.get("truncated", False), value.get("history_gap", False), value.get("retention", ()),
+                   tuple(value.get("memories", ())), value.get("memory_status", ()))
 
 
 class PublicWorldModel:
     """Single host-owned semantic snapshot plus a bounded observation history."""
 
     def __init__(self, *, clock_ns: Callable[[], int] = time.monotonic_ns,
+                 wall_clock_ns: Callable[[], int] = time.time_ns,
                  clock_epoch: str | None = None,
                  policies: Mapping[str, FreshnessPolicy] | None = None,
                  max_facts: int = 256, history_capacity: int = 512,
@@ -549,6 +601,8 @@ class PublicWorldModel:
                 raise ValueError(f"{name} must be positive")
         self.clock_epoch = _text(clock_epoch or host_clock_epoch(), "clock_epoch")
         self._clock_ns = clock_ns
+        self._wall_clock_ns = wall_clock_ns
+        self.memory_archive = None
         configured = dict(DEFAULT_FRESHNESS_POLICIES)
         if policies is not None:
             configured.update(policies)
@@ -630,12 +684,23 @@ class PublicWorldModel:
                 observation_time_ns: int | None = None, lineage: object = (),
                 sequence: int | None = None, revision: int | str | None = None,
                 clock_epoch: str | None = None,
-                validity_scope: ValidityScope | Mapping[str, object] | None = None) -> WorldEvent:
+                validity_scope: ValidityScope | Mapping[str, object] | None = None,
+                measurement_utc_ns: int | None = _AUTO_UTC,
+                observation_utc_ns: int | None = _AUTO_UTC) -> WorldEvent:
         host_now = _integer(self._clock_ns(), "clock_ns")
+        wall_now = self._wall_clock_ns()
+        # A missing/unset RTC is explicit. Old undated records stay undated.
+        dated = type(wall_now) is int and wall_now >= 1_577_836_800_000_000_000
+        if measurement_utc_ns is _AUTO_UTC:
+            measurement_utc_ns = wall_now - (host_now - measurement_time_ns) if dated else None
+        if observation_utc_ns is _AUTO_UTC:
+            observation_utc_ns = (wall_now - (host_now - (host_now if observation_time_ns is None else observation_time_ns))
+                                  if dated else None)
         observation = WorldObservation(entity_id, attribute, domain, value, measurement_time_ns,
                                        host_now if observation_time_ns is None else observation_time_ns,
                                        confidence, source, lineage, clock_epoch or self.clock_epoch,
-                                       sequence, revision, validity_scope)
+                                       sequence, revision, validity_scope,
+                                       measurement_utc_ns, observation_utc_ns)
         if observation.domain not in self.policies:
             raise ValueError(f"no freshness policy for domain: {observation.domain}")
         if observation.clock_epoch != self.clock_epoch:
@@ -741,6 +806,8 @@ class PublicWorldModel:
             self._history.append(event)
             self._history_sizes.append(event_size)
             self._history_bytes += event_size
+            if self.memory_archive is not None:
+                self.memory_archive.enqueue(event)
             sink = self._event_sink
         # Completed evidence is delivered after mutation and outside the model
         # lock. Capture failure can never roll back or change semantic truth.
@@ -804,6 +871,12 @@ class PublicWorldModel:
         if query.domain is not None and query.domain not in self.policies:
             raise ValueError(f"no freshness policy for domain: {query.domain}")
         now = _integer(self._clock_ns() if now_ns is None else now_ns, "now_ns")
+        if query.kind == "memories":
+            rows, truncated, status = (self.memory_archive.query(query) if self.memory_archive is not None
+                                       else ((), False, {"available": False}))
+            return WorldQueryResult(self.revision, now, self.clock_epoch, query,
+                truncated=truncated, memories=rows, memory_status=status,
+                history_gap=bool(status.get("dropped")))
 
         def selected(observation: WorldObservation) -> bool:
             return ((query.entity_id is None or observation.entity_id == query.entity_id)

@@ -343,6 +343,7 @@ class PublicRobotRuntime:
                                event_sink=self._brain_event, execution_lock=self._action_lock)
         if root is not None:
             path = root / "runtime" / "public_world" / "state.json"
+            saved = {}
             if path.exists():
                 try:
                     if path.stat().st_size > MAX_REPLY_BYTES:
@@ -355,6 +356,11 @@ class PublicRobotRuntime:
                         self.interface.stop()
                 except (OSError, TypeError, ValueError, KeyError) as exc:
                     self._health_error = f"WORLD_RESTORE_FAILED:{type(exc).__name__}:{exc}"
+
+            from .world_memory import WorldMemoryArchive
+            self.world.memory_archive = WorldMemoryArchive(path.with_name("memory.sqlite3"))
+            self.world.memory_archive.dropped = saved.get("memory_archive", {}).get("dropped", 0)
+            self.world.memory_archive.seed(self.world)
 
         if root is not None:
             self._evidence_thread = threading.Thread(target=self._journal_loop,
@@ -1268,10 +1274,16 @@ class PublicRobotRuntime:
         state = self.world.export_state()
         state["brain"] = self.brain.export_state()
         state["spatial"] = self.spatial.export_state()
+        archive = self.world.memory_archive
+        memory_saved = archive is None or archive.flush()
+        if archive is not None:
+            state["memory_archive"] = archive.status()
+        if not memory_saved:
+            self._health_error = archive.error
         revision = (state.get("world_revision", state.get("revision")), state.get("event_sequence"),
                     state["brain"]["revision"], state["spatial"]["revision"])
         if revision == self._persisted_revision:
-            return True
+            return memory_saved
         directory = self.root / "runtime" / "public_world"
         try:
             directory.mkdir(parents=True, exist_ok=True)
@@ -1293,7 +1305,7 @@ class PublicRobotRuntime:
             finally:
                 temporary.unlink(missing_ok=True)
             self._persisted_revision = revision
-            return True
+            return memory_saved
         except (OSError, ValueError) as exc:
             self._health_error = f"WORLD_SAVE_FAILED:{type(exc).__name__}:{exc}"
             return False
@@ -1353,6 +1365,8 @@ class PublicRobotRuntime:
         raise KeyError(resource)
 
     def query(self, query: WorldQuery) -> WorldQueryResult:
+        if query.kind == "memories":
+            return self.world.query(query)  # Archive I/O never holds the STOP/state lock.
         with self._state_lock:
             return self.world.query(query)
 
@@ -1576,7 +1590,8 @@ class PublicRobotRuntime:
             if params:
                 raise ValueError("world.save accepts no parameters")
             return {"durability": "SAVED" if self._persist(force=True) else "MEMORY_ONLY",
-                    "revision": self.world.revision}
+                    "revision": self.world.revision,
+                    "memory_status": self.world.memory_archive.status() if self.world.memory_archive else {"available": False}}
         if action in {"person.teach", "person.validate_target"}:
             person_state = self._person_context()
             with self._state_lock:

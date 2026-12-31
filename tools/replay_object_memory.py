@@ -45,33 +45,38 @@ def replay(source, initial_state):
         now[0] = observation.observation_time_ns
         if observation.domain == 'object_position':
             if producer != envelope['producer_id']:
+                if world.clock_epoch != observation.clock_epoch:
+                    world = PublicWorldModel.from_state(world.export_state(), clock_ns=lambda: now[0],
+                                                        clock_epoch=observation.clock_epoch)
                 memory = ObjectMemory(world)  # Host restart drops track bindings.
                 producer = envelope['producer_id']
             inputs += 1
             result = memory.observe(observation)
             if result is not None and result.accepted:
                 predicted.append(result.observation.to_jsonable())
-        elif observation.domain == 'object_landmark' and observation.source == 'object_memory':
+        elif observation.domain in {'object_landmark', 'observation'} and observation.source == 'object_memory':
             outputs += 1
             expected = observation.to_jsonable()
             actual = predicted.popleft() if predicted else None
             # The host clock is read a few microseconds later for the derived
             # write. Measurement time, epoch, coordinates and lineage stay exact.
             expected.pop('observation_time_ns')
+            expected.pop('observation_utc_ns', None)
             if actual is not None:
                 actual.pop('observation_time_ns')
+                actual.pop('observation_utc_ns', None)
             if actual == expected:
                 matched += 1
             elif mismatch is None:
                 mismatch = dict(message_sequence=message.sequence, expected=expected, actual=actual)
     status = ('DIVERGENCE' if mismatch or predicted else 'MATCH' if outputs else 'INCONCLUSIVE')
     return dict(schema='R2B4_OBJECT_MEMORY_REPLAY_V1', status=status,
-        scope='admitted_object_observations_to_durable_landmarks',
+        scope='admitted_object_observations_to_landmarks_and_association_uncertainty',
         source=str(Path(source).resolve()), source_sha256=reader.sha256(),
         initial_state=str(Path(initial_state).resolve()), initial_state_sha256=sha256(initial_bytes).hexdigest(),
         input_observations=inputs, outputs=outputs, matched=matched,
         unmatched_predictions=len(predicted), first_mismatch=mismatch,
-        comparison='exact_except_derived_observation_time_ns', continuous_tracking_replay=False)
+        comparison='exact_except_derived_observation_times', continuous_tracking_replay=False)
 
 
 def main(argv=None):

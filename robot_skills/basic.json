@@ -14,7 +14,7 @@
   "speak": {"category":"hri","requires_motion":false,"capabilities":["hri.speak","hri.job","hri.cancel"],"result_description":"Voice-owner PLAYED receipt; not independent audibility evidence.","level":0,"uses":[]},
   "listen": {"category":"hri","requires_motion":false,"capabilities":["hri.listen","hri.job","hri.cancel"],"result_description":"One transcript or explicit TIMEOUT; text is never executed.","level":0,"uses":[]},
   "ask": {"category":"hri","requires_motion":false,"capabilities":["hri.ask","hri.job","hri.cancel"],"result_description":"One spoken question and one transcript or TIMEOUT.","level":0,"uses":[]},
-  "query_world": {"category":"memory","requires_motion":false,"capabilities":["world.query"],"result_description":"Temporal facts or episodes with freshness, confidence and truncation.","level":0,"uses":[]},
+  "query_world": {"category":"memory","requires_motion":false,"capabilities":["world.query"],"result_description":"Current facts, last-known knowledge or dated durable memories with uncertainty and cursors.","level":0,"uses":[]},
   "query_spatial": {"category":"memory","requires_motion":false,"capabilities":["spatial.query"],"result_description":"Entities, relations or coverage qualified by map/runtime context.","level":0,"uses":[]},
   "observe_world": {"category":"memory","requires_motion":false,"capabilities":["world.observe"],"result_description":"Accepted semantic observation event; never a fabricated sensor measurement.","level":0,"uses":[]},
   "save_memory": {"category":"memory","requires_motion":false,"capabilities":["world.save"],"result_description":"SAVED receipt for public memory; not SLAM graph serialization.","level":0,"uses":[]},

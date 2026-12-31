@@ -257,7 +257,7 @@ def test_visit_accepts_useful_view_and_owner_associated_reobservation(tmp_path, 
                 result = await sdk.skill.status(run["run_id"])
                 assert result["state"] == "SUCCEEDED", result
                 assert result["result"]["visits_completed"] == 1
-                note = owner.world.read("object:chair-1:tracker", "home_visit").value
+                note = owner.world.read(next(f.entity_id for f in owner.world.snapshot().facts.values() if f.domain == "object_landmark"), "home_visit").value
                 if scene_mode == "already_near":
                     assert not backend.calls
                     assert note["evidence"]["approach"]["result"]["distance_m"] == pytest.approx(1.25)

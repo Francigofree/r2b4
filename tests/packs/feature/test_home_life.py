@@ -382,7 +382,7 @@ def test_home_ready_pose_full_visit_and_durable_note(tmp_path, hold_cruise):
                     assert visit["life"]["sensor_evidence"]["devices"][0]["measurement_time_ns"] > held["monotonic_ns"]
                     visits = owner.world.read("home:run:"+run["run_id"], "visits").to_jsonable()["value"]["attempts"]
                     assert len(visits) == 1 and visits[0]["status"] == "COMPLETED"
-                    note = owner.world.read("object:chair-1:tracker", "home_visit").to_jsonable()
+                    note = owner.world.read(next(f.entity_id for f in owner.world.snapshot().facts.values() if f.domain == "object_landmark"), "home_visit").to_jsonable()
                     assert note["value"]["name_hu"] == "szék"
                     assert owner.world.read("object:chair-1:tracker", "location").state.value == "LIKELY"
                     evidence = note["value"]["evidence"]
@@ -394,7 +394,7 @@ def test_home_ready_pose_full_visit_and_durable_note(tmp_path, hold_cruise):
                     assert sum(action == "v3.command.navigate" for action, _ in backend.calls) == 1
                     saved = json.loads((tmp_path/"runtime/public_world/state.json").read_text())
                     restored = PublicWorldModel.from_state(saved, clock_epoch="next-boot")
-                    assert restored.read("object:chair-1:tracker", "home_visit").observation
+                    assert restored.read(next(f.entity_id for f in restored.snapshot().facts.values() if f.domain == "object_landmark"), "home_visit").observation
                     assert not backend.active and not owner.measurements.handles
                     assert not owner.object_observation._sessions
                 finally:
@@ -467,14 +467,14 @@ def test_home_visit_and_durable_note_do_not_depend_on_optional_audio(tmp_path, a
                     report = state["result"]["report"]
                     assert len(report["visits"]) == 1 and not report["incomplete"]
                     assert report["text"] == "Felkerestem és megjegyeztem: 1 szék."
-                    note = owner.world.read("object:chair-1:tracker", "home_visit").to_jsonable()["value"]
+                    note = owner.world.read(next(f.entity_id for f in owner.world.snapshot().facts.values() if f.domain == "object_landmark"), "home_visit").to_jsonable()["value"]
                     assert note["status"] == "COMPLETED" and note["name_hu"] == "szék"
                     assert note["announcement"]["status"] == {"failed": "FAILED", "absent": "UNCONFIRMED", "disabled": "DISABLED"}[audio_mode]
                     assert note["evidence"]["approach"]["result"]["arrival_verified"] is True
                     assert note["evidence"]["inspection"]["target_observed"] is True
                     assert sum(action == "v3.command.navigate" for action, _ in backend.calls) == 1
                     restored = PublicWorldModel.from_state(json.loads((tmp_path/"runtime/public_world/state.json").read_text()), clock_epoch="next-boot")
-                    assert restored.read("object:chair-1:tracker", "home_visit").observation
+                    assert restored.read(next(f.entity_id for f in restored.snapshot().facts.values() if f.domain == "object_landmark"), "home_visit").observation
                     assert not backend.active
                 finally:
                     done.set()
@@ -538,7 +538,7 @@ def test_home_cannot_claim_visit_from_incomplete_pose_or_wrong_heading(tmp_path,
                     await eventually(lambda: not owner.skills.active, timeout=8)
                     state = await sdk.skill.status(run["run_id"])
                     assert state["state"] == ("FAILED" if problem == "missing_pose" else "SUCCEEDED"), state
-                    assert not owner.world.read("object:chair-1:tracker", "home_visit").observation
+                    assert not any(f.attribute == "home_visit" for f in owner.world.snapshot().facts.values())
                     if problem == "missing_pose":
                         assert not backend.calls
                         assert not any(e.kind == "LIFE_READY" for e in owner.brain.history())
@@ -581,7 +581,7 @@ def test_home_inspection_needs_original_target_and_source(tmp_path, problem):
                     assert state["state"] == "SUCCEEDED", state
                     assert state["result"]["visits_completed"] == 0
                     assert state["result"]["report"]["incomplete"][0]["reason"] == "OBJECT_NOT_REOBSERVED"
-                    assert not owner.world.read("object:chair-1:tracker", "home_visit").observation
+                    assert not any(f.attribute == "home_visit" for f in owner.world.snapshot().facts.values())
                     assert not backend.active
                 finally:
                     done.set()
