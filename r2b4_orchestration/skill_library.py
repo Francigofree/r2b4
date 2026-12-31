@@ -45,15 +45,21 @@ class SkillLibrary:
         for name, metadata in self._basic.items():
             self._path(name)
             if (not isinstance(metadata, dict) or set(metadata) - {
-                    "category", "requires_motion", "capabilities", "summary", "result_description", "level"}):
+                    "category", "requires_motion", "capabilities", "summary", "result_description", "level", "uses"}):
                 raise ValueError("invalid basic skill metadata")
             if type(metadata.get("level", 0)) is not int or not 0 <= metadata.get("level", 0) <= 3:
                 raise ValueError("skill level must be an integer in [0, 3]")
+            uses = metadata.get("uses", [])
+            if not isinstance(uses, list) or any(not isinstance(child, str) for child in uses):
+                raise ValueError("skill uses must be a list of skill names")
+            if len(uses) != len(set(uses)) or any(child not in self._basic or
+                    self._basic[child].get("level", 0) >= metadata.get("level", 0) for child in uses):
+                raise ValueError("skill dependencies must exist at a lower level")
 
     def _catalog_metadata(self, name):
         protected = name in self._basic
         level = self._basic[name].get("level", 0) if protected else None
-        return {**self._basic.get(name, {}), "level": level,
+        return {**self._basic.get(name, {}), "level": level, "uses": list(self._basic.get(name, {}).get("uses", [])),
                 "origin": ("basic" if level == 0 else "repository") if protected else "user",
                 "read_only": protected}
 

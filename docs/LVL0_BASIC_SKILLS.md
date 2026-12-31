@@ -1,22 +1,19 @@
-# LVL0 basic skillek
+# Elemi és robotikai skillek — képességleltár
 
 [SDK](ROBOT_SDK_AND_SKILLS.md) · [Skillkönyvtár](../robot_skills/README.md) ·
 [Forráskatalógus](../robot_skills/basic.json)
 
-A 2026-12-23-i forrásfeltárás alapján 33 paraméterezhető LVL0 skill teszi
-elérhetővé a jelenlegi robotikai műveleteket. A meglévő RC/FP, hang-, hely- és
-tárgymemória-skillek eredeti neve és implementációja megmaradt. A katalógus
-forrásból fedezhető fel; nem új behavior-engine, világmodell vagy motorút.
-
-A [GOLDEN / LVL3 HYPERACTIVE LIFE](AGENTIKUS_KEPESSEGEK.md) erre a készletre
-épít. A library jelenleg a védett LVL0-t különbözteti meg a nem besorolt user
-skillektől; teljes LVL1–LVL3 hierarchiát nem publikál. A K14 coverage matrix
-a releváns basic és további képességek tényleges használatát is bizonyítsa;
-a forrásból elérhető katalógus önmagában nem funkcionális PASS.
+A meglévő műveletek neve és implementációja megmaradt. A 2026-12-31-i
+[HOME-hierarchia](HOME_KEPESSEGEK.md#lvl0lvl3-skillhierarchia-és-felelősségi-szerződés)
+23 LVL0 műveletet, 12 LVL1 eljárást, a két LVL2 feladatot (`visit_object`, `patrol_greet`) és a két
+LVL3 életvezetési skillt publikálja. A `basic.json` a védett repository-katalógus
+neve; nem jelenti azt, hogy minden bejegyzése LVL0. A táblázat a kapcsolódó
+LVL0/LVL1 belépőket együtt mutatja; a pontos szintet és `uses` kapcsolatokat
+az SDK `describe/list(level=...)` adja. A katalógus nem fizikai elfogadás.
 
 ## Képességleltár és production bekötés
 
-| Aktív képesség | LVL0 belépők | Forrás / működési és bizonyítási határ |
+| Aktív képesség | SDK-skill belépők | Forrás / működési és bizonyítási határ |
 | --- | --- | --- |
 | Állapot, readiness, diagnosztika | `get_capabilities`, `read_state`, `report`, `wait` | [RobotInterface composition](../v3/interface_adapters.py), [public host](../r2b4_orchestration/robot_runtime.py). A readiness az eredeti owneré; a katalógus `availability` mezője a skillforrás olvashatóságát jelzi. |
 | Szenzor és odometria | `measure_sensors` | [MeasurementInterfaceAdapter](../r2b4_orchestration/measurements.py) → native peripheral producer; külön demand, eredeti idő/sequence/validity. Nem indít Motion Core-t. |
@@ -56,7 +53,8 @@ await robot.skill.copy("go_to_place", "my_navigation")
 
 A descriptor AST-ből adja a `run` paramétereit, típusait, kötelezőségét,
 szöveges `default` és JSON-ként értelmezhető `default_value` alapértékeit.
-`level=0`, `origin="basic"`, `read_only=true`, `category`, `requires_motion`,
+`level=0..3`, `origin="basic"` (LVL0) vagy `"repository"`, `read_only=true`,
+`uses`, `category`, `requires_motion`,
 `capabilities` és `result_description` segíti a választást. A `requires_motion`
 hatásleírás, nem engedély. A részletes értelmezés a source/docstringben van.
 

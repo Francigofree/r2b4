@@ -1,13 +1,15 @@
 # HOME roadmap — otthoni robottevékenységek
 
-**2026-12-28 · Egyetlen következő fejlesztési irány és új session-belépő.**
+**2026-12-31 · Egyetlen aktív roadmap és új session-belépő.**
 [AGENTS](../AGENTS.md) · [Robotalkotmány](../ROBOT_ALKOTMANY.md) ·
 [GOLDEN lezárás és elfogadott alap](AGENTIKUS_KEPESSEGEK.md) · [Eszközök](TOOLS.md)
 
 A felhasználó a GOLDEN működési alapját elfogadta. A következő session feladata
 a **`home_life`** megvalósítása: értelmes otthoni tevékenységek a már működő
 robotikai és kognitív képességekkel. A `home_life` H0/H1 első szelete implementált és védett LVL3 katalóguselem;
-H3-ból naplóalapú helyi beszámoló is működik; a többi H2–H5 rész még fejlesztendő. Autostart/deploy vagy
+H3-ból naplóalapú helyi beszámoló is működik. Az LVL0–LVL3 katalógus, a közös
+LVL2 `visit_object` és a H4 bounded kezdőpózra visszatérése implementált;
+az emberi találkozás és az emberhez vitt beszámoló még fejlesztendő. Autostart/deploy vagy
 bootváltozás nem történt.
 
 ## Aktuális implementáció — H0/H1 első szelet
@@ -62,7 +64,11 @@ Más hiba megszakítja a futást. A munkaablak végén STOP és saját cleanup t
 A H3 első helyi lezáró beszámolója a World ugyanazon futásnaplójából sorolja fel
 a ténylegesen meglátogatott tárgyakat és a kimaradt kísérletek számát; eredmény
 nélkül nem állít látogatást. A strukturált `report` hang nélkül is visszatér.
-H2 bemutatkozás, emberhez vitt beszámoló és H4/H5 hazatérés még nincs.
+H2 bemutatkozás és emberhez vitt beszámoló még nincs. Normál ablakvég után
+a HOME helyi beszámolót, majd legfeljebb 90 s-os visszatérést kér az eredeti
+x/y/yaw pózhoz. `return_to_start=false` célzott, hazatérés nélküli H1-próbára való.
+A visszatérés saját host-behaviorének friss végpóza legfeljebb 0,2 m / 15°
+eltéréssel igazolandó. Scope-vesztés, hiba vagy STOP nem indít hazatérést.
 
 A voice külön fogyasztói kérésre aktiválható; indulása alapból `REQUEST_ONLY`,
 nem indít ébresztős párbeszédet vagy mikrofoncapture-t. Wake-hez explicit
@@ -138,7 +144,7 @@ Az aktív megközelítés közbeni célvesztés most is ownerrel és friss STOP-
 zárható BLOCKED-ra; a HOME nem vár feladatváltás utáni általános beszédre.
 A javítás utáni harmadik próba H0 előtt Pico-feedback-hiány miatt STOP-pal
 lezárt. Az aznapi három H1-próba **FAIL**, az utóbbi célvesztési javítás
-fizikai H1-eredménye **NOT PROVEN**. H2 és H4/H5 továbbra is nyitott.
+fizikai H1-eredménye **NOT PROVEN**. Akkor H2 és H4/H5 még nyitott volt; a jelenlegi visszatérési szeletet a hierarchia fejezet írja le.
 
 A megadott [18:19-es futás](../runtime/captures/v3_20261230_181906_12141_capture.mcap)
 H0-t, kezdőpózt, cirkálást és tárgyközléseket adott, teljes látogatást nem.
@@ -206,6 +212,90 @@ lezárási szakasz: a teljes futás hosszabb lehet öt percnél. Kezdeti keret
 emberkeresésre 30 s, megközelítésre 45 s, beszámolóra 60 s, visszatérésre 90 s;
 ezeket a konkrét fizikai tapasztalat alapján kell beállítani, nem sikert várva
 korlátlanul hosszabbítani.
+
+## LVL0–LVL3 skillhierarchia és felelősségi szerződés
+
+A hierarchia a Robot SDK szemantikus képességeit rendezi; nem a V3 L0–L12
+rétegeit, jogosultságait vagy processzeit másolja. A szint a feladat jelentését
+jelöli, nem a Python-kód hosszát vagy a belső robotikai algoritmus összetettségét.
+Az egyetlen publikált katalógus a [basic.json](../robot_skills/basic.json),
+paraméter- és forrásownere a [SkillLibrary](../r2b4_orchestration/skill_library.py).
+A meglévő skillnevek és az SDK közvetlen owner-műveletei tovább használhatók.
+
+| Szint | Felelősség és eredmény | Implementált váz / kapcsolatok |
+| --- | --- | --- |
+| **LVL0 — elemi szemantikus művelet** | Egy owner körülhatárolt művelete vagy megfigyelése, eredeti idővel/scope-pal és saját eredménnyel. Nem választ otthoni célt. | Állapot/readiness: `get_capabilities`, `read_state`, `report`, `wait`, `call_service`; észlelés: `measure_sensors`, `observe_person`, `observe_objects`, `validate_person_target`; média: `take_photo`, `record_video`; HRI: `speak`, `listen`, `ask`; tudás: `query_world`, `query_spatial`, `observe_world`, `save_memory`, `manage_map`; véges mozgás: `move_relative`, `turn_by`, `navigate_to`, `cancel_motion`. A natív navigáció bonyolultsága nem teszi a koordinátás SDK-műveletet háztartási feladattá. |
+| **LVL1 — robotikai eljárás** | Egy konkrét észlelési/térbeli/kommunikációs részfeladat végrehajtása, saját bounded lifecycle-lal. A cél adott; a működő alsó ownerek végzik a követést, navigációt és safety-t. | `monitor_region`, `teach_place`, `teach_person`, `remember_objects`, `go_to_place`, `approach_object`, `room_cruise`, `follow_person`, `face_person`, `search_person`, `return_to_origin`, `greet`. Például `approach_object` a térbeli minősítést, a saját megfigyelési igényt és a meglévő Nav2-behaviort használja. |
+| **LVL2 — véges funkcionális feladat** | Több részfeladatból és ellenőrzött utófeltételből álló eredmény; friss tudás alapján revideálható. A terv/cursor a Brain goalján marad. | `visit_object(entity_id, timeout_s, announce)` → `approach_object` → `observe_objects` → opcionális `speak` + host által tartósított World-látogatás. Az önálló SDK-hívás és a HOME ugyanazt a `skill.visit_object` planner-receptet használja. A megőrzött M1 `patrol_greet` szintén LVL2: saját, működő Python-fázisait használja. Következő: emberi bemutatkozás és emberhez vitt beszámoló, az alábbi prioritás szerint. |
+| **LVL3 — életvezetési policy** | Feladatválasztás, időkeret, prioritás és funkcionális lezárás a meglévő Brain-goalon. Alsó képességet használ, nem válik annak ownerévé. | `hyperactive_life`, `home_life`. A HOME a minősített tárgylehetőségből ugyanazt az LVL2-receptet kéri, majd normál ablakvégén beszámol és visszatér. |
+
+A descriptor `level`, `category`, `requires_motion`, `capabilities`,
+`result_description` és új **`uses`** mezője az SDK `list/describe/source`
+útján olvasható. A `uses` közvetlen, alacsonyabb szintű skillkapcsolatot ír le;
+a katalógus az ismeretlen, önmagára mutató és nem lefelé vezető élt elutasítja.
+Nem automatikus végrehajtási sorrend, capability-grant vagy motorengedély.
+Owner-API-híváshoz nem készül mesterséges wrapperlánc. A védett repository
+skillek másolhatók; a felhasználói másolat szerkeszthető, szintje `None`, és nem
+örököl igazolatlan hierarchikus minősítést. Az `availability.ready` itt a
+skillforrás olvashatósága; a fizikai readiness mindig az adott owneré.
+
+```python
+procedures = await robot.skill.list(level=1)
+tasks = await robot.skill.list(level=2)
+visit = await robot.skill.invoke("visit_object", entity_id="object:…", timeout_s=90, announce=False)
+```
+
+A `run` külön invokációt indít; az `invoke`/`sequence` ugyanazt az SDK-t,
+cancelt és erőforrásigényeket viszi tovább. A véges `visit_object` más skillből
+is hívható. Nem cseréli másik tárgyra a kért példányt; a határidőn belül nem
+igazolt látogatás hiba. Befejezett objective után ugyanazon invokáció új véges
+objective-ot kérhet; aktív objective fölé nem indíthat második állapotgépet.
+A HOME belső gráfja a receptet ugyanazon goalra lapítja, nem indít nested
+HOME-ot vagy új workert. A `return_to_origin` előfeltétele a Brain által már
+rögzített, ugyanazon élő invokációhoz tartozó origin és az engedett activity;
+a worker nem adhat visszatérési koordinátát. Régi origin nem mozgásjog.
+
+| Owner | Egyetlen állapottartó felelősség | Másik komponens feladata |
+| --- | --- | --- |
+| **Orchestration/public host** | Kliens-/invokációazonosság, admission/revokáció, saját demand/cleanup, eredeti owner-inputok és eredmények bekötése. | Nem választ új háztartási célt és nem tárol második cursort vagy feldolgozott tárgylistát. |
+| **Brain + stateless life policy** | Goal, kiválasztott objective, gráf/cursor, tervrevízió, munkafázis/lezárás, eredményminősítés. | A Worldból és owner-inputból dönt; nem hajt motoralgoritmust. |
+| **LocalTaskPlanner** | Állapotmentes recept-/TaskGraph-képzés és paraméterezés. | Nem futtat, nem pollol és nem tárol második feladatsort. |
+| **Közös worker-végrehajtó** | A Brain által kijelölt egy lépés `invoke`-ja, párhuzamos saját megfigyelés/hang, cancel és cleanup. | Nem választ célpontot és nem minősíti saját visszatérési flagjével a robotikai sikert. |
+| **Behavior / Spatial / World / perception / voice** | Saját robotikai végrehajtás, térbeli érvényesség, tények/epizódok, tracker és hang. | A geometriai térképet továbbra is a SLAM Toolbox írja; a végső pozitív mozgásauthority változatlan. |
+
+A HOME-recepteknek verziózott method-idjük, bounded lépéseik, explicit célkötésük és
+ownerrel igazolt utófeltételeik vannak. A meglévő, önálló Python-algoritmus (például M1) saját belső fázisállapotát őrzi;
+a Brain annak teljes goalját birtokolja, nem futtat mellé második fázisgépet.
+Nem készül új workflow-DSL, broker,
+executive, lifecycle-manager vagy általános pluginrendszer. Új skill először
+meglévő ownerből komponáljon; új állapot csak a ténylegesen új felelősséghez kell.
+
+### Funkcionális megvalósítási prioritás
+
+1. **H0/H1 közös alap:** publikált LVL0/LVL1 katalógus, közös LVL2 `visit_object`,
+   direkt és nested SDK/worker út; friss tárgy/scope, igazolt érkezés,
+   újraészlelés, tartós megjegyzés és STOP. Implementált; fizikai H1 és több
+   példány elfogadása továbbra is külön nyitott mérés.
+2. **H4 visszatérési szelet:** normál munkaablak → canonical STOP → tényszerű
+   helyi riport → ugyanazon invokáció bounded teljes-pózos visszatérése.
+   Implementált. A `return` külön host-outcome; hibás póz/scope nem siker.
+   A határidőt a host a döntésnél és közvetlenül a dispatch előtt is ellenőrzi;
+   a behavior és a natív watchdog csak a maradék keretet kapja.
+   STOP/cancel/fault/ownerhalál esetén nincs lezáró mozgás.
+3. **H2 emberi találkozás:** a meglévő person ownerben szükséges LVL1
+   `approach_person` friss trackhez kötött 1 m / irány utófeltétellel; erre
+   LVL2 `introduce_person`: megközelítés → üdvözlés/`ask` → megfelelő személyhez
+   kötött válasz → `teach_person` és futásepizód. A jelenlegi időablakos
+   `follow_person`/`face_person` önmagában nem igazolja ezt. Ruhaszín a meglévő
+   tracker megfigyelése legyen, bizonytalan társítással; név csendből vagy több
+   ember nem társítható válaszából nem keletkezhet. Még nincs publikált skill.
+4. **H4 emberhez vitt beszámoló:** LVL2 `report_to_person` a meglévő keresés,
+   a H2-ben elkészült megközelítés és a World ugyanazon futásnaplója alapján;
+   ember hiányában helyi riport. Ezután a már meglévő visszatérés. Még nyitott.
+5. **H3/H5 integráció és fizikai elfogadás:** ismétlésszegény közlések,
+   ≥3 tárgypéldány, emberi találkozás, teljes 300 s-os munka és lezárás eredeti
+   MCAP-pal/humán értékeléssel. A javítások után a célzott motormentes ellenőrzés,
+   `./r test` és közös composition-változásnál `./r test release` szükséges.
 
 ## Meglévő ownerek és szükséges funkcionális bővítések
 
@@ -277,8 +367,8 @@ Olvasd az [AGENTS](../AGENTS.md) szabályait, ezt a lapot és a
 A H0/H1 érintett útját szűken kövesd: symbol → hívó → production bekötés →
 aktív config → célzott ellenőrzés. Ne indíts új általános auditot vagy roadmapet.
 
-A H0 és egy H1 tárgylátogatás első implementációja elkészült a fenti scope-ban.
-A következő cél a fizikai H0/H1 próba és a több példányra vonatkozó elfogadás:
+A H0/H1, az SDK-ból elérhető LVL2 tárgylátogatás és a H4 visszatérési szelete elkészült a fenti scope-ban.
+A következő cél a hierarchia fejezet prioritásai szerint a fizikai H0/H1 és visszatérés próbája, majd a H2 találkozás és H4 emberhez vitt beszámoló:
 futáskeret, érvényes kezdőpóz, egy friss tárgy teljes meglátogatása és
 valós eredményének visszaadása a Brainnek. A sorrendet és a legkisebb szükséges
 strukturális változást a source alapján válaszd; a teljes HOME tervet ne váltsa

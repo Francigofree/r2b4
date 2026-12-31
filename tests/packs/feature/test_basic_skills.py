@@ -67,11 +67,15 @@ def test_sdk_discovery_copy_and_nested_basic_sequence_cross_real_worker(tmp_path
     async def scenario():
         async with robot_service(tmp_path, backend_factory=SemanticOwner) as (owner, backend, sdk):
             basic = await sdk.skill.list(level=0)
-            assert len(basic) >= 25 and all(row["read_only"] for row in basic)
+            assert basic and all(row["read_only"] for row in basic)
             assert {row["category"] for row in basic} == {"system", "motion", "perception", "memory", "hri", "media"}
             assert all(row["availability"]["ready"] for row in basic)
             assert await sdk.skill.list("speak", level=0, category="hri")
             assert not await sdk.skill.list("speak", level=0, category="motion")
+            procedures = await sdk.skill.list(level=1)
+            assert {"approach_object", "go_to_place", "return_to_origin"} <= {r["name"] for r in procedures}
+            tasks = await sdk.skill.list(level=2)
+            assert any(r["name"] == "visit_object" and r["uses"] == ["approach_object", "observe_objects", "speak"] for r in tasks)
             life = await sdk.skill.list(level=3)
             assert any(row["name"] == "hyperactive_life" and row["origin"] == "repository" for row in life)
             assert all(row["level"] == 3 for row in life)

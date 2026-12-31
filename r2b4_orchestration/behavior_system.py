@@ -257,6 +257,50 @@ class _MissionProgram:
         return BehaviorUpdate(BehaviorLifecycle.ACTIVE, str(reason or nav_status or "MISSION_ACCEPTED"))
 
 
+class _OriginNavigation(_MissionProgram):
+    """Finite native navigation to a Brain-owned, runtime-bound full pose."""
+
+    def __init__(self, clock_ns=time.monotonic_ns):
+        super().__init__("v3.command.navigate", "NAVIGATE")
+        self.clock_ns = clock_ns
+
+    def start(self, robot, parameters):
+        from .goal_origin import GoalOrigin
+        params = dict(parameters)
+        origin = {key.removeprefix("origin_"): params.pop(key) for key in tuple(params) if key.startswith("origin_")}
+        self.origin = GoalOrigin.from_jsonable(origin)
+        if set(params) - {"session_owner_pid", "session_watchdog_s"}:
+            raise ValueError("unknown origin navigation parameters")
+        return robot.execute(self.action, **self.origin.navigation_parameters(robot, self.clock_ns), **params)
+
+    def step(self, robot, state, status):
+        try:
+            self.origin.navigation_parameters(robot, self.clock_ns)
+        except (ValueError, RuntimeError, OSError) as exc:
+            return BehaviorUpdate(BehaviorLifecycle.FAILED, "GOAL_ORIGIN_INVALIDATED:" + str(exc)[:160])
+        update = super().step(robot, state, status)
+        if update is None or update.lifecycle is not BehaviorLifecycle.COMPLETED:
+            return update
+        estimate = status.get("estimate") or {}
+        pose = estimate.get("local_pose" if self.origin.frame_id == "R2B4_ODOM_LOCAL" else "global_pose") or {}
+        stamp = status.get("monotonic_ns")
+        if (type(stamp) is not int or not 0 <= self.clock_ns()-stamp < 500_000_000
+                or state.started_ns is None or stamp < state.started_ns
+                or (estimate.get("localization_quality") or {}).get("generation") != self.origin.localization_generation
+                or pose.get("frame_id") != self.origin.frame_id
+                or any(type(pose.get(k)) not in (int, float) or not math.isfinite(pose[k])
+                       for k in ("x_m", "y_m", "yaw_rad"))):
+            return BehaviorUpdate(BehaviorLifecycle.FAILED, "GOAL_ORIGIN_ARRIVAL_POSE_UNPROVEN")
+        distance = math.hypot(pose["x_m"]-self.origin.x_m, pose["y_m"]-self.origin.y_m)
+        error = math.atan2(math.sin(pose["yaw_rad"]-self.origin.yaw_rad),
+                           math.cos(pose["yaw_rad"]-self.origin.yaw_rad))
+        if distance > .2 or abs(error) > math.radians(15):
+            return BehaviorUpdate(BehaviorLifecycle.FAILED, "GOAL_ORIGIN_ARRIVAL_TOLERANCE_NOT_MET")
+        return replace(update, result=tuple(sorted(dict(arrival_verified=True, distance_m=distance,
+            heading_error_rad=error, pose_time_ns=stamp, origin_runtime_pid=self.origin.runtime_pid,
+            origin_frame_id=self.origin.frame_id).items())))
+
+
 class _PlaceNavigation(_MissionProgram):
     """Navigate a taught fixed place; SpatialService owns its qualification."""
 
@@ -638,6 +682,7 @@ class BehaviorSystem:
             "face_person": lambda: _MissionProgram("v3.command.face_person", "FACE_PERSON"),
             "navigate_place": _PlaceNavigation,
             "navigate_object": lambda: _ObjectNavigation(self._clock_ns),
+            "return_to_origin": lambda: _OriginNavigation(self._clock_ns),
         }
 
     @property

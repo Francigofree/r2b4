@@ -12,6 +12,8 @@ from collections.abc import Mapping
 
 from .object_names import object_name
 
+LIFE_PROGRAMS = frozenset({"hyperactive_life", "home_life", "visit_object"})
+HOME_PROGRAMS = LIFE_PROGRAMS - {"hyperactive_life"}
 
 LIFE_SOURCE_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
@@ -193,10 +195,18 @@ def _choose_activity(life, now):
                                             pending["node_id"], life, now)
             if reason is None:
                 return activity
+        if life.get("closing"):
+            return {"type": "home_return", "skill": "return_to_origin",
+                "parameters": {"timeout_s": life["return_timeout_s"]}, "wait_s": 0,
+                "purpose": "Return to this invocation's qualified full starting pose."}
         if life.get("mode") == "home":
             opportunity = choose_home_object(life, now)
             if opportunity is not None:
                 return opportunity
+            if life.get("requested_target"):
+                return {"type": "sensor_watch", "skill": "measure_sensors",
+                    "parameters": {"timeout_s": 2, "after_ns": now}, "wait_s": .1,
+                    "purpose": "Await the explicitly requested stationary object; do not substitute another target."}
             return {"type": "exploration", "skill": "room_cruise",
                     "parameters": {"duration_s": life["activity_s"]}, "wait_s": 0,
                     "speech": "Új, felkereshető tárgyat keresek.",
@@ -369,6 +379,8 @@ def choose_home_object(life, now):
                and math.hypot(old["x_m"]-obj["x_m"], old["y_m"]-obj["y_m"]) <= .5 for old in attempts):
             continue
         landmark = landmarks[0]
+        if life.get("requested_target") not in (None, obj["entity_id"], landmark["entity_id"]):
+            continue
         candidates.append(dict(obj, navigation_target={key: landmark.get(key)
             for key in ("entity_id", "x_m", "y_m", "validity_scope", "odometry_epoch")}))
     if not candidates:
@@ -401,6 +413,8 @@ def plan_activity(graph, node_id, life, now):
                 or not 0 <= now-stamp < 500_000_000):
             return None, "OBSERVATION_CAPABILITY_UNAVAILABLE"
         activity["parameters"]["after_ns"] = now
+        if target and (original.get("target_evidence") or {}).get("track_id"):
+            activity["parameters"]["target_id"] = original["target_evidence"]["track_id"]
     navigation_target = (original.get("target_evidence") or {}).get("navigation_target")
     if original["type"] == "home_object_visit" and activity["skill"] == "approach_object" and navigation_target:
         current = next((row for row in memory.get("object_landmarks", ())

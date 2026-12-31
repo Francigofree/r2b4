@@ -934,21 +934,29 @@ class BrainCore:
 
     def _life_goal(self, run_id):
         goal = self._goals.get(self._primary_id)
-        if (goal is None or goal.lifecycle not in _RUNNING or goal.skill not in {"hyperactive_life", "home_life"}
+        if (goal is None or goal.lifecycle not in _RUNNING
                 or goal.skill_run_id != run_id or not goal.life):
             raise RuntimeError("LIFE_INVOCATION_REVOKED")
         return goal
 
     def start_life(self, run_id, source_hash, *, exercise_motion=True, activity_s=20, observe_environment=False,
-                   skill="hyperactive_life", announce=True):
-        from .life_policy import life_parameters, policy_identity
+                   skill="hyperactive_life", announce=True, program=None, target=None):
+        from .life_policy import life_parameters, policy_identity, LIFE_PROGRAMS, HOME_PROGRAMS
         config = {**life_parameters(exercise_motion, activity_s, observe_environment), **policy_identity()}
         if type(announce) is not bool:
             raise ValueError("announce must be bool")
         config["announce"] = announce
-        if skill not in {"hyperactive_life", "home_life"}:
+        program = program or skill
+        if program not in LIFE_PROGRAMS:
             raise ValueError("unknown life skill")
-        if skill == "home_life":
+        if program == "visit_object":
+            if not isinstance(target, str) or not 0 < len(target) <= 256:
+                raise ValueError("visit_object requires a bounded entity_id")
+            config["requested_target"] = target
+        elif target is not None:
+            raise ValueError("target is only valid for visit_object")
+        config["program"] = program
+        if program in HOME_PROGRAMS:
             if not exercise_motion or not observe_environment:
                 raise ValueError("HOME requires navigation and observation")
             config.update(mode="home", run_id=run_id)
@@ -957,14 +965,16 @@ class BrainCore:
             if goal is not None and goal.lifecycle in _RUNNING:
                 if goal.skill != skill or goal.skill_run_id != run_id:
                     raise RuntimeError("LIFE_GOAL_CONFLICT")
-                if goal.life:
+                if goal.life and dict(goal.life).get("phase") not in {"WINDOW_ENDED", "CLOSED", "ABORTED"}:
                     raise RuntimeError("LIFE_ALREADY_STARTED")
             else:
                 goal = self._register_goal("Helyi autonóm robotélet", "AUTONOMOUS", None)
                 self._primary_id = goal.goal_id
-            life = {**config, "phase": "READY", "started_ns": self.clock_ns(), "activity": None}
+            life = {**config, "phase": "READY", "started_ns": self.clock_ns(), "activity": None,
+                    "execution_id": uuid.uuid4().hex}
             return self._change(goal.goal_id, "LIFE_STARTED", lifecycle=GoalLifecycle.ACTIVE,
                 skill=skill, skill_run_id=run_id, skill_source_hash=source_hash,
+                origin=None, task_graph=None, current_node_id=None,
                 life=tuple(sorted(life.items())), reason="LOCAL_POLICY_STARTED").to_jsonable()
 
     def next_life_activity(self, run_id, status=None, memory_context=None):
@@ -977,6 +987,8 @@ class BrainCore:
             if life.get("mode") == "home" and life.get("sensor_evidence") and not life.get("autonomous_started_ns"):
                 raise RuntimeError("HOME_START_NOT_READY")
             now = self.clock_ns()
+            if life.get("closing") and now >= life["closing_deadline_ns"]:
+                raise RuntimeError("HOME_CLOSING_DEADLINE_EXPIRED")
             readiness = require_ready(status, now) if life["exercise_motion"] else None
             if readiness is not None:
                 self._life_generation(life, readiness)
@@ -1323,7 +1335,7 @@ class BrainCore:
             except RuntimeError:
                 return False
             life = dict(goal.life)
-            if not life.get("observe_environment") or life["phase"] == "WINDOW_ENDED":
+            if not life.get("observe_environment") or life["phase"] in {"WINDOW_ENDED", "CLOSED", "ABORTED"}:
                 return False
             state = snapshot if isinstance(snapshot, Mapping) else {}
             now = self.clock_ns()
@@ -1479,6 +1491,8 @@ class BrainCore:
                         raise RuntimeError("HOME_OBJECT_ARRIVAL_UNPROVEN")
                 elif activity["skill"] == "search_person" and state.reason != "PERSON_FOUND":
                     raise RuntimeError("LIFE_PERSON_SEARCH_UNPROVEN")
+                elif activity["skill"] == "return_to_origin" and dict(state.result).get("arrival_verified") is not True:
+                    raise RuntimeError("HOME_RETURN_ARRIVAL_UNPROVEN")
                 evidence = {"behavior_id": state.behavior_id, "mission_id": state.mission_id,
                             "execution_started_ns": state.execution_started_ns,
                             "measurement_time_ns": state.measurement_time_ns, "reason": state.reason}
@@ -1487,10 +1501,13 @@ class BrainCore:
                 if life.get("mode") == "home" and activity["skill"] == "approach_object":
                     life["visit_approach"] = {"target": activity["target"], "evidence": evidence,
                                               "plan_id": activity["plan_id"]}
+                if activity["skill"] == "return_to_origin":
+                    life["return_outcome"] = evidence
                 life["consecutive_blocked"] = 0
                 life.pop("recovery_generation", None)
             self._remember_life_outcome(goal, life, activity, evidence, "COMPLETED")
-            life.update(phase="READY", activity={**activity, "outcome": evidence})
+            life.update(phase="CLOSED" if activity["skill"] == "return_to_origin" else "READY",
+                        activity={**activity, "outcome": evidence})
             goal = self._change(goal.goal_id, "LIFE_ACTIVITY_COMPLETED",
                 life=tuple(sorted(life.items())), reason="OWNER_OUTCOME_OBSERVED")
             if activity.get("plan_id"):
@@ -1502,6 +1519,21 @@ class BrainCore:
                     task_graph=goal.task_graph if successor else None, current_node_id=successor,
                     node_started_ns=self.clock_ns() if successor else None, life=tuple(sorted(life.items())))
             return goal.to_jsonable()
+
+    def close_life(self, run_id, timeout_s):
+        """Normal HOME window end may enter closing; revocation never does."""
+        from .basic_skill_support import seconds
+        seconds(timeout_s, maximum=180)
+        with self._lock:
+            goal = self._life_goal(run_id)
+            life = dict(goal.life)
+            if (life["phase"] != "WINDOW_ENDED" or life.get("program") != "home_life"
+                    or goal.origin is None or life.get("closing")):
+                raise RuntimeError("HOME_CLOSING_NOT_ADMITTED")
+            life.update(phase="READY", closing=True, return_timeout_s=timeout_s,
+                        closing_deadline_ns=self.clock_ns() + int(timeout_s * 1e9))
+            return self._change(goal.goal_id, "HOME_CLOSING_STARTED", life=tuple(sorted(life.items())),
+                                reason="NORMAL_WORK_WINDOW_ENDED").to_jsonable()
 
     def _remember_home_attempt(self, goal, activity, status, evidence):
         """World owns the run ledger and semantic note; Brain owns the cursor."""
@@ -1618,11 +1650,15 @@ class BrainCore:
             return self._change(goal.goal_id, "LIFE_PLAN_REVISED", task_graph=None,
                 current_node_id=None, life=tuple(sorted(life.items())), reason=state.reason).to_jsonable()
 
-    def finish_life(self, run_id):
+    def finish_life(self, run_id, *, aborted=False):
         with self._lock:
             goal = self._life_goal(run_id)
             life = dict(goal.life)
-            life["phase"] = "WINDOW_ENDED"
+            if life["phase"] in {"CLOSED", "ABORTED"}:
+                return goal.to_jsonable()
+            if aborted and life.get("closing") and not life.get("return_outcome"):
+                life["return_outcome"] = {"status": "FAILED", "reason": "CLOSING_ABORTED"}
+            life["phase"] = "ABORTED" if aborted else "WINDOW_ENDED"
             if life.get("mode") == "home":
                 from collections import Counter
                 from .object_names import object_name
@@ -1638,9 +1674,9 @@ class BrainCore:
                 life["home_report"] = {"visits": visits, "incomplete": incomplete, "text": text}
             for key in ("suspended_plan", "plan_input", "yield_request", "priority_pending", "awaiting_priority_context"):
                 life.pop(key, None)
-            return self._change(goal.goal_id, "LIFE_WINDOW_ENDED",
+            return self._change(goal.goal_id, "LIFE_ABORTED" if aborted else "LIFE_WINDOW_ENDED",
                 task_graph=None, current_node_id=None,
-                life=tuple(sorted(life.items())), reason="MEASUREMENT_WINDOW_ENDED").to_jsonable()
+                life=tuple(sorted(life.items())), reason="EXECUTION_ABORTED" if aborted else "MEASUREMENT_WINDOW_ENDED").to_jsonable()
 
     def _start_skill(self, generation):
         goal = self._current(generation)

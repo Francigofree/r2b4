@@ -48,7 +48,8 @@ SKILL_ACTIONS = frozenset({"skill.create", "skill.update", "skill.test", "skill.
                            "skill.status", "skill.source", "skill.describe", "skill.copy"})
 SKILL_READS = frozenset({"skill.list"})
 LIFE_ACTIONS = frozenset({"brain.life.start", "brain.life.ready", "brain.life.next", "brain.life.complete",
-                          "brain.life.blocked", "brain.life.review", "brain.life.yield", "brain.life.finish"})
+                          "brain.life.blocked", "brain.life.review", "brain.life.yield", "brain.life.finish", "brain.life.close",
+                          "brain.life.abort"})
 ACTIONS = ACTIONS | LIFE_ACTIONS
 
 
@@ -773,23 +774,24 @@ class PublicRobotRuntime:
             if self.skills is None or run_id is None or not self.skills.accepts(run_id):
                 raise RuntimeError("LIFE_REQUIRES_ACTIVE_SKILL_INVOCATION")
             invocation = self.skills.status(run_id)
-            if invocation.get("name") not in {"hyperactive_life", "home_life"}:
-                raise RuntimeError("LIFE_REQUIRES_LIFE_SKILL")
             if action == "brain.life.start":
-                if set(params) - {"exercise_motion", "activity_s", "observe_environment", "announce"}:
+                if set(params) - {"exercise_motion", "activity_s", "observe_environment", "announce", "program", "target"}:
                     raise ValueError("unknown life parameters")
+                from .life_policy import require_current_sources
+                require_current_sources()
                 with self._state_lock:
                     if not self.skills.accepts(run_id):
                         raise RuntimeError("SKILL_INVOCATION_REVOKED")
                     return self.brain.start_life(run_id, invocation.get("source_hash"),
                         skill=invocation["name"], **params)
+            home = dict(self.brain._life_goal(run_id).life).get("mode") == "home"
             if action in {"brain.life.next", "brain.life.ready"}:
                 if params:
                     raise ValueError("life.next accepts no parameters")
                 goal = self.brain._life_goal(run_id)
                 status = self.interface.read("v3.status") if dict(goal.life)["exercise_motion"] else None
                 origin = origin_context = origin_runtime = None
-                if action == "brain.life.ready" and invocation["name"] == "home_life" and goal.origin is None:
+                if action == "brain.life.ready" and home and goal.origin is None:
                     from .life_policy import navigation_readiness
                     if navigation_readiness(status)["ready"] and dict(goal.life).get("sensor_evidence"):
                         from .goal_origin import capture_goal_origin
@@ -821,7 +823,7 @@ class PublicRobotRuntime:
                     fact = self.world.read("life:experience", "activities")
                     memory.update(clock_epoch=self.world.clock_epoch,
                         episodes=fact.to_jsonable()["value"].get("episodes", []) if fact.observation else [])
-                    if invocation["name"] == "home_life":
+                    if home:
                         self._home_memory(run_id, memory)
                     from .outcome_learning import read_learning_snapshot
                     learned = read_learning_snapshot(self.world)
@@ -830,7 +832,7 @@ class PublicRobotRuntime:
                     # after self-check. SpatialService remains the sole pose/map owner.
                     life = dict(self.brain._life_goal(run_id).life)
                     from v3.resident_status import stop_is_acknowledged
-                    if (invocation["name"] == "hyperactive_life" and life.get("autonomous_started_ns") and memory["qualified"]
+                    if (not home and life.get("autonomous_started_ns") and memory["qualified"]
                             and life["exercise_motion"] and stop_is_acknowledged(status)):
                         pose = context["global_pose"]
                         stamp = context.get("status_time_ns")
@@ -873,7 +875,7 @@ class PublicRobotRuntime:
                     fact = self.world.read("life:experience", "activities")
                     memory.update(clock_epoch=self.world.clock_epoch,
                         episodes=fact.to_jsonable()["value"].get("episodes", []) if fact.observation else [])
-                    if invocation["name"] == "home_life":
+                    if home:
                         self._home_memory(run_id, memory)
                     self._queue_evidence("life_memory_input", {"run_id": run_id, "spatial": spatial,
                         "context": context, "experience": fact.to_jsonable()})
@@ -899,13 +901,25 @@ class PublicRobotRuntime:
                         return self.brain.blocked_life_activity(run_id, status=status, **params)
                     result = self.brain.complete_life_activity(run_id, **params)
                 activity = result["life"].get("activity") or {}
-                if invocation["name"] == "home_life" and activity.get("type") == "home_object_named":
+                if home and activity.get("type") == "home_object_named":
                     self.spatial.sync_world()
                     if not self._persist(force=True):
                         raise RuntimeError("HOME_VISIT_MEMORY_NOT_DURABLE")
                     result["durability"] = "SAVED"
                 return result
-            if params:
+            if action == "brain.life.close":
+                if set(params) != {"timeout_s"}:
+                    raise ValueError("life.close requires timeout_s")
+                with self._state_lock:
+                    if not self.skills.accepts(run_id):
+                        raise RuntimeError("SKILL_INVOCATION_REVOKED")
+                    return self.brain.close_life(run_id, params["timeout_s"])
+            aborted = action == "brain.life.abort"
+            if aborted:
+                if (set(params) != {"execution_id", "reason"}
+                        or params["execution_id"] != dict(self.brain._life_goal(run_id).life).get("execution_id")):
+                    raise RuntimeError("LIFE_EXECUTION_IDENTITY_MISMATCH")
+            elif params:
                 raise ValueError("life.finish accepts no parameters")
             if self._skill_motion_run == run_id:
                 self.behaviors.revoke("LIFE_WINDOW_ENDED")
@@ -914,7 +928,7 @@ class PublicRobotRuntime:
             with self._state_lock:
                 if not self.skills.accepts(run_id):
                     raise RuntimeError("SKILL_INVOCATION_REVOKED")
-                return self.brain.finish_life(run_id)
+                return self.brain.finish_life(run_id, aborted=aborted)
 
     def _home_memory(self, run_id, memory):
         fact = self.world.read("home:run:" + run_id, "visits")
@@ -932,7 +946,12 @@ class PublicRobotRuntime:
                 if (primary and primary.get("skill_run_id") == run_id and primary.get("life")):
                     life = primary["life"]
                     activity = life.get("activity") or {}
-                    if (activity_id != activity.get("activity_id") or activity_id is None
+                    preparing = (action == "motion.prepare" and activity_id is None
+                                 and life["phase"] == "READY" and not activity)
+                    if (life.get("closing") and self.clock_ns() >= life["closing_deadline_ns"]
+                            and action != "behavior.cancel"):
+                        raise RuntimeError("HOME_CLOSING_DEADLINE_EXPIRED")
+                    if not preparing and (activity_id != activity.get("activity_id") or activity_id is None
                             or life["phase"] != "ACTIVE"
                             or life.get("yield_request") and action != "behavior.cancel"):
                         raise RuntimeError("LIFE_ACTIVITY_REQUEST_REVOKED")
@@ -945,7 +964,22 @@ class PublicRobotRuntime:
                         self.behaviors.revoke(params.get("reason", "SKILL_CANCEL"))
                         return self.interface.stop()
                     name = params.pop("name", None) if action == "behavior.start" else action.removeprefix("behavior.")
+                    if name == "return_to_origin":
+                        if any(key.startswith("origin") for key in params):
+                            raise ValueError("origin is resolved by the Brain owner")
+                        goal = self.brain._life_goal(run_id)
+                        if not dict(goal.life).get("closing") or dict(goal.life)["activity"]["skill"] != "return_to_origin":
+                            raise RuntimeError("HOME_RETURN_NOT_SELECTED")
+                        if goal.origin is None:
+                            raise RuntimeError("GOAL_ORIGIN_UNAVAILABLE")
+                        params.update({"origin_" + key: value for key, value in goal.origin.to_jsonable().items()})
                     duration = params.pop("max_duration_s", 300.0)
+                    if name == "return_to_origin":
+                        remaining = (dict(goal.life)["closing_deadline_ns"] - self.clock_ns()) / 1e9
+                        if remaining <= 0:
+                            raise RuntimeError("HOME_CLOSING_DEADLINE_EXPIRED")
+                        duration = min(duration, remaining)
+                        params["session_watchdog_s"] = min(params.get("session_watchdog_s", remaining), remaining)
                     completion_on_duration = params.pop("completion_on_duration", False)
                     if self.behaviors.active:
                         raise RuntimeError("active behavior must be explicitly cancelled")
@@ -1461,7 +1495,8 @@ class PublicRobotRuntime:
             raise RuntimeError(self._skill_cleanup_error)
         if set(params) - {"name", "parameters", "goal_id", "subtask_id"}:
             raise ValueError("unknown skill invocation parameters")
-        if params.get("name") in {"home_life", "hyperactive_life"}:
+        from .life_policy import LIFE_PROGRAMS
+        if params.get("name") in LIFE_PROGRAMS:
             from .life_policy import require_current_sources
             require_current_sources()
         goal_id = params.pop("goal_id", None)

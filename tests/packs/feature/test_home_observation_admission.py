@@ -32,6 +32,29 @@ def test_observation_waits_for_a_fresh_original_image(monkeypatch):
     assert result["processed_image"]["measurement_ns"] == now-20_000_000
 
 
+def test_targeted_inspection_waits_for_post_arrival_range_even_when_image_is_new(monkeypatch):
+    now, boundary = 10_000_000_000, 9_970_000_000
+    monkeypatch.setattr(observe_objects, "time", SimpleNamespace(monotonic_ns=lambda: now))
+    scans = iter([boundary-10_000_000, boundary+10_000_000])
+    seen = []
+
+    class Objects:
+        async def snapshot(self):
+            stamp = next(scans)
+            seen.append(stamp)
+            return dict(vision_generation=1, odometry_epoch={"generation": 1},
+                processed_image={"measurement_ns": now-10_000_000},
+                objects=[dict(object_id="chair", image_measurement_ns=now-10_000_000,
+                    range_scan_ns=stamp, range_status="FRESH", range_valid_until_ns=now+100_000_000)])
+
+    @asynccontextmanager
+    async def objects():
+        yield Objects()
+
+    result = asyncio.run(observe_objects.run(SimpleNamespace(objects=objects), after_ns=boundary, target_id="chair"))
+    assert len(seen) == 2 and result["objects"][0]["range_scan_ns"] > boundary
+
+
 @pytest.mark.parametrize("fresh_at_admission, changed_activity", [(True, False), (False, False), (True, True)])
 def test_inspection_result_survives_speech_wait_only_for_its_admitted_activity(fresh_at_admission, changed_activity):
     now = [10_000_000_000]

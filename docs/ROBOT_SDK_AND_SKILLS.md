@@ -3,7 +3,7 @@
 [Dokumentációs térkép](README.md) · [LCE](PUBLIC_ROBOT_SYSTEM.md) ·
 [mentett skillek](../robot_skills/README.md)
 
-A [33 LVL0 basic skill és forrásalapú képességleltár](LVL0_BASIC_SKILLS.md)
+A [forrásalapú LVL0/LVL1 képességleltár](LVL0_BASIC_SKILLS.md)
 az aktív műveleteket egységes, paraméterezhető belépőkkel teszi elérhetővé.
 `robot.skill.list(level=0)`, `describe`, `source`, `copy` segíti a választást és
 újrafelhasználást; a basic eredetit a library írásvédetten kezeli.
@@ -22,9 +22,17 @@ kezdőpózt, ownerrel igazolt és megjegyzett tárgylátogatást, valamint napl�
 helyi beszámolót ad. A HRI opcionális; `announce=false` minden beszédet tilt.
 A `visits_completed` robotikai/memóriaeredmény, a külön `visits_announced`
 kizárólag saját `PLAYED` eredményt számol. A megjegyzés `announcement` mezője
-megőrzi a tiltott/hibás/bizonytalan hangkézbesítést is. H2 és H4/H5 még nyitott.
-`brain.life.start/ready/next/complete/blocked/review/yield/finish`
-csak az aktív főskill invokációjából kérhető. A Brain a saját goalján tartja az activityt és célgráfot, eredeti
+megőrzi a tiltott/hibás/bizonytalan hangkézbesítést is. A HOME normál ablakvégén bounded `return_to_origin` lépéssel tér vissza az eredeti
+x/y/yaw pózra, friss host-behavior utófeltétellel; `return_to_start=false` ezt
+a célzott H1-próbán kikapcsolja. H2, az emberhez vitt beszámoló és a H5 még nyitott.
+`brain.life.start/ready/next/complete/blocked/review/yield/finish/close/abort`
+csak aktív skillinvokációból kérhető. A `program` a meglévő LIFE vagy a véges
+`visit_object` receptet választja; a top-level skill neve ettől eltérhet.
+A LVL2 `visit_object` ugyanazzal a végrehajtóval más skillből is `invoke`-olható,
+friss célhoz kötött teljesítést és tartós mentést követelve. Aktív objective fölé
+nem indul második; explicit új kérés befejezett/abortált objective után kérhető.
+Az `abort` saját execution-idhez kötött, canonical STOP-pal zár; nem indít hazatérést.
+A [szintek és ownership egyetlen terve a HOME-roadmap](HOME_KEPESSEGEK.md#lvl0lvl3-skillhierarchia-és-felelősségi-szerződés). A Brain a saját goalján tartja az activityt és célgráfot, eredeti
 host-méréshez/behavior-idhez köti a lezárást; a worker nem szolgáltat sikerflaget.
 A `measure_sensors(after_ns=...)` új, eredeti monotonic mintára várhat;
 timeoutnál visszaadott adat nem lesz igazolt siker. A külön

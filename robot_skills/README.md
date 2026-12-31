@@ -3,16 +3,16 @@
 [Dokumentációs térkép](../docs/README.md) · [SDK és futtatás](../docs/ROBOT_SDK_AND_SKILLS.md) ·
 [mért fejlesztés](../docs/SKILL_DEVELOPMENT.md)
 
-**LVL0 basic készlet:** a [védett katalógus](basic.json) és a
-[képességleltár / használat](../docs/LVL0_BASIC_SKILLS.md) 33 paraméterezhető
-alapműveletet ad. Lekérdezés: `robot.skill.list(level=0)`, részlet:
+**Hierarchikus készlet:** a [védett katalógus](basic.json) és a
+[képességleltár / használat](../docs/LVL0_BASIC_SKILLS.md) 23 LVL0 műveletet, 12 LVL1 eljárást és az LVL2 `visit_object` és `patrol_greet` feladatot adja;
+a LIFE skillek LVL3-ak. A [szintek és felelősségek terve](../docs/HOME_KEPESSEGEK.md#lvl0lvl3-skillhierarchia-és-felelősségi-szerződés) a HOME-roadmap része. Lekérdezés: `robot.skill.list(level=0)`, részlet:
 `describe(name)`, minta: `source(name)` / `copy(name, new_name)`. A basic
 eredeti runtime-ban nem módosítható és nem törölhető; másolata szerkeszthető.
 A meglévő `invoke` és az SDK `sequence` ugyanabban az invokációban kombinálja őket.
 
 **Következő fejlesztés:** [HOME / `home_life`](../docs/HOME_KEPESSEGEK.md).
 A [GOLDEN funkcionálisan lezárt, humán elfogadású alap](../docs/AGENTIKUS_KEPESSEGEK.md).
-A [home_life](home_life.py) védett LVL3 H0/H1 szelete a közös életciklust használja: érvényes kezdőpóz után friss, stabil tárgypéldány megközelítése, felé fordulás, újraészlelés, magyar név és tartós megjegyzés. H2–H5 és fizikai elfogadás még nyitott.
+A [home_life](home_life.py) védett LVL3 H0/H1 szelete a közös életciklust használja: érvényes kezdőpóz után friss, stabil tárgypéldány megközelítése, felé fordulás, újraészlelés, magyar név és tartós megjegyzés. Helyi riport és bounded kezdőpózra visszatérés is van; H2, az emberhez vitt beszámoló és fizikai elfogadás még nyitott.
 Az [hyperactive_life](hyperactive_life.py) védett LVL3 katalóguselem,
 `origin=repository`; az SDK `list(level=0..3)` szűrést ad. A Brain választ és
 eredeti host-mérésből/behaviorből ellenőrzi az activityt, az alsó skill ugyanazt
@@ -60,7 +60,9 @@ A könyvtár nem automatikusan jóváhagyott vagy bizonyított viselkedések lis
 
 | Skill | Szerep / bizonyítási határ |
 | --- | --- |
-| [home_life](home_life.py) | H0/H1 első szelet: futáspóz, ownerrel ellenőrzött tárgylátogatás és World-megjegyzés; a munkaablak STOP-pal zárul. Beszámoló és hazatérés még nincs. |
+| [home_life](home_life.py) | H0/H1 első szelet: futáspóz, ownerrel ellenőrzött tárgylátogatás és World-megjegyzés; a munkaablak STOP-pal zárul. World-alapú helyi beszámoló és bounded teljes-pózos visszatérés; H2/emberhez vitt beszámoló még nyitott. |
+| [visit_object](visit_object.py) | LVL2: egy explicit tárgypéldány teljes látogatása ugyanazon Brain-recepttel, mint a HOME; más skillből is hívható. |
+| [return_to_origin](return_to_origin.py) | LVL1: ugyanazon Brain-invokáció rögzített kezdőpózára visszatérés, friss teljes-pózos utófeltétellel. |
 | [hyperactive_life](hyperactive_life.py) | Funkcionálisan elfogadott helyi élet: önellenőrzés, Brain-owned célgráf, revízió és prioritásos folytatás, párhuzamos megfigyelés/beszéd és bounded recovery. A HOME fejlesztés alapja, saját mérési korlátaival. |
 | [room_cruise](room_cruise.py) | Véges Room Cruise behavior. Az aktív időablak nem teljes szobabejárási bizonyíték. |
 | [follow_person](follow_person.py) | Véges követés, friss detektorral és kamera-demanddel; nem név szerinti felismerés. |

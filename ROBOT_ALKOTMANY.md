@@ -1,6 +1,6 @@
 # R2B4 robotalkotmány
 
-**Authority:** `R2B4_ROBOT_CONSTITUTION_V1`, 2026-12-28.
+**Authority:** `R2B4_ROBOT_CONSTITUTION_V1`, 2026-12-31.
 
 A cél minimális infrastruktúrával működő, moduláris, erőforrás-hatékony embodied
 AI robot. Az intelligencia önálló képességekből építhet viselkedést. A V3
@@ -38,6 +38,13 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   Az S4 célgráfja/cursora és legfeljebb egy felfüggesztett terve ugyanezen a
   goalon él; a meglévő LocalTaskPlanner komponál, a worker ugyanazon SDK-val
   hajt végre. PASSIVE/ACTIVE/CUSTOM későbbi lehetőség.
+- A [HOME-ban definiált LVL0–LVL3 hierarchia](docs/HOME_KEPESSEGEK.md#lvl0lvl3-skillhierarchia-és-felelősségi-szerződés)
+  szemantikus skillrendszer, nem V3-rétegszám vagy új jogosultsági rendszer.
+  LVL0 owner-művelet; LVL1 robotikai eljárás; LVL2 véges funkcionális feladat;
+  LVL3 életvezetési policy. A Brain az egyetlen goal-/gráf-/cursor-owner,
+  a planner állapotmentes receptet ad, a worker ugyanazon SDK-val végrehajt.
+  A katalógus kapcsolatai nem motorengedélyek. Normál HOME-ablaklejárat
+  bounded lezárást engedhet; STOP/cancel/fault után hazatérés sem indulhat.
 - Egy állapottartó felelősségnek egy ownere van. Az owner saját feladatának
   megfelelő esemény-, aszinkron vagy periodikus végrehajtást használhat.
 - Szenzor, hajtás, lokalizáció, navigáció, vision, hang és skill önálló

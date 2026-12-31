@@ -53,7 +53,7 @@ def test_home_ready_uses_post_origin_status_and_preserves_generation(tmp_path, m
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=.5, activity_s=10, announce=False)
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=.5, activity_s=10, announce=False)
                     await eventually(lambda: not owner.skills.active, timeout=7)
                     result = await sdk.skill.status(run["run_id"])
                     events = [event.to_jsonable() for event in owner.brain.history()]

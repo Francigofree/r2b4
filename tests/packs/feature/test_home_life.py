@@ -114,7 +114,7 @@ class VisualOnlyScene(HomeScene):
 
 async def setup_home(owner, backend):
     await configure(owner)
-    for name in ("home_life", "approach_object", "speak"):
+    for name in ("home_life", "visit_object", "return_to_origin", "approach_object", "speak"):
         owner.skill_library.create(name, (ROOT/"robot_skills"/(name+".py")).read_text())
     owner.object_observation.client_factory = lambda: HomeScene(backend)
     owner._slam_status_reader = lambda root: backend.slam_status()
@@ -142,7 +142,7 @@ def test_home_names_visual_only_object_during_cruise_without_claiming_visit(tmp_
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=2.5, activity_s=10, announce=announce)
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=2.5, activity_s=10, announce=announce)
                     if announce:
                         await eventually(lambda: any(e.kind == "HOME_VISUAL_NAME_PLAYED" for e in owner.brain.history()))
                         seen = owner.brain.snapshot()["primary_goal"]["life"]["communication"]["visual_last_played"]
@@ -194,7 +194,7 @@ def test_home_visual_name_requires_original_fresh_qualified_image(tmp_path, prob
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=1.2, activity_s=10)
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=1.2, activity_s=10)
                     await eventually(lambda: not owner.skills.active, timeout=6)
                     assert (await sdk.skill.status(run["run_id"]))["state"] == "SUCCEEDED"
                     assert not any(e.kind == "HOME_VISUAL_SPEECH_REQUESTED" for e in owner.brain.history())
@@ -231,7 +231,7 @@ def test_home_optional_visual_audio_failure_preserves_cruise_without_played_clai
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=3.2, activity_s=10)
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=3.2, activity_s=10)
                     await eventually(lambda: not owner.skills.active, timeout=6)
                     result = await sdk.skill.status(run["run_id"])
                     assert result["state"] == "SUCCEEDED", result
@@ -285,7 +285,7 @@ def test_home_window_cancels_motion_before_waiting_for_visual_audio_cancel(tmp_p
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=1.5, activity_s=10)
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=1.5, activity_s=10)
                     await eventually(visual_started.is_set)
                     await eventually(lambda: not owner.skills.active, timeout=7)
                     result = await sdk.skill.status(run["run_id"])
@@ -356,7 +356,7 @@ def test_home_ready_pose_full_visit_and_durable_note(tmp_path, hold_cruise):
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=5, activity_s=10, announce=True)
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=5, activity_s=10, announce=True)
                     await eventually(lambda: not owner.skills.active, timeout=9)
                     result = await sdk.skill.status(run["run_id"])
                     assert result["state"] == "SUCCEEDED", result
@@ -430,7 +430,7 @@ def test_home_held_activity_cannot_replan_from_invalid_runtime_status(tmp_path, 
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=5, activity_s=10, announce=False)
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=5, activity_s=10, announce=False)
                     await eventually(lambda: not owner.skills.active, timeout=9)
                     result = await sdk.skill.status(run["run_id"])
                     assert result["state"] == "FAILED", result
@@ -458,7 +458,7 @@ def test_home_visit_and_durable_note_do_not_depend_on_optional_audio(tmp_path, a
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=4, activity_s=.15, announce=audio_mode != "disabled")
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=4, activity_s=.15, announce=audio_mode != "disabled")
                     await eventually(lambda: not owner.skills.active, timeout=8)
                     state = await sdk.skill.status(run["run_id"])
                     assert state["state"] == "SUCCEEDED", state
@@ -491,7 +491,7 @@ def test_home_empty_new_view_completes_survey_and_continues(tmp_path):
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=1.5, activity_s=.15, announce=False)
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=1.5, activity_s=.15, announce=False)
                     await eventually(lambda: not owner.skills.active)
                     state = await sdk.skill.status(run["run_id"])
                     assert state["state"] == "SUCCEEDED", state
@@ -534,7 +534,7 @@ def test_home_cannot_claim_visit_from_incomplete_pose_or_wrong_heading(tmp_path,
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=4, activity_s=.15, announce=False)
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=4, activity_s=.15, announce=False)
                     await eventually(lambda: not owner.skills.active, timeout=8)
                     state = await sdk.skill.status(run["run_id"])
                     assert state["state"] == "FAILED", state
@@ -570,7 +570,7 @@ def test_home_inspection_needs_original_target_and_source(tmp_path, problem):
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=4, activity_s=.15, announce=False)
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=4, activity_s=.15, announce=False)
                     await eventually(lambda: not owner.skills.active, timeout=8)
                     state = await sdk.skill.status(run["run_id"])
                     assert state["state"] == "FAILED", state
@@ -591,7 +591,7 @@ def test_home_stop_and_nested_plan_restore_never_resume_old_run(tmp_path):
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", activity_s=.15, announce=False)
+                    run = await sdk.skill.run("home_life", return_to_start=False, activity_s=.15, announce=False)
                     await eventually(lambda: any(action == "v3.command.navigate" for action, _ in backend.calls))
                     saved = json.loads(json.dumps(owner.brain.export_state()))
                     assert saved["primary_goal"]["task_graph"]["constraints"]["life_objective"]["target_evidence"]

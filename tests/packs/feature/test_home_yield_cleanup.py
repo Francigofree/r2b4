@@ -52,7 +52,7 @@ async def run(robot, **parameters):
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=4, activity_s=10, announce=False)
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=4, activity_s=10, announce=False)
                     await eventually(lambda: not owner.skills.active, timeout=7)
                     result = await sdk.skill.status(run["run_id"])
                     assert result["state"] == "FAILED", result

@@ -41,7 +41,7 @@ def test_home_map_approach_survives_visual_loss_but_visit_requires_reobservation
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=5, activity_s=10, announce=False)
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=5, activity_s=10, announce=False)
                     await eventually(lambda: backend.active and backend.empty_scene
                                      and backend.calls[-1][0] == "v3.command.navigate", timeout=4)
                     assert not owner.spatial_query(SpatialQuery(entity_id="object:chair-1:tracker", require_current=True)).entities
@@ -103,7 +103,7 @@ def test_home_map_change_or_moved_object_stops_without_a_visit(tmp_path, monkeyp
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", duration_s=4, activity_s=10, announce=False)
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=4, activity_s=10, announce=False)
                     await eventually(lambda: any(action == "v3.command.navigate" for action, _ in backend.calls), timeout=3)
                     backend.stop_seen.clear()
                     changed = True

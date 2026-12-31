@@ -15,18 +15,40 @@ from r2b4_orchestration.life_policy import life_parameters
 LIFE_SOURCE_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
-async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, announce=True, observe_environment=True, *, home=False):
+async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, announce=True, observe_environment=True,
+                   *, home=False, target=None, return_to_start=False, return_timeout_s=90):
     life_parameters(exercise_motion, activity_s, observe_environment)
     if duration_s is not None and (type(duration_s) not in (int, float)
             or not math.isfinite(duration_s) or not 0 < duration_s <= 3600):
         raise ValueError("duration_s must be None or finite and in (0, 3600]")
     if type(announce) is not bool:
         raise ValueError("announce must be bool")
-    if exercise_motion:
-        await robot.call("motion.prepare", navigation=True, capture_mode="full", capture_hz=5)
+    if type(return_to_start) is not bool:
+        raise ValueError("return_to_start must be bool")
+    from .basic_skill_support import seconds
+    seconds(return_timeout_s, "return_timeout_s", maximum=180)
+    if target is not None and (not isinstance(target, str) or not 0 < len(target) <= 256):
+        raise ValueError("entity_id must be a bounded nonempty string")
     started = await robot.call("brain.life.start", exercise_motion=exercise_motion, activity_s=activity_s,
-                               observe_environment=observe_environment, announce=announce)
+                               observe_environment=observe_environment, announce=announce,
+                               program="visit_object" if target else "home_life" if home else "hyperactive_life",
+                               target=target)
+    try:
+        if exercise_motion:
+            await robot.call("motion.prepare", navigation=True, capture_mode="full", capture_hz=5)
+        return await _run_started_life(robot, started, duration_s, activity_s, exercise_motion, announce,
+                                       observe_environment, home, target, return_to_start, return_timeout_s)
+    except BaseException as exc:
+        try:
+            await asyncio.shield(robot.call("brain.life.abort", execution_id=started["life"]["execution_id"],
+                                            reason=type(exc).__name__))
+        except (OSError, RuntimeError, TimeoutError):
+            pass  # The parent invocation's terminal cleanup remains authoritative.
+        raise
 
+
+async def _run_started_life(robot, started, duration_s, activity_s, exercise_motion, announce,
+                             observe_environment, home, target, return_to_start, return_timeout_s):
     async def optional_speech(text, timeout_s=15):
         try:
             return await robot.hri.speak(text, timeout_s=timeout_s)
@@ -145,7 +167,7 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
             if announce and not home:
                 await optional_speech("Új helyzetet észleltem. Módosítom a tervemet.")
             return
-        await robot.call("brain.life.complete", activity_id=choice["activity_id"])
+        return await robot.call("brain.life.complete", activity_id=choice["activity_id"])
 
     failure = None
     async with asyncio.TaskGroup() as tasks:
@@ -166,12 +188,16 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
             try:
                 async with window:
                     while True:
-                        await activity()
+                        completed = await activity()
+                        if target and completed and completed["life"].get("home_visits_completed"):
+                            break
             except TimeoutError:
                 if not window.expired():
                     raise
             # Revoke the motion phase before waiting for background cleanup.
             finished = await robot.call("brain.life.finish")
+            if target and not finished["life"].get("home_visits_completed"):
+                raise RuntimeError("OBJECT_VISIT_NOT_COMPLETED")
             if announce:
                 summary = finished["life"].get("summary") or {"completed": 0, "blocked": 0}
                 text = ((finished["life"]["home_report"]["text"] + " A mozgást leállítottam.") if home else
@@ -181,6 +207,14 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
                 await optional_speech(text +
                     (" A környezeti megfigyelés közben nem volt folyamatos." if
                      (finished["life"].get("communication") or {}).get("environment_was_degraded") else ""))
+            if home and return_to_start:
+                await robot.call("brain.life.close", timeout_s=return_timeout_s)
+                async with asyncio.timeout(return_timeout_s + 5):
+                    while True:
+                        closed = await activity()
+                        if closed and closed["life"].get("return_outcome"):
+                            finished = closed
+                            break
         except Exception as exc:
             failure = exc
         finally:
@@ -190,7 +224,8 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
         raise failure
     return {"status": "COMPLETED", "reason": "HOME_WORK_WINDOW_ENDED" if home else "MEASUREMENT_WINDOW_ENDED",
             "goal_id": started["goal_id"], "goal_satisfaction": "UNASSESSED",
-            **({"scope": "H0_H1", "origin": ready["origin"],
+            **({"scope": "OBJECT_VISIT" if target else "H0_H1_H3_H4_RETURN" if return_to_start else "H0_H1_H3",
+                "origin": ready["origin"], "return": finished["life"].get("return_outcome"),
                 "visits_completed": finished["life"].get("home_visits_completed", 0),
                 "visits_announced": finished["life"].get("home_visits_announced", 0),
                 "report": finished["life"]["home_report"],
