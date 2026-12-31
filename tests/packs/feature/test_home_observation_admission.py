@@ -32,12 +32,14 @@ def test_observation_waits_for_a_fresh_original_image(monkeypatch):
     assert result["processed_image"]["measurement_ns"] == now-20_000_000
 
 
-@pytest.mark.parametrize("fresh_at_admission", [True, False])
-def test_inspection_result_survives_speech_wait_only_if_admitted_fresh(fresh_at_admission):
+@pytest.mark.parametrize("fresh_at_admission, changed_activity", [(True, False), (False, False), (True, True)])
+def test_inspection_result_survives_speech_wait_only_for_its_admitted_activity(fresh_at_admission, changed_activity):
     now = [10_000_000_000]
     clock = lambda: now[0]
     world = PublicWorldModel(clock_ns=clock)
-    brain = BrainCore(None, None, world, clock_ns=clock)
+    robot = SimpleNamespace(execute=lambda *args, **kwargs: None)
+    behaviors = SimpleNamespace(revoke=lambda reason: None)
+    brain = BrainCore(robot, behaviors, world, clock_ns=clock)
     try:
         started = brain.start_life("run", "source", exercise_motion=False, observe_environment=True)
         activity = dict(activity_id="inspection", skill="observe_objects", type="object_inspection",
@@ -47,14 +49,20 @@ def test_inspection_result_survives_speech_wait_only_if_admitted_fresh(fresh_at_
         image_ns = now[0]-(20_000_000 if fresh_at_admission else 2_000_000_000)
         brain.life_environment("run", dict(running=True, vision_generation=1, odometry_epoch={"generation": 1},
             observed_monotonic_ns=now[0], objects=[], processed_image={"measurement_ns": image_ns}))
+        identity = "inspection"
+        if changed_activity:
+            identity = "next-inspection"
+            life = dict(brain.snapshot()["primary_goal"]["life"])
+            life["activity"] = dict(activity, activity_id=identity)
+            brain._change(started["goal_id"], "LIFE_ACTIVITY_SELECTED", life=tuple(sorted(life.items())))
         now[0] += 3_000_000_000  # Incidental speech completes after the camera result.
-        if fresh_at_admission:
-            completed = brain.complete_life_activity("run", "inspection")
+        if fresh_at_admission and not changed_activity:
+            completed = brain.complete_life_activity("run", identity)
             evidence = completed["life"]["activity"]["outcome"]
             assert evidence["image_measurement_ns"] == image_ns
             assert evidence["activity_id"] == "inspection"
         else:
             with pytest.raises(RuntimeError, match="LIFE_OBJECT_INSPECTION_UNPROVEN"):
-                brain.complete_life_activity("run", "inspection")
+                brain.complete_life_activity("run", identity)
     finally:
-        brain.preempt("TEST_FINISHED")
+        brain.revoke("TEST_FINISHED")

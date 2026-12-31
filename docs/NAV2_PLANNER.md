@@ -229,10 +229,17 @@ csak olvasó választ az élő bridge-től. A
 [readiness protokoll](../r2b4_navigation/service_readiness.py) kérésazonosítót,
 aktuális processz-PID-t, kernelből kapott küldő-PID-t és friss lifecycle-választ
 ellenőriz. Nem nyit fogyasztói igényt és nem módosít missiont. A passzív
-`bridge_status.json` fájl hiánya vagy késése nem akadályozza az indulást;
+`nav2_status.json` / `following_status.json` fájl hiánya vagy késése nem akadályozza az indulást;
 a publikus státusz külön mutatja a `readiness_probe` és a diagnosztikai snapshot
 frissességét. Sikertelen indulásnál a supervisor megőrzi a rövid
 `readiness_failure` okot és az utolsó probe-ot a gyermekfolyamatok leállítása előtt.
+
+A Nav2, Following és SLAM élő státuszfájljai a [meglévő privát tmpfs-könyvtárban](../v3/live_io_paths.py)
+vannak (`nav2_status.json`, `following_status.json`, `slam_status.json`). A bridge-ek,
+hostok, capture és térképnézet ugyanazt az útvonalat használják. Az eredeti mérési idő,
+processz-/session-kötés és frissességi küszöb megmarad; a korábbi
+`runtime/*/bridge_status.json` fájlokból nincs live fallback. A mentett térképek,
+World-memória és az eredeti MCAP továbbra is lemezen maradnak.
 
 A Following külön `following` service: saját processzcsoport, demand,
 `lifecycle_manager_following`, bridge és `following_server.sock` tartozik hozzá.

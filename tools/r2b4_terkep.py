@@ -11,7 +11,7 @@ Source aligned with Francigofree/r2b4 HEAD a2b44c2 (2026-11-11):
   /global_costmap/costmap     nav_msgs/OccupancyGrid (Nav2 global costs)
   /r2b4/odom                 nav_msgs/Odometry (local trajectory)
   map->base_link             TF, R2B4_BOOT_ROBOT_MAP (global trajectory)
-  runtime/nav2_planner/bridge_status.json (selected goal/provider/diagnostics)
+  private RAM nav2_status.json (selected goal/provider/diagnostics)
   /dev/shm/.../v3_status.json (passive V3 status)
 
 No motion command, motor authority, or modification of the V3 control chain.

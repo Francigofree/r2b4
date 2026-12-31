@@ -154,6 +154,17 @@ ez nem az új működés fizikai bizonyítéka. Részletek az
 A térképi H1 fizikai eredménye **NOT PROVEN**; a futásvégi státuszhiány konkrét
 oka továbbra is nyitott.
 
+A [2026-12-31-én motormentesen lezárt stabilizálási szelet](analysis/20261231_home_stabilization.md)
+a december 30-i hat későbbi MCAP alapján két célzott javítást rendezett:
+a Nav2/Following/SLAM élő státuszok a meglévő privát tmpfs-útvonalat használják,
+az `observe_objects` pedig friss eredeti mérést követel. A Brain az activity
+közben frissen elfogadott vizsgálati eredményt ugyanahhoz az activityhez köti;
+a beszédre várás nem járatja le utólag. Másik activity ezt nem használhatja fel.
+A hibás általános vizsgálat 69 eredeti snapshotjának szűk újraszámítása sikeres,
+az alapkapu 24/24 és a release 34/34 PASS. Új élő próba nem történt;
+a kért RC 60 s / HOME 300 s hang nélkül / HOME 300 s hanggal sorozat és a
+javítások utáni fizikai H1 továbbra is **NOT PROVEN**.
+
 ## Elvárt működés
 
 A robot önellenőrzéssel indul, érvényes lokalizációt szerez és rögzíti a

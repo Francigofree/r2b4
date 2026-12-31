@@ -233,7 +233,7 @@ def test_ros_uint8_diagnostics_and_errors_are_bounded_and_keep_original_time():
 
 def test_snapshot_reader_reports_stale_and_superseded_without_renewing_source(tmp_path):
     sampler = Nav2ObservationSampler(tmp_path)
-    sampler.path.parent.mkdir(parents=True)
+    sampler.path.parent.mkdir(parents=True, exist_ok=True)
     def write(sequence, stamp, generation=10):
         temporary = sampler.path.with_suffix(".tmp")
         temporary.write_text(json.dumps({"nav2_observation": {
@@ -266,7 +266,7 @@ def test_snapshot_reader_reports_stale_and_superseded_without_renewing_source(tm
 
 def test_snapshot_reader_accepts_full_bounded_status_and_rejects_oversize(tmp_path):
     sampler = Nav2ObservationSampler(tmp_path)
-    sampler.path.parent.mkdir(parents=True)
+    sampler.path.parent.mkdir(parents=True, exist_ok=True)
     row = {"schema": NAV2_OBSERVATION_SCHEMA, "sample_sequence": 1,
         "worker_generation": 10, "measurement_monotonic_ns": 1_000_000_000}
     sampler.path.write_text(json.dumps({"nav2_observation": row, "other": "x"*140_000}))
@@ -315,8 +315,7 @@ def test_nav2_producer_snapshot_reaches_real_mcap_without_control_payload(tmp_pa
     try:
         stamp = time.monotonic_ns()
         telemetry = observation(helper(), stamp)
-        path = tmp_path/"runtime"/"nav2_planner"/"bridge_status.json"
-        path.parent.mkdir(parents=True)
+        path = Nav2ObservationSampler(tmp_path).path
         path.write_text(json.dumps({"nav2_observation": telemetry}))
         session.observe(closed_stop_record())
         time.sleep(.08)  # One metadata poll, independent of control queue delivery.

@@ -148,7 +148,9 @@ posegraph továbbra sem kerül be a control interpreterbe.
 
 A [SpatialService](../r2b4_orchestration/spatial_service.py) a felügyelt bridge
 státuszát a futás completed odometriájával és az L3 elfogadott fixével kapcsolja
-össze. A tartós fix helyek csak azonos map-id, változatlan mentett gráfverzió,
+össze. Az élő bridge-státusz a [privát tmpfs-könyvtár](../v3/live_io_paths.py)
+`slam_status.json` fájljában van; a host és a capture ugyanazt olvassa.
+A régi lemezes snapshot nem live fallback. A tartós fix helyek csak azonos map-id, változatlan mentett gráfverzió,
 lokalizációs mód és friss, jó lokális/globális minőség mellett minősíthetők
 aktuálisnak. Az eredeti tanítás idejét nem írja át. A személyek és objektumok
 mérési lejárata nem változik. Lásd [publikus memória](PUBLIC_ROBOT_SYSTEM.md).
