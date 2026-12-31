@@ -113,7 +113,7 @@ async def run(robot):
             started = await sdk.skill.run('old_motion')
             await eventually(lambda: backend.active)
             generation = owner._generation
-            owner._localization_recovery = dict(state='STOPPING', reason='SCAN_MAP_MISMATCH', runtime_pid=123)
+            owner.localization.state = dict(state='STOPPING', reason='SCAN_MAP_MISMATCH', runtime_pid=123)
             if interruption == 'stop_before':
                 await sdk.stop()
             elif interruption == 'stop_during':
@@ -122,11 +122,11 @@ async def run(robot):
                 backend.runtime_pid = 456
             elif interruption == 'shutdown_failure':
                 backend.fail_shutdown = True
-            await asyncio.to_thread(owner._recover_relocation, 123, generation, 'SCAN_MAP_MISMATCH')
+            await asyncio.to_thread(owner.localization.recover, 123, generation, 'SCAN_MAP_MISMATCH')
             assert backend.runtime_starts == (1 if interruption == 'none' else 0)
             if interruption == 'replacement':
                 assert backend.runtime_pid == 456 and backend.runtime_stops == 0
-                assert owner._localization_recovery['state'] == 'SUPERSEDED'
+                assert owner.localization.state['state'] == 'SUPERSEDED'
                 return
             terminal = await finished(owner, sdk, started['run_id'])
             assert terminal['state'] == 'CANCELLED'
@@ -134,9 +134,9 @@ async def run(robot):
             assert len(backend.calls) == 1  # the old command is never submitted again
             if interruption == 'none':
                 assert backend.operations.index('STOP') < backend.operations.index('RUNTIME_STOP')
-                assert owner._localization_recovery['state'] == 'GLOBAL_SEARCH'
+                assert owner.localization.state['state'] == 'GLOBAL_SEARCH'
             elif interruption == 'shutdown_failure':
-                assert owner._localization_recovery['state'] == 'FAILED'
+                assert owner.localization.state['state'] == 'FAILED'
             else:
-                assert owner._localization_recovery['state'] == 'CANCELLED'
+                assert owner.localization.state['state'] == 'CANCELLED'
     asyncio.run(scenario())

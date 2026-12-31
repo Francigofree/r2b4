@@ -412,7 +412,7 @@ def test_recovery_rechecks_owner_after_new_measurement_before_any_motion(tmp_pat
                         # Replaying the same outcome during recovery cannot
                         # consume another attempt or duplicate experience.
                         with pytest.raises(RuntimeError, match="IDENTITY_MISMATCH"):
-                            owner.brain.blocked_life_activity(invocation_id, old_id, backend.read("v3.status"))
+                            owner.life.blocked_life_activity(invocation_id, old_id, backend.read("v3.status"))
                         if problem == "epoch":
                             backend.generation = 2
                         else:

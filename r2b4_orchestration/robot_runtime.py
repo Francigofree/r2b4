@@ -295,10 +295,9 @@ class PublicRobotRuntime:
         self.learner = OutcomeLearner(self.world, clock_ns=clock_ns)
         from .object_memory import ObjectMemory
         self.object_memory = ObjectMemory(self.world)
-        from .localization_recovery import RelocationTrigger
-        self._relocation_trigger = RelocationTrigger()
-        self._localization_recovery = {"state": "IDLE", "reason": None}
-        self._localization_search = None
+        from .localization_recovery import RelocationRecovery
+        self.localization = RelocationRecovery(self.interface, replace_intent=self._replace_intent,
+                                               generation=lambda: self._generation)
         self.projector = SemanticProjector(self.world, clock_ns=clock_ns,
             person_identity=self.person_identity, object_memory=self.object_memory)
         self._caller_pid = None
@@ -341,6 +340,11 @@ class PublicRobotRuntime:
             self.behaviors.register(name, factory)
         self.brain = BrainCore(program_interface, self.behaviors, self.world, clock_ns=clock_ns,
                                event_sink=self._brain_event, execution_lock=self._action_lock)
+        from .life_policy import LifePolicy
+        self.life = LifePolicy(self.brain, spatial=self.spatial, object_memory=self.object_memory,
+            persist=self._persist, evidence=self._queue_evidence,
+            invocation_valid=lambda run_id: self.skills is not None and self.skills.accepts(run_id),
+            stop_motion=self._release_skill_motion, localization_search=lambda: self.localization.search)
         if root is not None:
             path = root / "runtime" / "public_world" / "state.json"
             saved = {}
@@ -695,7 +699,7 @@ class PublicRobotRuntime:
                     # an explicit BUSY rejection proves that retry is safe.
                     failed = {"status": "REJECTED" if str(exc).removeprefix("RuntimeError:") == "HRI_AUDIO_BUSY"
                               else "UNCONFIRMED", "error": str(exc)[:256]}
-                    self.brain.life_audio(invocation, action, params, failed, request.get("activity_id"))
+                    self.life.life_audio(invocation, action, params, failed, request.get("activity_id"))
                     self._queue_evidence("skill_audio", {"run_id": invocation, "action": action,
                         "parameters": dict(params), "result": failed})
                 raise
@@ -706,7 +710,7 @@ class PublicRobotRuntime:
                 self._queue_evidence("skill_audio", {"run_id": invocation, "action": action,
                     "parameters": dict(params), "result": result})
             if invocation is not None:
-                self.brain.life_audio(invocation, action, params, result, request.get("activity_id"))
+                self.life.life_audio(invocation, action, params, result, request.get("activity_id"))
             return result
         if self.measurements is not None and action in self.measurements.capability_names:
             result = self.measurements.call(action, dict(params), invocation_id=invocation)
@@ -714,31 +718,21 @@ class PublicRobotRuntime:
                 self.measurements.close_invocation(invocation)
                 raise RuntimeError("SKILL_INVOCATION_REVOKED")
             if invocation is not None and action == "measurements.snapshot":
-                if self.brain.life_measurement(invocation, result, request.get("activity_id")):
+                if self.life.life_measurement(invocation, result, request.get("activity_id")):
                     self._queue_evidence("life_measurement", {"run_id": invocation, "snapshot": result})
             return result
         if action in self.object_observation.capability_names:
             try:
                 result = self.object_observation.call(action, dict(params), invocation_id=invocation)
             except (OSError, RuntimeError, ValueError) as exc:
-                if invocation is not None and self.brain.life_environment(invocation, error=str(exc)):
+                if invocation is not None and self.life.life_environment(invocation, error=str(exc)):
                     self._queue_evidence("life_perception", {"run_id": invocation, "error": str(exc)[:256]})
                 raise
             if invocation is not None and not self.skills.accepts(invocation):
                 self.object_observation.close_invocation(invocation)
                 raise RuntimeError("SKILL_INVOCATION_REVOKED")
             if invocation is not None and action == "objects.snapshot":
-                visit_target = None
-                try:
-                    goal = self.brain._life_goal(invocation)
-                    activity = dict(goal.life).get("activity") or {}
-                    if activity.get("type") == "home_object_inspection":
-                        visit_target = self.object_memory.visit_target(activity.get("target_evidence") or {})
-                except RuntimeError:
-                    pass
-                if self.brain.life_environment(invocation, result, visit_target=visit_target):
-                    self._queue_evidence("life_perception", {"run_id": invocation, "snapshot": result,
-                        "visit_target": visit_target})
+                self.life.observe_environment(invocation, result)
             return result
         if self.skill_observation is not None and action in self.skill_observation.capability_names:
             result = self.skill_observation.call(action, dict(params), invocation_id=invocation)
@@ -783,193 +777,29 @@ class PublicRobotRuntime:
         return self.interface.execute(action, **params)
 
     def _life_action(self, run_id, action, params):
-        # A policy request has the same revocable invocation as its child skills.
-        # The worker cannot provide readiness, outcomes or another owner's ID.
+        # Host owns invocation admission and lineage, policy owns task semantics.
         with self._action_lock:
             if self.skills is None or run_id is None or not self.skills.accepts(run_id):
                 raise RuntimeError("LIFE_REQUIRES_ACTIVE_SKILL_INVOCATION")
-            invocation = self.skills.status(run_id)
-            if action == "brain.life.start":
-                if set(params) - {"exercise_motion", "activity_s", "observe_environment", "announce", "program", "target"}:
-                    raise ValueError("unknown life parameters")
-                from .life_policy import require_current_sources
-                require_current_sources()
-                with self._state_lock:
-                    if not self.skills.accepts(run_id):
-                        raise RuntimeError("SKILL_INVOCATION_REVOKED")
-                    return self.brain.start_life(run_id, invocation.get("source_hash"),
-                        skill=invocation["name"], **params)
-            home = dict(self.brain._life_goal(run_id).life).get("mode") == "home"
-            if action in {"brain.life.next", "brain.life.ready"}:
-                if params:
-                    raise ValueError("life.next accepts no parameters")
-                goal = self.brain._life_goal(run_id)
-                status = self.interface.read("v3.status") if dict(goal.life)["exercise_motion"] else None
-                origin = origin_context = origin_runtime = None
-                if action == "brain.life.ready" and home and goal.origin is None:
-                    from .life_policy import navigation_readiness
-                    if navigation_readiness(status)["ready"] and dict(goal.life).get("sensor_evidence"):
-                        from .goal_origin import capture_goal_origin
-                        origin = capture_goal_origin(self.interface, self.clock_ns)
-                        origin_context = self.spatial.qualify_run_origin(origin)
-                        self._queue_evidence("home_origin", {"run_id": run_id,
-                            "origin": origin.to_jsonable(), "context": origin_context})
-                        # Capturing the origin includes canonical STOP, which
-                        # may wait. Read readiness after that work, preserving
-                        # the original origin and its completed pose context.
-                        status = self.interface.read("v3.status")
-                        origin_runtime = self.interface.read("operator.status")
-                self._queue_evidence("life_input", {"run_id": run_id, "action": action, "status": status})
-                if origin is not None and (origin_runtime.get("runtime_running") is not True
-                        or origin_runtime.get("runtime_pid") != origin.runtime_pid
-                        or origin_runtime.get("capture_mode") != origin.capture_mode
-                        or origin_runtime.get("capture_hz") != origin.capture_hz):
-                    raise RuntimeError("HOME_ORIGIN_RUNTIME_CHANGED")
-                with self._state_lock:
-                    if not self.skills.accepts(run_id):
-                        raise RuntimeError("SKILL_INVOCATION_REVOKED")
-                    if action == "brain.life.ready":
-                        return self.brain.ready_life(run_id, status, self._localization_search,
-                            origin=origin, origin_context=origin_context)
-                    from .life_policy import spatial_opportunities
-                    spatial = self.spatial.query(SpatialQuery(require_current=True, limit=64)).to_jsonable()
-                    context = self.spatial.context_snapshot()
-                    memory = spatial_opportunities(spatial, context, self.clock_ns())
-                    fact = self.world.read("life:experience", "activities")
-                    memory.update(clock_epoch=self.world.clock_epoch,
-                        episodes=fact.to_jsonable()["value"].get("episodes", []) if fact.observation else [])
-                    if home:
-                        self._home_memory(run_id, memory)
-                    from .outcome_learning import read_learning_snapshot
-                    learned = read_learning_snapshot(self.world)
-                    memory["learning"] = {"snapshot_id": learned.snapshot_id, "methods": learned.methods}
-                    # Remember an anchor only at an idle, qualified decision boundary,
-                    # after self-check. SpatialService remains the sole pose/map owner.
-                    life = dict(self.brain._life_goal(run_id).life)
-                    from v3.resident_status import stop_is_acknowledged
-                    if (not home and life.get("autonomous_started_ns") and memory["qualified"]
-                            and life["exercise_motion"] and stop_is_acknowledged(status)):
-                        pose = context["global_pose"]
-                        stamp = context.get("status_time_ns")
-                        if (type(stamp) is int and 0 <= self.clock_ns()-stamp < 500_000_000
-                                and not any(p["distance_m"] < .75 for p in memory["places"])
-                                and not spatial.get("truncated")):
-                            key = (context["persistent_map"]["map_id"], round(pose["x_m"]), round(pose["y_m"]))
-                            identifier = "place:life:"+hashlib.sha256(repr(key).encode()).hexdigest()[:16]
-                            anchor = self.spatial.remember_place(entity_id=identifier,
-                                name="Önállóan megjegyzett hely", request_id=identifier)
-                            self._queue_evidence("life_place", {"run_id": run_id, "place": anchor,
-                                "context": context})
-                            spatial = self.spatial.query(SpatialQuery(require_current=True, limit=64)).to_jsonable()
-                            memory.update(spatial_opportunities(spatial, context, self.clock_ns()))
-                    self._queue_evidence("life_memory_input", {"run_id": run_id, "spatial": spatial,
-                        "context": context, "experience": fact.to_jsonable()})
-                    choice = self.brain.next_life_activity(run_id, status, memory)
-                    self._skill_goals[run_id] = {"goal_id": choice["goal_id"],
-                        "subtask_id": choice["goal_id"] + ":activity:" + choice["activity_id"],
-                        "decision_id": choice["decision_id"]}
-                    return choice
-            if action in {"brain.life.review", "brain.life.yield"}:
-                if ("activity_id" not in params or set(params) - ({"activity_id", "speech_available"}
-                        if action == "brain.life.review" else {"activity_id"})):
-                    raise ValueError("life review/yield requires activity_id")
-                status = self.interface.read("v3.status")
-                self._queue_evidence("life_input", {"run_id": run_id, "action": action,
-                    "activity_id": params["activity_id"], "status": status,
-                    **({"speech_available": params.get("speech_available", False)}
-                       if action == "brain.life.review" else {})})
-                with self._state_lock:
-                    if not self.skills.accepts(run_id):
-                        raise RuntimeError("SKILL_INVOCATION_REVOKED")
-                    if action == "brain.life.yield":
-                        return self.brain.interrupted_life_activity(run_id, status=status, **params)
-                    from .life_policy import spatial_opportunities
-                    spatial = self.spatial.query(SpatialQuery(require_current=True, limit=64)).to_jsonable()
-                    context = self.spatial.context_snapshot()
-                    memory = spatial_opportunities(spatial, context, self.clock_ns())
-                    fact = self.world.read("life:experience", "activities")
-                    memory.update(clock_epoch=self.world.clock_epoch,
-                        episodes=fact.to_jsonable()["value"].get("episodes", []) if fact.observation else [])
-                    if home:
-                        self._home_memory(run_id, memory)
-                    self._queue_evidence("life_memory_input", {"run_id": run_id, "spatial": spatial,
-                        "context": context, "experience": fact.to_jsonable()})
-                    result = self.brain.review_life_activity(run_id, status=status, memory_context=memory, **params)
-                if result["status"] == "YIELD":
-                    # The pending-yield marker closes positive admission before
-                    # revocation. Child cleanup is acknowledged separately.
-                    self.behaviors.revoke("LIFE_REPLAN")
-                    self.interface.stop()
-                return result
-            if action in {"brain.life.complete", "brain.life.blocked"}:
-                if set(params) != {"activity_id"}:
-                    raise ValueError("life outcome requires activity_id")
-                status = None
-                if action == "brain.life.blocked":
-                    status = self.interface.read("v3.status")
-                    self._queue_evidence("life_input", {"run_id": run_id, "action": action,
-                        "activity_id": params["activity_id"], "status": status})
-                with self._state_lock:
-                    if not self.skills.accepts(run_id):
-                        raise RuntimeError("SKILL_INVOCATION_REVOKED")
-                    if action == "brain.life.blocked":
-                        return self.brain.blocked_life_activity(run_id, status=status, **params)
-                    result = self.brain.complete_life_activity(run_id, **params)
-                activity = result["life"].get("activity") or {}
-                if home and activity.get("type") == "home_object_named":
-                    self.spatial.sync_world()
-                    if not self._persist(force=True):
-                        raise RuntimeError("HOME_VISIT_MEMORY_NOT_DURABLE")
-                    result["durability"] = "SAVED"
-                return result
-            if action == "brain.life.close":
-                if set(params) != {"timeout_s"}:
-                    raise ValueError("life.close requires timeout_s")
-                with self._state_lock:
-                    if not self.skills.accepts(run_id):
-                        raise RuntimeError("SKILL_INVOCATION_REVOKED")
-                    return self.brain.close_life(run_id, params["timeout_s"])
-            aborted = action == "brain.life.abort"
-            if aborted:
-                if (set(params) != {"execution_id", "reason"}
-                        or params["execution_id"] != dict(self.brain._life_goal(run_id).life).get("execution_id")):
-                    raise RuntimeError("LIFE_EXECUTION_IDENTITY_MISMATCH")
-            elif params:
-                raise ValueError("life.finish accepts no parameters")
-            if self._skill_motion_run == run_id:
-                self.behaviors.revoke("LIFE_WINDOW_ENDED")
-                self.interface.stop()
-                self._skill_motion_run = None
-            with self._state_lock:
-                if not self.skills.accepts(run_id):
-                    raise RuntimeError("SKILL_INVOCATION_REVOKED")
-                return self.brain.finish_life(run_id, aborted=aborted)
+            result = self.life.request(run_id, action, params, self.skills.status(run_id))
+            if action == "brain.life.next":
+                self._skill_goals[run_id] = {"goal_id": result["goal_id"],
+                    "subtask_id": result["goal_id"] + ":activity:" + result["activity_id"],
+                    "decision_id": result["decision_id"]}
+            return result
 
-    def _home_memory(self, run_id, memory):
-        fact = self.world.read("home:run:" + run_id, "visits")
-        memory["home_attempts"] = fact.to_jsonable()["value"].get("attempts", []) if fact.observation else []
-        for obj in memory["objects"]:
-            obj["stationary"] = self.object_memory.stationary_track(obj, self.clock_ns())
+    def _release_skill_motion(self, run_id, reason):
+        if self._skill_motion_run == run_id:
+            self.behaviors.revoke(reason)
+            self.interface.stop()
+            self._skill_motion_run = None
 
     def _skill_action(self, run_id, action, parameters, *, activity_id=None):
         physical = action.startswith(("v3.command.", "operator.", "behavior.", "motion."))
         with self._action_lock:
             if not self.skills.accepts(run_id):
                 raise RuntimeError("SKILL_INVOCATION_REVOKED")
-            if physical:
-                primary = self.brain.snapshot()["primary_goal"]
-                if (primary and primary.get("skill_run_id") == run_id and primary.get("life")):
-                    life = primary["life"]
-                    activity = life.get("activity") or {}
-                    preparing = (action == "motion.prepare" and activity_id is None
-                                 and life["phase"] == "READY" and not activity)
-                    if (life.get("closing") and self.clock_ns() >= life["closing_deadline_ns"]
-                            and action != "behavior.cancel"):
-                        raise RuntimeError("HOME_CLOSING_DEADLINE_EXPIRED")
-                    if not preparing and (activity_id != activity.get("activity_id") or activity_id is None
-                            or life["phase"] != "ACTIVE"
-                            or life.get("yield_request") and action != "behavior.cancel"):
-                        raise RuntimeError("LIFE_ACTIVITY_REQUEST_REVOKED")
+            parameters = self.life.bind_skill_action(run_id, action, parameters, activity_id=activity_id)
             before = self._skill_runtime_status() if physical else {}
             start_identity = getattr(getattr(self.interface, "controller", None), "runtime_start_identity", None) if physical else None
             try:
@@ -979,22 +809,7 @@ class PublicRobotRuntime:
                         self.behaviors.revoke(params.get("reason", "SKILL_CANCEL"))
                         return self.interface.stop()
                     name = params.pop("name", None) if action == "behavior.start" else action.removeprefix("behavior.")
-                    if name == "return_to_origin":
-                        if any(key.startswith("origin") for key in params):
-                            raise ValueError("origin is resolved by the Brain owner")
-                        goal = self.brain._life_goal(run_id)
-                        if not dict(goal.life).get("closing") or dict(goal.life)["activity"]["skill"] != "return_to_origin":
-                            raise RuntimeError("HOME_RETURN_NOT_SELECTED")
-                        if goal.origin is None:
-                            raise RuntimeError("GOAL_ORIGIN_UNAVAILABLE")
-                        params.update({"origin_" + key: value for key, value in goal.origin.to_jsonable().items()})
                     duration = params.pop("max_duration_s", 300.0)
-                    if name == "return_to_origin":
-                        remaining = (dict(goal.life)["closing_deadline_ns"] - self.clock_ns()) / 1e9
-                        if remaining <= 0:
-                            raise RuntimeError("HOME_CLOSING_DEADLINE_EXPIRED")
-                        duration = min(duration, remaining)
-                        params["session_watchdog_s"] = min(params.get("session_watchdog_s", remaining), remaining)
                     completion_on_duration = params.pop("completion_on_duration", False)
                     if self.behaviors.active:
                         raise RuntimeError("active behavior must be explicitly cancelled")
@@ -1008,7 +823,7 @@ class PublicRobotRuntime:
                     state = self.behaviors.start(name, params, max_duration_s=duration,
                                                  completion_on_duration=completion_on_duration,
                                                  lineage=self._skill_goals.get(run_id))
-                    self.brain.life_behavior(run_id, state)
+                    self.life.life_behavior(run_id, state)
                     if not self.skills.accepts(run_id):
                         self.behaviors.revoke("SKILL_INVOCATION_REVOKED")
                         self.interface.stop()
@@ -1176,55 +991,7 @@ class PublicRobotRuntime:
         self._storage_pending = True
         self._flush_evidence()
         if isinstance(status, Mapping) and isinstance(slam_status, Mapping):
-            self._localization_search = (slam_status.get("bridge") or {}).get("global_localization")
-            search = self._localization_search or {}
-            recovery = self._localization_recovery
-            if (recovery["state"] == "GLOBAL_SEARCH"
-                    and runtime_pid != recovery.get("runtime_pid")):
-                if search.get("state") == "READY":
-                    recovery.update(state="READY", recovered_runtime_pid=runtime_pid)
-                elif search.get("state") == "FAILED":
-                    recovery.update(state="FAILED", error=search.get("error"))
-            recovering = recovery["state"] in {"STOPPING", "RESTARTING", "GLOBAL_SEARCH"}
-            expected_generation = self._generation
-            reason = (self._relocation_trigger.observe(status, runtime_pid, slam_status)
-                      if not recovering and type(runtime_pid) is int else None)
-            if reason:
-                self._localization_recovery = {"state": "STOPPING", "reason": reason,
-                                               "runtime_pid": runtime_pid}
-                threading.Thread(target=self._recover_relocation, args=(runtime_pid, expected_generation, reason),
-                                 name="localization-recovery", daemon=True).start()
-
-    def _recover_relocation(self, expected_pid, expected_generation, reason):
-        try:
-            if self.interface.read("operator.status").get("runtime_pid") != expected_pid:
-                self._localization_recovery["state"] = "SUPERSEDED"
-                return
-            generation = self._replace_intent("ROBOT_RELOCATED:" + reason,
-                                              expected_generation=expected_generation)
-            if generation is None:
-                self._localization_recovery["state"] = "CANCELLED"
-                return
-            with self.interface.controller.operator_transition():
-                if generation != self._generation:
-                    self._localization_recovery["state"] = "CANCELLED"
-                    return
-                current = self.interface.read("operator.status")
-                if current.get("runtime_pid") != expected_pid:
-                    self._localization_recovery["state"] = "SUPERSEDED"
-                    return
-                recording = {"capture_mode": current.get("capture_mode"),
-                             "capture_hz": current.get("capture_hz")}
-                self.interface.execute("operator.runtime.stop")
-                if generation != self._generation:
-                    self._localization_recovery["state"] = "CANCELLED"
-                    return
-                self._localization_recovery["state"] = "RESTARTING"
-                self.interface.execute("operator.runtime.start", **recording)
-                self._localization_recovery["state"] = (
-                    "GLOBAL_SEARCH" if generation == self._generation else "CANCELLED")
-        except Exception as exc:
-            self._localization_recovery.update(state="FAILED", error=str(exc)[:256])
+            self.localization.observe(status, runtime_pid, slam_status)
 
     def poll_safely(self) -> None:
         try:
@@ -1314,8 +1081,7 @@ class PublicRobotRuntime:
         if resource == "hri.state":
             return self.hri_audio.state() if self.hri_audio is not None else {"available": False}
         if resource == "localization.state":
-            return {"search": self._localization_search,
-                    "recovery": dict(self._localization_recovery)}
+            return self.localization.snapshot()
         if resource == "evidence.status":
             return self.evidence_status()
         if resource == "person.state":

@@ -1,4 +1,9 @@
-"""Detect loss of geometric localization; the host owns STOP and recovery."""
+"""Localization loss and bounded runtime recovery using the host intent boundary.
+
+This owner never resumes the old task. Host replacement revokes the existing
+intent before canonical runtime STOP/start; user STOP invalidates the recovery.
+"""
+import threading
 
 
 class RelocationTrigger:
@@ -42,3 +47,68 @@ class RelocationTrigger:
             self.requested = True
             return 'LOCAL_MOTION_INCONSISTENT'
         return None
+
+
+class RelocationRecovery:
+    def __init__(self, interface, *, replace_intent, generation):
+        self.interface = interface
+        self.replace_intent, self.generation = replace_intent, generation
+        self.trigger = RelocationTrigger()
+        self.state = {"state": "IDLE", "reason": None}
+        self.search = None
+        self._thread = None
+
+    @property
+    def active(self):
+        return self.state["state"] in {"STOPPING", "RESTARTING", "GLOBAL_SEARCH"}
+
+    def snapshot(self):
+        return {"search": self.search, "recovery": dict(self.state)}
+
+    def observe(self, status, runtime_pid, slam_status):
+        self.search = (slam_status.get("bridge") or {}).get("global_localization")
+        search = self.search or {}
+        if self.state["state"] == "GLOBAL_SEARCH" and runtime_pid != self.state.get("runtime_pid"):
+            if search.get("state") == "READY":
+                self.state.update(state="READY", recovered_runtime_pid=runtime_pid)
+            elif search.get("state") == "FAILED":
+                self.state.update(state="FAILED", error=search.get("error"))
+        expected_generation = self.generation()
+        reason = self.trigger.observe(status, runtime_pid, slam_status) if not self.active and type(runtime_pid) is int else None
+        if reason:
+            self.state = {"state": "STOPPING", "reason": reason, "runtime_pid": runtime_pid}
+            self._thread = threading.Thread(target=self.recover, args=(runtime_pid, expected_generation, reason),
+                                            name="localization-recovery", daemon=True)
+            self._thread.start()
+
+    def recover(self, expected_pid, expected_generation, reason):
+        try:
+            if self.interface.read("operator.status").get("runtime_pid") != expected_pid:
+                self.state["state"] = "SUPERSEDED"
+                return
+            generation = self.replace_intent("ROBOT_RELOCATED:" + reason,
+                                              expected_generation=expected_generation)
+            if generation is None:
+                self.state["state"] = "CANCELLED"
+                return
+            with self.interface.controller.operator_transition():
+                if generation != self.generation():
+                    self.state["state"] = "CANCELLED"
+                    return
+                current = self.interface.read("operator.status")
+                if current.get("runtime_pid") != expected_pid:
+                    self.state["state"] = "SUPERSEDED"
+                    return
+                recording = {"capture_mode": current.get("capture_mode"),
+                             "capture_hz": current.get("capture_hz")}
+                self.interface.execute("operator.runtime.stop")
+                if generation != self.generation():
+                    self.state["state"] = "CANCELLED"
+                    return
+                self.state["state"] = "RESTARTING"
+                self.interface.execute("operator.runtime.start", **recording)
+                self.state["state"] = (
+                    "GLOBAL_SEARCH" if generation == self.generation() else "CANCELLED")
+        except Exception as exc:
+            self.state.update(state="FAILED", error=str(exc)[:256])
+

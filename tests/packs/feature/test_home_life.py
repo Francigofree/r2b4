@@ -12,7 +12,7 @@ import pytest
 
 from r2b4_orchestration.robot_sdk import AsyncRobotSDK
 from r2b4_orchestration.brain_core import BrainCore
-from r2b4_orchestration.life_policy import choose_activity, choose_home_object
+from r2b4_orchestration.life_policy import LifePolicy, choose_activity, choose_home_object
 from r2b4_orchestration.world_model import PublicWorldModel
 from r2b4_perception.person_protocol import compact_person_snapshot
 from tests.packs.feature.test_hyperactive_life import LifeBackend, configure, poll, ROOT
@@ -301,7 +301,7 @@ def test_home_window_cancels_motion_before_waiting_for_visual_audio_cancel(tmp_p
 
 @pytest.mark.parametrize("skill, changed_owner", [("home_life", "brain"), ("hyperactive_life", "policy")])
 def test_edited_loaded_life_owner_rejects_before_replacing_work(tmp_path, monkeypatch, skill, changed_owner):
-    from r2b4_orchestration.life_policy import policy_identity, _source_modules
+    from r2b4_orchestration.life_policy import LifePolicy, policy_identity, _source_modules
 
     async def scenario():
         async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
@@ -516,7 +516,7 @@ def test_home_instance_continuity_does_not_repeat_a_changed_track_id():
                              "fresh_object_ids": ["chair-new"]})
     first = choose_home_object(life, 100)
     assert first["target"] == "object:chair-new"
-    from r2b4_orchestration.life_policy import home_object_scope
+    from r2b4_orchestration.life_policy import LifePolicy, home_object_scope
     life["memory_context"]["home_attempts"] = [dict(target="object:chair-old", label="chair",
         x_m=2.1, y_m=0., scope=home_object_scope(obj), status="COMPLETED")]
     assert choose_home_object(life, 100) is None
@@ -609,7 +609,7 @@ def test_home_stop_and_nested_plan_restore_never_resume_old_run(tmp_path):
                     assert restored.snapshot()["primary_goal"]["lifecycle"] == "INTERRUPTED"
                     json.dumps(restored.export_state())
                     with pytest.raises(RuntimeError, match="REVOKED"):
-                        restored.next_life_activity(run["run_id"])
+                        LifePolicy(restored).next_life_activity(run["run_id"])
                     bound = AsyncRobotSDK(sdk.socket_path, root=tmp_path, invocation_id=run["run_id"])
                     with pytest.raises(RuntimeError, match="REVOKED|ACTIVE_SKILL"):
                         await bound.call("brain.life.next")
