@@ -11,6 +11,11 @@ class ObjectObservationAdapter:
         self._lock = threading.Lock()
         self._sessions = {}
 
+    @property
+    def active(self):
+        with self._lock:
+            return bool(self._sessions)
+
     def descriptors(self):
         return {name: {"kind": "action", "supported": True, "available": True, "ready": True,
                        "owner": "object-observation"} for name in self.capability_names}

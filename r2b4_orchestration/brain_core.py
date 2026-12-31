@@ -932,6 +932,12 @@ class BrainCore:
         with self._lock:
             return self._goals[goal_id].to_jsonable()
 
+    def restart_idle(self):
+        with self._lock:
+            return (not any(goal.lifecycle in _RUNNING for goal in self._goals.values())
+                    and not self._admissions_inflight and not self._teaching_interjection
+                    and not self._advance_pending)
+
     def policy_transaction(self):
         """Serialize an in-process policy transition with STOP and goal replacement.
 

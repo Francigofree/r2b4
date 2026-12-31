@@ -113,6 +113,11 @@ class SkillObservationAdapter:
         self._sessions = {}
         self._pending = {}
 
+    @property
+    def active(self):
+        with self._lock:
+            return bool(self._sessions or self._pending)
+
     def descriptors(self):
         status = self.client.status()
         failed = status.get("camera_state") == "FAILED"

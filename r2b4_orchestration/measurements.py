@@ -58,6 +58,11 @@ class MeasurementInterfaceAdapter:
         self._lock = threading.Lock()
         self._sessions = {}
 
+    @property
+    def active(self):
+        with self._lock:
+            return bool(self._sessions)
+
     def capabilities(self):
         return {name: {"kind": "action", "supported": True, "available": True, "ready": True,
                        "owner": "native-measurements", "environment": self.environment, "description": "Non-motion, own-demand measurement session"}

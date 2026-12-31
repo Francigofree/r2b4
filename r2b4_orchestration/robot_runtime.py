@@ -36,8 +36,11 @@ from r2b4_orchestration.outcome_learning import OutcomeLearner
 
 from .robot_protocol import SCHEMA, MAX_REQUEST_BYTES, MAX_REPLY_BYTES, socket_path_for
 from .hri_audio import HriAudioAdapter
+from .host_lifecycle import LoadedSources, RESTART_EXIT, RESTARTING
+
+LOADED_SOURCE_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 MAX_SKILL_SEMANTIC_EVIDENCE_BYTES = 32_768
-READS = frozenset({"robot.state", "world.snapshot", "world.history", "behavior.state", "behavior.history",
+READS = frozenset({"host.state", "robot.state", "world.snapshot", "world.history", "behavior.state", "behavior.history",
                    "brain.state", "brain.history", "spatial.snapshot", "spatial.context", "person.state", "objects.state", "evidence.status", "localization.state", "hri.state"})
 QUERIES = frozenset({"world.query", "spatial.query"})
 ACTIONS = (HriAudioAdapter.capability_names - {"hri.state"}) | frozenset({"world.observe", "behavior.room_cruise", "behavior.follow_person",
@@ -144,6 +147,22 @@ class PublicRobotClient:
 
     def request(self, operation: str, *, launch: bool = True, timeout_s: float | None = None,
                 **arguments: object) -> object:
+        deadline = time.monotonic() + (self.timeout_s if timeout_s is None else timeout_s)
+        restarting = False
+        while True:
+            try:
+                return self._request_once(operation, launch=launch, wait_for_restart=restarting,
+                    timeout_s=max(.01, deadline-time.monotonic()), **arguments)
+            except PublicRobotRemoteError as exc:
+                # This receipt is emitted only before dispatch. Lost replies,
+                # connection errors and application failures are never retried.
+                if str(exc) != "RuntimeError:" + RESTARTING or time.monotonic() >= deadline:
+                    raise
+                restarting = True
+                time.sleep(min(.05, max(0, deadline-time.monotonic())))
+
+    def _request_once(self, operation: str, *, launch: bool = True, timeout_s: float | None = None,
+                      wait_for_restart=False, **arguments: object) -> object:
         # Validate before launching a process or sending any request.
         self._peer_pid = None
         request = {"schema": SCHEMA, "operation": operation, **arguments}
@@ -158,14 +177,15 @@ class PublicRobotClient:
                 conn.connect(str(self.socket_path))
             except (FileNotFoundError, ConnectionRefusedError):
                 conn.close()
-                if not launch:
+                if not launch and not wait_for_restart:
                     return None
-                subprocess.Popen(
-                    [sys.executable, "-m", "r2b4_orchestration.robot_runtime", "--root", str(self.root),
-                     "--socket", str(self.socket_path)], cwd=self.root, stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    start_new_session=True, close_fds=True,
-                )
+                if launch:
+                    subprocess.Popen(
+                        [sys.executable, "-m", "r2b4_orchestration.robot_runtime", "--root", str(self.root),
+                         "--socket", str(self.socket_path)], cwd=self.root, stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        start_new_session=True, close_fds=True,
+                    )
                 while True:
                     conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                     conn.settimeout(0.5)
@@ -257,6 +277,7 @@ class PublicRobotRuntime:
         self._generation = 0
         self._last_persist_ns = 0
         self._health_error = None
+        self.host_lifecycle = {"state": "RUNNING", "source_changes": [], "error": None}
         self._persisted_revision = -1
         self._evidence_queue = deque(maxlen=256)
         self._evidence_lock = threading.Lock()
@@ -627,6 +648,38 @@ class PublicRobotRuntime:
                 self._flush_evidence()
             except Exception as exc:
                 self._health_error = "SKILL_TERMINAL_EVIDENCE_FAILED:" + type(exc).__name__
+
+    def restart_idle(self):
+        """No admitted/pending task, unfinished cleanup or independent motion."""
+        if not self._action_lock.acquire(blocking=False):
+            return False
+        try:
+            if (not self.brain.restart_idle() or self.behaviors.active
+                    or self.skills is not None and self.skills.active
+                    or self._skill_motion_run is not None or self._skill_runtime_pids
+                    or self._skill_cleanup_error or self.localization.active
+                    or self.object_observation.active
+                    or self.measurements is not None and self.measurements.active
+                    or self.skill_observation is not None and self.skill_observation.active):
+                return False
+            if self.hri_audio is not None:
+                audio = self.hri_audio.state()
+                if audio.get("busy") is True:
+                    return False
+            operator = self.interface.read("operator.status")
+            if operator.get("runtime_running") is False:
+                return True
+            if operator.get("runtime_running") is not True:
+                return False
+            from v3.resident_status import stop_is_acknowledged
+            status = self.interface.read("v3.status")
+            stamp = status.get("monotonic_ns") if isinstance(status, Mapping) else None
+            return (type(stamp) is int and 0 <= self.clock_ns()-stamp < 500_000_000
+                    and stop_is_acknowledged(status))
+        except (OSError, RuntimeError, ValueError, KeyError):
+            return False
+        finally:
+            self._action_lock.release()
 
     def close(self):
         self.preempt("HOST_CLOSED")
@@ -1078,6 +1131,8 @@ class PublicRobotRuntime:
             return False
 
     def read(self, resource: str) -> object:
+        if resource == "host.state":
+            return dict(self.host_lifecycle)
         if resource == "hri.state":
             return self.hri_audio.state() if self.hri_audio is not None else {"available": False}
         if resource == "localization.state":
@@ -1604,7 +1659,7 @@ class PublicRobotStateAdapter:
         raise KeyError(action)
 
 
-def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None) -> int:
+def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None, source_watcher=None) -> int:
     # Simulator and embedded providers reuse the production socket/dispatch,
     # admission and cleanup path without composing physical adapters.
     socket_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1614,6 +1669,7 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None) -> in
         except BlockingIOError:
             return 0
         socket_path.unlink(missing_ok=True)
+        production = runtime is None
         if runtime is None:
             from v3.robot_interface import RobotInterface
             from v3.runtime_performance import apply_host_affinity
@@ -1623,12 +1679,74 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None) -> in
         stop_event = stop_event if stop_event is not None else threading.Event()
         slots = threading.BoundedSemaphore(8)
         stop_slots = threading.BoundedSemaphore(2)
+        sources = source_watcher or (LoadedSources(root) if production else None)
+        service_lock = threading.Condition()
+        inflight = 0
+        retiring = False
+        closing = False
+        restart_complete = False
+        poll_stop = threading.Event()
+        last_source_check = 0.
 
         def poll():
-            while not stop_event.wait(0.2):
+            while not poll_stop.wait(0.2) and not stop_event.is_set():
                 runtime.poll_safely()
 
+        def retire():
+            nonlocal retiring, closing, restart_complete, poller
+            poll_stop.set()
+            poller.join(timeout=1)
+            error = None
+            try:
+                if poller.is_alive() or not runtime.restart_idle():
+                    raise RuntimeError("PUBLIC_HOST_RESTART_NOT_IDLE")
+                # Checkpoint is an inactive maintenance step. The service keeps
+                # accepting priority STOP while disk I/O runs on this thread.
+                if not runtime._persist(force=True):
+                    raise RuntimeError("PUBLIC_HOST_RESTART_MEMORY_NOT_DURABLE")
+                with service_lock:
+                    deadline = time.monotonic()+1
+                    while inflight and time.monotonic() < deadline:
+                        service_lock.wait(.05)
+                    if inflight:
+                        raise RuntimeError("PUBLIC_HOST_RESTART_STOP_PENDING")
+                    closing = True
+                restart_complete = True
+                stop_event.set()
+                return
+            except Exception as exc:
+                error = str(exc)[:256]
+            with service_lock:
+                retiring = False
+                runtime.host_lifecycle.update(state="RESTART_DEFERRED", error=error)
+                # A blocked poller remains the only poll owner; never duplicate it.
+                if not poller.is_alive():
+                    poll_stop.clear()
+                    poller = threading.Thread(target=poll, name="public-robot-observation", daemon=True)
+                    poller.start()
+
+        def consider_restart(*, force=False):
+            nonlocal retiring, last_source_check
+            if sources is None or retiring or stop_event.is_set():
+                return
+            if not force and time.monotonic()-last_source_check < 1:
+                return
+            last_source_check = time.monotonic()
+            changed = sources.changed()
+            runtime.host_lifecycle["source_changes"] = changed
+            if not changed:
+                runtime.host_lifecycle.update(state="RUNNING", error=None)
+                return
+            with service_lock:
+                if inflight or not runtime.restart_idle():
+                    runtime.host_lifecycle["state"] = "RESTART_PENDING"
+                    return
+                retiring = True
+                runtime.host_lifecycle.update(state="RESTARTING", error=None)
+            threading.Thread(target=retire, name="public-host-restart", daemon=True).start()
+
         def handle(conn, request, admission_slots):
+            nonlocal inflight
             with conn:
                 try:
                     conn.settimeout(35.0)
@@ -1641,6 +1759,9 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None) -> in
                         pass
                 finally:
                     admission_slots.release()
+                    with service_lock:
+                        inflight -= 1
+                        service_lock.notify_all()
 
         poller = threading.Thread(target=poll, name="public-robot-observation", daemon=True)
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
@@ -1651,6 +1772,7 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None) -> in
             poller.start()
             try:
                 while not stop_event.is_set():
+                    consider_restart()
                     try:
                         conn, _ = server.accept()
                     except socket.timeout:
@@ -1665,16 +1787,31 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None) -> in
                     # blocked ordinary clients cannot exclude the STOP path.
                     priority = (request.get("operation") in {"preempt", "revoke", "stop"}
                                 or request.get("action") in {"v3.command.stop", "skill.stop", "skill.revoke"})
-                    admission_slots = stop_slots if priority else slots
-                    if not admission_slots.acquire(blocking=False):
-                        conn.close()
-                        continue
+                    # Catch an edit immediately before a new external intent,
+                    # before skill.run could replace a goal or create a worker.
+                    if not priority and request.get("operation") in {"execute", "call"} and not request.get("invocation_id"):
+                        consider_restart(force=True)
+                    with service_lock:
+                        if closing or retiring and not priority:
+                            try:
+                                _send(conn, {"schema": SCHEMA, "error": "RuntimeError:" + RESTARTING}, MAX_REPLY_BYTES)
+                            except OSError:
+                                pass
+                            conn.close()
+                            continue
+                        admission_slots = stop_slots if priority else slots
+                        if not admission_slots.acquire(blocking=False):
+                            conn.close()
+                            continue
+                        inflight += 1
                     threading.Thread(target=handle, args=(conn, request, admission_slots), daemon=True).start()
             finally:
                 stop_event.set()
+                poll_stop.set()
                 poller.join(timeout=1)
                 runtime.close()
                 socket_path.unlink(missing_ok=True)
+        return RESTART_EXIT if restart_complete else 0
 
 
 def main(argv=None):
@@ -1683,7 +1820,12 @@ def main(argv=None):
     parser.add_argument("--socket", type=Path)
     args = parser.parse_args(argv)
     root = args.root.resolve()
-    return serve(root, args.socket or socket_path_for(root))
+    result = serve(root, args.socket or socket_path_for(root))
+    if result == RESTART_EXIT:
+        # Fresh interpreter, same public endpoint; restore never rearms old work.
+        os.execv(sys.executable, [sys.executable, "-m", "r2b4_orchestration.robot_runtime",
+            "--root", str(root), "--socket", str(args.socket or socket_path_for(root))])
+    return result
 
 
 if __name__ == "__main__":
