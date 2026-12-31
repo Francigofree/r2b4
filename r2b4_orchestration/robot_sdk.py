@@ -61,8 +61,17 @@ class AsyncRobotSDK:
         payload = json.dumps(request, allow_nan=False, separators=(",", ":")).encode() + b"\n"
         if len(payload) > MAX_REQUEST_BYTES:
             raise ValueError("public robot request exceeded its bound")
-        async def exchange():
-            reader, writer = await asyncio.open_unix_connection(str(self.socket_path), limit=MAX_REPLY_BYTES)
+        async def exchange(*, reconnect=False):
+            while True:
+                try:
+                    reader, writer = await asyncio.open_unix_connection(str(self.socket_path), limit=MAX_REPLY_BYTES)
+                    break
+                except (FileNotFoundError, ConnectionRefusedError):
+                    if not reconnect:
+                        raise
+                    # Only a preceding non-dispatch receipt permits waiting for
+                    # the replacement socket. No failed send/read is replayed.
+                    await asyncio.sleep(.025)
             try:
                 writer.write(payload)
                 await writer.drain()
@@ -78,7 +87,17 @@ class AsyncRobotSDK:
             finally:
                 writer.close()
                 await writer.wait_closed()
-        return await asyncio.wait_for(exchange(), self.timeout_s if timeout_s is None else timeout_s)
+        async def request_until_dispatched():
+            reconnect = False
+            while True:
+                try:
+                    return await exchange(reconnect=reconnect)
+                except RuntimeError as exc:
+                    if str(exc) != "RuntimeError:PUBLIC_HOST_RESTARTING":
+                        raise
+                    reconnect = True
+                    await asyncio.sleep(.05)
+        return await asyncio.wait_for(request_until_dispatched(), self.timeout_s if timeout_s is None else timeout_s)
 
     async def capabilities(self):
         return await self.request("capabilities")

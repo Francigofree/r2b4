@@ -198,14 +198,15 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
             finished = await robot.call("brain.life.finish")
             if target and not finished["life"].get("home_visits_completed"):
                 raise RuntimeError("OBJECT_VISIT_NOT_COMPLETED")
-            if announce:
+            if home:
+                # The same reusable skill can recall an older run after restart.
+                # The policy records outcomes; this SDK procedure renders them.
+                report = await robot.skill.invoke("report_home_run", run_id=started["skill_run_id"], announce=announce)
+            elif announce:
                 summary = finished["life"].get("summary") or {"completed": 0, "blocked": 0}
-                text = ((finished["life"]["home_report"]["text"] +
-                    (" A munkafázist lezártam." if return_to_start else " A mozgást leállítottam.")) if home else
-                    "Az önálló életablak véget ért. "
+                await optional_speech("Az önálló életablak véget ért. "
                     f"{summary['completed']} tevékenységet fejeztem be, "
-                    f"{summary['blocked']} kísérlet akadályba ütközött. A mozgást leállítottam.")
-                await optional_speech(text +
+                    f"{summary['blocked']} kísérlet akadályba ütközött. A mozgást leállítottam." +
                     (" A környezeti megfigyelés közben nem volt folyamatos." if
                      (finished["life"].get("communication") or {}).get("environment_was_degraded") else ""))
             if home and return_to_start:
@@ -229,5 +230,5 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                 "origin": ready["origin"], "return": finished["life"].get("return_outcome"),
                 "visits_completed": finished["life"].get("home_visits_completed", 0),
                 "visits_announced": finished["life"].get("home_visits_announced", 0),
-                "report": finished["life"]["home_report"],
+                "report": report,
                 "summary": finished["life"].get("summary", {})} if home else {})}

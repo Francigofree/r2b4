@@ -1,4 +1,4 @@
-"""Small local activity policy; Brain owns decisions and the worker's lifecycle.
+"""Local activity policy on the Brain's single goal and TaskGraph cursor.
 
 No evaluator thresholds, motion authority, sensor owner or scheduler lives here.
 SpatialService qualifies remembered targets; perception retains native source time.
@@ -1216,7 +1216,7 @@ class LifePolicy:
         if status == "COMPLETED":
             note["announcement"] = {key: evidence[key] for key in ("status", "job_id", "error") if key in evidence}
         event = self.memory.observe("home:run:" + goal.skill_run_id, "visits", {"attempts": attempts + [note]},
-            domain="task_experience", measurement_time_ns=stamp, confidence=1, source="brain.home")
+            domain="task_experience", measurement_time_ns=stamp, confidence=1, source="life.home")
         if not event.accepted:
             raise RuntimeError("HOME_VISIT_MEMORY_REJECTED")
         if status == "COMPLETED":
@@ -1227,7 +1227,7 @@ class LifePolicy:
                 **{key: location[key] for key in ("frame_id", "x_m", "y_m")},
                 object_measurement_ns=location["measurement_time_ns"],
                 motion_authority=False, evidence=evidence), domain="object_identity",
-                measurement_time_ns=stamp, confidence=1, source="brain.home",
+                measurement_time_ns=stamp, confidence=1, source="life.home",
                 validity_scope=ValidityScope.from_jsonable(location["validity_scope"]))
             if not event.accepted:
                 raise RuntimeError("HOME_VISIT_NOTE_REJECTED")
@@ -1246,7 +1246,7 @@ class LifePolicy:
             "target_observed": evidence.get("target_observed")}
         event = self.memory.observe("life:experience", "activities", {"episodes": (episodes+[episode])[-16:]},
             domain="task_experience", measurement_time_ns=episode["time_ns"], confidence=1,
-            source="brain.life", lineage=(f"goal:{goal.goal_id}", f"activity:{activity['activity_id']}",
+            source="life.policy", lineage=(f"goal:{goal.goal_id}", f"activity:{activity['activity_id']}",
                                           f"decision:{goal.decision_id}"))
         life["experience_revision"] = event.world_revision
 
@@ -1323,18 +1323,16 @@ class LifePolicy:
                 life["return_outcome"] = {"status": "FAILED", "reason": "CLOSING_ABORTED"}
             life["phase"] = "ABORTED" if aborted else "WINDOW_ENDED"
             if life.get("mode") == "home":
-                from collections import Counter
-                from .object_names import object_name
                 fact = self.memory.read("home:run:" + run_id, "visits")
                 attempts = list(fact.to_jsonable()["value"].get("attempts", ())) if fact.observation else []
-                visits = [row for row in attempts if row["status"] == "COMPLETED"]
-                names = Counter(object_name(row["label"]) for row in visits)
-                text = ("Felkerestem és megjegyeztem: " + ", ".join(f"{count} {name}" for name, count in names.items()) + "."
-                        if visits else "Ebben a futásban nem fejeztem be tárgylátogatást.")
-                incomplete = [row for row in attempts if row["status"] != "COMPLETED"]
-                if incomplete:
-                    text += f" {len(incomplete)} tárgylátogatási kísérlet kimaradt vagy akadályba ütközött."
-                life["home_report"] = {"visits": visits, "incomplete": incomplete, "text": text}
+                event = self.memory.observe("home:run:" + run_id, "summary",
+                    {"run_id": run_id, "goal_id": goal.goal_id, "phase": life["phase"],
+                     "attempt_count": len(attempts), "visits_completed": life.get("home_visits_completed", 0),
+                     "visits_announced": life.get("home_visits_announced", 0)},
+                    domain="task_experience", measurement_time_ns=self.clock_ns(), confidence=1,
+                    source="life.home")
+                if not event.accepted:
+                    raise RuntimeError("HOME_RUN_MEMORY_REJECTED")
             for key in ("suspended_plan", "plan_input", "yield_request", "priority_pending", "awaiting_priority_context"):
                 life.pop(key, None)
             return self.brain.update_policy_goal(goal.goal_id, "LIFE_ABORTED" if aborted else "LIFE_WINDOW_ENDED",
@@ -1361,7 +1359,6 @@ class LifePolicy:
             status = self.robot.read("v3.status") if dict(goal.life)["exercise_motion"] else None
             origin = origin_context = origin_runtime = None
             if action == "brain.life.ready" and home and goal.origin is None:
-
                 if navigation_readiness(status)["ready"] and dict(goal.life).get("sensor_evidence"):
                     from .goal_origin import capture_goal_origin
                     origin = capture_goal_origin(self.robot, self.clock_ns)
@@ -1447,7 +1444,10 @@ class LifePolicy:
             self.stop_motion(run_id, "LIFE_WINDOW_ENDED")
         with self.brain.policy_transaction():
             self._require_invocation(run_id)
-            return self.finish_life(run_id, aborted=aborted)
+            result = self.finish_life(run_id, aborted=aborted)
+        if home and not self.persist(force=True):
+            raise RuntimeError("HOME_RUN_MEMORY_NOT_DURABLE")
+        return result
 
     def memory_context(self, run_id, *, remember_anchor=False, status=None):
         """One shared decision/review view from the existing memory owners."""

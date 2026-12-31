@@ -176,6 +176,10 @@ class ActivityReview:
             event.update(_pick(data, "parameters", "result"))
         elif kind == "skill":
             event.update(_pick(data, "state", "name", "error", "result"))
+            returned = data.get("result")
+            run = self.runs.get(data.get("run_id"))
+            if run is not None and isinstance(returned, dict) and isinstance(returned.get("report"), dict):
+                run["home_report"] = returned["report"]
         elif kind == "evidence_loss":
             self._append(self.gaps, {"source": ref, **data}, "gaps")
             return

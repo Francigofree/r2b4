@@ -935,8 +935,7 @@ class BrainCore:
     def restart_idle(self):
         with self._lock:
             return (not any(goal.lifecycle in _RUNNING for goal in self._goals.values())
-                    and not self._admissions_inflight and not self._teaching_interjection
-                    and not self._advance_pending)
+                    and not self._admissions_inflight and not self._teaching_interjection)
 
     def policy_transaction(self):
         """Serialize an in-process policy transition with STOP and goal replacement.
@@ -1494,6 +1493,10 @@ class BrainCore:
         """Advance completed execution; production callers only schedule work."""
         if asynchronous:
             with self._lock:
+                goal = self._goals.get(self._primary_id)
+                if ((goal is None or goal.lifecycle not in _RUNNING)
+                        and self._teaching_interjection is None and not self.behaviors.active):
+                    return
                 self._advance_pending = True
             self._wake_dispatcher()
             return

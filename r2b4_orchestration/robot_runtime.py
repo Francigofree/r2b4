@@ -22,6 +22,7 @@ import threading
 import time
 import uuid
 from collections.abc import Mapping
+from contextlib import nullcontext
 from collections import deque
 from pathlib import Path
 
@@ -277,7 +278,8 @@ class PublicRobotRuntime:
         self._generation = 0
         self._last_persist_ns = 0
         self._health_error = None
-        self.host_lifecycle = {"state": "RUNNING", "source_changes": [], "error": None}
+        self.host_lifecycle = {"schema": "R2B4_PUBLIC_HOST_STATE_V1", "instance_id": uuid.uuid4().hex,
+            "pid": os.getpid(), "started_ns": clock_ns(), "state": "RUNNING", "source_changes": [], "error": None}
         self._persisted_revision = -1
         self._evidence_queue = deque(maxlen=256)
         self._evidence_lock = threading.Lock()
@@ -649,7 +651,7 @@ class PublicRobotRuntime:
             except Exception as exc:
                 self._health_error = "SKILL_TERMINAL_EVIDENCE_FAILED:" + type(exc).__name__
 
-    def restart_idle(self):
+    def restart_idle(self, *, check_owners=True):
         """No admitted/pending task, unfinished cleanup or independent motion."""
         if not self._action_lock.acquire(blocking=False):
             return False
@@ -662,6 +664,8 @@ class PublicRobotRuntime:
                     or self.measurements is not None and self.measurements.active
                     or self.skill_observation is not None and self.skill_observation.active):
                 return False
+            if not check_owners:
+                return True
             if self.hri_audio is not None:
                 audio = self.hri_audio.state()
                 if audio.get("busy") is True:
@@ -1685,6 +1689,7 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None, sourc
         retiring = False
         closing = False
         restart_complete = False
+        runtime_closed = False
         poll_stop = threading.Event()
         last_source_check = 0.
 
@@ -1693,7 +1698,7 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None, sourc
                 runtime.poll_safely()
 
         def retire():
-            nonlocal retiring, closing, restart_complete, poller
+            nonlocal retiring, closing, restart_complete, runtime_closed, poller
             poll_stop.set()
             poller.join(timeout=1)
             error = None
@@ -1704,24 +1709,31 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None, sourc
                 # accepting priority STOP while disk I/O runs on this thread.
                 if not runtime._persist(force=True):
                     raise RuntimeError("PUBLIC_HOST_RESTART_MEMORY_NOT_DURABLE")
-                with service_lock:
-                    deadline = time.monotonic()+1
-                    while inflight and time.monotonic() < deadline:
-                        service_lock.wait(.05)
-                    if inflight:
-                        raise RuntimeError("PUBLIC_HOST_RESTART_STOP_PENDING")
-                    closing = True
+                controller = getattr(runtime.interface, "controller", None)
+                transition = getattr(controller, "operator_transition", None)
+                # Coordinate the final idle check and close with independent
+                # canonical operator clients. STOP admission stays open while
+                # this bounded maintenance acquisition waits.
+                with transition(deadline=time.monotonic()+2) if transition else nullcontext():
+                    with service_lock:
+                        if inflight:
+                            raise RuntimeError("PUBLIC_HOST_RESTART_STOP_PENDING")
+                        closing = True
+                    if not runtime.restart_idle():
+                        raise RuntimeError("PUBLIC_HOST_RESTART_NOT_IDLE")
+                    runtime.close()
+                    runtime_closed = True
                 restart_complete = True
                 stop_event.set()
                 return
             except Exception as exc:
                 error = str(exc)[:256]
             with service_lock:
-                retiring = False
+                retiring = closing = False
                 runtime.host_lifecycle.update(state="RESTART_DEFERRED", error=error)
                 # A blocked poller remains the only poll owner; never duplicate it.
+                poll_stop.clear()
                 if not poller.is_alive():
-                    poll_stop.clear()
                     poller = threading.Thread(target=poll, name="public-robot-observation", daemon=True)
                     poller.start()
 
@@ -1738,7 +1750,7 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None, sourc
                 runtime.host_lifecycle.update(state="RUNNING", error=None)
                 return
             with service_lock:
-                if inflight or not runtime.restart_idle():
+                if inflight or not runtime.restart_idle(check_owners=False):
                     runtime.host_lifecycle["state"] = "RESTART_PENDING"
                     return
                 retiring = True
@@ -1809,7 +1821,8 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None, sourc
                 stop_event.set()
                 poll_stop.set()
                 poller.join(timeout=1)
-                runtime.close()
+                if not runtime_closed:
+                    runtime.close()
                 socket_path.unlink(missing_ok=True)
         return RESTART_EXIT if restart_complete else 0
 

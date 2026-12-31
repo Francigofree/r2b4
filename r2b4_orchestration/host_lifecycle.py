@@ -37,8 +37,8 @@ class LoadedSources:
             path = Path(filename).resolve()
             if path.suffix != ".py" or not path.is_relative_to(self.root) or path in self._loaded:
                 continue
-            if path.relative_to(self.root).parts[0] not in {
-                    "r2b4_orchestration", "r2b4_navigation", "r2b4_perception", "r2b4_voice", "v3", "tools"}:
+            package = path.relative_to(self.root).parts[0]
+            if not (package.startswith("r2b4_") or package in {"v3", "tools"}):
                 continue
             self._loaded[path] = (getattr(module, "LIFE_SOURCE_HASH", None)
                 or getattr(module, "LOADED_SOURCE_HASH", None) or self._digest(path))

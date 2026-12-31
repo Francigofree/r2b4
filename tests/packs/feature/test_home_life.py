@@ -114,7 +114,7 @@ class VisualOnlyScene(HomeScene):
 
 async def setup_home(owner, backend):
     await configure(owner)
-    for name in ("home_life", "visit_object", "return_to_origin", "approach_object", "speak"):
+    for name in ("home_life", "visit_object", "return_to_origin", "approach_object", "speak", "report_home_run", "query_world"):
         owner.skill_library.create(name, (ROOT/"robot_skills"/(name+".py")).read_text())
     owner.object_observation.client_factory = lambda: HomeScene(backend)
     owner._slam_status_reader = lambda root: backend.slam_status()
