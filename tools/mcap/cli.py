@@ -11,7 +11,7 @@ from .reader import Capture
 from .scanner import Scanner
 from .verify import verify
 
-OPERATIONS = ("inspect", "verify", "query", "source-message", "records")
+OPERATIONS = ("inspect", "verify", "query", "source-message", "records", "activity")
 
 
 def latest_capture(project_root=None):
@@ -48,6 +48,9 @@ def parser(operation=None):
         result.add_argument("message_id")
     elif operation == "records":
         result.add_argument("--kind", choices=("records", "channels", "schemas", "metadata", "chunk_checks", "corrupt_ranges"))
+    elif operation == "activity":
+        result.add_argument("--run-id")
+        result.add_argument("--output", required=True, help="New directory for the offline HTML and JSON review")
     elif operation not in ("inspect", "verify"):
         raise ValueError(f"unknown MCAP operation: {operation}")
     return result
@@ -64,7 +67,10 @@ def main(argv=None, *, project_root=None):
             print("mcap input: " + str(source), file=sys.stderr)
         def emit(value):
             print(json.dumps(value, sort_keys=True, ensure_ascii=True, allow_nan=False))
-        if operation == "query":
+        if operation == "activity":
+            from .activity import export
+            emit(export(source, values["output"], values.get("run_id")))
+        elif operation == "query":
             for row in query(source, **values):
                 emit(row)
         elif operation == "records":

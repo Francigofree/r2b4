@@ -1410,7 +1410,8 @@ class BrainCore:
             activity = life.get("activity")
             names = {"go_to_place": "navigate_place", "approach_object": "navigate_object", "search_person": "search_any_person"}
             if (life["phase"] == "ACTIVE" and activity and names.get(activity["skill"], activity["skill"]) == state.name
-                    and state.started_ns is not None and state.started_ns >= activity["selected_ns"]):
+                    and state.started_ns is not None and state.started_ns >= activity["selected_ns"]
+                    and activity.get("behavior_id") != state.behavior_id):
                 life["activity"] = {**activity, "behavior_id": state.behavior_id}
                 self._change(goal.goal_id, "LIFE_BEHAVIOR_BOUND", life=tuple(sorted(life.items())))
 

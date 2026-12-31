@@ -30,7 +30,7 @@ def _capture_identity(runtime):
     return mode, validate_capture_hz(hz)
 
 
-def _runtime_context(robot, clock_ns, cancel_event=None):
+def _runtime_context(robot, clock_ns, cancel_event=None, *, require_ready=True):
     _cancelled(cancel_event)
     runtime = robot.read("operator.status")
     if (not isinstance(runtime, Mapping) or runtime.get("runtime_running") is not True
@@ -46,7 +46,7 @@ def _runtime_context(robot, clock_ns, cancel_event=None):
         raise ValueError("GOAL_ORIGIN_RUNTIME_FAULT")
     if status.get("safety_decision") not in {"ALLOW", "STOP"}:
         raise ValueError("GOAL_ORIGIN_SAFETY_UNAVAILABLE")
-    if status.get("safety_decision") == "STOP" and status.get("safety_reason") != "NOT_ACTIVE":
+    if require_ready and status.get("safety_decision") == "STOP" and status.get("safety_reason") != "NOT_ACTIVE":
         raise ValueError("GOAL_ORIGIN_SAFETY_STOP:" + str(status.get("safety_reason")))
     tick = status.get("tick_id")
     estimate = status.get("estimate")
@@ -130,14 +130,26 @@ class GoalOrigin:
         except TypeError as exc:
             raise ValueError("incomplete goal origin lineage") from exc
 
-    def navigation_parameters(self, robot, clock_ns, cancel_event=None):
+    def _validate_scope(self, robot, clock_ns, cancel_event, *, require_ready):
         if self.clock_epoch != host_clock_epoch():
             raise ValueError("GOAL_ORIGIN_CLOCK_EPOCH_CHANGED")
-        runtime, _, pose, generation, _ = _runtime_context(robot, clock_ns, cancel_event)
+        runtime, _, pose, generation, _ = _runtime_context(robot, clock_ns, cancel_event, require_ready=require_ready)
         if (runtime["runtime_pid"] != self.runtime_pid or pose["frame_id"] != self.frame_id
                 or generation != self.localization_generation
                 or _capture_identity(runtime) != (self.capture_mode, self.capture_hz)):
             raise ValueError("GOAL_ORIGIN_FRAME_IDENTITY_CHANGED")
+
+    def validate_scope(self, robot, clock_ns, cancel_event=None):
+        """Check lineage during an existing mission; never issue motion rights.
+
+        Native navigation may temporarily HOLD while awaiting fresh guidance.
+        Its output gate and the behavior's absolute deadline remain in force.
+        A HOLD does not move or invalidate the captured physical origin.
+        """
+        self._validate_scope(robot, clock_ns, cancel_event, require_ready=False)
+
+    def navigation_parameters(self, robot, clock_ns, cancel_event=None):
+        self._validate_scope(robot, clock_ns, cancel_event, require_ready=True)
         return {"x_m": self.x_m, "y_m": self.y_m, "yaw_rad": self.yaw_rad, "frame_id": self.frame_id,
                 "expected_runtime_pid": self.runtime_pid, "capture": False,
                 "capture_mode": self.capture_mode, "capture_hz": self.capture_hz}

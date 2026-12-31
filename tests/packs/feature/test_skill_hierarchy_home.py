@@ -125,6 +125,9 @@ class ReturnBackend(HomeBackend):
     def read(self, resource):
         state = super().read(resource)
         returning = self.calls and self.calls[-1][0] == "v3.command.navigate" and self.calls[-1][1]["x_m"] == 0
+        if resource == "v3.status" and returning and self.return_problem == "hold" and time.monotonic() - self.nav_started <= .25:
+            state["navigation"].update(status="IDLE", reason="NAV2_PENDING")
+            state.update(safety_decision="STOP", safety_reason="ACTUATION_REVOKED", enabled=False)
         if resource == "v3.status" and returning and time.monotonic() - self.nav_started > .25:
             for name in ("local_pose", "global_pose"):
                 if self.return_problem == "distance":
@@ -133,10 +136,12 @@ class ReturnBackend(HomeBackend):
                     state["estimate"][name]["yaw_rad"] += 1
             if self.return_problem == "scope":
                 state["estimate"]["localization_quality"]["generation"] += 1
+            if self.return_problem == "fault":
+                state.update(fault_layer="PICO", safety_decision="FAULT")
         return state
 
 
-@pytest.mark.parametrize("problem", [None, "distance", "heading", "scope"])
+@pytest.mark.parametrize("problem", [None, "hold", "distance", "heading", "scope", "fault"])
 def test_home_normal_window_returns_full_origin_and_requires_fresh_arrival(tmp_path, problem):
     async def scenario():
         async with robot_service(tmp_path, backend_factory=ReturnBackend) as (owner, backend, sdk):
@@ -148,12 +153,13 @@ def test_home_normal_window_returns_full_origin_and_requires_fresh_arrival(tmp_p
                 run = await sdk.skill.run("home_life", duration_s=3.5, activity_s=.15, announce=False, return_timeout_s=3)
                 await eventually(lambda: not owner.skills.active, timeout=10)
                 result = await sdk.skill.status(run["run_id"])
-                assert result["state"] == ("FAILED" if problem else "SUCCEEDED"), result
+                failed = problem not in {None, "hold"}
+                assert result["state"] == ("FAILED" if failed else "SUCCEEDED"), result
                 navigations = [p for a, p in backend.calls if a == "v3.command.navigate"]
                 assert navigations[-1]["x_m"] == navigations[-1]["y_m"] == 0
                 assert navigations[-1]["yaw_rad"] == .4 and navigations[-1]["expected_runtime_pid"] == 123
-                if problem:
-                    assert "ORIGIN" in result["error"]
+                if failed:
+                    assert ("RUNTIME_FAULT" if problem == "fault" else "ORIGIN") in result["error"]
                     assert owner.brain.snapshot()["primary_goal"]["life"]["return_outcome"]["status"] == "FAILED"
                 else:
                     returned = result["result"]["return"]

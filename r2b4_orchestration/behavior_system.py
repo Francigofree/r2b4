@@ -275,7 +275,7 @@ class _OriginNavigation(_MissionProgram):
 
     def step(self, robot, state, status):
         try:
-            self.origin.navigation_parameters(robot, self.clock_ns)
+            self.origin.validate_scope(robot, self.clock_ns)
         except (ValueError, RuntimeError, OSError) as exc:
             return BehaviorUpdate(BehaviorLifecycle.FAILED, "GOAL_ORIGIN_INVALIDATED:" + str(exc)[:160])
         update = super().step(robot, state, status)
