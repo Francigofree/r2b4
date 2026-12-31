@@ -200,7 +200,8 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                 raise RuntimeError("OBJECT_VISIT_NOT_COMPLETED")
             if announce:
                 summary = finished["life"].get("summary") or {"completed": 0, "blocked": 0}
-                text = ((finished["life"]["home_report"]["text"] + " A mozgást leállítottam.") if home else
+                text = ((finished["life"]["home_report"]["text"] +
+                    (" A munkafázist lezártam." if return_to_start else " A mozgást leállítottam.")) if home else
                     "Az önálló életablak véget ért. "
                     f"{summary['completed']} tevékenységet fejeztem be, "
                     f"{summary['blocked']} kísérlet akadályba ütközött. A mozgást leállítottam.")
@@ -222,7 +223,7 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                 observer.cancel()
     if failure is not None:
         raise failure
-    return {"status": "COMPLETED", "reason": "HOME_WORK_WINDOW_ENDED" if home else "MEASUREMENT_WINDOW_ENDED",
+    return {"status": "COMPLETED", "reason": "OBJECT_VISIT_COMPLETED" if target else "HOME_WORK_WINDOW_ENDED" if home else "MEASUREMENT_WINDOW_ENDED",
             "goal_id": started["goal_id"], "goal_satisfaction": "UNASSESSED",
             **({"scope": "OBJECT_VISIT" if target else "H0_H1_H3_H4_RETURN" if return_to_start else "H0_H1_H3",
                 "origin": ready["origin"], "return": finished["life"].get("return_outcome"),

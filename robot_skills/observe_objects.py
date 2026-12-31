@@ -4,14 +4,16 @@ import time
 from r2b4_orchestration.basic_skill_support import seconds
 
 
-async def run(robot, timeout_s: float = 20, after_ns: int = 0, target_id: str | None = None) -> dict:
+async def run(robot, timeout_s: float = 20, after_ns: int = 0, target_id: str | None = None, settle_s: float = 0) -> dict:
     seconds(timeout_s, maximum=60)
+    seconds(settle_s, "settle_s", maximum=timeout_s, zero=True)
     if type(after_ns) is not int or after_ns < 0:
         raise ValueError("after_ns must be a nonnegative monotonic timestamp")
     if target_id is not None and (not isinstance(target_id, str) or not 0 < len(target_id) <= 256):
         raise ValueError("target_id must be a bounded track identity")
     async with robot.objects() as objects:
-        deadline = asyncio.get_running_loop().time() + timeout_s
+        started = asyncio.get_running_loop().time()
+        deadline = started + timeout_s
         while True:
             state = await objects.snapshot()
             if state.get("error"):
@@ -32,7 +34,8 @@ async def run(robot, timeout_s: float = 20, after_ns: int = 0, target_id: str | 
             if target is not None and (type(target.get("range_scan_ns")) is not int
                     or target["range_scan_ns"] < after_ns):
                 new_observation = False  # A newer image cannot renew pre-arrival range evidence.
-            if state.get("vision_generation") and state.get("odometry_epoch") and new_observation:
+            if (state.get("vision_generation") and state.get("odometry_epoch") and new_observation
+                    and asyncio.get_running_loop().time() >= started + settle_s):
                 return state
             if asyncio.get_running_loop().time() >= deadline:
                 raise TimeoutError("OBJECT_SOURCE_STARTUP_TIMEOUT")

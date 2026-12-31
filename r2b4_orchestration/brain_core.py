@@ -1327,7 +1327,7 @@ class BrainCore:
             self._change(goal.goal_id, "LIFE_SENSOR_OBSERVED", life=tuple(sorted(life.items())))
             return True
 
-    def life_environment(self, run_id, snapshot=None, error=None):
+    def life_environment(self, run_id, snapshot=None, error=None, *, visit_target=None):
         """Record background capability state; object knowledge stays in World/Spatial."""
         with self._lock:
             try:
@@ -1382,14 +1382,19 @@ class BrainCore:
                     target = activity.get("target_evidence") or {}
                     source_matches = all(state.get(key) == target.get(key) for key in
                                          ("vision_generation", "tracker_generation", "odometry_epoch"))
-                    life["pending_object_evidence"] = {**environment,
+                    observed_id = (visit_target or {}).get("track_id", target.get("track_id"))
+                    evidence = {**environment,
                         "activity_id": activity["activity_id"],
                         "image_measurement_ns": image_ns,
-                        "target_observed": any(obj.get("object_id") == target.get("track_id")
+                        "target_observed": any(obj.get("object_id") == observed_id
                             and (life.get("mode") != "home" or obj.get("label") == target.get("label")) for obj in new_objects)
                             and (life.get("mode") != "home" or source_matches),
+                        "matched_target": visit_target,
                         "objects": [{k: obj.get(k) for k in ("object_id", "label", "range_scan_ns", "image_measurement_ns")}
                                     for obj in new_objects[:16]]}
+                    previous = life.get("pending_object_evidence") or {}
+                    if previous.get("activity_id") != activity["activity_id"] or not previous.get("target_observed"):
+                        life["pending_object_evidence"] = evidence
             life["environment"] = environment
             self._change(goal.goal_id, "LIFE_ENVIRONMENT_OBSERVED", life=tuple(sorted(life.items())),
                 reason="BACKGROUND_PERCEPTION_DEGRADED" if failure else "BACKGROUND_PERCEPTION_OBSERVED")
@@ -1439,18 +1444,31 @@ class BrainCore:
                 if evidence is None or evidence.get("activity_id") != activity_id:
                     raise RuntimeError("LIFE_OBJECT_INSPECTION_UNPROVEN")
                 if activity.get("target") and not evidence.get("target_observed"):
+                    if life.get("mode") == "home":
+                        outcome = {"reason": "OBJECT_NOT_REOBSERVED", "inspection": evidence}
+                        self._remember_home_attempt(goal, activity, "UNCONFIRMED", outcome)
+                        self._remember_life_outcome(goal, life, activity, outcome, "BLOCKED")
+                        life.update(phase="READY", activity={**activity, "outcome": outcome})
+                        life["plan"] = {**life["plan"], "state": "REVISED", "reason": outcome["reason"]}
+                        for key in ("plan_input", "visit_approach", "visit_inspection"):
+                            life.pop(key, None)
+                        return self._change(goal.goal_id, "HOME_INSPECTION_UNCONFIRMED", task_graph=None,
+                            current_node_id=None, life=tuple(sorted(life.items())), reason=outcome["reason"]).to_jsonable()
                     raise RuntimeError("LIFE_OBJECT_TARGET_UNPROVEN")
                 if life.get("mode") == "home" and activity.get("target"):
-                    fact = self.memory.read(activity["target"], "location")
+                    matched = evidence.get("matched_target")
+                    fact = self.memory.read(matched["entity_id"] if matched else activity["target"], "location")
                     target = activity["target_evidence"]
                     if (fact.observation is None or fact.freshness != "FRESH" or fact.conflicts
                             or any(fact.value.get(key) != target.get(key) for key in
-                                   ("track_id", "label", "tracker_generation", "vision_generation", "odometry_epoch"))
+                                   (("label", "tracker_generation", "vision_generation", "odometry_epoch") if matched else
+                                    ("track_id", "label", "tracker_generation", "vision_generation", "odometry_epoch")))
                             or fact.observation.validity_scope is None):
                         raise RuntimeError("HOME_OBJECT_LOCATION_UNPROVEN")
-                    evidence["location"] = {key: fact.value.get(key) for key in ("frame_id", "x_m", "y_m")}
-                    evidence["location"].update(measurement_time_ns=fact.observation.measurement_time_ns,
-                        validity_scope=fact.observation.validity_scope.to_jsonable())
+                    evidence["location"] = (matched["location"] if matched else
+                        {**{key: fact.value.get(key) for key in ("frame_id", "x_m", "y_m")},
+                         "measurement_time_ns": fact.observation.measurement_time_ns,
+                         "validity_scope": fact.observation.validity_scope.to_jsonable()})
                     life["visit_inspection"] = {"target": activity["target"], "evidence": evidence,
                         "plan_id": activity["plan_id"]}
             elif activity["skill"] == "speak" and life.get("mode") == "home":
@@ -1608,7 +1626,7 @@ class BrainCore:
                        "search_person": {"SEARCH_VIEWS_EXHAUSTED"},
                        "go_to_place": {"NO_PATH", "NAV2_FAILED", "NAVIGATION_STALLED", "DURATION_LIMIT"},
                        "approach_object": {"NO_PATH", "NAV2_FAILED", "NAVIGATION_STALLED", "DURATION_LIMIT",
-                                           "OBJECT_TARGET_UNAVAILABLE"}}
+                                           "OBJECT_TARGET_UNAVAILABLE", "OBJECT_ARRIVAL_TOLERANCE_NOT_MET"}}
             if (state.behavior_id != activity.get("behavior_id") or state.lifecycle is not BehaviorLifecycle.FAILED
                     or state.reason not in allowed.get(activity["skill"], ())
                     or state.started_ns is None or state.started_ns < activity["selected_ns"]):
@@ -1621,7 +1639,7 @@ class BrainCore:
                         and state.measurement_time_ns < state.execution_started_ns + state.requested_duration_ns):
                 raise RuntimeError("LIFE_BLOCKED_OUTCOME_UNPROVEN")
             if (activity["skill"] in {"go_to_place", "approach_object"}
-                    and dict(state.parameters).get("entity_id") != activity.get("target")):
+                    and dict(state.parameters).get("entity_id") != activity["parameters"].get("entity_id")):
                 raise RuntimeError("LIFE_BLOCKED_TARGET_UNPROVEN")
             stopped = require_ready(status, self.clock_ns())
             generation = activity["readiness"].get("generation")

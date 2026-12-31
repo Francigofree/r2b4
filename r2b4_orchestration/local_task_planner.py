@@ -208,7 +208,7 @@ class LocalTaskPlanner:
                     parameters={"text": "Ezt a tárgyat látom: " + object_name(activity["target_evidence"]["label"]) + ".",
                                 "timeout_s": 30}, target_entity_id=target, timeout_s=35))
             return TaskGraph(nodes, "act", constraints=(("life_objective", activity),),
-                method_id="skill.visit_object", method_version="3")
+                method_id="skill.visit_object", method_version="4")
         env = life.get("environment") or {}
         stamp, now = env.get("observed_monotonic_ns"), life.get("decision_time_ns")
         inspect = (life.get("observe_environment") and env.get("state") == "OBSERVING"

@@ -354,6 +354,9 @@ class _PlaceNavigation(_MissionProgram):
     def _frame(self, fact):
         return fact.location.frame_id
 
+    def _initial_outcome(self, robot, fact):
+        return None
+
     def start(self, robot, parameters):
         params = dict(parameters)
         self.entity_id = params.pop("entity_id", None)
@@ -369,6 +372,9 @@ class _PlaceNavigation(_MissionProgram):
         x, y, yaw = self._goal(robot, fact, params)
         if set(params) - {"max_v_mps", "max_omega_rad_s", "session_owner_pid", "session_watchdog_s"}:
             raise ValueError("unknown remembered navigation parameters")
+        already_reached = self._initial_outcome(robot, fact)
+        if already_reached is not None:
+            return already_reached
         if yaw is not None:
             params["yaw_rad"] = yaw
         return robot.execute(self.action, **params, x_m=x, y_m=y,
@@ -450,12 +456,12 @@ class _ObjectNavigation(_PlaceNavigation):
         if old.domain == "object_position":
             return (all(new.value.get(k) == old.value.get(k) for k in
                         ("track_id", "label", "tracker_generation", "vision_generation", "odometry_epoch"))
-                    and math.dist(new.value["tracking_position_odom_m"], old.value["tracking_position_odom_m"]) <= .25)
+                    and math.dist(new.value["tracking_position_odom_m"], old.value["tracking_position_odom_m"]) <= (.6 if self.verify_arrival else .25))
         return (new.validity_scope == old.validity_scope and new.value.get("state") == "STATIONARY"
                 and (old.value.get("navigation_scope") != "RUN_MAP"
                      or new.value.get("odometry_epoch") == old.value.get("odometry_epoch"))
                 and math.hypot(new.value["x_m"]-old.value["x_m"],
-                               new.value["y_m"]-old.value["y_m"]) <= .25)
+                               new.value["y_m"]-old.value["y_m"]) <= (.6 if self.verify_arrival else .25))
 
     def _goal(self, robot, fact, params):
         standoff = params.pop("standoff_m", 1.)
@@ -480,32 +486,49 @@ class _ObjectNavigation(_PlaceNavigation):
     def _frame(self, fact):
         return "R2B4_ODOM_LOCAL" if fact.domain == "object_position" else super()._frame(fact)
 
+    def _view_result(self, robot, fact, status, after_ns=0):
+        live = fact.domain == "object_position"
+        context = robot.read("spatial.context") or {}
+        estimate = status.get("estimate") or {}
+        pose = estimate.get("local_pose" if live else "global_pose") or {}
+        stamp = status.get("monotonic_ns")
+        if (type(stamp) is not int or not 0 <= self.clock_ns()-stamp < 500_000_000 or stamp < after_ns
+                or (estimate.get("localization_quality") or {}).get("generation") != context.get("localization_generation")
+                or pose.get("frame_id") != self._frame(fact)
+                or any(type(pose.get(k)) not in (int, float) or not math.isfinite(pose[k])
+                       for k in ("x_m", "y_m", "yaw_rad"))):
+            return None
+        x, y = fact.value["tracking_position_odom_m"] if live else (fact.location.x_m, fact.location.y_m)
+        dx, dy = x-pose["x_m"], y-pose["y_m"]
+        distance = math.hypot(dx, dy)
+        error = math.atan2(math.sin(math.atan2(dy, dx)-pose["yaw_rad"]),
+                           math.cos(math.atan2(dy, dx)-pose["yaw_rad"]))
+        reached = .7*self.standoff_m <= distance <= 1.6*self.standoff_m and abs(error) <= math.radians(35)
+        return dict(entity_id=self.entity_id, arrival_verified=reached, distance_m=distance,
+                    heading_error_rad=error, pose_time_ns=stamp)
+
+    def _initial_outcome(self, robot, fact):
+        if not self.verify_arrival:
+            return None
+        from v3.resident_status import stop_is_acknowledged
+        status = robot.read("v3.status")
+        result = self._view_result(robot, fact, status)
+        if stop_is_acknowledged(status) and result and result["arrival_verified"]:
+            return BehaviorUpdate(BehaviorLifecycle.COMPLETED, "OBJECT_VIEW_ALREADY_REACHED", result=result)
+        return None
+
     def step(self, robot, state, status):
         update = super().step(robot, state, status)
-        if update is not None and update.lifecycle is BehaviorLifecycle.COMPLETED and self.verify_arrival:
+        if (update is not None and update.lifecycle in {BehaviorLifecycle.ACTIVE, BehaviorLifecycle.COMPLETED}
+                and update.reason != "PLACE_LOCALIZATION_HOLD" and self.verify_arrival):
             fact = self._place(robot)
-            live = fact.domain == "object_position"
-            context = robot.read("spatial.context") or {}
-            estimate = status.get("estimate") or {}
-            pose = estimate.get("local_pose" if live else "global_pose") or {}
-            stamp = status.get("monotonic_ns")
-            if (type(stamp) is not int or not 0 <= self.clock_ns()-stamp < 500_000_000
-                    or state.started_ns is None or stamp < state.started_ns
-                    or (estimate.get("localization_quality") or {}).get("generation") != context.get("localization_generation")
-                    or pose.get("frame_id") != self._frame(fact)
-                    or any(type(pose.get(k)) not in (int, float) or not math.isfinite(pose[k])
-                           for k in ("x_m", "y_m", "yaw_rad"))):
+            result = self._view_result(robot, fact, status, state.started_ns or 0)
+            if result is None and update.lifecycle is BehaviorLifecycle.COMPLETED:
                 return BehaviorUpdate(BehaviorLifecycle.FAILED, "OBJECT_ARRIVAL_POSE_UNPROVEN")
-            x, y = fact.value["tracking_position_odom_m"] if live else (fact.location.x_m, fact.location.y_m)
-            dx, dy = x-pose["x_m"], y-pose["y_m"]
-            distance = math.hypot(dx, dy)
-            error = math.atan2(math.sin(math.atan2(dy, dx)-pose["yaw_rad"]),
-                               math.cos(math.atan2(dy, dx)-pose["yaw_rad"]))
-            if abs(distance-self.standoff_m) > .2 or abs(error) > math.radians(15):
-                return BehaviorUpdate(BehaviorLifecycle.FAILED, "OBJECT_ARRIVAL_TOLERANCE_NOT_MET")
-            update = replace(update, result=tuple(sorted(dict(update.result,
-                arrival_verified=True, distance_m=distance, heading_error_rad=error,
-                pose_time_ns=stamp).items())))
+            if result and result["arrival_verified"]:
+                update = BehaviorUpdate(BehaviorLifecycle.COMPLETED, "OBJECT_VIEW_REACHED", result=result)
+            elif update.lifecycle is BehaviorLifecycle.COMPLETED:
+                return BehaviorUpdate(BehaviorLifecycle.FAILED, "OBJECT_ARRIVAL_TOLERANCE_NOT_MET", result=result or {})
         if update is not None and update.result:
             update = replace(update, result=tuple(sorted(dict(update.result,
                 label=self.observation.value["label"],
@@ -970,12 +993,12 @@ class BehaviorSystem:
                                   measurement_time_ns=now if measurement_ns is None else measurement_ns,
                                   observation_time_ns=now, revision=self._state.revision + 1,
                                   result=self._state.result if result is None else result)
-            completed = self._state if stop and lifecycle is BehaviorLifecycle.COMPLETED else None
+            completed = self._state if stop and lifecycle in {BehaviorLifecycle.COMPLETED, BehaviorLifecycle.FAILED} else None
             if completed is not None:
                 self._completion = (previous, completed)
             if stop:
                 self._stopping += 1
-            context = BehaviorEvent(0, "BEHAVIOR_COMPLETED", self._state,
+            context = BehaviorEvent(0, "BEHAVIOR_" + lifecycle.value, self._state,
                                     world_revision=self._world_revision, clock_epoch=self._world_epoch,
                                     world_queries=tuple(self._world_queries)) if completed is not None else None
             event = None if completed is not None else self._record("BEHAVIOR_" + lifecycle.value)
@@ -1001,7 +1024,7 @@ class BehaviorSystem:
                     # A concurrent explicit cancellation wins over a late
                     # successful stop; neither state nor evidence resurrects it.
                     if event is None and self._state is completed:
-                        event = self._record("BEHAVIOR_COMPLETED", state=completed, intent=context)
+                        event = self._record("BEHAVIOR_" + completed.lifecycle.value, state=completed, intent=context)
                     if self._completion is not None and self._completion[1] is completed:
                         self._completion = None
             if event is not None:

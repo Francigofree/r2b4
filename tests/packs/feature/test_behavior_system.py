@@ -643,12 +643,14 @@ def test_requested_duration_never_reports_success_when_canonical_stop_fails():
 
 
 @pytest.mark.parametrize("revoke", [False, True])
-def test_completion_is_visible_only_after_canonical_stop_and_late_stop_cannot_revive_cancel(revoke):
+@pytest.mark.parametrize("navigation", ["COMPLETE", "NO_PATH"])
+def test_completion_is_visible_only_after_canonical_stop_and_late_stop_cannot_revive_cancel(revoke, navigation):
     _, robot, system = setup_system()
     state = system.start("room_cruise")
     robot.observe(state)
     active = system.step()
-    robot.observe(active, navigation="COMPLETE")
+    robot.observe(active, navigation=navigation, reason="NAV2_FAILED" if navigation == "NO_PATH" else None)
+    terminal = BehaviorLifecycle.COMPLETED if navigation == "COMPLETE" else BehaviorLifecycle.FAILED
     entered, release = threading.Event(), threading.Event()
     results = []
 
@@ -666,7 +668,7 @@ def test_completion_is_visible_only_after_canonical_stop_and_late_stop_cannot_re
         # be ACTIVE/ACTUATION_REVOKED until its STOP acknowledgement arrives.
         assert system.snapshot() is active
         assert system.step() is active
-        assert not any(event.kind == "BEHAVIOR_COMPLETED" for event in system.history())
+        assert not any(event.kind == "BEHAVIOR_" + terminal.value for event in system.history())
         if revoke:
             cancelled = system.revoke("USER_STOP")
             assert cancelled.lifecycle is BehaviorLifecycle.CANCELLED
@@ -678,10 +680,10 @@ def test_completion_is_visible_only_after_canonical_stop_and_late_stop_cannot_re
         release.set()
         worker.join(timeout=2)
     assert not worker.is_alive()
-    expected = BehaviorLifecycle.CANCELLED if revoke else BehaviorLifecycle.COMPLETED
+    expected = BehaviorLifecycle.CANCELLED if revoke else terminal
     assert results[0].lifecycle is expected
     assert system.snapshot().lifecycle is expected
-    assert sum(event.kind == "BEHAVIOR_COMPLETED" for event in system.history()) == (0 if revoke else 1)
+    assert sum(event.kind == "BEHAVIOR_" + terminal.value for event in system.history()) == (0 if revoke else 1)
     assert system.start("follow_person").lifecycle is BehaviorLifecycle.STARTING
 
 

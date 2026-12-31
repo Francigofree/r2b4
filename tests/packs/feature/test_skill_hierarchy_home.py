@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from tests.packs.feature.test_home_life import HomeBackend, setup_home
+from tests.packs.feature.test_home_life import HomeBackend, HomeScene, setup_home
 from tests.packs.feature.test_hyperactive_life import poll
 from tests.packs.feature.test_robot_skill_sdk import robot_service, eventually
 from r2b4_orchestration.skill_library import SkillLibrary
@@ -220,6 +220,44 @@ def test_host_closing_deadline_rejects_late_request_before_new_motion(tmp_path):
                 assert result["state"] == "FAILED" and "HOME_CLOSING_DEADLINE_EXPIRED" in result["error"]
                 assert not any(a == "v3.command.navigate" and p["x_m"] == 0 for a, p in backend.calls)
                 assert not backend.active
+            finally:
+                done.set()
+                await polling
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("scene_mode", ["already_near", "new_track"])
+def test_visit_accepts_useful_view_and_owner_associated_reobservation(tmp_path, scene_mode):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
+            await setup_home(owner, backend)
+            class Scene(HomeScene):
+                def snapshot(self):
+                    state = super().snapshot()
+                    if scene_mode == "already_near":
+                        state["objects"][0]["position_odom_m"] = [1.25, 0.]
+                    else:
+                        goal = owner.brain.snapshot()["primary_goal"] or {}
+                        activity = (goal.get("life") or {}).get("activity") or {}
+                        if activity.get("type") == "home_object_inspection":
+                            state["objects"][0]["object_id"] = "chair-new:tracker"
+                    return state
+            owner.object_observation.client_factory = lambda: Scene(backend)
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run("visit_object", entity_id="object:chair-1:tracker", timeout_s=7, announce=False)
+                await eventually(lambda: not owner.skills.active, timeout=10)
+                result = await sdk.skill.status(run["run_id"])
+                assert result["state"] == "SUCCEEDED", result
+                assert result["result"]["visits_completed"] == 1
+                note = owner.world.read("object:chair-1:tracker", "home_visit").value
+                if scene_mode == "already_near":
+                    assert not backend.calls
+                    assert note["evidence"]["approach"]["result"]["distance_m"] == pytest.approx(1.25)
+                else:
+                    assert note["evidence"]["inspection"]["matched_target"]["track_id"] == "chair-new:tracker"
+                assert not backend.active and not owner.measurements.handles and not owner.object_observation._sessions
             finally:
                 done.set()
                 await polling

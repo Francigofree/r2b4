@@ -23,7 +23,7 @@ ez futáspóz, nem mentett térképi hely. Csak ezután indul a 300 s-os munkaab
 
 A meglévő ObjectMemory stabilitási evidence-ével minősített friss tárgyhoz és
 érvényes térképi tárgyhelyéhez a planner
-`approach_object → observe_objects → speak` gráfot készít (`home.object_visit` v2).
+`approach_object → observe_objects → speak` gráfot készít (`home.object_visit` v4).
 A megközelítés az észlelés után a tárgy térképi helyéhez kötődik, nem igényli a
 folyamatos képi láthatóságot vagy a kamerás range folyamatos megújulását.
 Mentett térképnél az eredeti map/revision-kötés él; mapping közben a
@@ -31,9 +31,15 @@ Mentett térképnél az eredeti map/revision-kötés él; mapping közben a
 folytonossági scope-ban használható. A null revízió nem mentett térkép.
 A SpatialService friss lokalizációt követel; scope-váltás vagy igazolt
 elmozdulás érvényteleníti a célt. Restart nem éleszti újra a futástérképi helyet.
-A megközelítés
-végső yaw-t kér, és friss natív pózból ellenőrzi az 1,0 m ±0,2 m / ±15° végfeltételt.
-Az újraészlelésnek az eredeti tracker-/vision-/odometria-kötésű célt kell mutatnia.
+A megközelítés névlegesen 1,0 m-re, a tárgy felé néző yaw-val tervez.
+Friss natív pózból 0,7–1,6 m közelség és legfeljebb 35° irányeltérés már
+használható nézőpont: itt canonical STOP-pal befejezheti a navigációt, és ha
+már induláskor ott áll, nem kér új mozgást. A meglévő akadály- és safety-kapuk élnek.
+Az 1,2 s-os megfigyelési szakasz friss tárgyészlelést kíván. Új track is jó,
+ha a meglévő ObjectMemory egyértelműen az eredeti, legfeljebb 0,6 m-rel változott
+landmarkhoz köti, azonos kamera-/tracker-generációban és odometriaepochban.
+Hiányzó vagy bizonytalan újraészlelés `UNCONFIRMED` kísérlet; a robot folytathatja
+a munkát, de nem állítja, hogy felismerte és megnevezte a tárgyat.
 A Brain World-futásepizódot és magyar névvel helyhez kötött szemantikus
 megjegyzést ír; a sikeres skillvisszatéréshez tartós mentés is kell.
 A HRI opcionális: `announce=false` minden beszédet tilt, a voice hiánya vagy
@@ -171,6 +177,16 @@ az alapkapu 24/24 és a release 34/34 PASS. Új élő próba nem történt;
 a kért RC 60 s / HOME 300 s hang nélkül / HOME 300 s hanggal sorozat és a
 javítások utáni fizikai H1 továbbra is **NOT PROVEN**.
 
+A [2026-12-31-i hierarchikus fejlesztés és élő próbák](analysis/20261231_skill_hierarchy_home.md)
+a meglévő katalógust LVL0–LVL3-ra rendezte, és a közös Brain-receptből közvetlenül
+hívható `visit_object` feladatot, valamint bounded kezdőpózra visszatérést adott.
+A 60 s-os RC-program lezárult, a humán visszajelzés szerint folyamatosan, szépen
+cirkált; közben safety-HOLD-ok is voltak. A hang nélküli HOME H0/origin/cirkálás
+után tárgymegközelítésig jutott, majd érkezési toleranciahiba után a BLOCKED
+célazonosság-ellenőrzésén elbukott (**H1 FAIL**). A dispatch-elt térképi cél
+ellenőrzése és a friss STOP-pal igazolt toleranciahibás kísérlet kihagyása javítva;
+a hibás/stale póz és a sikertelen látogatás továbbra sem lesz siker.
+
 ## Elvárt működés
 
 A robot önellenőrzéssel indul, érvényes lokalizációt szerez és rögzíti a
@@ -183,8 +199,8 @@ A robot a szoba felismerhető, elérhető tárgyait egyenként felkeresi. Tárgy
 megközelítés, felé fordulás, új megfigyelés, nevének kimondása és szemantikus
 térképi megjegyzése tartozik. Az észlelés után a megközelítés a minősített
 térképi tárgyhelyet használja; a képből eltűnés önmagában nem törli a célt.
-A cél **1,0 m** tárgytávolság; a fejlesztési
-kiinduló tolerancia **±0,2 m és ±15°**. A tényleges pozíció-/távolságmérés és
+A tervezési cél **1,0 m** tárgytávolság; használható nézőpont
+**0,7–1,6 m és legfeljebb 35°** irányeltérés. A tényleges pozíció-/távolságmérés és
 a felhasználó megfigyelése külön bizonyíték. Elérhetetlen, mozgó vagy elveszett
 cél kihagyható, indokolt eredménnyel. A robot ugyanazt a tárgypéldányt a
 futásban egyszer járja végig; két külön szék két külön cél.

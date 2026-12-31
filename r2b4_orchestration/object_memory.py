@@ -43,6 +43,37 @@ class ObjectMemory:
                     and state["last_scan"]-state["first_scan"] >= self.STABLE_NS
                     and 0 <= now-state["last_scan"] < self.MAX_GAP_NS)
 
+    def visit_target(self, target):
+        """Resolve a visit through our existing unique landmark association.
+
+        Turning the camera away may replace a track ID. The landmark owner,
+        rather than a second nearest-neighbour matcher in Brain, binds it back.
+        """
+        navigation = target.get("navigation_target") or {}
+        if not navigation.get("entity_id"):
+            return None
+        landmark = self.world.read(navigation["entity_id"], "location")
+        if (landmark.observation is None or landmark.freshness != "FRESH" or landmark.conflicts
+                or landmark.value.get("state") != "STATIONARY"
+                or landmark.value.get("label") != target.get("label")
+                or landmark.observation.validity_scope is None
+                or landmark.observation.validity_scope.to_jsonable() != navigation.get("validity_scope")
+                or dist((landmark.value["x_m"], landmark.value["y_m"]),
+                        (navigation["x_m"], navigation["y_m"])) > .6):
+            return None
+        track = landmark.value.get("track_id")
+        fact = self.world.read("object:" + str(track), "location")
+        if (fact.observation is None or fact.freshness != "FRESH" or fact.conflicts
+                or fact.observation.validity_scope is None
+                or any(fact.value.get(k) != target.get(k) for k in
+                       ("label", "tracker_generation", "vision_generation", "odometry_epoch"))):
+            return None
+        return {"entity_id": fact.entity_id, "track_id": track, "label": fact.value["label"],
+                "landmark_id": navigation["entity_id"],
+                "location": {**{k: fact.value.get(k) for k in ("frame_id", "x_m", "y_m")},
+                    "measurement_time_ns": fact.observation.measurement_time_ns,
+                    "validity_scope": fact.observation.validity_scope.to_jsonable()}}
+
     def _write(self, observation, state, status, point):
         source, scope = observation.value, observation.validity_scope
         value = dict(state["landmark"], label=source["label"], state=status,

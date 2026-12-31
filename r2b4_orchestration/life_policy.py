@@ -198,6 +198,7 @@ def _choose_activity(life, now):
         if life.get("closing"):
             return {"type": "home_return", "skill": "return_to_origin",
                 "parameters": {"timeout_s": life["return_timeout_s"]}, "wait_s": 0,
+                "speech": "A munkát lezártam. Visszatérek a kezdőhelyemre és az eredeti irányomba.",
                 "purpose": "Return to this invocation's qualified full starting pose."}
         if life.get("mode") == "home":
             opportunity = choose_home_object(life, now)
@@ -416,14 +417,19 @@ def plan_activity(graph, node_id, life, now):
         if target and (original.get("target_evidence") or {}).get("track_id"):
             activity["parameters"]["target_id"] = original["target_evidence"]["track_id"]
     navigation_target = (original.get("target_evidence") or {}).get("navigation_target")
-    if original["type"] == "home_object_visit" and activity["skill"] == "approach_object" and navigation_target:
+    if original["type"] == "home_object_visit" and navigation_target:
         current = next((row for row in memory.get("object_landmarks", ())
                         if row["entity_id"] == navigation_target["entity_id"]), None)
-        if (current is None or current.get("validity_scope") != navigation_target["validity_scope"]
+        if activity["skill"] == "speak":
+            current = None  # Naming consumes the admitted inspection, never new motion rights.
+        elif (current is None or current.get("validity_scope") != navigation_target["validity_scope"]
                 or current.get("odometry_epoch") != navigation_target.get("odometry_epoch")):
             return None, "TARGET_KNOWLEDGE_CHANGED"
-        if math.hypot(current["x_m"]-navigation_target["x_m"], current["y_m"]-navigation_target["y_m"]) > .25:
+        if current and math.hypot(current["x_m"]-navigation_target["x_m"], current["y_m"]-navigation_target["y_m"]) > .6:
             return None, "OBJECT_LOCATION_CHANGED"
+        if activity["skill"] == "observe_objects":
+            activity["parameters"].pop("target_id", None)
+            activity["parameters"]["settle_s"] = 1.2
     elif target and original["skill"] in {"go_to_place", "approach_object", "observe_objects"}:
         bucket = "places" if original["skill"] == "go_to_place" else "objects"
         current = next((row for row in memory.get(bucket, ()) if row["entity_id"] == target), None)

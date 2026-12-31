@@ -537,11 +537,16 @@ def test_home_cannot_claim_visit_from_incomplete_pose_or_wrong_heading(tmp_path,
                     run = await sdk.skill.run("home_life", return_to_start=False, duration_s=4, activity_s=.15, announce=False)
                     await eventually(lambda: not owner.skills.active, timeout=8)
                     state = await sdk.skill.status(run["run_id"])
-                    assert state["state"] == "FAILED", state
+                    assert state["state"] == ("FAILED" if problem == "missing_pose" else "SUCCEEDED"), state
                     assert not owner.world.read("object:chair-1:tracker", "home_visit").observation
                     if problem == "missing_pose":
                         assert not backend.calls
                         assert not any(e.kind == "LIFE_READY" for e in owner.brain.history())
+                    else:
+                        attempts = owner.world.read("home:run:" + run["run_id"], "visits").value["attempts"]
+                        assert len(attempts) == 1 and attempts[0]["status"] == "BLOCKED"
+                        assert attempts[0]["reason"] == "OBJECT_ARRIVAL_TOLERANCE_NOT_MET"
+                        assert state["result"]["visits_completed"] == 0
                     assert not backend.active and not owner.measurements.handles
                 finally:
                     done.set()
@@ -573,8 +578,9 @@ def test_home_inspection_needs_original_target_and_source(tmp_path, problem):
                     run = await sdk.skill.run("home_life", return_to_start=False, duration_s=4, activity_s=.15, announce=False)
                     await eventually(lambda: not owner.skills.active, timeout=8)
                     state = await sdk.skill.status(run["run_id"])
-                    assert state["state"] == "FAILED", state
-                    assert "TARGET_UNPROVEN" in state["error"]
+                    assert state["state"] == "SUCCEEDED", state
+                    assert state["result"]["visits_completed"] == 0
+                    assert state["result"]["report"]["incomplete"][0]["reason"] == "OBJECT_NOT_REOBSERVED"
                     assert not owner.world.read("object:chair-1:tracker", "home_visit").observation
                     assert not backend.active
                 finally:

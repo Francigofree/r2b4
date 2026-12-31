@@ -722,8 +722,17 @@ class PublicRobotRuntime:
                 self.object_observation.close_invocation(invocation)
                 raise RuntimeError("SKILL_INVOCATION_REVOKED")
             if invocation is not None and action == "objects.snapshot":
-                if self.brain.life_environment(invocation, result):
-                    self._queue_evidence("life_perception", {"run_id": invocation, "snapshot": result})
+                visit_target = None
+                try:
+                    goal = self.brain._life_goal(invocation)
+                    activity = dict(goal.life).get("activity") or {}
+                    if activity.get("type") == "home_object_inspection":
+                        visit_target = self.object_memory.visit_target(activity.get("target_evidence") or {})
+                except RuntimeError:
+                    pass
+                if self.brain.life_environment(invocation, result, visit_target=visit_target):
+                    self._queue_evidence("life_perception", {"run_id": invocation, "snapshot": result,
+                        "visit_target": visit_target})
             return result
         if self.skill_observation is not None and action in self.skill_observation.capability_names:
             result = self.skill_observation.call(action, dict(params), invocation_id=invocation)

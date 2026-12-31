@@ -34,7 +34,18 @@ A `timeout_s`, `localization_timeout_s`, `max_v_mps`, `max_omega_rad_s`
 paraméterek a `go_to_place` működésével azonosak. Cancel, workerhalál és
 határidő esetén ugyanaz a canonical STOP és erőforrás-release történik.
 
-A HOME `verify_arrival=true` paraméterrel friss, az adott navigációhoz kötött
-natív pózból külön ellenőrzi a kért távolságot ±0,2 m és a tárgy felé nézést ±15°
-tűréssel. A `COMPLETE` navigációs státusz enélkül nem ezt a mérési állítást adja.
-Az újrafelismerés és a megnevezés továbbra is külön lépés.
+A HOME `verify_arrival=true` paraméterrel használható nézőpontot kér:
+friss, az adott navigációhoz kötött natív pózból a kért standoff 0,7–1,6-szorosa
+és legfeljebb 35° tárgyirány-eltérés már elég. Alapból ez 0,7–1,6 m.
+A névleges Nav2-cél továbbra is 1 m és a tárgy felé néző yaw. A megfelelő
+nézőpont korai canonical STOP-pal is befejezheti a navigációt; ha már ott áll,
+nem kér fölösleges mozgást. Ebben a módban a stabil landmark helyének legfeljebb
+0,6 m-es változása megengedett a megközelítés alatt; forrás-/scope-váltás vagy
+igazolt tárgymozgás továbbra is megszakítja. A fenti 25 cm a hagyományos,
+`verify_arrival=false` működés határa.
+
+A megközelítés és az újrafelismerés külön eredmény. A HOME rövid új megfigyelést
+kér; az eredeti landmarkhoz a meglévő ObjectMemory által egyértelműen társított
+új track elfogadható. Nem igazolható tárgynál a kísérlet `UNCONFIRMED`, név
+kimondása és sikeres látogatási megjegyzés nélkül. Stale/érvénytelen póz,
+valódi safety-hiba vagy sikertelen canonical STOP továbbra sem siker.

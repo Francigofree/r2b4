@@ -41,14 +41,16 @@ def test_home_map_approach_survives_visual_loss_but_visit_requires_reobservation
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=5, activity_s=10, announce=False)
+                    # Leave room for navigation, the visual gap and the real
+                    # 1.2 s inspection interval before the work window closes.
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=8, activity_s=10, announce=False)
                     await eventually(lambda: backend.active and backend.empty_scene
                                      and backend.calls[-1][0] == "v3.command.navigate", timeout=4)
                     assert not owner.spatial_query(SpatialQuery(entity_id="object:chair-1:tracker", require_current=True)).entities
                     mapped = [fact for entity in owner.spatial_query(SpatialQuery(require_current=True, limit=64)).entities
                               for fact in entity.facts if fact.domain == "object_landmark"]
                     assert len(mapped) == 1 and mapped[0].value["navigation_scope"] == "RUN_MAP"
-                    await eventually(lambda: not owner.skills.active, timeout=9)
+                    await eventually(lambda: not owner.skills.active, timeout=12)
                     result = await sdk.skill.status(run["run_id"])
                     assert result["state"] == "SUCCEEDED", result
                     command, = [p for action, p in backend.calls if action == "v3.command.navigate"]
@@ -58,7 +60,7 @@ def test_home_map_approach_survives_visual_loss_but_visit_requires_reobservation
                     attempts = owner.world.read("home:run:"+run["run_id"], "visits").to_jsonable()["value"]["attempts"]
                     assert len(attempts) == 1
                     if loss_at == "no_reobservation":
-                        assert note is None and attempts[0]["status"] == "SKIPPED"
+                        assert note is None and attempts[0]["status"] == "UNCONFIRMED"
                         assert result["result"]["visits_completed"] == 0
                     else:
                         assert note is not None and attempts[0]["status"] == "COMPLETED"

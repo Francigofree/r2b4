@@ -55,7 +55,10 @@ Az [approach_object](../robot_skills/approach_object.md) ezt az utolsó ismert
 helyet vagy egy friss, példányhoz kötött `object_position` észlelést használ a
 közös navigációs lifecycle-lal, tárgy előtti megállási céllal. A friss cél saját
 megfigyelési igénye a skill végéig él; TTL-/forrás-/odometriaváltás vagy
-25 cm-nél nagyobb célváltozás megszünteti a megközelítést.
+25 cm-nél nagyobb célváltozás megszünteti a hagyományos megközelítést.
+A HOME `verify_arrival=true` módja használható nézőpontot fogad el
+(alapból 0,7–1,6 m / 35°), legfeljebb 0,6 m stabil landmark-változás mellett;
+az újrafelismerést külön, a meglévő tárgymemória társításával ellenőrzi.
 `async with robot.objects()` saját, invokációhoz kötött megfigyelési igényt ad;
 `snapshot()` a meglévő közös trackert olvassa. Kilépés/cancel a saját igényt engedi
 el. `world.save` a meglévő szemantikus tároló tartós mentését igazolja.
