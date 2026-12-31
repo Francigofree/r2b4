@@ -204,6 +204,11 @@ beszéd-visszaigazolásokat és becsült pályát. Eltérések vizsgálatához a
 message-id és idő visszakereshető; az adatvesztés és a hiányzó határ látható.
 Az ismételt, változatlan behavior-kötés nem ír új Brain-transitiont; a tényleges
 választás/eredmény megmarad. Nincs második executive vagy rögzítési owner.
+A rövid következő élő kör már a cirkálásnál eszköz-HOLD-ba került:
+`PICO_FEEDBACK_UNAVAILABLE` és stale/pending helyi odometria, majd FAILED.
+Ebből nincs visszatérési bizonyíték. A következő fizikai iteráció előtt a
+Pico-visszajelzés kiesésének konkrét okát kell tisztázni; a szoftveres
+visszatérési javítás célzottan ellenőrzött, fizikai eredménye **NOT PROVEN**.
 
 ## Elvárt működés
 

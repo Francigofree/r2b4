@@ -40,6 +40,8 @@ def capture(path):
                 expected=dict(layers=dict(L1=dict(device_health=[dict(device_id="WHEEL_ENCODERS", state="DEGRADED", reason="PICO_FEEDBACK_UNAVAILABLE")]), L3=dict(local_pose=dict(frame_id=frame, x_m=index, y_m=0),
                     localization_quality=dict(generation=index)), L5=dict(mission_id=mission),
                     L6=dict(status="IDLE", reason="NAV2_PENDING"), L12=dict(safety_decision="STOP", reason="ACTUATION_REVOKED"))))
+            if index == 2:  # FULL capture retains the original inputs instead of sampled L1 fields.
+                tick["inputs"] = dict(raw_devices=tick["expected"]["layers"].pop("L1"))
             writer.add_message(tick_channel, log_time_ns=tick["monotonic_ns"], data=json.dumps(tick).encode(), sequence=index)
         brain("a", "LIFE_ACTIVITY_COMPLETED", 6, dict(a, outcome=dict(reason="OBJECT_VIEW_REACHED")))
         brain("a", "GOAL_FAILED", 7, a, reason="RETURN_FAILED")

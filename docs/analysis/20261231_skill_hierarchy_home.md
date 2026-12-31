@@ -143,3 +143,32 @@ A futás nézete 49 activityt tartalmaz; ez a sok cirkálás/újratervezés is
 vizsgálhatóvá válik, nem csak a három sikeres látogatás. A változatlan
 behavior-id ismételt Brain-kötése megszűnt; a kötés felelőssége és a valódi
 átmenetek megmaradtak. A rögzítés passzív, telítődéskor továbbra is adatot veszít.
+
+## Élő HOME — rövid visszatérési próba, eszköz-HOLD
+
+- Run: `1ee7be3f67654855a9d09cb9109c1f9e`, 90 s munkakeret / 90 s visszatérési keret.
+- Eredeti capture: [19:00:00](../../runtime/captures/v3_20261231_190000_30891_capture.mcap).
+- Humán észlelés: a skill látszólag a legelején megállt. Az owner valóban nem
+  igazolt érdemi cirkálást: `REQUESTED_EXECUTION_UNPROVEN`, majd
+  `LIFE_SAFETY_STOP:CRITICAL_DEVICE_DEGRADED`; 100 s után FAILED, runtime leállt.
+  Nincs tárgylátogatás vagy visszatérés; ez a kör a visszatérési javítást
+  fizikailag nem próbálta ki. **Visszatérés: NOT PROVEN.**
+- A mintavett L12-ben 320 CRITICAL_DEVICE_DEGRADED, 69 NOT_ACTIVE,
+  1 CRITICAL_DEVICE_UNKNOWN, 22 ACTUATION_REVOKED és 6 ALLOW állapot volt.
+  Ez nem bizonyít teljesen nulla fizikai elmozdulást, és 5 Hz-es mintázás.
+- A tartós hiány fő mintája 300 mintában `WHEEL_ENCODERS /
+  PICO_FEEDBACK_UNAVAILABLE` és `LOCAL_ODOMETRY /
+  LOCALIZATION_PENDING_OR_STALE`. A MCU-visszajelzés hiánya és a lokalizáció
+  romlása forrásadat; a fizikai/driver gyökérok ebből még nem eldöntött.
+  A mozgásengedélyezés szabályai nem lazultak, vak újraindítás nem történt.
+- A public eseménynapló 0 dropot és OK integritást jelzett. A capture-ben
+  a futás kezdete/SDK-véglegesítése így is hiányozhat a saját runtime ablakából;
+  ez külön jelzett coverage-határ, nem veszteségmentességi állítás.
+- A nézet 3 activityt mutat. A natív eszköz-health és reason is szerepel,
+  ezért a látszólagos megállás oka az offline nézetből vizsgálható.
+
+Szoftveres záróellenőrzés: az új offline review és az origin-visszatérés
+célzott csomagja 12 PASS; a megőrzött goal-origin szerződés 13 PASS;
+az eszköz-health review célzott esetei 2 PASS; az alapkapu 24/24,
+a közös határt érintő módosítások után a release 34/34 PASS.
+Ezek részben átfedő szoftveres scope-ok, nem összegezhető fizikai elfogadás.

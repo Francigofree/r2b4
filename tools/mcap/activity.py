@@ -68,7 +68,10 @@ class ActivityReview:
                 "navigation": _pick(nav, "status", "reason"),
                 "safety": _pick(motor, "safety_decision", "reason", "enabled", "left_output", "right_output"),
                 "fault_layer": value.get("fault_layer"),
-                "device_health": (layers.get("L1") or {}).get("device_health") or [],
+                "device_health": (layers.get("L1") or {}).get("device_health")
+                    or ((value.get("inputs") or {}).get("raw_devices") or {}).get("device_health") or [],
+                "device_health_pointer": ("/expected/layers/L1/device_health"
+                    if (layers.get("L1") or {}).get("device_health") else "/inputs/raw_devices/device_health"),
                 "requested_motion": _pick(command, "v_mps", "omega_rad_s", "requested_v_mps", "requested_omega_rad_s"),
                 "localization_generation": (pose.get("localization_quality") or {}).get("generation"),
                 "poses": {key: _pick(pose.get(key) or {}, "frame_id", "x_m", "y_m", "yaw_rad")
@@ -83,7 +86,7 @@ class ActivityReview:
             if signature != self.last_native:
                 self._append(self.events, {"source": {**ref, "json_pointer": "/expected/layers"},
                     "time_ns": sample["time_ns"], "kind": "native", "event_type": "NATIVE_STATE_CHANGED",
-                    **_pick(sample, "tick_id", "mission_id", "navigation", "safety", "poses", "requested_motion", "device_health", "fault_layer")}, "events")
+                    **_pick(sample, "tick_id", "mission_id", "navigation", "safety", "poses", "requested_motion", "device_health", "device_health_pointer", "fault_layer")}, "events")
                 self.last_native = signature
             return
         source_topic = value.get("source_topic")
