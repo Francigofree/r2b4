@@ -75,7 +75,9 @@ def test_sdk_discovery_copy_and_nested_basic_sequence_cross_real_worker(tmp_path
             procedures = await sdk.skill.list(level=1)
             assert {"approach_object", "go_to_place", "return_to_origin"} <= {r["name"] for r in procedures}
             tasks = await sdk.skill.list(level=2)
-            assert any(r["name"] == "visit_object" and r["uses"] == ["approach_object", "observe_objects", "speak", "report_home_run"] for r in tasks)
+            visit = next(r for r in tasks if r["name"] == "visit_object")
+            assert {"approach_object", "observe_objects", "speak"} <= set(visit["uses"])
+            assert "report_home_run" not in visit["uses"]
             life = await sdk.skill.list(level=3)
             assert any(row["name"] == "hyperactive_life" and row["origin"] == "repository" for row in life)
             assert all(row["level"] == 3 for row in life)

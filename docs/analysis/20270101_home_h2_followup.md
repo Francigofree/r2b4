@@ -18,11 +18,11 @@ reviewjai közé is estek. Szűk, eredeti mérésből futtatott qualification re
 [tmp evidence](../../tmp/h2_1805_followup/perception_replay.json); ez nem fizikai
 vagy teljes stack replay.
 
-A meglévő LifePolicy a Brain-goalon legfeljebb 2 s-os találkozási szándékot
+A HOME LVL3 programja a Brain-goalon legfeljebb 2 s-os találkozási szándékot
 őriz, kizárólag cancel/STOP/álló várakozás céljára. Új mozgást továbbra is csak
 friss, forráskötött személyből kérhet. A már futó tárgygráf igazolt STOP-os
-lépéshatáron felfüggeszthető, újraminősítve folytatható. A HYPERACTIVE külön
-policy-ja megmarad.
+lépéshatáron felfüggeszthető, újraminősítve folytatható. A HYPERACTIVE saját
+LVL3 döntései megmaradnak a közös végrehajtó mellett.
 
 A megközelítés és az álló hangforduló az észlelő natív 500 ms-os `OBSERVED`
 határát használja. A megközelítés Nav2-előkészítés után új adatot vár. Egy
@@ -34,7 +34,8 @@ kikapcsolt állapotában rövid frissadat-várakozás engedett. Hiányzó eviden
 nem névtanulási siker.
 
 A köztes élő próbák célvesztés és az egymásra futó planner/behavior cancel
-hibáját is megmutatták; ezek nem H2 elfogadások. A végső próba eredménye a
-roadmapben, saját eredeti capture-jével szerepel. A fotók alapértelmezett
+hibáját is megmutatták; ezek nem H2 elfogadások. Elfogadott új H2 fizikai
+próba nincs; az ezt követő ownership-rendezés motormentes fejlesztési szelet.
+A fotók alapértelmezett
 helye immár `/home/alba/project_r2b4/pic`; ott élő JPEG is létrejött. A korábbi
 `/Pic/home` anyagokat nem mozgattuk át.

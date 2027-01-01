@@ -16,7 +16,7 @@ nyers adatminősítését és szemantikus eredményét. A LifeExecutionbe egysze
 
 | Felelősség | Aktív gazda |
 | --- | --- |
-| Tárgylátogatás receptje, lépésparaméterei, approach/inspection/audio összerendelése, látogatási eredmény | `robot_skills.visit_object.Task` |
+| Tárgylátogatás receptje, lépésparaméterei, approach/inspection/audio összerendelése, látogatási eredmény és önálló futásának passzív fotóigénye | `robot_skills.visit_object` |
 | Személytalálkozás receptje, hangforduló állapota és job-kötése, visszakérdezést végző LVL1 hívása, lezáró szöveg | `robot_skills.meet_person.Task` |
 | HOME prioritás, rövid emberi figyelem, tárgykeresés, opcionális közlés, fotók, futásriport és visszatérés | `robot_skills.home_life.Program` |
 | LIFE lehetőségválasztás, viewpoint-recept, beszéd és autonóm helymegjegyzési döntés | `robot_skills.hyperactive_life.Program` |
@@ -71,13 +71,22 @@ A completion sorrendje: owner-receipt minősítése → `COMPLETING` ugyanazon
 completion ismételt ellenőrzése → cursor/summary commit. Mentési hiba vagy
 közbeni STOP nem léptethet cursort. A STOP/cancel és a motorengedélyezés
 kanonikus útja megmarad.
+Mentési kivételnél az eredeti pending completion `ABORTED` lesz; a korábbi
+STOP-ot késői hiba sem írhatja felül. Normál ablakvég előbb tiltja az új
+dispatch-et és STOP-ot kér. A már elfogadott commitra legfeljebb 5 s-ig vár,
+csak utána készít riportot; időtúllépés hibával, további munka nélkül zár.
+Az abort és a STOP nem vár erre a tárolásra. A HOME visszatérési szakaszát
+kizárólag a saját, külön bounded lezárási receptje nyithatja meg.
 
 ## Ellenőrzési határ
 
 A `test_skill_task_ownership.py` harmadik, csak fixture-ben létező skillt ad
 hozzá forrással és katalógussal; két eltérő paraméterrel, production
 SDK/socket/worker útvonalon futtatja, egy goal/cursor mellett, HOME-műveletek
-nélkül. Ugyanez a teszt blokkolt tartós mentés közbeni STOP-ot is ellenőriz.
+nélkül. Ez a bővítési próba a kötelező release-szcenáriók része.
+A további regressziók a változatlan korábbi audio-snapshotot, a késői eredmény
+elutasítását, a blokkolt mentés közbeni STOP-ot, a mentési hiba terminális
+eredményét és az ablakvég alatti egyszeri completion-commitot ellenőrzik.
 A HOME/LIFE regressziók a meglévő feladatokat és lezárt döntési input replayt
 védik. A teszt-/release-eredményt a roadmap tartalmazza.
 

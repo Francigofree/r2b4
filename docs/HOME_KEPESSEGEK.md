@@ -20,6 +20,10 @@ a két LVL2 saját, önálló SDK-receptjébe viszi a feladatspecifikus folyamat
 programjaik birtokolják; a központi policy/futtató katalógusból delegál.
 Új funkcionális skill hozzáadása nem igényelhet feladatspecifikus központi ágat.
 Az egyetlen Brain goal/cursor és a kanonikus STOP-életciklus megmarad.
+A bővítési szerződést egy harmadik, csak fixture-ben deklarált skill
+SDK/socket/worker regressziója védi; a tárolás közbeni STOP és a sikertelen
+completion-mentés külön ellenőrzött határ. Ez motormentes bizonyíték:
+az új H2 fizikai találkozás továbbra is **NOT PROVEN**.
 
 A felhasználó a
 03:14-es visszatérést kifejezetten jónak értékelte (humán becslés: kb. 3,4 cm,
@@ -29,7 +33,7 @@ megszakítások és a tárgytevékenységek minősége, nem új lezárási progr
 A [03:14-es adatokra épülő stabilizáció](analysis/20270101_home_motion_stabilization.md)
 natív LiDAR-STOP-ot és a Nav2 akadálytörlését azonosította: a tervezőmargin
 12 cm, a körvonal alatti akadálytörlés kikapcsolva, a végső védelem változatlan.
-A tárgylátogatások megközelítési és vizsgálati szakaszán háttérben készülnek
+A tárgylátogatások megközelítési és vizsgálati szakaszán háttérben készülő,
 beszédes nevű fényképek alapértelmezésben a projekt `pic/` könyvtárába kerülnek
 (`/home/alba/project_r2b4/pic`), eredeti kamerametaadatokkal.
 A kamera névleges mountja a felhasználó becslése alapján 21 cm / +10° felfelé.
@@ -75,8 +79,8 @@ az eredeti H0-readiness keretében várakozik, munkaóra és pozitív parancs n�
 Csak a minősítés után indul a 300 s-os munkaablak.
 
 A meglévő ObjectMemory stabilitási evidence-ével minősített friss tárgyhoz és
-érvényes térképi tárgyhelyéhez a planner
-`approach_object → observe_objects → speak` gráfot készít (`home.object_visit` v4).
+érvényes térképi tárgyhelyéhez a `visit_object.Task` saját
+`approach_object → observe_objects → speak` gráfot ad (`skill.visit_object` v4).
 A megközelítés az észlelés után a tárgy térképi helyéhez kötődik, nem igényli a
 folyamatos képi láthatóságot vagy a kamerás range folyamatos megújulását.
 Mentett térképnél az eredeti map/revision-kötés él; mapping közben a
@@ -93,8 +97,8 @@ ha a meglévő ObjectMemory egyértelműen az eredeti, legfeljebb 0,6 m-rel vál
 landmarkhoz köti, azonos kamera-/tracker-generációban és odometriaepochban.
 Hiányzó vagy bizonytalan újraészlelés `UNCONFIRMED` kísérlet; a robot folytathatja
 a munkát, de nem állítja, hogy felismerte és megnevezte a tárgyat.
-A Brain World-futásepizódot és magyar névvel helyhez kötött szemantikus
-megjegyzést ír; a sikeres skillvisszatéréshez tartós mentés is kell.
+Az LVL2 a World-ownerrel futásepizódot és magyar névvel helyhez kötött
+szemantikus megjegyzést ír; a sikeres skillvisszatéréshez tartós mentés is kell.
 A HRI opcionális: `announce=false` minden beszédet tilt, a voice hiánya vagy
 hanghibája sem állítja le a robotikai munkát. A `visits_completed` az igazolt
 odaérést/újraészlelést/megjegyzést számolja. A külön `visits_announced` és a

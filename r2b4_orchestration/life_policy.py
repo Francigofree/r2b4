@@ -128,3 +128,8 @@ class LifePolicy:
     def suspends(life, reason):
         from .skill_tasks import program_owner
         return program_owner(life["program"]).suspends(reason)
+
+    @staticmethod
+    def await_priority_context(life, now):
+        from .skill_tasks import program_owner
+        return program_owner(life["program"]).await_priority_context(life, now)

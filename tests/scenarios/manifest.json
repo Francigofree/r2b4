@@ -39,6 +39,10 @@
     {
       "id": "tests/packs/feature/test_temporal_host_boundaries.py::test_turn_revocation_and_fresh_host_admission",
       "contract": "Host-side turn revocation requires fresh admission and cannot reuse stale physical state."
+    },
+    {
+      "id": "tests/packs/feature/test_skill_task_ownership.py::test_new_recipe_is_standalone_parameterized_and_uses_one_goal_cursor",
+      "contract": "A catalog-declared functional skill runs through SDK and one Brain goal/cursor without controller changes or HOME side effects."
     }
   ]
 }

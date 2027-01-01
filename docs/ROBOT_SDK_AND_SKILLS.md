@@ -38,6 +38,9 @@ erőforrásigénye megmarad. H2, az emberhez vitt beszámoló és a H5 még nyit
 csak aktív skillinvokációból kérhető. A repository-katalógus `autonomy_program`
 és `task_recipe` deklarációjából választ ownert; a top-level skill neve ettől eltérhet.
 Az önálló LVL2 belépő `robot.skill.task(name, parameters, timeout_s=...)`.
+Az opcionális `on_selected(choice)` szinkron, nem blokkoló megfigyelőcallback;
+életciklusát és hibakezelését a hívó birtokolja. A `visit_object` ezzel őrzi
+meg a háttérfotózást; kamerahiba nem minősíti át a tárgylátogatás eredményét.
 A `visit_object` és `meet_person` saját recepttel, HOME-riport/return nélkül,
 ugyanazzal a végrehajtóval más skillből is `invoke`-olható,
 friss újraészleléshez kötött teljesítést és tartós mentést követelve. Mentett

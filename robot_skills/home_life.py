@@ -263,7 +263,7 @@ class Program:
         if (life["phase"] != "WINDOW_ENDED" or life.get("program") != "home_life"
                 or origin is None or life.get("closing")):
             raise RuntimeError("HOME_CLOSING_NOT_ADMITTED")
-        life.update(phase="READY", closing=True, return_timeout_s=timeout_s,
+        life.update(phase="READY", closing=True, finish_requested=False, return_timeout_s=timeout_s,
                     closing_deadline_ns=now + int(timeout_s * 1e9))
 
     @staticmethod
@@ -283,6 +283,15 @@ class Program:
     @staticmethod
     def suspends(reason):
         return reason == "PERSON_PRIORITY"
+
+    @staticmethod
+    def await_priority_context(life, now):
+        pending = life.get("priority_pending") or {}
+        env = life.get("environment") or {}
+        stamp = env.get("observed_monotonic_ns")
+        return (now-pending.get("requested_ns", 0) < 2_000_000_000
+            and (type(stamp) is not int or stamp < pending.get("observed_ns", 0)
+                 or not 0 <= now-stamp < 350_000_000 or env.get("state") != "OBSERVING"))
 
     @staticmethod
     def augment_memory(ctx, memory, now):

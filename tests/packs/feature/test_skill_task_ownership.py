@@ -211,3 +211,52 @@ def test_storage_failure_is_terminal_without_success_or_cursor_advance(tmp_path,
                 await polling
     with audio_stack(tmp_path, play=lambda text, **kw: 'test-player'):
         asyncio.run(scenario())
+
+
+def test_normal_window_stops_then_drains_one_pending_commit_before_finishing(tmp_path, monkeypatch):
+    import threading
+    fixture_catalog(tmp_path, monkeypatch)
+    entered, release = threading.Event(), threading.Event()
+    async def scenario():
+        async with robot_service(tmp_path) as (owner, backend, sdk):
+            await configure(owner)
+            await sdk.skill.create('mark_fixture', SOURCE)
+            await sdk.skill.create('speak', (Path(__file__).parents[3] / 'robot_skills/speak.py').read_text())
+            original = owner.life.persist
+            def delayed_save(*, force=False):
+                entered.set()
+                if not release.wait(4):
+                    raise RuntimeError('TEST_STORAGE_TIMEOUT')
+                return original(force=force)
+            owner.life.persist = delayed_save
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run('mark_fixture', marker='drained result', timeout_s=.3)
+                await eventually(entered.is_set)
+                await eventually(lambda: owner.brain.snapshot()['primary_goal']['life'].get('finish_requested'))
+                goal = owner.brain.snapshot()['primary_goal']
+                assert goal['life']['phase'] == 'COMPLETING' and goal['current_node_id'] == 'mark'
+                assert not backend.active
+                try:
+                    owner.life.next_life_activity(run['run_id'])
+                except RuntimeError as error:
+                    assert str(error) == 'LIFE_ACTIVITY_STILL_PENDING'
+                else:
+                    raise AssertionError('window end admitted another activity')
+                release.set()
+                await eventually(lambda: not owner.skills.active)
+                result = await sdk.skill.status(run['run_id'])
+                assert result['state'] == 'SUCCEEDED', result
+                assert result['result']['result']['marker'] == 'drained result'
+                events = [e.to_jsonable() for e in owner.brain.history() if e.state.skill_run_id == run['run_id']]
+                assert sum(e['kind'] == 'LIFE_PLAN_COMPLETED' for e in events) == 1
+                pending = next(i for i,e in enumerate(events) if e['kind'] == 'LIFE_FINISH_REQUESTED')
+                assert not any(e['kind'] == 'LIFE_ACTIVITY_SELECTED' for e in events[pending:])
+                assert events[-1]['life']['phase'] == 'WINDOW_ENDED'
+            finally:
+                release.set()
+                done.set()
+                await polling
+    with audio_stack(tmp_path, play=lambda text, **kw: 'test-player'):
+        asyncio.run(scenario())

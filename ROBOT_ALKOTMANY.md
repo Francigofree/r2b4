@@ -52,7 +52,9 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   pont; központi vezérlőben feladatspecifikus ág nem adható hozzá.
   A recipe részállapota ugyanazon goalon, owner/plan-kötésben tárolható;
   tartós I/O alatt a meglévő completion függőben marad, cursor csak sikeres
-  mentés és ismételt invokációellenőrzés után léphet. Részletek:
+  mentés és ismételt invokációellenőrzés után léphet. Normál ablakvég előbb
+  tiltja az új dispatch-et és STOP-ot kér, majd korlátosan megvárhatja ezt a
+  commitot; a STOP/abort nem várhat a tartós I/O-ra. Részletek:
   [funkcionális skill-ownership](docs/analysis/20270101_skill_ownership.md).
 - Egy állapottartó felelősségnek egy ownere van. Az owner saját feladatának
   megfelelő esemény-, aszinkron vagy periodikus végrehajtást használhat.

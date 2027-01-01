@@ -164,7 +164,10 @@ class Program:
             "speech": "Folytatom a környezet felfedezését.",
             "purpose": "Explore with the existing navigation and obstacle avoidance."}
 
-    priority = staticmethod(choose_opportunity)
+    @staticmethod
+    def priority(life, now):
+        offer = choose_opportunity(life, now)
+        return offer if offer and Program.is_priority(offer) else None
     communicate = staticmethod(communicate_activity)
 
     @staticmethod
@@ -256,7 +259,7 @@ class Program:
                     if targeted else "Megfigyelem a környezetet az új nézőpontból.")
         return activity, None
     detailed_people = False
-    fresh_priority = staticmethod(choose_opportunity)
+    fresh_priority = priority
 
     @staticmethod
     def observe_audio(*args):
@@ -281,6 +284,10 @@ class Program:
     @staticmethod
     def suspends(reason):
         return reason == "PERSON_PRIORITY"
+
+    @staticmethod
+    def await_priority_context(life, now):
+        return False
 
     @staticmethod
     def augment_memory(ctx, memory, now):

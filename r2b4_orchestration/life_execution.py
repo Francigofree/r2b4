@@ -230,7 +230,12 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                 if not window.expired():
                     raise
             # Revoke the motion phase before waiting for background cleanup.
-            finished = await robot.call("brain.life.finish")
+            async with asyncio.timeout(5):
+                while True:
+                    finished = await robot.call("brain.life.finish")
+                    if finished.get("status") != "WAITING":
+                        break
+                    await asyncio.sleep(.1)
             if worker_program is not None:
                 worker_program.release()
             if observer is not None:
@@ -262,7 +267,6 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
     return worker_program.result(started, finished, ready)
 
 
-from collections.abc import Mapping
 from copy import deepcopy
 import uuid
 from .life_policy import LifePolicy, policy_identity, require_current_sources
@@ -270,11 +274,9 @@ from .life_policy import LifePolicy, policy_identity, require_current_sources
 from .behavior_system import BehaviorLifecycle, blocked_activity_evidence, owns_target_tracking
 from v3.resident_status import runtime_evidence, require_ready, navigation_readiness
 from .task_graph import TaskGraph
-from .object_names import object_name
 from .spatial_service import spatial_opportunities
-from .person_interaction import fresh_people
 from .measurements import measurement_evidence
-from .object_observation import qualify_scene, inspection_evidence, visual_objects
+from .object_observation import qualify_scene, inspection_evidence
 from .skill_tasks import TaskCapabilities, task_owner, task_state, recipe_owner, program_owner, repository_programs
 
 
@@ -317,8 +319,6 @@ def plan_activity(graph, node_id, life, now):
     node = graph.node(node_id)
     original = graph.to_jsonable()["constraints"]["life_objective"]
     activity = {**original, "parameters": dict(node.parameters), "skill": node.action.removeprefix("skill.")}
-    target = node.target_entity_id
-    memory = life.get("memory_context") or {}
     owner = task_owner(original)
     if owner is not None:
         return owner.bind(original, node, task_state(life), life, now)
@@ -402,7 +402,7 @@ class LifeExecution:
         with self.brain.policy_transaction():
             goal = self.brain.policy_goal(run_id)
             life = _life_state(goal)
-            if life["phase"] != "READY":
+            if life["phase"] != "READY" or life.get("finish_requested"):
                 raise RuntimeError("LIFE_ACTIVITY_STILL_PENDING")
             if self._requires_origin(life) and life.get("sensor_evidence") and not life.get("autonomous_started_ns"):
                 raise RuntimeError("HOME_START_NOT_READY")
@@ -487,17 +487,10 @@ class LifeExecution:
         # It never consumes that node or restores old dispatch permission.
         if goal.task_graph is None and life.get("suspended_plan") and not life.get("recovery_pending"):
             pending = life.get("priority_pending")
-            env = life.get("environment") or {}
-            stamp = env.get("observed_monotonic_ns")
-            if pending and (type(stamp) is not int or stamp < pending["observed_ns"]
-                    or not 0 <= now-stamp < 350_000_000 or env.get("state") != "OBSERVING"):
-                if now-pending["requested_ns"] < 2_000_000_000:
-                    life["awaiting_priority_context"] = True
-                    life.pop("plan_input", None)
-                    return goal
-                # Expired social interest does not destroy the suspended work.
-                life.pop("priority_pending", None)
-                life.pop("awaiting_priority_context", None)
+            if pending and self.policy.await_priority_context(life, now):
+                life["awaiting_priority_context"] = True
+                life.pop("plan_input", None)
+                return goal
             life.pop("priority_pending", None)
             life.pop("awaiting_priority_context", None)
             priority = self.policy.priority(life, now)
@@ -693,7 +686,7 @@ class LifeExecution:
                     **({"origin": goal.origin.to_jsonable()} if goal.origin else {})}
 
     def life_audio(self, run_id, action, parameters, result, activity_id):
-        """Accept only the voice owner's delivery for this name node and job."""
+        """Route voice receipts only to their bound activity's owner."""
         with self.brain.policy_transaction():
             try:
                 goal = self.brain.policy_goal(run_id)
@@ -799,6 +792,7 @@ class LifeExecution:
             goal = self.brain.policy_goal(run_id)
             life = _life_state(goal)
             if (goal.goal_id != original.goal_id or life["phase"] != "ACTIVE"
+                    or life.get("finish_requested")
                     or not activity or activity["activity_id"] != activity_id
                     or (life.get("activity") or {}).get("activity_id") != activity_id):
                 raise RuntimeError("LIFE_ACTIVITY_IDENTITY_MISMATCH")
@@ -970,7 +964,7 @@ class LifeExecution:
         with self.brain.policy_transaction():
             goal = self.brain.policy_goal(run_id)
             life = _life_state(goal)
-            if life["phase"] in {"CLOSED", "ABORTED"}:
+            if life["phase"] in {"CLOSED", "ABORTED"} or life["phase"] == "WINDOW_ENDED" and not aborted:
                 return goal.to_jsonable()
             life["phase"] = "ABORTED" if aborted else "WINDOW_ENDED"
             if life.get("program") != "task":
@@ -1098,12 +1092,23 @@ class LifeExecution:
                 raise RuntimeError("LIFE_EXECUTION_IDENTITY_MISMATCH")
         elif params:
             raise ValueError("life.finish accepts no parameters")
+        # Fence positive admission before STOP. A normal window can drain a
+        # previously accepted commit; abort never waits for storage.
+        with self.brain.policy_transaction():
+            self._require_invocation(run_id)
+            goal = self.brain.policy_goal(run_id)
+            life = _life_state(goal)
+            if not life.get("finish_requested"):
+                life["finish_requested"] = True
+                self.brain.update_policy_goal(goal.goal_id, "LIFE_FINISH_REQUESTED", life=tuple(sorted(life.items())))
         if self.stop_motion is not None:
             self.stop_motion(run_id, "LIFE_WINDOW_ENDED")
         with self.brain.policy_transaction():
             self._require_invocation(run_id)
+            if not aborted and dict(self.brain.policy_goal(run_id).life).get("phase") == "COMPLETING":
+                return {"status": "WAITING", "reason": "LIFE_COMPLETION_PENDING"}
             result = self.finish_life(run_id, aborted=aborted)
-        if needs_origin and not self.persist(force=True):
+        if needs_origin and not aborted and not self.persist(force=True):
             raise RuntimeError("HOME_RUN_MEMORY_NOT_DURABLE")
         return result
 
@@ -1167,14 +1172,15 @@ class LifeExecution:
                 life = _life_state(goal)
                 activity = life.get("activity") or {}
                 preparing = (action == "motion.prepare" and activity_id is None
-                             and life["phase"] == "READY" and not activity)
+                             and life["phase"] == "READY" and not activity and not life.get("finish_requested"))
                 if (life.get("closing") and self.clock_ns() >= life["closing_deadline_ns"]
                         and action != "behavior.cancel"):
                     raise RuntimeError("HOME_CLOSING_DEADLINE_EXPIRED")
                 if not preparing and (activity_id != activity.get("activity_id") or activity_id is None
+                        or life.get("finish_requested") and action != "behavior.cancel"
                         or life["phase"] != "ACTIVE"
                         or life.get("yield_request") and action != "behavior.cancel"):
                     raise RuntimeError("LIFE_ACTIVITY_REQUEST_REVOKED")
-            if primary and primary.skill_run_id == run_id and life.get("program") != "task":
-                params = program_owner(life["program"]).bind_action(goal, life, action, params, self.clock_ns())
+                if life.get("program") != "task":
+                    params = program_owner(life["program"]).bind_action(goal, life, action, params, self.clock_ns())
         return params

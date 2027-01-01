@@ -838,7 +838,7 @@ class PublicRobotRuntime:
         # Completion never dispatches motion. Its two-phase commit rechecks the
         # invocation under the goal lock; storage must not retain the action
         # lock needed by STOP and terminal cleanup.
-        if action == "brain.life.complete":
+        if action in {"brain.life.complete", "brain.life.finish", "brain.life.abort"}:
             if self.skills is None or run_id is None or not self.skills.accepts(run_id):
                 raise RuntimeError("LIFE_REQUIRES_ACTIVE_SKILL_INVOCATION")
             return self.life.request(run_id, action, params, self.skills.status(run_id))
@@ -854,10 +854,11 @@ class PublicRobotRuntime:
             return result
 
     def _release_skill_motion(self, run_id, reason):
-        if self._skill_motion_run == run_id:
-            self.behaviors.revoke(reason)
-            self.interface.stop()
-            self._skill_motion_run = None
+        with self._action_lock:
+            if self._skill_motion_run == run_id:
+                self.behaviors.revoke(reason)
+                self.interface.stop()
+                self._skill_motion_run = None
 
     def _skill_action(self, run_id, action, parameters, *, activity_id=None):
         physical = action.startswith(("v3.command.", "operator.", "behavior.", "motion."))
