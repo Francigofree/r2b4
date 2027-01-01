@@ -148,6 +148,8 @@ def _check_vision_owner_projects_bbox_from_camera_geometry_ssot():
     # Image-left is robot-left in the canonical base frame.
     assert projection.left_bearing_rad > projection.right_bearing_rad > 0.0
     assert projection.geometry_quality == "empirical"
+    assert (projection.camera_x_m, projection.camera_y_m, projection.camera_z_m) == pytest.approx(
+        (0.05, 0.0, 0.21))
 
 
 def _check_invalid_runtime_geometry_keeps_2d_detection_but_blocks_spatial_projection():

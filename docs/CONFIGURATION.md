@@ -25,6 +25,10 @@ V3-importtiltással tesztelt. A korábbi `v3.config` ugyanennek a resolvernek
 átmeneti importútja, külön parser nélkül.
 
 A kamera intrinsic/mount a `hardver.json` `camera.geometry` mezőjében van.
+A mount 2027-01-01-i humán becslése alapján a kamera névleges magassága
+0,21 m, felfelé néző dőlése +10°; az x/y offset változatlan.
+Ez közelítő extrinsic adat, nem geometriai kalibráció. A pozitív pitch a
+meglévő transzformációban horizont fölé néző optikai tengelyt jelent.
 A backup-fájlok nem vesznek részt a feloldásban.
 
 **Aktív repository-állapot, 2026-12-18:** globális LiDAR-backend `slam_toolbox`,

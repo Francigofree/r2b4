@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from r2b4_perception.camera_geometry import effective_geometry
 from v3.config import ConfigResolver
 
 
@@ -45,3 +46,16 @@ def test_camera_geometry_has_one_config_authority_and_rejects_legacy_override():
     control["layers"]["world_model"]["person_camera_horizontal_fov_rad"] = math.radians(66.0)
     with pytest.raises(ValueError, match="person_camera_horizontal_fov_rad"):
         ConfigResolver.from_documents(hardware, physics, speed_map, control)
+
+
+def test_production_camera_mount_projects_upward_from_reported_floor_height():
+    geometry = ConfigResolver.from_documents(*_documents()).runtime.sensor_inputs.camera_geometry
+    projected = effective_geometry(geometry, output_width_px=640, output_height_px=360)
+    assert projected.camera_origin_base_m == pytest.approx((0.05, 0.0, 0.21))
+    axis = projected.pixel_to_base_ray(projected.cx_px, projected.cy_px)
+    assert math.atan2(axis[2], math.hypot(*axis[:2])) == pytest.approx(math.radians(10.0))
+    assert projected.ground_intersection(projected.cx_px, projected.cy_px) is None
+    # A ray 30 degrees below the optical axis sees the floor 20 degrees down.
+    floor = projected.ground_intersection(
+        projected.cx_px, projected.cy_px + projected.fy_px * math.tan(math.radians(30.0)))
+    assert floor == pytest.approx((0.05 + 0.21 / math.tan(math.radians(20.0)), 0.0, 0.0))

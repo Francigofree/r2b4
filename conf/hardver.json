@@ -54,9 +54,9 @@
       "mount": {
         "x_m": 0.05,
         "y_m": 0.0,
-        "z_m": 0.19,
+        "z_m": 0.21,
         "roll_deg": 0.0,
-        "pitch_deg": 15.0,
+        "pitch_deg": 10.0,
         "yaw_deg": 0.0
       },
       "intrinsic": {

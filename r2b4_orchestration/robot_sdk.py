@@ -142,7 +142,12 @@ class AsyncRobotSDK:
             if self.invocation_id is not None:
                 await self.skill.status(self.invocation_id)
             if action == "camera.photo":
-                return await asyncio.to_thread(capture_photo, root=self.root, **parameters)
+                cancelled = threading.Event()
+                try:
+                    return await asyncio.to_thread(capture_photo, root=self.root,
+                                                   cancel_event=cancelled, **parameters)
+                finally:
+                    cancelled.set()
             cancelled = threading.Event()
             try:
                 return await asyncio.to_thread(capture_h264_video, root=self.root,

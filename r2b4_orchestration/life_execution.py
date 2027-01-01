@@ -49,6 +49,9 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
 
 async def _run_started_life(robot, started, duration_s, activity_s, exercise_motion, announce,
                              observe_environment, home, target, return_to_start, return_timeout_s):
+    from .home_photos import HomeVisitPhotos
+    photos = HomeVisitPhotos(robot, started["skill_run_id"]) if home else None
+
     async def optional_speech(text, timeout_s=15):
         try:
             return await robot.hri.speak(text, timeout_s=timeout_s)
@@ -94,6 +97,8 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                     return await optional_speech(**choice["parameters"])
                 return None
             return await robot.skill.invoke(choice["skill"], **choice["parameters"])
+        if photos is not None:
+            photos.request(choice)
         with robot.activity_scope(choice["activity_id"]):
             work = [asyncio.create_task(execute())]
             if announce and choice.get("speech") and choice["skill"] != "speak":
@@ -207,6 +212,8 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                     raise
             # Revoke the motion phase before waiting for background cleanup.
             finished = await robot.call("brain.life.finish")
+            if photos is not None:
+                photos.close()
             if observer is not None:
                 # Object discovery belongs to the work window. Revoke this
                 # demand before reporting/return; the existing owners release
@@ -241,6 +248,8 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
         except Exception as exc:
             failure = exc
         finally:
+            if photos is not None:
+                photos.close()
             if observer is not None:
                 observer.cancel()
     if failure is not None:
@@ -252,4 +261,5 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                 "visits_completed": finished["life"].get("home_visits_completed", 0),
                 "visits_announced": finished["life"].get("home_visits_announced", 0),
                 "report": report,
+                "photos": photos.snapshot(),
                 "summary": finished["life"].get("summary", {})} if home else {})}

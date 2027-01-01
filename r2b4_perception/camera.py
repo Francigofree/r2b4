@@ -73,8 +73,9 @@ class CameraInterfaceAdapter:
         if action == "camera.photo":
             output = self._required(params, "output")
             stream = params.pop("stream", "lores")
+            timeout_s = params.pop("timeout_s", 15.)
             self._reject_unknown(params)
-            return capture_photo(str(output), root=self.controller.root, stream=stream)
+            return capture_photo(str(output), root=self.controller.root, stream=stream, timeout_s=timeout_s)
         if action == "camera.video":
             output = self._required(params, "output")
             duration = self._required(params, "duration_s")

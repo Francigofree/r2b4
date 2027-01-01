@@ -29,11 +29,18 @@ def capture_photo(
     *,
     root: str | Path | None = None,
     stream: str = "lores",
+    timeout_s: float = 15.0,
+    cancel_event=None,
 ) -> dict[str, object]:
     if stream not in {"lores", "main"}:
         raise ValueError("stream must be lores or main")
+    if type(timeout_s) not in (int, float) or not math.isfinite(timeout_s) or not 0.1 <= timeout_s <= 30:
+        raise ValueError("camera photo timeout must be within [0.1, 30]")
     target = _output_path(output, {".jpg", ".jpeg"})
-    image = VisionClient(root=root).observe(stream_name=stream)
+    image = VisionClient(root=root, timeout_s=timeout_s).observe(
+        stream_name=stream, **({"cancel_event": cancel_event} if cancel_event is not None else {}))
+    if cancel_event is not None and cancel_event.is_set():
+        raise TimeoutError("camera photo cancelled")
     with target.open("xb") as handle:
         handle.write(image.image_bytes)
     return {"output": str(target), "bytes": len(image.image_bytes), **image.metadata.to_jsonable()}
