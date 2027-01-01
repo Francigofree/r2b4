@@ -214,7 +214,7 @@ def test_host_closing_deadline_rejects_late_request_before_new_motion(tmp_path):
             def expired_close(request):
                 result = dispatch(request)
                 if request.get("action") == "brain.life.close":
-                    owner.brain.clock_ns = lambda: time.monotonic_ns() + 10_000_000_000
+                    owner.life.clock_ns = lambda: time.monotonic_ns() + 10_000_000_000
                 return result
             owner.dispatch = expired_close
             done = asyncio.Event()

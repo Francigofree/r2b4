@@ -303,6 +303,20 @@ az új skill motormentesen, tényszerű nulla látogatásos riportot adott.
 Az [audit és mérési határ](analysis/20270101_high_level_ownership.md) rögzíti a
 host-/Brain-problémák forrásbizonyítékát és a refaktor ellenőrzését.
 
+A [2027-01-01 01:11-es élő folytatás](analysis/20270101_home_return_command.md)
+300 s munkafázist, két tárgymegközelítést, egy teljesített/PLAYED-del megnevezett
+látogatást és tényszerű helyi beszámolót adott. A tévé újraészlelés/range nélkül
+UNCONFIRMED maradt; a teljesített cél `toilet` címkéjének fizikai helyessége
+külön humán ellenőrzést kíván. A teljes futás **FAIL**: a kezdőpóz kicsi negatív
+exponenciális x értékét a navigációs CLI külön opciónak értelmezte, ezért a
+parancsfolyamat még mission-publikáció előtt kilépett. Az eredeti command-log és
+az eredeti originből futtatott parser-reprodukció ezt igazolja. A generált
+float argumentumok most `--név=érték` formában jutnak a valódi CLI-hez;
+command/mailbox/mission regresszió igazolja a teljes póz pontos megőrzését.
+A lejárati teszt az aktuális policy-owner órájára átvezetve ismét elutasítja
+a késői mozgást. **53 célzott / 24 alap / 34 release PASS**; új fizikai futás
+nem indult, a javítás utáni visszatérés továbbra is **NOT PROVEN**.
+
 ## Elvárt működés
 
 A robot önellenőrzéssel indul, érvényes lokalizációt szerez és rögzíti a

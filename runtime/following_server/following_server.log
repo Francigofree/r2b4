@@ -568,3 +568,4 @@
 [WARN] [1798762596.733688383] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
 [WARN] [1798762596.733738494] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
 [INFO] [1798762634.551519813] [following_server]: Destroying
+                                                                                                                                                                                                                                                                                                                                                                       

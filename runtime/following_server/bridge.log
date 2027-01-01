@@ -682,3 +682,4 @@ RuntimeError: NAV2_LIFECYCLE_STARTUP_TIMEOUT
   self._handle.send_cancel_response(request_header, cancel_response)
 [WARN] [1798762599.422726376] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
 [WARN] [1798762599.422776135] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+                                                                                                                                                                                                                                                                                                          

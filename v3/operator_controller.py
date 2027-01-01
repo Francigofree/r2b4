@@ -728,17 +728,20 @@ class OperatorController:
         command_id = f"operator-navigate-{time.time_ns()}-{os.getpid()}"
         args = [
             self.python, "-m", "v3.control_cli", "navigate", "--command-id", command_id,
-            "--x-m", str(x), "--y-m", str(y), "--frame-id", frame_id,
-            "--max-v-mps", str(max_v), "--max-omega-rad-s", str(max_omega),
+            # Bind numeric values to their options: argparse otherwise treats
+            # negative scientific notation (e.g. a near-zero HOME origin) as
+            # another option and exits before publishing the mission.
+            f"--x-m={x}", f"--y-m={y}", "--frame-id", frame_id,
+            f"--max-v-mps={max_v}", f"--max-omega-rad-s={max_omega}",
         ]
         if yaw is not None:
-            args += ["--yaw-rad", str(yaw)]
+            args += [f"--yaw-rad={yaw}"]
         for name, value in (("goal_tolerance_m", goal_tolerance_m), ("yaw_tolerance_rad", yaw_tolerance_rad)):
             if value is not None:
                 tolerance = self._finite(value, name)
                 if tolerance < 0.0:
                     raise OperatorError(f"{name} must be nonnegative")
-                args += ["--" + name.replace("_", "-"), str(tolerance)]
+                args += ["--" + name.replace("_", "-") + "=" + str(tolerance)]
         pid, mode = self._start_motion(
             "navigate", capture, capture_mode, args, require_real_motion=False,
             navigate_command_id=command_id, capture_hz=capture_hz,

@@ -290,7 +290,14 @@ def test_small_relative_request_cannot_complete_outside_request_tolerance(
     assert controller.order[-1] == "STOP"
 
 
-def test_request_tolerances_cross_operator_cli_resident_and_l5(tmp_path, monkeypatch):
+@pytest.mark.parametrize("pose", [
+    (.2, 0., .087),
+    # Original 2027-01-01 HOME origin: the separate negative exponent argv
+    # value made the command interpreter exit before publishing NAVIGATE.
+    (-7.093724450164315e-05, 1.8093780959244185e-08, -0.0013019883179317127),
+    (.2, -1.8093780959244185e-08, -7.093724450164315e-05),
+])
+def test_navigation_pose_and_tolerances_cross_operator_cli_resident_and_l5(tmp_path, monkeypatch, pose):
     import time
     from rig import ROOT
     from v3 import control_cli
@@ -303,7 +310,7 @@ def test_request_tolerances_cross_operator_cli_resident_and_l5(tmp_path, monkeyp
     controller = OperatorController(ROOT)
     calls = []
     monkeypatch.setattr(controller, "_start_motion", lambda *args, **kwargs: calls.append(args[3]) or (321, "nincs"))
-    controller.navigate(x_m=.2, y_m=0., yaw_rad=.087, frame_id=LOCAL_FRAME_ID,
+    controller.navigate(x_m=pose[0], y_m=pose[1], yaw_rad=pose[2], frame_id=LOCAL_FRAME_ID,
                         goal_tolerance_m=.02, yaw_tolerance_rad=.0087, capture=False)
     monkeypatch.setattr(control_cli, "_runtime_path", lambda value, *, filename: tmp_path / filename)
     monkeypatch.setattr(control_cli, "_active_preflight", lambda path: None)
@@ -313,6 +320,8 @@ def test_request_tolerances_cross_operator_cli_resident_and_l5(tmp_path, monkeyp
     command = AtomicResidentCommandGateway(mailbox).snapshot(TickContext(0, time.monotonic_ns()))
     assert command.mode is CommandMode.NAVIGATE
     mission = MissionManager(resolved.runtime.composition.live_control.control.mission).evaluate(command)
+    assert {field.key: field.value for field in command.goal}["frame_id"] == LOCAL_FRAME_ID
+    assert (mission.target_pose.x_m, mission.target_pose.y_m, mission.target_pose.yaw_rad) == pose
     assert mission.constraints.goal_tolerance_m == .02
     assert mission.constraints.yaw_tolerance_rad == .0087
 
