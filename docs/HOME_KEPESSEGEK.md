@@ -25,6 +25,13 @@ SDK/socket/worker regressziója védi; a tárolás közbeni STOP és a sikertele
 completion-mentés külön ellenőrzött határ. Ez motormentes bizonyíték:
 az új H2 fizikai találkozás továbbra is **NOT PROVEN**.
 
+A 2027-01-01-i motormentes ownership-ellenőrzés: **PASS**. Az új skill és
+HYPERACTIVE terv/replay határ 20, a HOME/HRI/memória 69, az aktív
+SDK/Brain/Planner/alapskill út 154 sikeres célzott esetet adott.
+`./r test`: **24 PASS**; `./r test release`: **35 PASS**, benne a katalógusból
+bővíthetőség új kötelező szcenáriójával. A [részletes ownership-leírás](analysis/20270101_skill_ownership.md#ellenőrzési-határ)
+megadja a mérési határt és a logokat. Új élő mozgás ebben a szeletben nem indult.
+
 A felhasználó a
 03:14-es visszatérést kifejezetten jónak értékelte (humán becslés: kb. 3,4 cm,
 5–20°). Az eredeti friss térképi végpóz 4,83 cm / 4,76° eltérést adott;

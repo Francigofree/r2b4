@@ -88,7 +88,17 @@ A további regressziók a változatlan korábbi audio-snapshotot, a késői ered
 elutasítását, a blokkolt mentés közbeni STOP-ot, a mentési hiba terminális
 eredményét és az ablakvég alatti egyszeri completion-commitot ellenőrzik.
 A HOME/LIFE regressziók a meglévő feladatokat és lezárt döntési input replayt
-védik. A teszt-/release-eredményt a roadmap tartalmazza.
+védik.
+
+| Ellenőrzés | Eredmény | Forrás |
+| --- | --- | --- |
+| Új skill, completion/STOP/mentési hiba, HYPERACTIVE gráf és döntési replay | 20 PASS | [recipe_final.log](../../tmp/h2_lvl2_ownership/recipe_final.log) |
+| HOME, fél-duplex két ember, név/esemény tartóssága, tárgy, riport, memória | 69 PASS | [home_final2.log](../../tmp/h2_lvl2_ownership/home_final2.log) |
+| Aktív PersonIdentity executive, hang, SDK, Brain, Planner és alapskillek | 154 PASS | [central_verified.log](../../tmp/h2_lvl2_ownership/central_verified.log) |
+| Kötelező edit gate | 24 PASS | [gate_final.log](../../tmp/h2_lvl2_ownership/gate_final.log) |
+| Kötelező release, bővíthetőségi szcenárióval | 35 PASS | [release_final2.log](../../tmp/h2_lvl2_ownership/release_final2.log) |
+
+Az ellenőrzés célzott regresszió, nem teljes `tests/packs` futás.
 
 Ez motormentes architekturális bizonyíték. A 13:59-es humán GOLDEN alap
 elfogadása megmarad; az új H2 fizikai találkozás nem válik ettől PASS-szá.
