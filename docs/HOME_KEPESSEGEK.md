@@ -223,7 +223,7 @@ visszatérési javítás célzottan ellenőrzött, fizikai eredménye **NOT PROV
 
 Az egyetlen szemantikus authority a [PublicWorldModel](../r2b4_orchestration/world_model.py).
 Az ObjectMemory társítja a tárgypéldányt, a SpatialService minősíti a hely
-használhatóságát, a Brain választ feladatot; a host a meglévő passzív íróba köti
+használhatóságát, a LifePolicy a Brain goalján választ feladatot; a host a meglévő passzív íróba köti
 a tárolást. Az élő `object_position`, az utolsó ismert `object_landmark` és a
 történeti esemény külön nézet (`memory_view`). A térkép ownere marad a SLAM Toolbox.
 
@@ -296,6 +296,10 @@ Hiányos ledger, ismeretlen/nem lezárt futás vagy levágott/hibás archívum e
 hiba, nem bizonyítatlan nulla látogatás. Az opcionális hanghiba a strukturált
 riportot nem teszi sikertelenné; az `announcement` külön jelzi a kézbesítést.
 Ez H3/memóriafunkció, nem H2 vagy emberhez vitt H4-beszámoló.
+A 2027-01-01 00:36-os rövid élő futás előkészítés közben
+`RUNTIME_READY_TIMEOUT` hibával lezárt (0 tick / 0 activity); H1/visszatérés
+nem igazolt. Saját worker/runtime cleanup történt. Ugyanezen ABORTED futásról
+az új skill motormentesen, tényszerű nulla látogatásos riportot adott.
 Az [audit és mérési határ](analysis/20270101_high_level_ownership.md) rögzíti a
 host-/Brain-problémák forrásbizonyítékát és a refaktor ellenőrzését.
 
@@ -353,8 +357,7 @@ A meglévő skillnevek és az SDK közvetlen owner-műveletei tovább használha
 | Szint | Felelősség és eredmény | Implementált váz / kapcsolatok |
 | --- | --- | --- |
 | **LVL0 — elemi szemantikus művelet** | Egy owner körülhatárolt művelete vagy megfigyelése, eredeti idővel/scope-pal és saját eredménnyel. Nem választ otthoni célt. | Állapot/readiness: `get_capabilities`, `read_state`, `report`, `wait`, `call_service`; észlelés: `measure_sensors`, `observe_person`, `observe_objects`, `validate_person_target`; média: `take_photo`, `record_video`; HRI: `speak`, `listen`, `ask`; tudás: `query_world`, `query_spatial`, `observe_world`, `save_memory`, `manage_map`; véges mozgás: `move_relative`, `turn_by`, `navigate_to`, `cancel_motion`. A natív navigáció bonyolultsága nem teszi a koordinátás SDK-műveletet háztartási feladattá. |
-| **LVL1 — robotikai eljárás** | Egy konkrét észlelési/térbeli/kommunikációs részfeladat végrehajtása, saját bounded lifecycle-lal. A cél adott; a működő alsó ownerek végzik a követést, navigációt és safety-t. | `monitor_region`, `teach_place`, `teach_person`, `remember_objects`, `go_to_place`, `approach_object`, `room_cruise`, `follow_person`, `face_person`, `search_person`, `return_to_origin`, `greet`, `report_home_run`. Az utóbbi motormentes,
-egy konkrét futás eredményéből helyi beszámolót készít. Például `approach_object` a térbeli minősítést, a saját megfigyelési igényt és a meglévő Nav2-behaviort használja. |
+| **LVL1 — robotikai eljárás** | Egy konkrét észlelési/térbeli/kommunikációs részfeladat végrehajtása, saját bounded lifecycle-lal. A cél adott; a működő alsó ownerek végzik a követést, navigációt és safety-t. | `monitor_region`, `teach_place`, `teach_person`, `remember_objects`, `go_to_place`, `approach_object`, `room_cruise`, `follow_person`, `face_person`, `search_person`, `return_to_origin`, `greet`, `report_home_run`. Az utóbbi motormentes, egy konkrét futás eredményéből helyi beszámolót készít. Például `approach_object` a térbeli minősítést, a saját megfigyelési igényt és a meglévő Nav2-behaviort használja. |
 | **LVL2 — véges funkcionális feladat** | Több részfeladatból és ellenőrzött utófeltételből álló eredmény; friss tudás alapján revideálható. A terv/cursor a Brain goalján marad. | `visit_object(entity_id, timeout_s, announce)` → `approach_object` → `observe_objects` → opcionális `speak` + host által tartósított World-látogatás. Az önálló SDK-hívás és a HOME ugyanazt a `skill.visit_object` planner-receptet használja. A megőrzött M1 `patrol_greet` szintén LVL2: saját, működő Python-fázisait használja. Következő: emberi bemutatkozás és emberhez vitt beszámoló, az alábbi prioritás szerint. |
 | **LVL3 — életvezetési policy** | Feladatválasztás, időkeret, prioritás és funkcionális lezárás a meglévő Brain-goalon. Alsó képességet használ, nem válik annak ownerévé. | `hyperactive_life`, `home_life`. A HOME a minősített tárgylehetőségből ugyanazt az LVL2-receptet kéri, majd normál ablakvégén beszámol és visszatér. |
 
@@ -409,7 +412,7 @@ meglévő ownerből komponáljon; új állapot csak a ténylegesen új felelőss
 2. **H4 visszatérési szelet:** normál munkaablak → canonical STOP → tényszerű
    helyi riport → ugyanazon invokáció bounded teljes-pózos visszatérése.
    Implementált. A `return` külön host-outcome; hibás póz/scope nem siker.
-   A határidőt a host a döntésnél és közvetlenül a dispatch előtt is ellenőrzi;
+   A határidőt a policy a döntésnél és a host dispatch előtt is ellenőrzi;
    a behavior és a natív watchdog csak a maradék keretet kapja.
    STOP/cancel/fault/ownerhalál esetén nincs lezáró mozgás.
 3. **H1-M memória:** a fenti szoftveres szelet implementált. Következő

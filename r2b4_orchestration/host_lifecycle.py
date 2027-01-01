@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 import sys
+import threading
 
 
 LOADED_SOURCE_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
@@ -17,6 +18,7 @@ class LoadedSources:
     def __init__(self, root):
         self.root = Path(root).resolve()
         self._loaded = {}
+        self._lock = threading.Lock()
         self._discover()
         catalog = self.root / "robot_skills" / "basic.json"
         if catalog.exists():
@@ -44,6 +46,7 @@ class LoadedSources:
                 or getattr(module, "LOADED_SOURCE_HASH", None) or self._digest(path))
 
     def changed(self):
-        self._discover()
-        return [str(path.relative_to(self.root)) for path, digest in self._loaded.items()
-                if self._digest(path) != digest]
+        with self._lock:
+            self._discover()
+            return [str(path.relative_to(self.root)) for path, digest in self._loaded.items()
+                    if self._digest(path) != digest]

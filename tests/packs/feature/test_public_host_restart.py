@@ -223,3 +223,104 @@ def test_only_an_explicit_predispatch_restart_receipt_allows_request_retry(tmp_p
     finally:
         server.join(timeout=3)
         assert not server.is_alive()
+
+
+def test_independent_motion_starting_during_checkpoint_defers_host_close(tmp_path, monkeypatch):
+    watcher = SourceWatch()
+    with service(tmp_path, watcher) as (owner, backend, client, result, thread):
+        persist = owner._persist
+        def checkpoint(*, force=False):
+            saved = persist(force=force)
+            if force:
+                backend.runtime_pid, backend.active = 9000, True
+            return saved
+        monkeypatch.setattr(owner, "_persist", checkpoint)
+        watcher.edited.set()
+        deadline = time.monotonic()+3
+        while owner.host_lifecycle.get("error") is None and time.monotonic()<deadline:
+            time.sleep(.01)
+        assert owner.host_lifecycle["error"] == "PUBLIC_HOST_RESTART_NOT_IDLE"
+        assert backend.active and not backend.stop_seen.is_set()
+        assert thread.is_alive() and not result
+        watcher.edited.clear()
+        backend.runtime_pid, backend.active = None, False
+
+
+def test_failed_close_never_reopens_a_partially_closed_owner_or_claims_restart(tmp_path, monkeypatch):
+    watcher = SourceWatch()
+    with service(tmp_path, watcher) as (owner, backend, client, result, thread):
+        close = owner.close
+        attempts = []
+        def close_once_fails():
+            attempts.append(True)
+            if len(attempts) == 1:
+                raise RuntimeError("CONTROLLED_CLEANUP_FAILURE")
+            close()
+        monkeypatch.setattr(owner, "close", close_once_fails)
+        watcher.edited.set()
+        thread.join(timeout=4)
+        assert result == [0]  # No RESTART_EXIT / exec after failed cleanup.
+        assert owner.host_lifecycle["state"] == "RESTART_FAILED"
+        assert owner.host_lifecycle["error"] == "CONTROLLED_CLEANUP_FAILURE"
+        assert len(attempts) == 2 and not backend.calls
+
+
+def test_slow_source_observation_cannot_exclude_priority_stop(tmp_path):
+    entered, release = threading.Event(), threading.Event()
+    class BlockingWatch:
+        def changed(self):
+            entered.set()
+            release.wait(3)
+            return []
+    with service(tmp_path, BlockingWatch()) as (owner, backend, client, result, thread):
+        try:
+            assert entered.wait(2)
+            client.preempt("USER_STOP_DURING_SOURCE_IO")
+            assert backend.stop_seen.is_set() and not result
+        finally:
+            release.set()
+
+
+def test_frequent_state_reads_cannot_starve_an_idle_source_replacement(tmp_path):
+    watcher = SourceWatch()
+    done = threading.Event()
+    reads = []
+    with service(tmp_path, watcher) as (owner, backend, client, result, thread):
+        def observe():
+            observer = PublicRobotClient(tmp_path, socket_path=client.socket_path, timeout_s=.3)
+            while not done.is_set():
+                try:
+                    state = observer.request("read", resource="host.state", launch=False)
+                    if state:
+                        reads.append(state)
+                except (OSError, RuntimeError):
+                    pass  # The bounded client may see the explicit replacement gap.
+                done.wait(.01)
+        consumer = threading.Thread(target=observe, daemon=True)
+        consumer.start()
+        try:
+            deadline = time.monotonic()+2
+            while len(reads)<3 and time.monotonic()<deadline:
+                time.sleep(.01)
+            assert len(reads)>=3
+            watcher.edited.set()
+            thread.join(timeout=4)
+            assert result == [RESTART_EXIT] and not backend.calls
+        finally:
+            done.set()
+            consumer.join(timeout=1)
+            assert not consumer.is_alive()
+
+
+@pytest.mark.parametrize("outcome", [0, RESTART_EXIT])
+def test_only_successful_retirement_launches_a_fresh_owner_process(tmp_path, monkeypatch, outcome):
+    from r2b4_orchestration import robot_runtime
+    launches = []
+    monkeypatch.setattr(robot_runtime, "serve", lambda *args, **kwargs: outcome)
+    monkeypatch.setattr(robot_runtime.subprocess, "Popen", lambda command, **kwargs: launches.append((command, kwargs)))
+    assert robot_runtime.main(["--root", str(tmp_path)]) == 0
+    assert len(launches) == (1 if outcome == RESTART_EXIT else 0)
+    if launches:
+        command, options = launches[0]
+        assert "r2b4_orchestration.robot_runtime" in command and str(tmp_path) in command
+        assert options["start_new_session"] is True

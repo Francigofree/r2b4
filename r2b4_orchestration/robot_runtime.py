@@ -1692,6 +1692,16 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None, sourc
         runtime_closed = False
         poll_stop = threading.Event()
         last_source_check = 0.
+        source_changes = []
+
+        def watch_sources():
+            nonlocal source_changes
+            while not stop_event.is_set():
+                try:
+                    source_changes = sources.changed()
+                except Exception as exc:
+                    runtime.host_lifecycle["error"] = "SOURCE_CHECK_FAILED:" + type(exc).__name__
+                stop_event.wait(1)
 
         def poll():
             while not poll_stop.wait(0.2) and not stop_event.is_set():
@@ -1702,7 +1712,14 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None, sourc
             poll_stop.set()
             poller.join(timeout=1)
             error = None
+            close_started = False
             try:
+                with service_lock:
+                    deadline = time.monotonic()+1
+                    while inflight and time.monotonic()<deadline:
+                        service_lock.wait(.05)
+                    if inflight:
+                        raise RuntimeError("PUBLIC_HOST_RESTART_REQUEST_PENDING")
                 if poller.is_alive() or not runtime.restart_idle():
                     raise RuntimeError("PUBLIC_HOST_RESTART_NOT_IDLE")
                 # Checkpoint is an inactive maintenance step. The service keeps
@@ -1721,6 +1738,7 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None, sourc
                         closing = True
                     if not runtime.restart_idle():
                         raise RuntimeError("PUBLIC_HOST_RESTART_NOT_IDLE")
+                    close_started = True
                     runtime.close()
                     runtime_closed = True
                 restart_complete = True
@@ -1728,6 +1746,12 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None, sourc
                 return
             except Exception as exc:
                 error = str(exc)[:256]
+            if close_started:
+                # A partially closed owner cannot accept new work and cannot
+                # claim a successful replacement. Exit through final cleanup.
+                runtime.host_lifecycle.update(state="RESTART_FAILED", error=error)
+                stop_event.set()
+                return
             with service_lock:
                 retiring = closing = False
                 runtime.host_lifecycle.update(state="RESTART_DEFERRED", error=error)
@@ -1737,31 +1761,39 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None, sourc
                     poller = threading.Thread(target=poll, name="public-robot-observation", daemon=True)
                     poller.start()
 
-        def consider_restart(*, force=False):
+        def consider_restart():
             nonlocal retiring, last_source_check
             if sources is None or retiring or stop_event.is_set():
                 return
-            if not force and time.monotonic()-last_source_check < 1:
+            if time.monotonic()-last_source_check < 1:
                 return
             last_source_check = time.monotonic()
-            changed = sources.changed()
+            changed = source_changes
             runtime.host_lifecycle["source_changes"] = changed
             if not changed:
                 runtime.host_lifecycle.update(state="RUNNING", error=None)
                 return
             with service_lock:
-                if inflight or not runtime.restart_idle(check_owners=False):
+                if not runtime.restart_idle(check_owners=False):
                     runtime.host_lifecycle["state"] = "RESTART_PENDING"
                     return
                 retiring = True
                 runtime.host_lifecycle.update(state="RESTARTING", error=None)
             threading.Thread(target=retire, name="public-host-restart", daemon=True).start()
 
-        def handle(conn, request, admission_slots):
-            nonlocal inflight
+        def handle(conn, request, admission_slots, priority):
+            nonlocal inflight, source_changes
             with conn:
                 try:
                     conn.settimeout(35.0)
+                    if (sources is not None and not priority and request.get("operation") in {"execute", "call"}
+                            and not request.get("invocation_id")):
+                        # Recheck new external intents before dispatch, on their
+                        # own ordinary request slot. Source I/O never runs on
+                        # the acceptor or either priority STOP slot.
+                        source_changes = sources.changed()
+                        if source_changes and runtime.restart_idle():
+                            raise RuntimeError(RESTARTING)
                     result = runtime.dispatch(request)
                     _send(conn, {"schema": SCHEMA, "result": _jsonable(result)}, MAX_REPLY_BYTES)
                 except Exception as exc:
@@ -1782,6 +1814,8 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None, sourc
             server.listen(8)
             server.settimeout(.2)
             poller.start()
+            if sources is not None:
+                threading.Thread(target=watch_sources, name="public-source-observer", daemon=True).start()
             try:
                 while not stop_event.is_set():
                     consider_restart()
@@ -1799,10 +1833,6 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None, sourc
                     # blocked ordinary clients cannot exclude the STOP path.
                     priority = (request.get("operation") in {"preempt", "revoke", "stop"}
                                 or request.get("action") in {"v3.command.stop", "skill.stop", "skill.revoke"})
-                    # Catch an edit immediately before a new external intent,
-                    # before skill.run could replace a goal or create a worker.
-                    if not priority and request.get("operation") in {"execute", "call"} and not request.get("invocation_id"):
-                        consider_restart(force=True)
                     with service_lock:
                         if closing or retiring and not priority:
                             try:
@@ -1816,7 +1846,7 @@ def serve(root: Path, socket_path: Path, *, runtime=None, stop_event=None, sourc
                             conn.close()
                             continue
                         inflight += 1
-                    threading.Thread(target=handle, args=(conn, request, admission_slots), daemon=True).start()
+                    threading.Thread(target=handle, args=(conn, request, admission_slots, priority), daemon=True).start()
             finally:
                 stop_event.set()
                 poll_stop.set()
@@ -1835,9 +1865,14 @@ def main(argv=None):
     root = args.root.resolve()
     result = serve(root, args.socket or socket_path_for(root))
     if result == RESTART_EXIT:
-        # Fresh interpreter, same public endpoint; restore never rearms old work.
-        os.execv(sys.executable, [sys.executable, "-m", "r2b4_orchestration.robot_runtime",
-            "--root", str(root), "--socket", str(args.socket or socket_path_for(root))])
+        # Finish this owner's process identity as well as its interpreter.
+        # Existing demand owners prune by PID/starttime; exec would keep that
+        # identity alive after asynchronous releases lose their old threads.
+        subprocess.Popen([sys.executable, "-m", "r2b4_orchestration.robot_runtime",
+            "--root", str(root), "--socket", str(args.socket or socket_path_for(root))],
+            cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True, close_fds=True)
+        return 0
     return result
 
 

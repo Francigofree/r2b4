@@ -65,13 +65,18 @@ elfogadása és fizikai befejezése eltérő eredmény.
 
 Forrásváltozáskor a `serve` életciklusa automatikusan cseréli az inaktív hostot.
 A [LoadedSources](../r2b4_orchestration/host_lifecycle.py) a betöltött baseline-t őrzi;
+a fájlolvasás külön megfigyelőn vagy normál kérési sloton fut, nem a socket
+fogadó szálán vagy a prioritásos STOP útján. Sűrű állapotolvasás sem éhezteti ki
+a cserét: az admission lezárása után drain és új inaktivitás-ellenőrzés következik.
 aktív/pending goal, worker/finalizing, behavior, recovery, publikus demand vagy
 nem igazoltan leállt natív kimenet mellett a csere vár. A normál admission
 befagyasztása után újra ellenőriz, tartós World/Brain/Spatial checkpointot készít,
 majd a közös operator-tranzakcióban még egyszer ellenőrzi az inaktivitást és lezár.
 A checkpoint alatt a prioritásos STOP továbbra is kérhető. Sikertelen mentésnél
-nincs interpretercsere. A friss interpreter a tartós tudást visszatölti, régi
-feladatot vagy motorjogot nem folytat. A `LIFE_OWNER_SOURCE_CHANGED` védelem él,
+nincs interpretercsere. Az új owner külön processzazonosságot kap: a régi PID/starttime megszűnése
+az aszinkron demand-release meglévő ownerhalál-fallbackját is érvényesíti.
+A friss interpreter a tartós tudást visszatölti, régi feladatot vagy motorjogot
+nem folytat. A `LIFE_OWNER_SOURCE_CHANGED` védelem él,
 az aktív, módosult ownert nem lehet vele új munkára használni.
 A `host.state` instance-idt, PID-et, indulási időt, restartállapotot és okot ad.
 A szinkron kliens és SDK csak a dispatch **előtti** `PUBLIC_HOST_RESTARTING`
