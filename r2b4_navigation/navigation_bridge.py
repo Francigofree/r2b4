@@ -362,6 +362,7 @@ def run(args):
     frontier_goal = None
     action_kind, recovery_cancel = "NAVIGATE", False
     action_generation = 0
+    action_binding = None
     map_valid, map_received_ns, map_stamp_ns = False, 0, 0
     scan_ns, odom_ns, tf_ns = 0, 0, 0
     scan_history, odom_history, tf_history = deque(maxlen=32), deque(maxlen=32), deque(maxlen=32)
@@ -752,7 +753,7 @@ def run(args):
         state["follow_goal_updates"] = state.get("follow_goal_updates", 0) + 1
 
     def dispatch_navigation(values, kind="NAVIGATE"):
-        nonlocal sending, action_kind, action_generation
+        nonlocal sending, action_kind, action_generation, action_binding
         dispatch_ns = time.monotonic_ns()
         if (current is None or dispatch_ns-current[0]["source_ns"] > HEARTBEAT_MAX_AGE_NS
                 or (current[0]["mode"] == "FOLLOW_PERSON"
@@ -763,6 +764,7 @@ def run(args):
         next_generation = action_generation+1
         action_kind = kind
         action_generation = next_generation
+        action_binding = current[0], state["child_goal_id"]
         diagnostics.recovery_feedback = None
         if current[0]["mode"] == "FOLLOW_PERSON":
             goal = FollowObject.Goal()
@@ -1064,6 +1066,11 @@ def run(args):
                         cancel_future = edge_call("cancel_request", handle.cancel_goal_async)
             if result_future is not None and result_future.done():
                 envelope = result_future.result()
+                if action_binding is not None:
+                    diagnostics.observe_action_result(now, envelope, request=action_binding[0],
+                        action_kind=action_kind, action_generation=action_generation,
+                        child_goal_id=action_binding[1], cancel_requested=cancelling)
+                    action_binding = None
                 handle, result_future, cancel_future = None, None, None
                 succeeded = envelope.status == 4 and getattr(envelope.result, "error_code", 0) == 0
                 if cancelling:
@@ -1112,8 +1119,6 @@ def run(args):
                         recovery.resolve(now, "original_goal_reached")
                         finish_navigation(True, 0, now)
                     elif current[0]["mode"] == "EXPLORE":
-                        diagnostics.record_error(now, "NAVIGATION_FAILED", envelope.result.error_code,
-                            getattr(envelope.result, "error_msg", ""), state["child_goal_id"])
                         if (cruise.phase == "COVERAGE" and envelope.result.error_code in (
                                 FollowPath.Result.FAILED_TO_MAKE_PROGRESS,
                                 FollowPath.Result.PATIENCE_EXCEEDED,
@@ -1130,8 +1135,6 @@ def run(args):
                             settle_until_ns = now+150_000_000
                     else:
                         if current[0]["mode"] == "FOLLOW_PERSON":
-                            diagnostics.record_error(now, "FOLLOWING_FAILED", envelope.result.error_code,
-                                getattr(envelope.result, "error_msg", ""), state["child_goal_id"])
                             failure_status = following_failure_status(sensor_hold, now,
                                 result_status=envelope.status, error_code=envelope.result.error_code,
                                 tf_error_code=FollowObject.Result.TF_ERROR)
@@ -1226,6 +1229,7 @@ def run(args):
                         continue
                     action_kind = candidate["kind"]
                     action_generation += 1
+                    action_binding = current[0], state["child_goal_id"]
                     if action_kind == "BACKUP" and backup.server_is_ready():
                         goal = BackUp.Goal()
                         goal.target.x, goal.speed = abs(candidate["v"])*candidate["duration"], abs(candidate["v"])

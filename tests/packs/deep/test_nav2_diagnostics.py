@@ -30,6 +30,31 @@ def helper():
     return Nav2Telemetry(10, 0, body_bounds_m=(-.10, .26, -.18, .18), lidar_xy_m=(-.005, 0.))
 
 
+def test_fixed_navigation_result_preserves_failure_and_cancel_lineage_in_bounded_history():
+    telemetry = helper()
+    request = dict(mission_id="return-mission", goal_id="origin", mode="NAVIGATE")
+    for index in range(10):
+        telemetry.observe_action_result(1_000_000_000+index,
+            NS(status=6, result=NS(error_code=102, error_msg="TF failure")),
+            request=request, action_kind="NAVIGATE", action_generation=index,
+            child_goal_id=20+index, cancel_requested=False)
+    telemetry.observe_action_result(1_100_000_000,
+        NS(status=5, result=NS(error_code=0, error_msg="cancelled")),
+        request=request, action_kind="NAVIGATE", action_generation=10,
+        child_goal_id=30, cancel_requested=True)
+    row = observation(telemetry, 1_200_000_000)
+    assert row["action_result_count"] == 11 and len(row["action_results"]) == 8
+    assert row["navigation_error_count"] == 10
+    assert row["navigation_errors"][-1]["code"] == 102
+    failure, cancelled = row["action_results"][-2:]
+    assert failure == dict(measurement_monotonic_ns=1_000_000_009,
+        mission_id="return-mission", goal_id="origin", mode="NAVIGATE",
+        action_kind="NAVIGATE", action_generation=9, child_goal_id=29,
+        status=6, code=102, message="TF failure", cancel_requested=False)
+    assert cancelled["mission_id"] == "return-mission" and cancelled["child_goal_id"] == 30
+    assert cancelled["status"] == 5 and cancelled["cancel_requested"] is True
+
+
 def test_callback_latency_separates_scan_production_dds_and_executor_without_retiming():
     telemetry = helper()
     epoch = 1_700_000_000_000_000_000
@@ -314,7 +339,13 @@ def test_nav2_producer_snapshot_reaches_real_mcap_without_control_payload(tmp_pa
     session.start()
     try:
         stamp = time.monotonic_ns()
-        telemetry = observation(helper(), stamp)
+        producer = helper()
+        producer.observe_action_result(stamp-1, NS(status=6,
+            result=NS(error_code=208, error_msg="No valid path")),
+            request=dict(mission_id="return-mission", goal_id="origin", mode="NAVIGATE"),
+            action_kind="NAVIGATE", action_generation=1, child_goal_id=21,
+            cancel_requested=False)
+        telemetry = observation(producer, stamp)
         path = Nav2ObservationSampler(tmp_path).path
         path.write_text(json.dumps({"nav2_observation": telemetry}))
         session.observe(closed_stop_record())
@@ -326,5 +357,8 @@ def test_nav2_producer_snapshot_reaches_real_mcap_without_control_payload(tmp_pa
     rows = [row for _, row in reader.iter_json_messages(topics=[EVENT_TOPIC])
         if row.get("source_topic") == NAV2_OBSERVATION_TOPIC]
     assert len(rows) == 1 and rows[0]["payload"]["measurement_monotonic_ns"] == stamp
+    outcome = rows[0]["payload"]["action_results"][0]
+    assert (outcome["mission_id"], outcome["child_goal_id"], outcome["status"], outcome["code"]) == (
+        "return-mission", 21, 6, 208)
     ticks = [row for _, row in reader.iter_json_messages(topics=[TICK_TOPIC])]
     assert len(ticks) == 1 and NAV2_OBSERVATION_SCHEMA not in json.dumps(ticks)

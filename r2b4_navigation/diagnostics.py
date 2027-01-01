@@ -58,6 +58,8 @@ class Nav2Telemetry:
         self.odometry = None
         self.errors = deque(maxlen=8)
         self.error_count = 0
+        self.action_results = deque(maxlen=8)
+        self.action_result_count = 0
         self.diagnostics = OrderedDict()
         self.diagnostics_truncated = 0
         self.visited = set()
@@ -295,6 +297,27 @@ class Nav2Telemetry:
         self.errors.append({"measurement_monotonic_ns": now, "kind": str(kind)[:64],
             "code": int(code), "message": str(message)[:192], "goal_id": goal_id})
 
+    def observe_action_result(self, now, envelope, *, request, action_kind,
+                              action_generation, child_goal_id, cancel_requested):
+        """Keep the completed ROS result before cancel/finish clears its binding.
+
+        This bounded passive history does not select recovery or authorize a
+        retry. In particular a requested cancel does not rewrite ROS status.
+        """
+        code = int(getattr(envelope.result, "error_code", 0))
+        message = str(getattr(envelope.result, "error_msg", ""))[:192]
+        self.action_result_count += 1
+        self.action_results.append(dict(measurement_monotonic_ns=now,
+            mission_id=request["mission_id"], goal_id=request["goal_id"],
+            mode=request["mode"], action_kind=action_kind,
+            action_generation=action_generation, child_goal_id=child_goal_id,
+            status=int(envelope.status), code=code, message=message,
+            cancel_requested=bool(cancel_requested)))
+        if (action_kind == "NAVIGATE" and not cancel_requested
+                and (envelope.status != 4 or code != 0)):
+            self.record_error(now, "FOLLOWING_FAILED" if request["mode"] == "FOLLOW_PERSON"
+                              else "NAVIGATION_FAILED", code, message, child_goal_id)
+
     def observe_diagnostics(self, message, received):
         source = message.header.stamp.sec*1_000_000_000+message.header.stamp.nanosec-self.ros_offset_ns
         self.diagnostics_truncated += max(0, len(message.status)-_MAX_DIAGNOSTICS)
@@ -455,6 +478,7 @@ class Nav2Telemetry:
             "measured_stop_count": self.measured_stops, "wall_clearance": self._walls(),
             "coverage": self._coverage(robot_pose, tf_ns, now),
             "navigation_error_count": self.error_count, "navigation_errors": list(self.errors),
+            "action_result_count": self.action_result_count, "action_results": list(self.action_results),
             "controller_error_counts": dict(self.controller_error_counts),
             "controller_errors": list(self.controller_errors),
             "diagnostics": diagnostics, "diagnostics_truncated_count": self.diagnostics_truncated,
