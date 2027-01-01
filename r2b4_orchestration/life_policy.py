@@ -16,7 +16,7 @@ from .behavior_system import BehaviorLifecycle
 from .world_model import ValidityScope
 from .task_graph import TaskGraph
 
-LIFE_PROGRAMS = frozenset({"hyperactive_life", "home_life", "visit_object"})
+LIFE_PROGRAMS = frozenset({"hyperactive_life", "home_life", "visit_object", "meet_person"})
 HOME_PROGRAMS = LIFE_PROGRAMS - {"hyperactive_life"}
 
 LIFE_SOURCE_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
@@ -122,6 +122,8 @@ def measurement_evidence(snapshot, now, after_ns):
 
 def choose_activity(life, now):
     activity = _choose_activity(life, now)
+    if activity["skill"] == "ask_person_name" or activity.get("type") == "home_person_close":
+        return activity
     if activity["skill"] == "measure_sensors":
         return activity  # Audio must not age a completed native self-check.
     previous = life.get("communication") or {}
@@ -206,6 +208,13 @@ def _choose_activity(life, now):
                 "speech": "A munkát lezártam. Visszatérek a kezdőhelyemre és az eredeti irányomba.",
                 "purpose": "Return to this invocation's qualified full starting pose."}
         if life.get("mode") == "home":
+            person = choose_home_person(life, now)
+            if person is not None:
+                return person
+            if life.get("requested_person"):
+                return {"type": "sensor_watch", "skill": "measure_sensors",
+                    "parameters": {"timeout_s": 2, "after_ns": now}, "wait_s": .1,
+                    "purpose": "Await the requested fresh person without substituting another human."}
             opportunity = choose_home_object(life, now)
             if opportunity is not None:
                 return opportunity
@@ -311,6 +320,25 @@ def fresh_people(life, now):
     return [p for p in env.get("people", ()) if type(p.get("measurement_time_ns")) is int
             and 0 <= now-p["measurement_time_ns"] < 350_000_000
             and now < p.get("expires_ns", 0)]
+
+
+def choose_home_person(life, now):
+    if not life.get("announce", True) or life.get("requested_target") or life.get("closing"):
+        return None
+    encounters = (life.get("memory_context") or {}).get("home_encounters", ())
+    if len(encounters) >= 16:
+        return None
+    people = [p for p in fresh_people(life, now)
+        if (not life.get("requested_person") or p["track_id"] == life["requested_person"])
+        and not any(e["target_track_id"] == p["track_id"] for e in encounters)]
+    if not people:
+        return None
+    person = min(people, key=lambda p: (p.get("distance_m", float("inf")), p["track_id"]))
+    return {"type": "home_person_encounter", "skill": "approach_person",
+            "parameters": {"target_track_id": person["track_id"], "timeout_s": 30},
+            "target": person["track_id"], "target_evidence": person, "wait_s": 0,
+            "speech": "Szia! Szeretnék bemutatkozni. Lassan közelebb megyek, és egy méterre megállok.",
+            "purpose": "Meet one new source-bound person before other HOME work."}
 
 
 def visual_objects(snapshot, now):
@@ -434,6 +462,25 @@ def plan_activity(graph, node_id, life, now):
     activity = {**original, "parameters": dict(node.parameters), "skill": node.action.removeprefix("skill.")}
     target = node.target_entity_id
     memory = life.get("memory_context") or {}
+    if original["type"] == "home_person_encounter":
+        if activity["skill"] == "speak":
+            note = life.get("person_encounter") or {}
+            activity.update(type="home_person_close", parameters={"timeout_s": 12, "text":
+                ("Örülök, hogy megismertelek, "+note["name"]+". Folytatom a feladatomat." if note.get("name") else
+                 "Rendben, nem baj, ha most nem beszélgetünk. Folytatom a feladatomat.")})
+            activity.pop("speech", None)
+            return activity, None
+        current = next((p for p in fresh_people(life, now) if p["track_id"] == target), None)
+        previous = original["target_evidence"]
+        if current is None or any(current.get(k) != previous.get(k) for k in (
+                "tracker_generation", "vision_generation", "odometry_bridge_generation",
+                "odometry_source_session_id", "odometry_source_pid", "odometry_generation")):
+            return None, "PERSON_TARGET_LOST"
+        activity["target_evidence"] = current
+        if activity["skill"] == "ask_person_name":
+            activity.update(type="home_person_name")
+            activity.pop("speech", None)
+        return activity, None
     if activity["skill"] == "observe_objects":
         env = life.get("environment") or {}
         stamp = env.get("observed_monotonic_ns")
@@ -580,12 +627,13 @@ class LifePolicy:
     worker still executes every selected skill.
     """
 
-    def __init__(self, brain, *, spatial=None, object_memory=None, persist=None,
+    def __init__(self, brain, *, spatial=None, object_memory=None, person_identity=None, persist=None,
                  evidence=None, invocation_valid=None, stop_motion=None, localization_search=None):
         self.brain = brain
         self.robot, self.behaviors, self.memory = brain.robot, brain.behaviors, brain.memory
         self.clock_ns = brain.clock_ns
         self.spatial, self.object_memory = spatial, object_memory
+        self.person_identity = person_identity
         self.persist = persist
         self.evidence = evidence or (lambda *args, **kwargs: None)
         self.invocation_valid = invocation_valid or (lambda run_id: True)
@@ -609,6 +657,10 @@ class LifePolicy:
             if not isinstance(target, str) or not 0 < len(target) <= 256:
                 raise ValueError("visit_object requires a bounded entity_id")
             config["requested_target"] = target
+        elif program == "meet_person":
+            if not isinstance(target, str) or not target.startswith("person-") or len(target) > 256:
+                raise ValueError("meet_person requires a current target_track_id")
+            config["requested_person"] = target
         elif target is not None:
             raise ValueError("target is only valid for visit_object")
         config["program"] = program
@@ -702,8 +754,8 @@ class LifePolicy:
                                     reason="PRIORITY_CONTEXT_UNAVAILABLE")
             life.pop("priority_pending", None)
             life.pop("awaiting_priority_context", None)
-            priority = None if life.get("mode") == "home" else choose_opportunity(life, now)
-            if priority is None or priority["type"] != "person_interaction":
+            priority = choose_home_person(life, now) if life.get("mode") == "home" else choose_opportunity(life, now)
+            if priority is None or priority["type"] not in {"person_interaction", "home_person_encounter"}:
                 saved = life.pop("suspended_plan")
                 graph = TaskGraph.from_jsonable(saved["graph"])
                 _, reason = plan_activity(graph, saved["node_id"], life, now)
@@ -723,6 +775,8 @@ class LifePolicy:
                     objective = goal.task_graph.to_jsonable()["constraints"]["life_objective"]
                     if objective["type"] == "home_object_visit":
                         self._remember_home_attempt(goal, objective, "SKIPPED", {"reason": reason})
+                    elif objective["type"] == "home_person_encounter":
+                        self._remember_person_attempt(goal, objective, {"status": reason})
                 life["plan"] = {**life["plan"], "state": "REVISED", "reason": reason,
                                 "revision": life["plan"]["revision"] + 1}
                 goal = self.brain.update_policy_goal(goal.goal_id, "LIFE_PLAN_REVISED", task_graph=None,
@@ -777,14 +831,14 @@ class LifePolicy:
             reason = None
             if activity["skill"] != "follow_person":
                 _, reason = plan_activity(goal.task_graph, goal.current_node_id, life, now)
-            priority = None if life.get("mode") == "home" else choose_opportunity(life, now)
+            priority = choose_home_person(life, now) if life.get("mode") == "home" else choose_opportunity(life, now)
             if reason is None and life.get("mode") == "home" and activity["skill"] == "room_cruise":
-                priority = choose_home_object(life, now)
+                priority = priority or choose_home_object(life, now)
                 if priority is not None:
-                    reason = "HOME_OBJECT_AVAILABLE"
-            if (reason is None and activity["type"] != "person_interaction"
+                    reason = "PERSON_PRIORITY" if priority["type"] == "home_person_encounter" else "HOME_OBJECT_AVAILABLE"
+            if (reason is None and activity["type"] not in {"person_interaction", "home_person_encounter", "home_person_name", "home_person_close"}
                     and not life.get("suspended_plan") and priority is not None
-                    and priority["type"] == "person_interaction"):
+                    and priority["type"] in {"person_interaction", "home_person_encounter"}):
                 reason = "PERSON_PRIORITY"
             if reason is None:
                 speech = visual_speech(life, now) if speech_available and activity["skill"] == "room_cruise" else None
@@ -845,8 +899,11 @@ class LifePolicy:
                        "reason": "NOT_DISPATCHED" if before_dispatch else state.reason,
                        "interruption_reason": request["reason"], "stop_evidence": stopped,
                        "before_dispatch": before_dispatch}
-            if life.get("mode") == "home" and activity["skill"] == "approach_object":
+            if (life.get("mode") == "home" and activity["skill"] == "approach_object"
+                    and request["reason"] != "PERSON_PRIORITY"):
                 self._remember_home_attempt(goal, activity, "SKIPPED", outcome)
+            if activity["skill"] == "approach_person":
+                self._remember_person_attempt(goal, activity, {"status": request["reason"], **outcome})
             life.pop("yield_request")
             life.pop("plan_input", None)
             life.update(phase="READY", activity={**activity, "outcome": outcome}, recovery_pending=True)
@@ -905,6 +962,24 @@ class LifePolicy:
                 return
             life = dict(goal.life)
             activity = life.get("activity") or {}
+            if (life["phase"] == "ACTIVE" and activity.get("activity_id") == activity_id
+                    and activity.get("type") in {"home_person_name", "home_person_close"}):
+                if activity["type"] == "home_person_name":
+                    turn = dict(life.get("person_turn") or {})
+                    if action == "hri.ask" and result.get("job_id"):
+                        people = fresh_people(life, self.clock_ns())
+                        selected = activity["target_evidence"]
+                        turn = {"job_id": result["job_id"], "status": result.get("status"),
+                            "multiple_people": len(people) > 1 or (life.get("environment") or {}).get("person_count", 0) > 1,
+                            "clothing": selected.get("clothing_color"), "continuous": turn.get("continuous", True),
+                            "started_ns": self.clock_ns()}
+                    if result.get("job_id") == turn.get("job_id") and action in {"hri.job", "hri.cancel"}:
+                        turn.update(result)
+                    life["person_turn"] = turn
+                else:
+                    life["person_close_audio"] = dict(result)
+                self.brain.update_policy_goal(goal.goal_id, "HOME_PERSON_AUDIO_OBSERVED", life=tuple(sorted(life.items())))
+                return
             communication = dict(life.get("communication") or {})
             pending = dict(communication.get("visual_pending") or {})
             if (life.get("mode") == "home" and life["phase"] == "ACTIVE"
@@ -1014,11 +1089,25 @@ class LifePolicy:
                 people = _fresh_tracks(tracks, measured, now, 350_000_000, context[0])
                 environment["people"] = [{"track_id": track["track_id"],
                     "measurement_time_ns": track["measurement_monotonic_ns"],
-                    "expires_ns": track["prediction_valid_until_ns"], **_source_values(context)}
+                    "expires_ns": track["prediction_valid_until_ns"], **_source_values(context),
+                    **{k: obj.get(k) for obj in state.get("objects", ()) if obj.get("object_id") == track["track_id"]
+                       for k in ("clothing_color",)},
+                    "x_m": track["x_m"], "y_m": track["y_m"]}
                     for track in people.values()]
             except ValueError:
                 environment["people"] = []
             activity = life.get("activity") or {}
+            environment["person_count"] = (state.get("processed_image") or {}).get("person_count", len(environment["people"]))
+            if life["phase"] == "ACTIVE" and activity.get("type") == "home_person_name" and life.get("person_turn"):
+                turn = dict(life["person_turn"])
+                from .person_interaction import view, at_conversation_distance
+                original = activity["target_evidence"]
+                ref = {**original, "target_track_id": activity["target"]}
+                if not at_conversation_distance(view(ref, dict(state, schema="R2B4_PERSON_STATE_V1"), now)):
+                    turn["continuous"] = False
+                if len(environment["people"]) > 1 or environment["person_count"] > 1:
+                    turn["multiple_people"] = True
+                life["person_turn"] = turn
             if life["phase"] == "ACTIVE" and activity.get("skill") == "observe_objects" and ready and not failure:
                 image_ns = (state.get("processed_image") or {}).get("measurement_ns")
                 new_objects = [obj for obj in objects
@@ -1126,6 +1215,24 @@ class LifePolicy:
                          "validity_scope": fact.observation.validity_scope.to_jsonable()})
                     life["visit_inspection"] = {"target": activity["target"], "evidence": evidence,
                         "plan_id": activity["plan_id"]}
+            elif activity["skill"] == "ask_person_name":
+                from .person_interaction import view, at_conversation_distance
+                from v3.resident_status import stop_is_acknowledged
+                turn = life.pop("person_turn", {})
+                ref = {**activity["target_evidence"], "target_track_id": activity["target"]}
+                current = self.robot.read("person.state")
+                status = self.robot.read("v3.status")
+                qualified = (turn.get("continuous") is True and turn.get("microphone_released") is True
+                    and turn.get("question_played") is True and stop_is_acknowledged(status)
+                    and at_conversation_distance(view(ref, current, self.clock_ns())))
+                outcome = ({"HEARD": "ANSWERED", "TIMEOUT": "SILENCE"}.get(turn.get("status"), "AUDIO_UNCONFIRMED")
+                           if qualified else "UNCONFIRMED")
+                evidence = self.person_identity.remember_encounter(target=ref, person_state=current,
+                    run_id=run_id, outcome=outcome, audio=turn)
+                life["person_encounter"] = evidence
+                self._remember_person_attempt(goal, activity, evidence)
+            elif activity.get("type") == "home_person_close":
+                evidence = life.pop("person_close_audio", {"status": "UNCONFIRMED"})
             elif activity["skill"] == "speak" and life.get("mode") == "home":
                 approach, inspection = life.get("visit_approach") or {}, life.get("visit_inspection") or {}
                 evidence = life.pop("name_audio_played", None)
@@ -1157,6 +1264,12 @@ class LifePolicy:
                     if (state.reason != "REQUESTED_DURATION_REACHED" or state.execution_started_ns is None
                             or state.measurement_time_ns-state.execution_started_ns < int(activity["parameters"]["duration_s"]*1e9)):
                         raise RuntimeError("LIFE_BEHAVIOR_COMPLETION_UNPROVEN")
+                elif activity["skill"] == "approach_person":
+                    from v3.resident_status import stop_is_acknowledged
+                    if (dict(state.result).get("arrival_verified") is not True
+                            or dict(state.result).get("target_track_id") != activity["target"]
+                            or not stop_is_acknowledged(self.robot.read("v3.status"))):
+                        raise RuntimeError("PERSON_APPROACH_STOP_UNPROVEN")
                 elif activity["skill"] in {"go_to_place", "approach_object"}:
                     if dict(state.result).get("entity_id") != activity["parameters"]["entity_id"]:
                         raise RuntimeError("LIFE_NAVIGATION_TARGET_UNPROVEN")
@@ -1176,6 +1289,10 @@ class LifePolicy:
                                               "plan_id": activity["plan_id"]}
                 if activity["skill"] == "return_to_origin":
                     life["return_outcome"] = evidence
+                if activity["skill"] == "approach_person":
+                    self._remember_person_attempt(goal, activity, {"status": "APPROACHED", **evidence})
+                    life.pop("person_turn", None)
+                    life.pop("person_encounter", None)
                 life["consecutive_blocked"] = 0
                 life.pop("recovery_generation", None)
             self._remember_life_outcome(goal, life, activity, evidence, "COMPLETED")
@@ -1207,6 +1324,17 @@ class LifePolicy:
                         closing_deadline_ns=self.clock_ns() + int(timeout_s * 1e9))
             return self.brain.update_policy_goal(goal.goal_id, "HOME_CLOSING_STARTED", life=tuple(sorted(life.items())),
                                 reason="NORMAL_WORK_WINDOW_ENDED").to_jsonable()
+
+    def _remember_person_attempt(self, goal, activity, evidence):
+        fact = self.memory.read("home:run:"+goal.skill_run_id, "encounters")
+        rows = list(fact.to_jsonable()["value"].get("attempts", ())) if fact.observation else []
+        rows = [r for r in rows if r["target_track_id"] != activity["target"]]
+        note = {"target_track_id": activity["target"], "time_ns": self.clock_ns(),
+                "clothing_color": activity["target_evidence"].get("clothing_color"), **evidence}
+        event = self.memory.observe("home:run:"+goal.skill_run_id, "encounters", {"attempts": [*rows, note][-16:]},
+            domain="task_experience", measurement_time_ns=self.clock_ns(), confidence=1., source="life.home")
+        if not event.accepted:
+            raise RuntimeError("HOME_ENCOUNTER_MEMORY_REJECTED")
 
     def _remember_home_attempt(self, goal, activity, status, evidence):
         """World owns the run ledger and semantic note; Brain owns the cursor."""
@@ -1280,7 +1408,9 @@ class LifePolicy:
                        "search_person": {"SEARCH_VIEWS_EXHAUSTED"},
                        "go_to_place": {"NO_PATH", "NAV2_FAILED", "NAVIGATION_STALLED", "DURATION_LIMIT"},
                        "approach_object": {"NO_PATH", "NAV2_FAILED", "NAVIGATION_STALLED", "DURATION_LIMIT",
-                                           "OBJECT_TARGET_UNAVAILABLE", "OBJECT_ARRIVAL_TOLERANCE_NOT_MET"}}
+                                           "OBJECT_TARGET_UNAVAILABLE", "OBJECT_ARRIVAL_TOLERANCE_NOT_MET"},
+                       "approach_person": {"PERSON_TARGET_LOST", "PERSON_TARGET_MOVED", "PERSON_PERSONAL_SPACE",
+                                           "PERSON_SOURCE_CHANGED", "PERSON_ARRIVAL_UNCONFIRMED", "NO_PATH", "NAV2_FAILED", "DURATION_LIMIT"}}
             if (state.behavior_id != activity.get("behavior_id") or state.lifecycle is not BehaviorLifecycle.FAILED
                     or state.reason not in allowed.get(activity["skill"], ())
                     or state.started_ns is None or state.started_ns < activity["selected_ns"]):
@@ -1311,6 +1441,8 @@ class LifePolicy:
             self._remember_life_outcome(goal, life, activity, outcome, "BLOCKED")
             if life.get("mode") == "home" and activity["skill"] == "approach_object":
                 self._remember_home_attempt(goal, activity, "BLOCKED", outcome)
+            if activity["skill"] == "approach_person":
+                self._remember_person_attempt(goal, activity, {"status": "BLOCKED", **outcome})
             life.update(phase="READY", activity={**activity, "outcome": outcome},
                 recovery_pending=True, recovery_generation=generation,
                 consecutive_blocked=life.get("consecutive_blocked", 0) + 1)
@@ -1453,7 +1585,7 @@ class LifePolicy:
                     return self.blocked_life_activity(run_id, status=status, **params)
                 result = self.complete_life_activity(run_id, **params)
             activity = result["life"].get("activity") or {}
-            if home and activity.get("type") == "home_object_named":
+            if home and activity.get("type") in {"home_object_named", "home_person_name", "home_person_encounter"}:
                 self.spatial.sync_world()
                 if not self.persist(force=True):
                     raise RuntimeError("HOME_VISIT_MEMORY_NOT_DURABLE")
@@ -1497,6 +1629,8 @@ class LifePolicy:
         if life.get("mode") == "home":
             fact_home = self.memory.read("home:run:" + run_id, "visits")
             memory["home_attempts"] = fact_home.to_jsonable()["value"].get("attempts", []) if fact_home.observation else []
+            encounters = self.memory.read("home:run:"+run_id, "encounters")
+            memory["home_encounters"] = encounters.to_jsonable()["value"].get("attempts", []) if encounters.observation else []
             for obj in memory["objects"]:
                 obj["stationary"] = self.object_memory.stationary_track(obj, now)
         learned = read_learning_snapshot(self.memory)

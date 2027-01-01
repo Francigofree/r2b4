@@ -56,8 +56,10 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   beszédkézbesítéstől. A voice indulása alapból csak explicit speak/listen/ask
   kéréseket enged; ébresztős párbeszédhez külön aktiválás kell. Normál
   felismerés és lejátszás szigorúan fél-duplex, régi PCM nem indíthat új kört.
-  A meglévő, külön konfigurált pontos STOP-interrupt és a canonical biztonsági
-  STOP-ok változatlanok. A hangkézbesítés és a robotfeladat eredménye külön tény.
+  A skill-HRI teljesen fél-duplex: beszéd alatt a külön konfigurálható pontos
+  STOP-interrupt sem használ mikrofont; más voice-interakcióban megmarad.
+  A canonical parancsos/hardveres STOP-ok végig élnek. Rögzítés után a mikrofon
+  kikapcsolása megelőzi az átírást. A hangkézbesítés és a robotfeladat eredménye külön tény.
 - Közvetlen producer → fogyasztó kapcsolat az alapértelmezés, ha az adatra
   szükség van. Nem kötelező központi busz, teljes robottick vagy új broker.
 - A Robot SDK szemantikus műveletet, eredményt, megfigyelést, megszakítást és

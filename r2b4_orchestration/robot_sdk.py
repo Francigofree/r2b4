@@ -316,6 +316,11 @@ class HriClient:
                         await asyncio.sleep(.05)
                         continue
                     status = result["status"]
+                    if (status in {"PLAYED", "HEARD", "TIMEOUT", "CANCELLED", "FAILED"}
+                            and action in {"hri.ask", "hri.listen"}
+                            and result.get("microphone_released") is not True):
+                        await asyncio.sleep(.05)
+                        continue
                     if status in {"PLAYED", "HEARD", "TIMEOUT"}:
                         return result
                     if status in {"CANCELLED", "FAILED"}:
@@ -333,7 +338,12 @@ class HriClient:
 
     async def _cancel(self, job_id):
         try:
-            await asyncio.shield(asyncio.wait_for(self.robot.call("hri.cancel", job_id=job_id), 1))
+            async def released():
+                receipt = await self.robot.call("hri.cancel", job_id=job_id)
+                while receipt.get("microphone_released") is not True:
+                    await asyncio.sleep(.05)
+                    receipt = await self.robot.call("hri.job", job_id=job_id)
+            await asyncio.shield(asyncio.wait_for(released(), 1))
         except (OSError, RuntimeError, asyncio.TimeoutError):
             pass  # Invocation revocation/owner death independently releases audio.
 

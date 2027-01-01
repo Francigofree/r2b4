@@ -4,7 +4,7 @@
 [mért fejlesztés](../docs/SKILL_DEVELOPMENT.md)
 
 **Hierarchikus készlet:** a [védett katalógus](basic.json) és a
-[képességleltár / használat](../docs/LVL0_BASIC_SKILLS.md) 23 LVL0 műveletet, 13 LVL1 eljárást és az LVL2 `visit_object` és `patrol_greet` feladatot adja;
+[képességleltár / használat](../docs/LVL0_BASIC_SKILLS.md) 23 LVL0 műveletet, 15 LVL1 eljárást és az LVL2 `visit_object`, `patrol_greet`, `meet_person` feladatot adja;
 a LIFE skillek LVL3-ak. A [szintek és felelősségek terve](../docs/HOME_KEPESSEGEK.md#lvl0lvl3-skillhierarchia-és-felelősségi-szerződés) a HOME-roadmap része. Lekérdezés: `robot.skill.list(level=0)`, részlet:
 `describe(name)`, minta: `source(name)` / `copy(name, new_name)`. A basic
 eredeti runtime-ban nem módosítható és nem törölhető; másolata szerkeszthető.

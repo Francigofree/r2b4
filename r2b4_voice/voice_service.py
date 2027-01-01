@@ -380,15 +380,19 @@ class VoiceConversationService:
             return False
         self._pause_session_timeout()
         self._stop_interrupt_latched.clear()
+        receipt = {"question_played": False}
         try:
             if job.is_set():
                 return True
             if job.action in {"hri.speak", "hri.ask"}:
                 self._set_state(VoiceServiceState.SPEAKING)
-                self._enable_interrupts()
+                # Skill HRI is strictly half duplex, including the optional
+                # exact-STOP recognizer. Other command STOP paths remain live.
+                self._interrupt_enabled.clear()
                 text = job.parameters["text"].strip()
                 # Cancellation/owner death during synthesis cannot start sound.
-                backend = self._play_speech(text, cancel_event=job, session_bound=False)
+                backend = self._play_speech(text, cancel_event=job, session_bound=False, strict_half_duplex=True)
+                receipt.update(question_played=not job.is_set(), question_finished_ns=self._monotonic_ns())
                 if not job.is_set():
                     if job.action == "hri.speak":
                         self._audio_requests.finish(job, "PLAYED", text=text, player=backend,
@@ -401,8 +405,11 @@ class VoiceConversationService:
                     raise RuntimeError("HRI_STT_UNAVAILABLE")
                 if not self._ensure_microphone():
                     raise RuntimeError("HRI_MICROPHONE_UNAVAILABLE")
+                if job.is_set():
+                    return True
                 self._discard_audio_history()
                 builder = EnergyUtteranceBuilder(self._activity_config)
+                receipt["listening_started_ns"] = self._monotonic_ns()
                 self._set_state(VoiceServiceState.CONVERSATION_LISTENING)
                 while not job.is_set() and not self._stop_event.is_set():
                     frame = self._microphone.port.read_after(self._last_sequence, timeout_s=.1)
@@ -414,6 +421,10 @@ class VoiceConversationService:
                     utterance = builder.feed(frame)
                     if utterance is None:
                         continue
+                    # Capture ends before network transcription/interpretation.
+                    self._microphone.stop()
+                    receipt["listening_finished_ns"] = self._monotonic_ns()
+                    self._audio_requests.released(job, **receipt)
                     self._set_state(VoiceServiceState.TRANSCRIBING)
                     text = self._transcribe(utterance)
                     if text is None:
@@ -435,14 +446,15 @@ class VoiceConversationService:
                     if text:
                         self._audio_requests.finish(job, "HEARD", text=text)
                         break
-                    self._set_state(VoiceServiceState.CONVERSATION_LISTENING)
+                    break  # Empty transcription is an unconfirmed turn, not open capture.
         except Exception as exc:
             self._audio_requests.finish(job, "FAILED", error=f"{type(exc).__name__}:{exc}"[:512])
         finally:
             self._interrupt_enabled.clear()
+            self._microphone.stop()
+            receipt.setdefault("listening_finished_ns", self._monotonic_ns())
+            self._audio_requests.released(job, **receipt)
             self._settle_and_discard()
-            if not self._config.llm_enabled:
-                self._microphone.stop()
             self._resume_session_timeout(refresh=False)
             # Reap timeout/cancel even when no STT or playback result arrived.
             self._audio_requests.finish(job, "CANCELLED")
@@ -945,7 +957,7 @@ class VoiceConversationService:
                 self._resume_session_timeout(refresh=False)
         return True
 
-    def _play_speech(self, text: str, *, cancel_event=None, session_bound=True) -> str:
+    def _play_speech(self, text: str, *, cancel_event=None, session_bound=True, strict_half_duplex=False) -> str:
         cancellation = _PlaybackCancellation(
             self._stop_event, self._stop_interrupt_latched, cancel_event,
             expired=self._session_expired if session_bound else None,
@@ -955,7 +967,7 @@ class VoiceConversationService:
         # Speech never opens a listening session. Normal ASR/wake capture is
         # suspended; the explicitly configured exact-STOP lane keeps its
         # existing microphone access and canonical STOP behavior.
-        if self._config.stop_interrupt_enabled:
+        if self._config.stop_interrupt_enabled and not strict_half_duplex:
             self._ensure_microphone()
         elif self._microphone.health().state is MicrophoneState.CAPTURING:
             self._microphone.stop()

@@ -190,6 +190,40 @@ class PersonIdentity:
     def has_bindings(self):
         return bool(self._bindings)
 
+    def remember_encounter(self, *, target, person_state, run_id, outcome, audio):
+        """Store a dated encounter without promoting clothing to personal identity.
+
+        The calling host supplies its owned audio receipt and continuity verdict.
+        A familiar name cannot merge two tracks or revive a binding after restart.
+        """
+        from .person_interaction import name_reply
+        now = self.clock_ns()
+        track = qualified_track_reference(target, person_state, now=now)
+        parsed = {"status": outcome}
+        if outcome == "ANSWERED" and track is not None:
+            parsed = name_reply(audio.get("text", ""), multiple=audio.get("multiple_people", True),
+                                clothing=audio.get("clothing"))
+        entity = "person:encounter:"+uuid.uuid4().hex
+        if parsed.get("name"):
+            existing = self.resolve(parsed["name"])
+            binding = self._bindings.get(existing)
+            if existing and (binding is None or binding["target_track_id"] != target["target_track_id"]):
+                parsed = {"status": "IDENTITY_UNCERTAIN"}
+            else:
+                taught = self.teach(PersonTeaching(parsed["name"], run_id+":"+audio["job_id"],
+                    target_track_id=target["target_track_id"], entity_id=existing or entity), person_state=person_state)
+                entity = taught["entity_id"]
+        note = {"run_id": run_id, "target": dict(target), "status": parsed["status"],
+                "name": parsed.get("name"), "attribution": parsed.get("attribution"),
+                "clothing": audio.get("clothing"), "audio": dict(audio),
+                "identity_scope": "HUMAN_DECLARATION_CURRENT_TRACK", "encounter_time_ns": now}
+        event = self.world.observe(entity, "encounter", note, domain="task_experience",
+            measurement_time_ns=now, confidence=1., source="person_identity:encounter",
+            lineage=("run:"+run_id, "track:"+target["target_track_id"]))
+        if not event.accepted:
+            raise RuntimeError("PERSON_ENCOUNTER_NOT_SAVED:"+event.reason)
+        return {**note, "entity_id": entity}
+
     def resolve(self, name):
         needle = _text(name, "name", 96).casefold()
         matches = []

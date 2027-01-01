@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from .camera_geometry import (
@@ -426,6 +426,11 @@ class NativePersonDetector:
                 ) or len(detections) > (16 if use_candidates else 64):
                     raise TypeError("person detector backend returned an invalid result")
                 ordered = tuple(sorted(detections, key=lambda item: item.confidence, reverse=True))
+                # This existing image worker owns pixels. Only a coarse torso
+                # observation leaves it, tied to this exact frame and track.
+                from .clothing_color import clothing_color
+                ordered = tuple(replace(d, clothing_color=clothing_color(frame, d.box))
+                                if d.label == "person" else d for d in ordered)
                 geometry_state, geometry_reason, projections = self._project_detections(
                     frame, ordered
                 )

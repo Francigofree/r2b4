@@ -97,6 +97,8 @@ class SkillAudioRequests:
     def _reap(self):
         for job in self._jobs.values():
             if job.status not in TERMINAL and job.is_set():
+                if job.status == "QUEUED":
+                    job.result["microphone_released"] = True
                 job.status = "TIMEOUT" if time.monotonic() >= job.deadline else "CANCELLED"
                 job.cancelled.set()
 
@@ -177,8 +179,13 @@ class SkillAudioRequests:
         with self._lock:
             self._reap()
             if job.status not in TERMINAL:
-                job.status, job.result = status, result
+                job.status, job.result = status, {**job.result, **result}
             return job.snapshot()
+
+    def released(self, job, **receipt):
+        """The device owner confirms release even after a timeout/cancel receipt."""
+        with self._lock:
+            job.result.update(receipt, microphone_released=True)
 
     def cancel_all(self):
         with self._lock:

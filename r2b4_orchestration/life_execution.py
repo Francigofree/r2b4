@@ -16,7 +16,7 @@ LIFE_SOURCE_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
 async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, announce=True, observe_environment=True,
-                   *, home=False, target=None, return_to_start=False, return_timeout_s=90):
+                   *, home=False, target=None, return_to_start=False, return_timeout_s=90, person_target=None):
     life_parameters(exercise_motion, activity_s, observe_environment)
     if duration_s is not None and (type(duration_s) not in (int, float)
             or not math.isfinite(duration_s) or not 0 < duration_s <= 3600):
@@ -31,13 +31,13 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
         raise ValueError("entity_id must be a bounded nonempty string")
     started = await robot.call("brain.life.start", exercise_motion=exercise_motion, activity_s=activity_s,
                                observe_environment=observe_environment, announce=announce,
-                               program="visit_object" if target else "home_life" if home else "hyperactive_life",
-                               target=target)
+                               program="meet_person" if person_target else "visit_object" if target else "home_life" if home else "hyperactive_life",
+                               target=person_target or target)
     try:
         if exercise_motion:
             await robot.call("motion.prepare", navigation=True, capture_mode="full", capture_hz=5)
         return await _run_started_life(robot, started, duration_s, activity_s, exercise_motion, announce,
-                                       observe_environment, home, target, return_to_start, return_timeout_s)
+                                       observe_environment, home, target, return_to_start, return_timeout_s, person_target)
     except BaseException as exc:
         try:
             await asyncio.shield(robot.call("brain.life.abort", execution_id=started["life"]["execution_id"],
@@ -48,7 +48,7 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
 
 
 async def _run_started_life(robot, started, duration_s, activity_s, exercise_motion, announce,
-                             observe_environment, home, target, return_to_start, return_timeout_s):
+                             observe_environment, home, target, return_to_start, return_timeout_s, person_target=None):
     from .home_photos import HomeVisitPhotos
     photos = HomeVisitPhotos(robot, started["skill_run_id"]) if home else None
 
@@ -96,6 +96,13 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                 if announce:
                     return await optional_speech(**choice["parameters"])
                 return None
+            if choice["skill"] == "ask_person_name":
+                try:
+                    return await robot.skill.invoke(choice["skill"], **choice["parameters"])
+                except (OSError, RuntimeError, TimeoutError) as exc:
+                    if not str(exc).startswith(("HRI_", "RuntimeError:HRI_")):
+                        raise
+                    return {"status": "UNAVAILABLE"}
             return await robot.skill.invoke(choice["skill"], **choice["parameters"])
         if photos is not None:
             photos.request(choice)
@@ -142,12 +149,15 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
             # Error text from a worker is never recovery evidence.
             prefixes = {"room_cruise": "ROOM_CRUISE_FAILED:",
                         "search_person": "BEHAVIOR_FAILED:",
+                        "approach_person": "PERSON_APPROACH_FAILED:",
                         "go_to_place": "PLACE_NAVIGATION_FAILED:", "approach_object": "PLACE_NAVIGATION_FAILED:"}
             if not str(exc).startswith(prefixes.get(choice["skill"], "\0")):
                 raise exc
             await robot.call("brain.life.blocked", activity_id=choice["activity_id"])
             if announce:
-                await optional_speech("Ez a kísérlet nem sikerült. Új érzékelési ellenőrzés után más lehetőséget keresek.")
+                await optional_speech("Most nem tudlak biztonságosan megszólítani. Folytatom a feladatomat."
+                    if choice["skill"] == "approach_person" else
+                    "Ez a kísérlet nem sikerült. Új érzékelési ellenőrzés után más lehetőséget keresek.")
             return
         finally:
             cleanup_tasks = [*work, *([visual_audio] if visual_audio is not None else [])]
@@ -180,6 +190,8 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                         raise RuntimeError("LIFE_CHILD_CLEANUP_FAILED") from result
         if yielded:
             await robot.call("brain.life.yield", activity_id=choice["activity_id"])
+            if announce and choice["skill"] == "approach_person":
+                await optional_speech("Most elvesztettelek szem elől. Folytatom a feladatomat.")
             if announce and not home:
                 await optional_speech("Új helyzetet észleltem. Módosítom a tervemet.")
             return
@@ -207,6 +219,8 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                         completed = await activity()
                         if target and completed and completed["life"].get("home_visits_completed"):
                             break
+                        if person_target and completed and completed["life"].get("activity", {}).get("type") == "home_person_close":
+                            break
             except TimeoutError:
                 if not window.expired():
                     raise
@@ -226,6 +240,8 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                 observer = None
             if target and not finished["life"].get("home_visits_completed"):
                 raise RuntimeError("OBJECT_VISIT_NOT_COMPLETED")
+            if person_target and not finished["life"].get("person_encounter"):
+                raise RuntimeError("PERSON_ENCOUNTER_NOT_COMPLETED")
             if home:
                 # The same reusable skill can recall an older run after restart.
                 # The policy records outcomes; this SDK procedure renders them.
@@ -261,5 +277,6 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                 "visits_completed": finished["life"].get("home_visits_completed", 0),
                 "visits_announced": finished["life"].get("home_visits_announced", 0),
                 "report": report,
+                "person_encounter": finished["life"].get("person_encounter"),
                 "photos": photos.snapshot(),
                 "summary": finished["life"].get("summary", {})} if home else {})}

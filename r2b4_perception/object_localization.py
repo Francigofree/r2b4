@@ -133,7 +133,7 @@ def image_observation_from_vision(state):
                 detection.get("label", "person"), projection.get("camera_x_m", 0.),
                 projection.get("camera_y_m", 0.), projection.get("camera_z_m", 0.),
                 None if projection.get("box_planes_base") is None else
-                    tuple(tuple(n) for n in projection["box_planes_base"])))
+                    tuple(tuple(n) for n in projection["box_planes_base"]), detection.get("clothing_color")))
     return ObjectImageObservation(generation, raw["sequence"], raw["source_frame_sequence"],
         raw["measurement_monotonic_ns"], raw["completed_monotonic_ns"], tuple(parsed))
 
@@ -238,7 +238,7 @@ class ObjectLocalizer:
                 self._unwrapped_yaw+min(d.left_bearing_rad, d.right_bearing_rad),
                 d.ymin if d.ymin is not None else 0.,
                 self._unwrapped_yaw+max(d.left_bearing_rad, d.right_bearing_rad),
-                d.ymax if d.ymax is not None else 1.)) for d in image.detections)
+                d.ymax if d.ymax is not None else 1.), d.clothing_color) for d in image.detections)
             self._visual_updates = self.objects.update(observations,
                 measurement_ns=image.measurement_ns)
             for key, value in self.objects.stats.items():
@@ -354,6 +354,7 @@ class ObjectLocalizer:
 
     def object_snapshot(self, now_ns):
         return [dict(object_id=t.object_id, label=t.observation.label,
+            clothing_color=t.observation.clothing_color,
             confidence=t.observation.confidence, box=t.observation.box,
             image_measurement_ns=t.measurement_ns, identity_until_ns=t.identity_until_ns,
             range_measurement_ns=self._ranges[t.object_id][1] if t.object_id in self._ranges else None,

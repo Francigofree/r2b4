@@ -4,7 +4,17 @@
 [AGENTS](../AGENTS.md) · [Robotalkotmány](../ROBOT_ALKOTMANY.md) ·
 [GOLDEN lezárás és elfogadott alap](AGENTIKUS_KEPESSEGEK.md) · [Eszközök](TOOLS.md)
 
-**Aktuális prioritás: stabilizáció és természetes mozgás.** A felhasználó a
+**Aktuális prioritás: H2 emberi találkozás, a HOME GOLDEN alap megőrzésével.**
+A felhasználó a **13:59-es HOME futást GOLDEN-ként elfogadta**: természetes,
+szakadozásmentes mozgás, érthető kommunikáció, tárgykeresés, összegzés és
+hazatérés. Ez humán funkcionális elfogadás; a régi K01–K15 mérési verdictet
+nem módosítja. Az [egyszerű, általános HRI-protokoll](HRI_PROTOCOL.md) és
+az LVL1 `approach_person` / `ask_person_name`, LVL2 `meet_person` szoftveres
+szelete implementált. A HOME új látható személyhez kezdeményez találkozást;
+ha nincs új ember, az eddigi tárgy-/riport-/visszatérési viselkedés marad.
+Az új H2 fizikai elfogadása a külön futás eredményéhez kötött.
+
+A felhasználó a
 03:14-es visszatérést kifejezetten jónak értékelte (humán becslés: kb. 3,4 cm,
 5–20°). Az eredeti friss térképi végpóz 4,83 cm / 4,76° eltérést adott;
 a két mérési mód külön bizonyíték. A következő fejlesztés a mozgás közbeni
@@ -34,7 +44,7 @@ A 03:05-ös, hang nélküli 60 s-os körben két tartós látogatás és a kezd�
 kezdőirányba visszatérés sikerült, humán megerősítéssel; a becsült végpóz eltérése
 4,7 cm / 1,14°. Ez a rövid H4-szelet fizikai sikere. A teljes 300 s-os HOME
 lezárása még nem igazolt: a legutóbbi hosszú próba megközelítéskor megszakadt.
-Az emberi találkozás és az emberhez vitt beszámoló még fejlesztendő.
+Az emberi találkozás szoftveres szelete elkészült; az emberhez vitt beszámoló még fejlesztendő.
 Autostart/deploy vagy bootváltozás nem történt.
 
 ## Aktuális implementáció — H0/H1 első szelet
@@ -106,7 +116,7 @@ igénye és a navigáció megmarad. A szolgáltatás teljes teardownjára nem v�
 A H3 első helyi lezáró beszámolója a World ugyanazon futásnaplójából sorolja fel
 a ténylegesen meglátogatott tárgyakat és a kimaradt kísérletek számát; eredmény
 nélkül nem állít látogatást. A strukturált `report` hang nélkül is visszatér.
-H2 bemutatkozás és emberhez vitt beszámoló még nincs. Normál ablakvég után
+H2 bemutatkozás a közös Brain-receptben működik; az emberhez vitt beszámoló még nincs. Normál ablakvég után
 a HOME helyi beszámolót, majd legfeljebb 90 s-os visszatérést kér az eredeti
 x/y/yaw pózhoz. `return_to_start=false` célzott, hazatérés nélküli H1-próbára való.
 A visszatérés saját host-behaviorének friss végpóza legfeljebb 0,2 m / 15°
@@ -450,8 +460,8 @@ A meglévő skillnevek és az SDK közvetlen owner-műveletei tovább használha
 | --- | --- | --- |
 | **LVL0 — elemi szemantikus művelet** | Egy owner körülhatárolt művelete vagy megfigyelése, eredeti idővel/scope-pal és saját eredménnyel. Nem választ otthoni célt. | Állapot/readiness: `get_capabilities`, `read_state`, `report`, `wait`, `call_service`; észlelés: `measure_sensors`, `observe_person`, `observe_objects`, `validate_person_target`; média: `take_photo`, `record_video`; HRI: `speak`, `listen`, `ask`; tudás: `query_world`, `query_spatial`, `observe_world`, `save_memory`, `manage_map`; véges mozgás: `move_relative`, `turn_by`, `navigate_to`, `cancel_motion`. A natív navigáció bonyolultsága nem teszi a koordinátás SDK-műveletet háztartási feladattá. |
 | **LVL1 — robotikai eljárás** | Egy konkrét észlelési/térbeli/kommunikációs részfeladat végrehajtása, saját bounded lifecycle-lal. A cél adott; a működő alsó ownerek végzik a követést, navigációt és safety-t. | `monitor_region`, `teach_place`, `teach_person`, `remember_objects`, `go_to_place`, `approach_object`, `room_cruise`, `follow_person`, `face_person`, `search_person`, `return_to_origin`, `greet`, `report_home_run`. Az utóbbi motormentes, egy konkrét futás eredményéből helyi beszámolót készít. Például `approach_object` a térbeli minősítést, a saját megfigyelési igényt és a meglévő Nav2-behaviort használja. |
-| **LVL2 — véges funkcionális feladat** | Több részfeladatból és ellenőrzött utófeltételből álló eredmény; friss tudás alapján revideálható. A terv/cursor a Brain goalján marad. | `visit_object(entity_id, timeout_s, announce)` → `approach_object` → `observe_objects` → opcionális `speak` + host által tartósított World-látogatás. Az önálló SDK-hívás és a HOME ugyanazt a `skill.visit_object` planner-receptet használja. A megőrzött M1 `patrol_greet` szintén LVL2: saját, működő Python-fázisait használja. Következő: emberi bemutatkozás és emberhez vitt beszámoló, az alábbi prioritás szerint. |
-| **LVL3 — életvezetési policy** | Feladatválasztás, időkeret, prioritás és funkcionális lezárás a meglévő Brain-goalon. Alsó képességet használ, nem válik annak ownerévé. | `hyperactive_life`, `home_life`. A HOME a minősített tárgylehetőségből ugyanazt az LVL2-receptet kéri, majd normál ablakvégén beszámol és visszatér. |
+| **LVL2 — véges funkcionális feladat** | Több részfeladatból és ellenőrzött utófeltételből álló eredmény; friss tudás alapján revideálható. A terv/cursor a Brain goalján marad. | `visit_object(entity_id, timeout_s, announce)` → `approach_object` → `observe_objects` → opcionális `speak` + host által tartósított World-látogatás. Az önálló SDK-hívás és a HOME ugyanazt a `skill.visit_object` planner-receptet használja. A megőrzött M1 `patrol_greet` szintén LVL2: saját, működő Python-fázisait használja. `meet_person(target_track_id, timeout_s)` ugyanazon Brain-receptben végzi a személymegközelítést, a fél-duplex névkérdezést és lezárást. Következő: emberhez vitt beszámoló. |
+| **LVL3 — életvezetési policy** | Feladatválasztás, időkeret, prioritás és funkcionális lezárás a meglévő Brain-goalon. Alsó képességet használ, nem válik annak ownerévé. | `hyperactive_life`, `home_life`. A HOME friss új emberhez a közös találkozási receptet részesíti előnyben; egyébként tárgylátogatást kér, majd normál ablakvégén beszámol és visszatér. |
 
 A descriptor `level`, `category`, `requires_motion`, `capabilities`,
 `result_description` és új **`uses`** mezője az SDK `list/describe/source`
@@ -511,13 +521,17 @@ meglévő ownerből komponáljon; új állapot csak a ténylegesen új felelőss
    elfogadás: teljes kikapcsolás → emlékek felidézése új észlelés nélkül →
    azonos mentett gráf friss lokalizációja → két külön szék felkeresése,
    újraészlelés, tartós aktualizálás. Fizikai próba csak külön engedéllyel.
-4. **H2 emberi találkozás:** a meglévő person ownerben szükséges LVL1
-   `approach_person` friss trackhez kötött 1 m / irány utófeltétellel; erre
-   LVL2 `introduce_person`: megközelítés → üdvözlés/`ask` → megfelelő személyhez
-   kötött válasz → `teach_person` és futásepizód. A jelenlegi időablakos
-   `follow_person`/`face_person` önmagában nem igazolja ezt. Ruhaszín a meglévő
-   tracker megfigyelése legyen, bizonytalan társítással; név csendből vagy több
-   ember nem társítható válaszából nem keletkezhet. Még nincs publikált skill.
+4. **H2 emberi találkozás:** implementált LVL1 `approach_person` és
+   `ask_person_name`, LVL2 `meet_person`, ugyanazon Brain-goal/TaskGraph és
+   LIFE worker útján. A HOME-ban friss új ember elsőbbséget kap. Névleges
+   1,15 m-es Nav2-cél, 1,0–1,3 m / 0,30 rad mért nézőpont és igazolt STOP
+   után szigorú fél-duplex névkérdés, legfeljebb egy pontosítás, összesen 30 s.
+   A PersonIdentity tartós nevet és dátumozott eseményt ment; csend, elutasítás,
+   célvesztés és bizonytalan beszélő ismeretlen marad. Több embernél egyező
+   ruhaszínű önleírás szükséges, ez nem akusztikus beszélőfelismerés.
+   A ruhaszín a meglévő kép-/tracker-owner megfigyelése, nem tartós azonosság.
+   A futásnapló sikertelen próbánál is védi az egyszeriséget.
+   Részletes szerződés és korlát: [HRI-protokoll](HRI_PROTOCOL.md).
 5. **H4 emberhez vitt beszámoló:** LVL2 `report_to_person` a meglévő keresés,
    a H2-ben elkészült megközelítés és a World ugyanazon futásnaplója alapján;
    ember hiányában helyi riport. Ezután a már meglévő visszatérés. Még nyitott.
@@ -598,9 +612,10 @@ A H0/H1 érintett útját szűken kövesd: symbol → hívó → production bek�
 aktív config → célzott ellenőrzés. Ne indíts új általános auditot vagy roadmapet.
 
 A H0/H1, az SDK-ból elérhető LVL2 tárgylátogatás, a H4 visszatérési és a H1-M memória szoftveres szelete elkészült a fenti scope-ban.
-A következő cél a hierarchia fejezet prioritásai szerint a fizikai H0/H1, a H1-M teljes kikapcsolás utáni visszakeresése és a visszatérés próbája, majd a H2 találkozás és H4 emberhez vitt beszámoló:
-futáskeret, érvényes kezdőpóz, egy friss tárgy teljes meglátogatása és
-valós eredményének visszaadása a Brainnek. A sorrendet és a legkisebb szükséges
+A következő cél a H2 fizikai minősítése és az emberhez vitt H4-beszámoló,
+a 13:59-es, humán elfogadású HOME GOLDEN alap megőrzésével. A H1-M teljes
+kikapcsolás utáni fizikai visszakeresése külön NOT PROVEN marad.
+A sorrendet és a legkisebb szükséges
 strukturális változást a source alapján válaszd; a teljes HOME tervet ne váltsa
 fel új infrastruktúra-program. Az itt még nem implementált részek a H0–H5
 táblában maradnak nyilván. Új sessionben az élő mozgáshoz külön kifejezett

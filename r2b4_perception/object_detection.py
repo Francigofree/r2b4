@@ -62,6 +62,7 @@ class ObjectDetection:
     box: ImageBox
     class_id: int = 0
     label: str = "person"
+    clothing_color: str | None = None
 
     def __post_init__(self) -> None:
         _unit(self.confidence, "confidence")

@@ -11,7 +11,7 @@ ownerekben. A fejlesztés az aktív HOME-roadmap LVL0–LVL3 hierarchiájára é
 A közös LVL2 tárgylátogatás és a H4 visszatérési szelete implementált;
 a H1-M tartós tárgy-/eseménymemória és emlékből keresés motormentes szelete is
 implementált, teljes kikapcsolás utáni fizikai visszakeresése még NOT PROVEN;
-a fizikai H1/visszatérés, majd H2 és az emberhez vitt beszámoló a következő cél;
+a 13:59-es HOME futás humán elfogadású GOLDEN alap; a H2 szoftveres szelete implementált, fizikai minősítése és az emberhez vitt beszámoló a következő cél;
 szűk source-check után implementálj, ne állj meg új auditnál/tervnél.
 A [GOLDEN funkcionálisan lezárt, humán elfogadású alap](docs/AGENTIKUS_KEPESSEGEK.md).
 Az elfogadott RC/FP, az M1 30 s / 5 s fizikai demonstrációja és a 2026-12-23-án

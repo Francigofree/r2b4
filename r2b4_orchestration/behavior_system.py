@@ -562,6 +562,66 @@ class _ObjectNavigation(_PlaceNavigation):
         return update
 
 
+class _PersonApproach(_MissionProgram):
+    """One fixed, source-bound person viewpoint through the existing Nav2 owner.
+
+    No chasing or reacquisition: moving/lost/changed targets stop this attempt.
+    The modest outer margin keeps the nominal one metre personal space.
+    """
+    def __init__(self, clock_ns):
+        super().__init__("v3.command.navigate", "NAVIGATE")
+        self.clock_ns = clock_ns
+
+    def start(self, robot, parameters):
+        from .person_interaction import reference, view, at_conversation_distance
+        params = dict(parameters)
+        track_id = params.pop("target_track_id")
+        state = robot.read("person.state")
+        try:
+            self.target = reference(track_id, state, self.clock_ns())
+        except ValueError:
+            return BehaviorUpdate(BehaviorLifecycle.FAILED, "PERSON_TARGET_LOST")
+        self.initial = view(self.target, state, self.clock_ns())
+        if self.initial is None or self.initial["distance_m"] < 1.0:
+            return BehaviorUpdate(BehaviorLifecycle.FAILED, "PERSON_PERSONAL_SPACE")
+        if at_conversation_distance(self.initial):
+            return BehaviorUpdate(BehaviorLifecycle.COMPLETED, "PERSON_VIEW_ALREADY_REACHED",
+                result={**self.initial, **self.target, "arrival_verified": True})
+        pose = state["robot_pose"]
+        dx, dy = self.initial["x_m"]-pose["x_m"], self.initial["y_m"]-pose["y_m"]
+        distance = self.initial["distance_m"]
+        ratio = max(0., (distance-1.15)/distance)
+        return robot.execute(self.action, x_m=pose["x_m"]+dx*ratio, y_m=pose["y_m"]+dy*ratio,
+            yaw_rad=math.atan2(dy, dx), frame_id="R2B4_ODOM_LOCAL", **params)
+
+    def step(self, robot, state, status):
+        from .person_interaction import view, at_conversation_distance
+        person = robot.read("person.state")
+        estimate = status.get("estimate") or {}
+        pose = estimate.get("local_pose") or {}
+        if ((estimate.get("localization_quality") or {}).get("generation") != self.target["odometry_generation"]
+                or pose.get("frame_id") != "R2B4_ODOM_LOCAL"):
+            return BehaviorUpdate(BehaviorLifecycle.FAILED, "PERSON_SOURCE_CHANGED")
+        # Native pose can be newer than the last camera completion. Both use
+        # the same qualified odometry epoch; do not test arrival with an old
+        # robot pose merely because Nav2 completed between two images.
+        current = view(self.target, {**person, "robot_pose": {**pose, "measurement_ns": status["monotonic_ns"]}}, self.clock_ns())
+        if current is None:
+            return BehaviorUpdate(BehaviorLifecycle.FAILED, "PERSON_TARGET_LOST")
+        if current["distance_m"] < 1.0:
+            return BehaviorUpdate(BehaviorLifecycle.FAILED, "PERSON_PERSONAL_SPACE")
+        if math.hypot(current["x_m"]-self.initial["x_m"], current["y_m"]-self.initial["y_m"]) > .30:
+            return BehaviorUpdate(BehaviorLifecycle.FAILED, "PERSON_TARGET_MOVED")
+        update = super().step(robot, state, status)
+        if update and update.lifecycle in {BehaviorLifecycle.ACTIVE, BehaviorLifecycle.COMPLETED}:
+            if at_conversation_distance(current):
+                return BehaviorUpdate(BehaviorLifecycle.COMPLETED, "PERSON_VIEW_REACHED",
+                    result={**current, **self.target, "arrival_verified": True})
+            if update.lifecycle is BehaviorLifecycle.COMPLETED:
+                return BehaviorUpdate(BehaviorLifecycle.FAILED, "PERSON_ARRIVAL_UNCONFIRMED")
+        return update
+
+
 class _ProgramPort:
     """Revoked programs cannot submit a later action through their injected port."""
 
@@ -730,6 +790,7 @@ class BehaviorSystem:
             "navigate_place": _PlaceNavigation,
             "navigate_object": lambda: _ObjectNavigation(self._clock_ns),
             "return_to_origin": lambda: _OriginNavigation(self._clock_ns),
+            "approach_person": lambda: _PersonApproach(self._clock_ns),
         }
 
     @property
@@ -773,7 +834,7 @@ class BehaviorSystem:
             raise ValueError("max_duration_s must be finite and in (0, 3600]")
         if type(completion_on_duration) is not bool:
             raise ValueError("completion_on_duration must be a boolean")
-        if name in {"navigate_place", "navigate_object"} and completion_on_duration:
+        if name in {"navigate_place", "navigate_object", "approach_person"} and completion_on_duration:
             raise ValueError(name + " completes only on arrival")
         if lineage is not None and not isinstance(lineage, Mapping):
             raise ValueError("behavior lineage must be a bounded object")

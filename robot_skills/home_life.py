@@ -1,7 +1,8 @@
 """HOME: owner-verified object visits, factual report and bounded return.
 
 An optional local factual report uses the World-owned visit ledger.
-Introductions and person-directed report remain unimplemented.
+Fresh person encounters take precedence over object work. Person-directed
+closing reports remain a separate roadmap slice.
 Normal work-window expiry admits return; STOP/failure never does.
 """
 from r2b4_orchestration.life_execution import run_life

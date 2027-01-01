@@ -59,6 +59,7 @@ class PersonImageDetection:
     camera_y_m: float = 0.0
     camera_z_m: float = 0.0
     box_planes_base: tuple[tuple[float, float, float], ...] | None = None
+    clothing_color: str | None = None
 
     def __post_init__(self):
         require_unit_interval(self.confidence, "person confidence")

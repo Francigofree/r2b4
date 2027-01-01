@@ -5,7 +5,7 @@
 
 A meglévő műveletek neve és implementációja megmaradt. A 2026-12-31-i
 [HOME-hierarchia](HOME_KEPESSEGEK.md#lvl0lvl3-skillhierarchia-és-felelősségi-szerződés)
-23 LVL0 műveletet, 13 LVL1 eljárást, a két LVL2 feladatot (`visit_object`, `patrol_greet`) és a két
+23 LVL0 műveletet, 15 LVL1 eljárást, a három LVL2 feladatot (`visit_object`, `patrol_greet`, `meet_person`) és a két
 LVL3 életvezetési skillt publikálja. A `basic.json` a védett repository-katalógus
 neve; nem jelenti azt, hogy minden bejegyzése LVL0. A táblázat a kapcsolódó
 LVL0/LVL1 belépőket együtt mutatja; a pontos szintet és `uses` kapcsolatokat
@@ -26,6 +26,7 @@ az SDK `describe/list(level=...)` adja. A katalógus nem fizikai elfogadás.
 | Véges elmozdulás és fordulás | `move_relative`, `turn_by`, `navigate_to` | [MotionInterfaceAdapter](../v3/adapters/motion_interface.py) → [FiniteNavigationExecutor](../v3/finite_navigation.py) → canonical CommandGateway. Befejezés és STOP megvárása; méter/radián, `turn_by` fokban, pozitív balra. Nincs közvetlen wheel/GPIO-skill. |
 | Bejárás, követés, irányba állás, keresés | `room_cruise`, `follow_person`, `face_person`, `search_person`, `cancel_motion` | [BehaviorSystem](../r2b4_orchestration/behavior_system.py), [search programs](../r2b4_orchestration/search_person.py). Véges ownolt fázisok. A facing időablak nem szögtolerancia-igazolás; a név szerinti keresés explicit identity-evidence-et igényel. |
 | Mentett cél / tárgy megközelítése | `go_to_place`, `approach_object` | [spatial_navigation](../r2b4_orchestration/spatial_navigation.py) → host `navigate_place`/`navigate_object` → Nav2. Friss lokalizáció, azonos map/runtime és egyértelmű álló cél szükséges; tartós emlék önmagában nem mozgásjog. |
+| Emberi találkozás | LVL1 `approach_person`, `ask_person_name`; LVL2 `meet_person` | [HRI-protokoll](HRI_PROTOCOL.md): friss track, kb. 1 m, irány és igazolt STOP, szigorú fél-duplex, bizonytalan név külön eredmény, tartós PersonIdentity-esemény. Közös Brain TaskGraph, a HOME-ban személyelsőbbség. |
 | Meglévő software- és service-funkciók | `call_service`, `read_state` | Publikált source/docs/config, MCAP/DIAG/replay/learning eszközök; mapping/navigation/following lifecycle, kézi kameraigény és capture. Az eredeti owner korlátai érvényesek; aktív ROS-fogyasztó igénye megmarad. A capture kézi session-beállítása közös, nem privát recorder. |
 
 Az aktív [hardverkonfig](../conf/hardver.json) Picamera2/IMX708 kamerát,

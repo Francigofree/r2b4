@@ -29,6 +29,7 @@ class ObjectObservation:
     confidence: float
     # xmin, ymin, xmax, ymax in a stable coordinate plane (not necessarily pixels).
     box: tuple[float, float, float, float]
+    clothing_color: str | None = None
 
     def __post_init__(self):
         if not isinstance(self.label, str) or not 0 < len(self.label) <= 64:

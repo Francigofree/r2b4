@@ -364,7 +364,7 @@ class PublicRobotRuntime:
         self.brain = BrainCore(program_interface, self.behaviors, self.world, clock_ns=clock_ns,
                                event_sink=self._brain_event, execution_lock=self._action_lock)
         from .life_policy import LifePolicy
-        self.life = LifePolicy(self.brain, spatial=self.spatial, object_memory=self.object_memory,
+        self.life = LifePolicy(self.brain, spatial=self.spatial, object_memory=self.object_memory, person_identity=self.person_identity,
             persist=self._persist, evidence=self._queue_evidence,
             invocation_valid=lambda run_id: self.skills is not None and self.skills.accepts(run_id),
             stop_motion=self._release_skill_motion, localization_search=lambda: self.localization.search)
@@ -763,7 +763,8 @@ class PublicRobotRuntime:
             if invocation is not None and not self.skills.accepts(invocation):
                 self.hri_audio.close_invocation(invocation)
                 raise RuntimeError("SKILL_INVOCATION_REVOKED")
-            if invocation is not None and (action == "hri.speak" or action == "hri.job" and result.get("status") in {"PLAYED", "FAILED", "TIMEOUT"}):
+            if invocation is not None and (action in {"hri.speak", "hri.ask", "hri.listen"}
+                    or action == "hri.job" and result.get("status") in {"PLAYED", "HEARD", "FAILED", "TIMEOUT", "CANCELLED"}):
                 self._queue_evidence("skill_audio", {"run_id": invocation, "action": action,
                     "parameters": dict(params), "result": result})
             if invocation is not None:
@@ -978,6 +979,10 @@ class PublicRobotRuntime:
         with self._state_lock:
             self.projector.completed_object_state(state)
             self.spatial.completed_object_state(state)
+            if isinstance(state.get("tracks"), (list, tuple)):
+                self._person_state = dict(state, schema="R2B4_PERSON_STATE_V1")
+                self.projector.completed_person_state(self._person_state)
+                self.spatial.completed_person_state(self._person_state)
             self.spatial.sync_world()
 
     def poll(self) -> None:
@@ -992,7 +997,7 @@ class PublicRobotRuntime:
             except (RuntimeError, OSError, ValueError, AttributeError):
                 pass
         person_state = None
-        if self._person_client is not None or self.person_identity.has_bindings:
+        if self._person_client is not None:
             try:
                 person_state = self._person_context()
             except (RuntimeError, OSError, ValueError, KeyError):
@@ -1201,6 +1206,10 @@ class PublicRobotRuntime:
 
     def _person_context(self):
         """Demand and read the person owner; motion and capture are irrelevant."""
+        if self._person_client is None and self.object_observation.active:
+            # The invocation already holds the shared tracker. Reading its
+            # completed person view must not create a host-lifetime demand.
+            return self._person_state or {"schema": "R2B4_PERSON_STATE_V1", "running": False}
         if self._person_client is not None:
             state = self._person_client.snapshot()
         elif self.root is None:

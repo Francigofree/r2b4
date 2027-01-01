@@ -1,0 +1,199 @@
+"""HOME H2 on the production SDK/worker/Brain, with controlled person/audio owners."""
+import asyncio
+import json
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from r2b4_orchestration.person_interaction import name_reply, view, reference
+from r2b4_orchestration.person_identity import PersonIdentity
+from r2b4_orchestration.world_model import PublicWorldModel, WorldQuery
+from tests.packs.feature.test_home_life import HomeBackend, HomeScene, setup_home
+from tests.packs.feature.test_hyperactive_life import ROOT, poll
+from tests.packs.feature.test_robot_skill_sdk import robot_service, eventually
+from tests.packs.feature.test_skill_audio import audio_stack
+
+
+class PersonScene(HomeScene):
+    def snapshot(self):
+        state = super().snapshot()
+        now = state['observed_monotonic_ns']
+        state['robot_pose'] = dict(x_m=self.backend.x, y_m=self.backend.y, yaw_rad=self.backend.yaw, measurement_ns=now)
+        state['processed_image']['person_count'] = 2
+        state['tracks'] = [dict(track_id='person-'+str(i)+':tracker', x_m=x, y_m=y, confidence=.9,
+            measurement_monotonic_ns=now-20_000_000, prediction_valid_until_ns=now+250_000_000,
+            estimate_status='OBSERVED') for i,(x,y) in enumerate(((3.,0.),(0.,3.)))]
+        state['objects'] += [dict(object_id=t['track_id'], label='person', confidence=.9,
+            image_measurement_ns=t['measurement_monotonic_ns'], range_measurement_ns=t['measurement_monotonic_ns'],
+            range_scan_ns=now-40_000_000, range_status='FRESH', range_valid_until_ns=now+250_000_000,
+            position_odom_m=[t['x_m'],t['y_m']], clothing_color=color)
+            for t,color in zip(state['tracks'],('blue','red'))]
+        return state
+
+
+def test_two_people_are_prioritized_named_once_and_saved_without_changing_object_return_path(tmp_path):
+    spoken = []
+    service = None
+    def play(text, *, cancel_event):
+        spoken.append(text)
+        service._microphone.reads = 0
+        return 'test-player'
+    def transcribe(utterance):
+        question = next(t for t in reversed(spoken) if 'Hogy hívnak' in t)
+        return 'Anna vagyok, kék felsőben.' if 'kék' in question else 'Péter vagyok, piros felsőben.'
+
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
+            await setup_home(owner, backend)
+            for name in ('approach_person','ask_person_name','meet_person'):
+                owner.skill_library.create(name,(ROOT/'robot_skills'/(name+'.py')).read_text())
+            owner.object_observation.client_factory = lambda: PersonScene(backend)
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner,done))
+            try:
+                run = await sdk.skill.run('home_life', duration_s=8, activity_s=.15, announce=True, return_timeout_s=3)
+                await eventually(lambda: not owner.skills.active, timeout=16)
+                result = await sdk.skill.status(run['run_id'])
+                assert result['state'] == 'SUCCEEDED', result
+                encounters = owner.world.read('home:run:'+run['run_id'],'encounters').value['attempts']
+                assert {r.get('name') for r in encounters} == {'Anna','Péter'}, encounters
+                assert len(encounters) == 2
+                assert all(r['audio']['microphone_released'] and r['audio']['question_played'] for r in encounters)
+                assert all(r['audio']['listening_started_ns'] >= r['audio']['question_finished_ns'] for r in encounters)
+                events = [r['value'] for line in (tmp_path/'runtime/public_world/events.ndjson').read_text().splitlines()
+                          if (r := json.loads(line)).get('kind') == 'brain' and r['value'].get('kind') == 'LIFE_ACTIVITY_SELECTED']
+                kinds = [e['life']['activity']['type'] for e in events]
+                assert kinds.index('home_person_encounter') < kinds.index('home_object_visit'), kinds
+                assert result['result']['return']['result']['arrival_verified'] is True
+                assert len([s for s in spoken if 'Hogy hívnak' in s]) == 2
+                assert not backend.active and not owner.object_observation.active and owner._person_client is None
+                restored = PublicWorldModel.from_state(json.loads((tmp_path/'runtime/public_world/state.json').read_text()),
+                    clock_ns=time.monotonic_ns, clock_epoch='next-boot')
+                identity = PersonIdentity(restored,clock_ns=time.monotonic_ns)
+                assert identity.resolve('Anna') and identity.resolve('Péter')
+                assert not identity.has_bindings
+                assert len(restored.query(WorldQuery(attribute='encounter',domain='task_experience')).facts) == 2
+            finally:
+                done.set()
+                await polling
+    with audio_stack(tmp_path,play=play,transcribe=transcribe) as (audio,_,__):
+        service = audio
+        asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('reply,multiple,color,status,name',[
+    ('Anna vagyok.',False,None,'NAMED','Anna'),
+    ('A nevem Péter.',False,None,'NAMED','Péter'),
+    ('Anna vagyok.',True,'blue','SPEAKER_UNCERTAIN',None),
+    ('Anna vagyok, kék felsőben.',True,'blue','NAMED','Anna'),
+    ('Anna vagyok, piros felsőben.',True,'blue','UNCLEAR',None),
+    ('Nem szeretnék beszélgetni.',False,None,'DECLINED',None),
+    ('Menj a konyhába.',False,None,'UNCLEAR',None),
+])
+def test_names_are_human_declarations_and_multiple_people_require_attribution(reply,multiple,color,status,name):
+    result = name_reply(reply,multiple=multiple,clothing=color)
+    assert result['status'] == status
+    assert result.get('name') == name
+
+
+def test_approach_never_retargets_or_enters_personal_space():
+    from r2b4_orchestration.behavior_system import _PersonApproach, BehaviorLifecycle
+    now = time.monotonic_ns()
+    epoch = dict(bridge_generation=1,source_session_id=2,source_pid=1123,odom_generation=1)
+    person = dict(schema='R2B4_PERSON_STATE_V1',running=True,error=None,observed_monotonic_ns=now,
+        tracker_generation='tracker',vision_generation='camera',frame_id='R2B4_ODOM_LOCAL',odometry_epoch=epoch,
+        robot_pose=dict(x_m=0.,y_m=0.,yaw_rad=0.,measurement_ns=now),
+        tracks=[dict(track_id='person-0:tracker',x_m=3.,y_m=0.,confidence=.9,
+            measurement_monotonic_ns=now,prediction_valid_until_ns=now+250_000_000,estimate_status='OBSERVED')])
+    actions = []
+    robot = SimpleNamespace(read=lambda name:person,execute=lambda action,**p:actions.append((action,p)) or {'command_id':'c'})
+    approach = _PersonApproach(lambda:now)
+    approach.start(robot,{'target_track_id':'person-0:tracker'})
+    assert actions[0][0] == 'v3.command.navigate'
+    assert 1.0 <= 3.-actions[0][1]['x_m'] <= 1.3
+    state = SimpleNamespace(mission_id='mission-c',lifecycle=BehaviorLifecycle.ACTIVE)
+    status = dict(monotonic_ns=now,estimate={'localization_quality':{'generation':1},
+        'local_pose':{'frame_id':'R2B4_ODOM_LOCAL','x_m':2.1,'y_m':0.,'yaw_rad':0.}})
+    assert approach.step(robot,state,status).reason == 'PERSON_PERSONAL_SPACE'
+    status['estimate']['local_pose']['x_m']=0.
+    person['tracks'][0]['x_m']=3.5
+    assert approach.step(robot,state,status).reason == 'PERSON_TARGET_MOVED'
+    person['tracker_generation']='replacement'
+    assert approach.step(robot,state,status).reason == 'PERSON_TARGET_LOST'
+    assert len(actions) == 1
+
+
+def test_clothing_metadata_uses_existing_libcamera_channel_convention_and_rejects_mixed_crop():
+    import numpy as np
+    from r2b4_perception.clothing_color import clothing_color
+    from r2b4_perception.object_detection import ImageBox
+    pixels = np.zeros((100,100,3),dtype=np.uint8)
+    pixels[:,:,0]=255  # RGB888 packed bytes are blue, green, red.
+    frame=SimpleNamespace(pixel_format='RGB888',width=100,height=100,stride_bytes=300,image_bytes=pixels.tobytes())
+    assert clothing_color(frame,ImageBox(0.,0.,1.,1.)) == 'blue'
+    pixels[:,::2]=[0,0,255]
+    frame.image_bytes=pixels.tobytes()
+    assert clothing_color(frame,ImageBox(0.,0.,1.,1.)) is None
+
+
+def test_existing_name_cannot_merge_different_people_and_unknown_encounters_survive_restart():
+    from r2b4_orchestration.person_identity import PersonTeaching
+    now=time.monotonic_ns()
+    world=PublicWorldModel(clock_ns=lambda:now)
+    identity=PersonIdentity(world,clock_ns=lambda:now)
+    state=dict(schema='R2B4_PERSON_STATE_V1',running=True,error=None,observed_monotonic_ns=now,
+        tracker_generation='tracker',vision_generation='camera',frame_id='R2B4_ODOM_LOCAL',
+        odometry_epoch=dict(bridge_generation=1,source_session_id=2,source_pid=1123,odom_generation=1),
+        tracks=[dict(track_id=f'person-{i}:tracker',x_m=3.,y_m=float(i),confidence=.9,
+            measurement_monotonic_ns=now,prediction_valid_until_ns=now+250_000_000,estimate_status='OBSERVED') for i in range(2)])
+    first=identity.teach(PersonTeaching('Anna','request1',target_track_id='person-0:tracker'),person_state=state)
+    note=identity.remember_encounter(target=reference('person-1:tracker',state,now),person_state=state,run_id='run',outcome='ANSWERED',
+        audio=dict(text='Anna vagyok, kék felsőben.',job_id='job',multiple_people=True,clothing='blue'))
+    assert note['status'] == 'IDENTITY_UNCERTAIN' and note['name'] is None
+    assert identity.resolve('Anna') == first['entity_id']
+    assert len(world.query(WorldQuery(attribute='identity',domain='person_identity')).facts)==1
+    saved=world.export_state()
+    restored=PublicWorldModel.from_state(json.loads(json.dumps(saved)),clock_ns=lambda:now,clock_epoch='after-restart')
+    assert restored.read(note['entity_id'],'encounter').observation is not None
+    assert not PersonIdentity(restored,clock_ns=lambda:now).has_bindings
+
+
+def test_atomic_name_turn_disables_mic_until_playback_and_releases_before_transcription():
+    from r2b4_voice.skill_audio import SkillAudioRequests
+    from r2b4_voice.voice_service import VoiceConversationService, VoiceServiceConfig
+    from v3.adapters.microphone import MicrophoneState
+    from tests.packs.feature.test_skill_audio import Microphone
+    class Mic(Microphone):
+        capturing = True
+        def start(self):
+            self.capturing = True
+            return True
+        def stop(self):
+            self.capturing = False
+        def health(self):
+            return SimpleNamespace(state=MicrophoneState.CAPTURING if self.capturing else MicrophoneState.STOPPED,
+                                   sequence=self.sequence)
+    mic=Mic()
+    requests=SkillAudioRequests()
+    calls=[]
+    def play(text,*,cancel_event):
+        assert not mic.capturing
+        calls.append('played')
+        return 'test'
+    def transcribe(utterance):
+        assert not mic.capturing
+        calls.append('transcribed')
+        return 'Anna vagyok.'
+    service=VoiceConversationService(mic,SimpleNamespace(transcribe=transcribe),
+        SimpleNamespace(robot_running=lambda:False),SimpleNamespace(execute=lambda *a,**kw:None),None,
+        SimpleNamespace(synthesize=lambda text:text,model='fake',voice='hu'),SimpleNamespace(play=play),
+        audio_requests=requests,stop_recognizer=SimpleNamespace(),
+        config=VoiceServiceConfig(llm_enabled=False,stop_interrupt_enabled=True,speaker_settle_s=.001))
+    job=requests.request('hri.ask',{'text':'Hogy hívnak?','timeout_s':1})
+    assert service._serve_skill_audio()
+    receipt=requests.request('hri.job',{'job_id':job['job_id']})
+    assert calls == ['played','transcribed']
+    assert receipt['status']=='HEARD' and receipt['microphone_released'] is True
+    assert receipt['question_finished_ns'] <= receipt['listening_started_ns'] <= receipt['listening_finished_ns']
+    assert not mic.capturing

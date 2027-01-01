@@ -246,7 +246,11 @@ vagy beszédet; a már függő hálózati I/O visszatérése túlnyúlhat a hat�
 Minden TTS-út közös megszakítást és fél-duplex pufferürítést
 használ. Normál mikrofoncapture lejátszás előtt leáll, a következő explicit
 listen/ask vagy aktív wake-ciklus indítja újra; a meglévő, bekapcsolt pontos
-STOP-interrupt kivételével nincs párhuzamos felismerés. A lejátszás nem nyit
+STOP-interrupt kivételével nincs párhuzamos felismerés. A skill-HRI ezt is
+szünetelteti: a mikrofon a tényleges lejátszás és lecsengés után indul, és
+utterance után, az STT előtt leáll. `hri.ask`/`listen` release-receiptje a
+mikrofon elengedését is igazolja. A HOME találkozás a
+[közös HRI-protokollt](HRI_PROTOCOL.md) használja. A lejátszás nem nyit
 párbeszédet. A [szöveges bemeneti guard](../r2b4_voice/voice_input.py) elutasítja
 az egybetűs/ismétlődő alakokat és a legutóbbi saját közléssel egyező vagy
 erősen hasonló szöveget 15 s-ig. Ez heurisztikus echo-/zajvédelem, nem akusztikus
