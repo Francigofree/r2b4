@@ -131,6 +131,40 @@ def test_real_finite_execution_publishes_early_compact_lineage_and_tolerates_sin
     assert controller.capture_parameters["capture_hz"] == 10
 
 
+@pytest.mark.parametrize('navigation_reason,safety_reason,recovers', [
+    ('NAV2_PENDING', 'ACTUATION_REVOKED', True),
+    ('NAV2_SUCCESS_UNCONFIRMED', 'ACTUATION_REVOKED', True),
+    ('NAV2_SUCCESS_UNCONFIRMED', 'ACTUATION_REVOKED', False),
+    ('NAV2_SUCCESS_UNCONFIRMED', 'OBSTACLE_TOO_CLOSE', True),
+])
+def test_finite_turn_waits_for_native_hold_with_original_deadline_and_safety(navigation_reason, safety_reason, recovers):
+    from v3.finite_navigation import FiniteNavigationExecutor
+
+    class HoldingController(Controller):
+        held = False
+        def live_runtime_status(self):
+            state = super().live_runtime_status()
+            if self.admitted and not self.stopped and (not self.held or not recovers):
+                self.held = True
+                state['navigation'].update(status='IDLE', reason=navigation_reason)
+                state['mission']['lifecycle'] = 'ACTIVE'
+                state.update(safety_decision='STOP', safety_reason=safety_reason)
+            return state
+
+    controller = HoldingController()
+    clock = [0.]
+    executor = FiniteNavigationExecutor(controller, monotonic=lambda: clock[0],
+        sleep=lambda dt: clock.__setitem__(0, clock[0] + dt))
+    result = executor.execute('v3.command.turn_by', {'angle_deg': 10}, finite_timeout_s=.2,
+        admission_sink=controller.observations.append)
+    expected = 'COMPLETED' if recovers and safety_reason == 'ACTUATION_REVOKED' else 'INTERRUPTED'
+    assert result['status'] == expected
+    if expected == 'INTERRUPTED':
+        assert result['reason'] == ('TIMEOUT' if not recovers else 'SAFETY_STOP')
+    assert result['elapsed_s'] < .3
+    assert controller.order.count('ADMITTED') == 1 and controller.order[-1] == 'STOP'
+
+
 def test_pre_admission_cancellation_never_claims_a_command_identity():
     controller = Controller()
     robot = RobotInterface(controller=controller, adapters=(V3ControlInterfaceAdapter(controller),), upper_runtime=False)

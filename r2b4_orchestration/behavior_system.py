@@ -21,6 +21,7 @@ from typing import Protocol
 
 from r2b4_orchestration.world_model import KnowledgeState, WorldQuery, WorldQueryResult
 from r2b4_orchestration.spatial_service import SpatialQuery, SpatialQueryResult
+from v3.resident_status import navigation_is_holding
 
 
 BEHAVIOR_SCHEMA = "R2B4_BEHAVIOR_STATE_V1"
@@ -235,17 +236,12 @@ class _MissionProgram:
         geometry_hold = nav_status == "INVALIDATED" and reason in {
             "PERSON_TARGET_NOT_AVAILABLE", "WORLD_STALE", "LOCAL_COSTMAP_STALE",
         }
-        navigation_hold = nav_status == "IDLE" and reason in {
-            "NAV2_PENDING", "NAV2_UNAVAILABLE", "NAV2_STALE", "NAV2_SENSOR_STALE",
-            "NAV2_LOCALIZATION_HOLD", "NAV2_SUPERSEDED", "NAV2_EXPLORE_NEXT_GOAL",
-            "NAV2_SUCCESS_UNCONFIRMED", "NAV2_EXPLORE_GOAL_UNAVAILABLE",
-        }
         # A nonterminal L6 hold deliberately revokes actuation. Keep its
         # command alive so fresh guidance can resume; L12 still owns permission.
         # A safety STOP revokes physical motion, not the live mission. Fresh
         # sensor evidence may resume it; the absolute session budget remains.
-        held_actuation = (status.get("safety_reason") == "ACTUATION_REVOKED"
-                          and (geometry_hold or navigation_hold))
+        held_actuation = (navigation_is_holding(status)
+                          or status.get("safety_reason") == "ACTUATION_REVOKED" and geometry_hold)
         if safety == "STOP" and status.get("safety_reason") != "NOT_ACTIVE" and not held_actuation:
             return BehaviorUpdate(BehaviorLifecycle.ACTIVE,
                                   "SAFETY_HOLD:" + str(status.get("safety_reason") or "STOP"))

@@ -17,6 +17,7 @@ from v3.action_catalog import ACTION_CATALOG
 from v3.capture_rate import DEFAULT_CAPTURE_HZ
 from v3.contracts.localization import GLOBAL_FRAME_ID, LOCAL_FRAME_ID
 from v3.operator_controller import DEFAULT_CAPTURE_MODE, OperatorController
+from v3.resident_status import navigation_is_holding
 from v3.wheel_motion import WheelMotionLimits
 
 
@@ -497,6 +498,7 @@ class FiniteNavigationExecutor:
             if decision == "STOP" and not (
                 (nav_status == "COMPLETE" and payload.get("safety_reason") == "NOT_ACTIVE")
                 or (nav_status == "IDLE" and navigation.get("reason") == "LOCALIZATION_HOLD")
+                or navigation_is_holding(payload)
             ):
                 return final, "SAFETY_STOP"
             if mission.get("mode") != "NAVIGATE":

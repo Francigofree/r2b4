@@ -17,6 +17,17 @@ RESIDENT_PROCESS_STATUS_SCHEMA = "R2B4_V3_RESIDENT_PROCESS_STATUS_V1"
 HOST_STATUS_MAX_AGE_NS = 500_000_000
 
 
+def navigation_is_holding(status: Mapping[str, object]) -> bool:
+    """An existing mission awaits native guidance; this grants no motion."""
+    navigation = status.get("navigation")
+    return (status.get("safety_decision") == "STOP" and status.get("safety_reason") == "ACTUATION_REVOKED"
+            and isinstance(navigation, Mapping) and navigation.get("status") == "IDLE"
+            and navigation.get("reason") in {
+                "NAV2_PENDING", "NAV2_UNAVAILABLE", "NAV2_STALE", "NAV2_SENSOR_STALE",
+                "NAV2_LOCALIZATION_HOLD", "NAV2_SUPERSEDED", "NAV2_EXPLORE_NEXT_GOAL",
+                "NAV2_SUCCESS_UNCONFIRMED", "NAV2_EXPLORE_GOAL_UNAVAILABLE"})
+
+
 def stop_is_acknowledged(status: Mapping[str, object]) -> bool:
     """Negative output acknowledgement; freshness and process identity are caller-owned."""
     mission = status.get("mission")
