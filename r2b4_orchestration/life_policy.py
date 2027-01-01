@@ -635,6 +635,8 @@ class LifePolicy:
             now = self.clock_ns()
             if life.get("closing") and now >= life["closing_deadline_ns"]:
                 raise RuntimeError("HOME_CLOSING_DEADLINE_EXPIRED")
+            if life["exercise_motion"] and status is None:
+                return {"status": "WAITING", "reason": "LIFE_STATUS_UNAVAILABLE"}
             readiness = require_ready(status, now) if life["exercise_motion"] else None
             if readiness is not None:
                 self._life_generation(life, readiness)
@@ -745,6 +747,10 @@ class LifePolicy:
                 return {"status": "YIELD", **life["yield_request"]}
             if not life["exercise_motion"] or goal.task_graph is None:
                 return {"status": "CONTINUE"}
+            if status is None:
+                # Observation loss cannot revise the plan or renew motion.
+                # The existing behavior/command keeps its original deadlines.
+                return {"status": "CONTINUE", "reason": "LIFE_STATUS_UNAVAILABLE"}
             readiness = runtime_evidence(status, now)
             stopped = readiness["safety_decision"] == "STOP"
             if (readiness["safety_decision"] != "ALLOW"
@@ -857,6 +863,8 @@ class LifePolicy:
                         **({"origin": goal.origin.to_jsonable()} if goal.origin else {})}
             ready = True
             if life["exercise_motion"]:
+                if status is None:
+                    return {"status": "WAITING", "reason": "LIFE_STATUS_UNAVAILABLE"}
                 runtime = require_ready(status, self.clock_ns())
                 self._life_generation(life, runtime)
                 readiness = navigation_readiness(status)
@@ -1340,6 +1348,17 @@ class LifePolicy:
                 life=tuple(sorted(life.items())), reason="EXECUTION_ABORTED" if aborted else "MEASUREMENT_WINDOW_ENDED").to_jsonable()
 
 
+    def _read_life_status(self, run_id, action):
+        try:
+            return self.robot.read("v3.status")
+        except (OSError, RuntimeError) as exc:
+            # A passive status writer can miss a publication deadline while
+            # native control continues. Absence is never readiness or STOP
+            # evidence; only the non-dispatching read/review paths may wait.
+            self.evidence("life_status_gap", {"run_id": run_id, "action": action,
+                "error": type(exc).__name__ + ":" + str(exc)[:256]})
+            return None
+
     def request(self, run_id, action, params, invocation):
         # A policy request has the same revocable invocation as its child skills.
         # The worker cannot provide readiness, outcomes or another owner's ID.
@@ -1356,10 +1375,10 @@ class LifePolicy:
             if params:
                 raise ValueError("life.next accepts no parameters")
             goal = self.brain.policy_goal(run_id)
-            status = self.robot.read("v3.status") if dict(goal.life)["exercise_motion"] else None
+            status = self._read_life_status(run_id, action) if dict(goal.life)["exercise_motion"] else None
             origin = origin_context = origin_runtime = None
             if action == "brain.life.ready" and home and goal.origin is None:
-                if navigation_readiness(status)["ready"] and dict(goal.life).get("sensor_evidence"):
+                if status is not None and navigation_readiness(status)["ready"] and dict(goal.life).get("sensor_evidence"):
                     from .goal_origin import capture_goal_origin
                     origin = capture_goal_origin(self.robot, self.clock_ns)
                     origin_context = self.spatial.qualify_run_origin(origin)
@@ -1376,7 +1395,9 @@ class LifePolicy:
                     or origin_runtime.get("capture_mode") != origin.capture_mode
                     or origin_runtime.get("capture_hz") != origin.capture_hz):
                 raise RuntimeError("HOME_ORIGIN_RUNTIME_CHANGED")
-            memory = self.memory_context(run_id, remember_anchor=True, status=status) if action == "brain.life.next" else None
+            memory = (self.memory_context(run_id, remember_anchor=True, status=status)
+                      if action == "brain.life.next" and (status is not None or not dict(goal.life)["exercise_motion"])
+                      else None)
             with self.brain.policy_transaction():
                 self._require_invocation(run_id)
                 if action == "brain.life.ready":
@@ -1389,12 +1410,13 @@ class LifePolicy:
             if ("activity_id" not in params or set(params) - ({"activity_id", "speech_available"}
                     if action == "brain.life.review" else {"activity_id"})):
                 raise ValueError("life review/yield requires activity_id")
-            status = self.robot.read("v3.status")
+            status = (self._read_life_status(run_id, action) if action == "brain.life.review"
+                      else self.robot.read("v3.status"))
             self.evidence("life_input", {"run_id": run_id, "action": action,
                 "activity_id": params["activity_id"], "status": status,
                 **({"speech_available": params.get("speech_available", False)}
                    if action == "brain.life.review" else {})})
-            memory = self.memory_context(run_id) if action == "brain.life.review" else None
+            memory = self.memory_context(run_id) if action == "brain.life.review" and status is not None else None
             with self.brain.policy_transaction():
                 self._require_invocation(run_id)
                 if action == "brain.life.yield":

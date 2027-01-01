@@ -839,7 +839,7 @@ class PublicRobotRuntime:
             if self.skills is None or run_id is None or not self.skills.accepts(run_id):
                 raise RuntimeError("LIFE_REQUIRES_ACTIVE_SKILL_INVOCATION")
             result = self.life.request(run_id, action, params, self.skills.status(run_id))
-            if action == "brain.life.next":
+            if action == "brain.life.next" and result.get("status") != "WAITING":
                 self._skill_goals[run_id] = {"goal_id": result["goal_id"],
                     "subtask_id": result["goal_id"] + ":activity:" + result["activity_id"],
                     "decision_id": result["decision_id"]}

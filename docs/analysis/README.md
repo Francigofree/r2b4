@@ -15,6 +15,7 @@ minősíti át az eredeti mérési állítást újonnan ellenőrzött bizonyít�
 
 | Idő / fájl | Téma |
 | --- | --- |
+| [20270101_home_runs](20270101_home_runs.md) | Öt HOME-capture, SLAM-fixhiányos visszatérés, élő státuszkiesés/CPU2 és célzott LIFE-olvasási javítás |
 | [20270101_high_level_ownership](20270101_high_level_ownership.md) | Public Host/Brain/Policy ownership-refaktor, inaktív automatikus forráscsere, motormentes tartós HOME-beszámoló és élő startup-korlát |
 | [20261231_home_stabilization](20261231_home_stabilization.md) | Hat december 30-i capture; státuszfájlok tmpfs-bekötése, friss tárgymegfigyelés és activityhez kötött történeti vizsgálati eredmény; motormentes lezárás |
 | [20261223_l3_native_acceptance](20261223_l3_native_acceptance.md) | L3 célzott egyszerűsítés; 125 ms-os második IMU-minősítés, natív SLAM-késés, közös capability-kapu és 317 döntéses offline összevetés |

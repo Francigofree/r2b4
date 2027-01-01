@@ -317,6 +317,21 @@ A lejárati teszt az aktuális policy-owner órájára átvezetve ismét elutas�
 a késői mozgást. **53 célzott / 24 alap / 34 release PASS**; új fizikai futás
 nem indult, a javítás utáni visszatérés továbbra is **NOT PROVEN**.
 
+A [2027-01-01-i öt futás összevetése](analysis/20270101_home_runs.md)
+megőrizte a két hosszú kör egy-egy teljesített/PLAYED-del megnevezett látogatását.
+A 01:43-as visszatérési mission már létrejött, de az elfogadott globális
+SLAM-fixek kiesése miatt HOLD-ban maradt, majd felhasználói STOP zárta le.
+A három rövid próbából egy kézi STOP, egy üres timeout és egy státuszhiány.
+Egy új, hang nélküli élő próba konkrétan reprodukálta a státuszkiesési abortot:
+a natív tickek mellett a passzív státuszírás több mint egy másodpercet késett.
+A LIFE most hiányzó státusznál nem választ új feladatot; az explicit WAITING
+választ legfeljebb 3 s-ig, az eredeti munka-/lezárási ablakban várhatja újra.
+A futó activity review-ja nem módosít tervet a rés alatt. Friss adat után az
+eredeti generáció- és admission-kapuk élnek; STOP/yield/outcome továbbra is
+friss natív bizonyítékot kíván. A cirkálás késői állapotolvasása is csak az
+eredeti behavior és határidő alatt ismételhető. Ez nem oldja fel a globális
+lokalizáció követelményét és nem igazol fizikai hazaérkezést.
+
 ## Elvárt működés
 
 A robot önellenőrzéssel indul, érvényes lokalizációt szerez és rögzíti a

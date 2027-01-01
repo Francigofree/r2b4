@@ -80,7 +80,13 @@ async def _run_timed_behavior(robot, name, duration_s, max_v_mps,
             if time.monotonic() >= deadline:
                 raise TimeoutError(prefix + "_COMPLETION_TIMEOUT")
             await asyncio.sleep(0.5)
-            state = await asyncio.wait_for(robot.read("behavior.state"), 2)
+            try:
+                state = await asyncio.wait_for(robot.read("behavior.state"), 2)
+            except TimeoutError:
+                # This is an idempotent observation, not a new command. Keep
+                # the original behavior identity and absolute deadline; a
+                # delayed reply cannot prove completion or extend motion.
+                continue
     finally:
         # Never use global STOP here: it would revoke the skill itself. The host
         # independently stops its canonical intent on worker error/cancellation.

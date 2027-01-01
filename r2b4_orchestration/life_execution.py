@@ -72,7 +72,18 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
             await asyncio.sleep(2)
 
     async def activity():
-        choice = await robot.call("brain.life.next")
+        # Only repeat a read-only non-dispatch receipt. A failed request or a
+        # selected activity is never replayed, and this wait consumes the
+        # existing work/closing window rather than starting a new one.
+        try:
+            async with asyncio.timeout(3):
+                while True:
+                    choice = await robot.call("brain.life.next")
+                    if choice.get("status") != "WAITING":
+                        break
+                    await asyncio.sleep(.2)
+        except TimeoutError as exc:
+            raise TimeoutError("LIFE_STATUS_WAIT_TIMEOUT") from exc
         async def execute():
             if choice["wait_s"]:
                 await asyncio.sleep(choice["wait_s"])
