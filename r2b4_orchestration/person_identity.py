@@ -201,6 +201,8 @@ class PersonIdentity:
         now = self.clock_ns()
         track = qualified_track_reference(target, person_state, now=now)
         parsed = {"status": outcome}
+        if outcome == "ANSWERED" and track is None:
+            parsed = {"status": "TARGET_STALE_FOR_NAME"}
         if outcome == "ANSWERED" and track is not None:
             parsed = name_reply(audio.get("text", ""), multiple=audio.get("multiple_people", True),
                                 clothing=audio.get("clothing"))

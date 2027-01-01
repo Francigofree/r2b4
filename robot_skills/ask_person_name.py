@@ -3,8 +3,9 @@ import asyncio
 import time
 
 from r2b4_orchestration.person_interaction import (
-    reference, view, at_conversation_distance, name_reply, COLORS,
+    reference, view, at_conversation_distance, name_reply, COLORS, retained_target,
 )
+from r2b4_orchestration.person_identity import qualified_track_reference
 from v3.resident_status import stop_is_acknowledged
 
 
@@ -34,7 +35,10 @@ async def run(robot, target_track_id, timeout_s=22):
                     await asyncio.wait({task}, timeout=.1)
                     await objects.snapshot()
                     current = await robot.read("person.state")
-                    if (not at_conversation_distance(view(target, current, time.monotonic_ns()))
+                    current_view = view(target, current, time.monotonic_ns())
+                    present = (at_conversation_distance(current_view) if current_view is not None
+                               else retained_target(target, current, time.monotonic_ns()) is not None)
+                    if (not present
                             or not stop_is_acknowledged(await robot.read("v3.status"))):
                         return {"status": "TARGET_LOST"}
                 try:
@@ -51,6 +55,15 @@ async def run(robot, target_track_id, timeout_s=22):
                 return reply
             parsed = name_reply(reply.get("text", ""), multiple=multiple, clothing=color)
             if parsed["status"] in {"NAMED", "DECLINED"} or attempt:
+                # Identity teaching keeps its narrower source-age contract.
+                # The microphone is already off during this bounded wait.
+                if parsed.get("name"):
+                    until = min(deadline, time.monotonic()+.8)
+                    while time.monotonic() < until:
+                        current = await objects.snapshot()
+                        if qualified_track_reference(target, dict(current,schema="R2B4_PERSON_STATE_V1"), now=time.monotonic_ns()):
+                            break
+                        await asyncio.sleep(.05)
                 return {**reply, "interpretation": parsed}
             question = ("Nem értettem biztosan. Kérlek, így válaszolj: a nevem, majd a neved."
                         + (" A felsőd színét is mondd meg egy külön mondatrészben." if multiple else ""))

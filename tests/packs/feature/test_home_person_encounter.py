@@ -289,3 +289,43 @@ def test_prediction_retains_only_an_existing_approach_and_never_proves_arrival()
     clock[0]=now+1_000_000_000;person['observed_monotonic_ns']=clock[0];status['monotonic_ns']=clock[0]
     assert approach.step(robot,state,status).reason=='PERSON_TARGET_LOST'
     assert len(actions)==1
+
+
+def test_home_interest_does_not_change_hyperactive_policy():
+    from r2b4_orchestration.life_policy import home_person_interest
+    now=time.monotonic_ns()
+    life={'announce':True,'environment':{'state':'OBSERVING','observed_monotonic_ns':now,
+        'people':[{'track_id':'person-0:tracker','measurement_time_ns':now,'expires_ns':now+200_000_000}]}}
+    assert home_person_interest(life,now) is None
+
+
+def test_home_review_leaves_short_person_prediction_to_existing_approach_owner(tmp_path):
+    class GapScene(PersonScene):
+        last_tracks=None
+        def snapshot(self):
+            state=super().snapshot()
+            for track in state['tracks']:
+                track['prediction_valid_until_ns']=track['measurement_monotonic_ns']+2_000_000_000
+            dt=time.monotonic()-self.backend.nav_started
+            if self.backend.active and self.backend.calls[-1][0]=='v3.command.navigate' and .2<dt<.85 and self.last_tracks:
+                state['tracks']=[{**t,'estimate_status':'PREDICTED'} for t in self.last_tracks]
+            else:self.last_tracks=state['tracks']
+            return state
+    async def scenario():
+        with audio_stack(tmp_path,transcribe=lambda u:'Nem szeretnék beszélgetni.') as (audio,_,__):
+            async with robot_service(tmp_path,backend_factory=HomeBackend) as (owner,backend,sdk):
+                await setup_home(owner,backend);backend.nav_duration=1.
+                for name in ('approach_person','ask_person_name'):
+                    owner.skill_library.create(name,(ROOT/'robot_skills'/(name+'.py')).read_text())
+                scene=GapScene(backend);owner.object_observation.client_factory=lambda:scene
+                done=asyncio.Event();polling=asyncio.create_task(poll(owner,done))
+                try:
+                    run=await sdk.skill.run('home_life',duration_s=5,activity_s=.15,return_to_start=False)
+                    await eventually(lambda:not owner.skills.active,timeout=10)
+                    result=await sdk.skill.status(run['run_id'])
+                    assert result['state']=='SUCCEEDED',result
+                    attempts=owner.world.read('home:run:'+run['run_id'],'encounters').value['attempts']
+                    assert any(a.get('status')=='DECLINED' for a in attempts),attempts
+                    assert not backend.active
+                finally:done.set();await polling
+    asyncio.run(scenario())

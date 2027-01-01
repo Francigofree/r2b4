@@ -12,7 +12,7 @@ nem módosítja. Az [egyszerű, általános HRI-protokoll](HRI_PROTOCOL.md) és
 az LVL1 `approach_person` / `ask_person_name`, LVL2 `meet_person` szoftveres
 szelete implementált. A HOME új látható személyhez kezdeményez találkozást;
 ha nincs új ember, az eddigi tárgy-/riport-/visszatérési viselkedés marad.
-Az új H2 fizikai elfogadása a külön futás eredményéhez kötött.
+Az új H2 fizikai elfogadása a külön futás eredményéhez kötött. A [18:05-ös H2-hiba és javítás](analysis/20270101_home_h2_followup.md) az eredeti MCAP-ból követhető.
 
 A felhasználó a
 03:14-es visszatérést kifejezetten jónak értékelte (humán becslés: kb. 3,4 cm,

@@ -176,6 +176,7 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                     "search_person": "BEHAVIOR_FAILED:LIFE_REPLAN",
                     "go_to_place": "PLACE_NAVIGATION_CANCELLED:LIFE_REPLAN",
                     "approach_object": "PLACE_NAVIGATION_CANCELLED:LIFE_REPLAN",
+                    "approach_person": "PERSON_APPROACH_FAILED:LIFE_REPLAN",
                 }.get(choice["skill"])
                 for index, result in enumerate(cleanup):
                     if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError):

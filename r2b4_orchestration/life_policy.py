@@ -344,6 +344,8 @@ def choose_home_person(life, now):
 
 def home_person_interest(life, now):
     """Remember a brief sighting for task cancellation, never for motion admission."""
+    if life.get("mode") != "home":
+        return None
     offer = choose_home_person(life, now)
     if offer is not None:
         return offer
@@ -811,6 +813,11 @@ class LifePolicy:
             if reason is not None:
                 if life.get("mode") == "home":
                     objective = goal.task_graph.to_jsonable()["constraints"]["life_objective"]
+                    if (objective["type"] == "home_person_encounter" and reason == "PERSON_TARGET_LOST"
+                            and now-(goal.node_started_ns or now) < 2_000_000_000):
+                        life["awaiting_priority_context"] = True
+                        life.pop("plan_input", None)
+                        return goal  # Already stopped; await a new view for this node.
                     if objective["type"] == "home_object_visit":
                         self._remember_home_attempt(goal, objective, "SKIPPED", {"reason": reason})
                     elif objective["type"] == "home_person_encounter":
@@ -867,7 +874,7 @@ class LifePolicy:
             # Do not reinterpret a following owner's short prediction/target
             # HOLD as another planner's person-loss recovery.
             reason = None
-            if activity["skill"] != "follow_person":
+            if activity["skill"] not in {"follow_person", "approach_person"}:
                 _, reason = plan_activity(goal.task_graph, goal.current_node_id, life, now)
             priority = home_person_interest(life, now) if life.get("mode") == "home" else choose_opportunity(life, now)
             if reason is None and life.get("mode") == "home" and activity["skill"] == "room_cruise":
@@ -1130,9 +1137,9 @@ class LifePolicy:
                 environment["people"] = [{"track_id": track["track_id"],
                     "measurement_time_ns": track["measurement_monotonic_ns"],
                     "expires_ns": track["prediction_valid_until_ns"], **_source_values(context),
-                    **{k: obj.get(k) for obj in state.get("objects", ()) if obj.get("object_id") == track["track_id"]
+                    **({**{k: obj.get(k) for obj in state.get("objects", ()) if obj.get("object_id") == track["track_id"]
                        for k in ("clothing_color",)},
-                    "x_m": track["x_m"], "y_m": track["y_m"]}
+                       "x_m": track["x_m"], "y_m": track["y_m"]} if life.get("mode") == "home" else {})}
                     for track in people.values()]
             except ValueError:
                 environment["people"] = []
@@ -1143,10 +1150,13 @@ class LifePolicy:
                 life["person_attention"] = offer
             if life["phase"] == "ACTIVE" and activity.get("type") == "home_person_name" and life.get("person_turn"):
                 turn = dict(life["person_turn"])
-                from .person_interaction import view, at_conversation_distance
+                from .person_interaction import view, at_conversation_distance, retained_target
                 original = activity["target_evidence"]
                 ref = {**original, "target_track_id": activity["target"]}
-                if not at_conversation_distance(view(ref, dict(state, schema="R2B4_PERSON_STATE_V1"), now)):
+                person_state = dict(state, schema="R2B4_PERSON_STATE_V1")
+                current_view = view(ref, person_state, now)
+                if ((current_view is None and retained_target(ref, person_state, now) is None)
+                        or current_view is not None and not at_conversation_distance(current_view)):
                     turn["continuous"] = False
                 if len(environment["people"]) > 1 or environment["person_count"] > 1:
                     turn["multiple_people"] = True
