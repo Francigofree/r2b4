@@ -4,10 +4,144 @@ entity_id selects a fresh stationary instance or a qualified last-known landmark
 including after reboot without a new detection. Success needs a new association.
 Another object is never substituted. Optional audio does not gate the visit.
 """
-from r2b4_orchestration.life_execution import run_life
 from r2b4_orchestration.basic_skill_support import seconds
 
 
 async def run(robot, entity_id: str, timeout_s: float = 90, announce: bool = True):
     seconds(timeout_s)
+    from r2b4_orchestration.life_execution import run_life
     return await run_life(robot, timeout_s, 1, True, announce, True, home=True, target=entity_id)
+
+
+class VisitObject:
+    """LVL2 task semantics; Brain remains the sole graph cursor and goal owner."""
+
+    @staticmethod
+    def bind(original, node, state, context, now):
+        from r2b4_orchestration.object_memory import visit_target_changed
+        activity = {**original, "parameters": dict(node.parameters), "skill": node.action.removeprefix("skill.")}
+        if activity["skill"] != "speak":
+            reason = visit_target_changed(original["target_evidence"], context.get("memory_context") or {})
+            if reason:
+                return None, reason
+        if activity["skill"] == "observe_objects":
+            from r2b4_orchestration.object_observation import observation_available
+            if not observation_available(context.get("environment") or {}, now):
+                return None, "OBSERVATION_CAPABILITY_UNAVAILABLE"
+            activity["parameters"].update(after_ns=now, settle_s=1.2)
+            activity.update(type="home_object_inspection", purpose="Reobserve the exact approached object with fresh source-bound evidence.")
+        elif activity["skill"] == "speak":
+            activity.update(type="home_object_named", purpose="Name the newly reobserved object and retain its visit result.")
+        activity["speech"] = None
+        return activity, None
+
+    @staticmethod
+    def audio(state, activity, action, parameters, result, environment, now):
+        if activity["skill"] != "speak":
+            return
+        if action == "hri.speak" and parameters.get("text") == activity["parameters"]["text"]:
+            state["audio_job"] = result.get("job_id")
+            state["audio"] = dict(result)
+        if (result.get("job_id") and result["job_id"] == state.get("audio_job")
+                and action in {"hri.job", "hri.cancel"}):
+            state["audio"] = dict(result)
+
+    @staticmethod
+    def observe(state, activity, scene, environment, objects, now, *, visit_target=None):
+        if activity["skill"] != "observe_objects":
+            return
+        from r2b4_orchestration.object_observation import inspection_evidence
+        evidence = inspection_evidence(scene, environment, objects, activity, now, home=True, visit_target=visit_target)
+        previous = state.get("pending_inspection") or {}
+        if evidence and (previous.get("activity_id") != activity["activity_id"] or not previous.get("target_observed")):
+            state["pending_inspection"] = evidence
+
+    @staticmethod
+    def complete(ctx, state, activity, *, announce):
+        if activity["skill"] == "approach_object":
+            from r2b4_orchestration.behavior_system import completed_activity_evidence
+            evidence = completed_activity_evidence(ctx.behaviors.snapshot(), activity, home=True)
+            state["approach"] = {"target": activity["target"], "plan_id": activity["plan_id"], "evidence": evidence}
+        elif activity["skill"] == "observe_objects":
+            evidence = state.pop("pending_inspection", None)
+            if evidence is None or evidence.get("activity_id") != activity["activity_id"]:
+                raise RuntimeError("LIFE_OBJECT_INSPECTION_UNPROVEN")
+            if not evidence.get("target_observed"):
+                outcome = {"reason": "OBJECT_NOT_REOBSERVED", "inspection": evidence}
+                VisitObject.remember(ctx, activity, "UNCONFIRMED", outcome)
+                state.clear()
+                return outcome, "BLOCKED", {}
+            evidence["location"] = ctx.objects.inspection_location(activity["target_evidence"], evidence.get("matched_target"), activity["target"])
+            state["inspection"] = {"target": activity["target"], "plan_id": activity["plan_id"], "evidence": evidence}
+        else:
+            approach, inspection = state.get("approach") or {}, state.get("inspection") or {}
+            if any(row.get("target") != activity["target"] or row.get("plan_id") != activity["plan_id"] for row in (approach, inspection)):
+                raise RuntimeError("HOME_VISIT_OUTCOME_UNPROVEN")
+            evidence = state.get("audio") or {}
+            if not announce:
+                evidence = {"status": "DISABLED"}
+            if evidence.get("status") not in {"PLAYED", "DISABLED", "REJECTED", "UNCONFIRMED", "FAILED", "TIMEOUT", "CANCELLED"}:
+                raise RuntimeError("HOME_VISIT_AUDIO_OUTCOME_UNPROVEN")
+            evidence = {**evidence, "approach": approach["evidence"], "inspection": inspection["evidence"]}
+            VisitObject.remember(ctx, activity, "COMPLETED", evidence)
+            ctx.save()
+            state.clear()
+            return evidence, "COMPLETED", {"home_visits_completed": 1, "home_visits_announced": int(evidence["status"] == "PLAYED")}
+        return evidence, "COMPLETED", {}
+
+    @staticmethod
+    def abandon(ctx, state, activity, reason, evidence, *, status="SKIPPED"):
+        VisitObject.remember(ctx, activity, status, {**evidence, "reason": reason})
+        state.clear()
+
+    @staticmethod
+    def recipe(activity):
+        from r2b4_orchestration.task_graph import TaskGraph, TaskNode, TaskNodeKind
+        from .object_names import object_name
+        target = activity["target"]
+        nodes = (
+            TaskNode("act", TaskNodeKind.ACTION, action="skill.approach_object",
+                parameters=activity["parameters"], target_entity_id=target, timeout_s=60, on_success="inspect"),
+            TaskNode("inspect", TaskNodeKind.ACTION, action="skill.observe_objects",
+                parameters={"timeout_s": 5}, target_entity_id=target, timeout_s=10, on_success="name"),
+            TaskNode("name", TaskNodeKind.ACTION, action="skill.speak",
+                parameters={"text": "Ezt a tárgyat látom: " + object_name(activity["target_evidence"]["label"]) + ".",
+                            "timeout_s": 30}, target_entity_id=target, timeout_s=35))
+        return TaskGraph(nodes, "act", constraints=(("life_objective", activity),),
+            method_id="skill.visit_object", method_version="4")
+
+    @staticmethod
+    def remember(ctx, activity, status, evidence):
+            """World owns the run ledger and semantic note; Brain owns the cursor."""
+            from r2b4_orchestration.object_memory import home_object_scope
+        from r2b4_orchestration.world_model import ValidityScope
+        target = activity.get("target_evidence") or {}
+            if not target or target.get("kind") not in {"live", "last_known"}:
+                return
+            fact = ctx.world.read("home:run:" + ctx.run_id, "visits")
+            attempts = list(fact.to_jsonable()["value"].get("attempts", ())) if fact.observation else []
+            if len(attempts) >= 16:
+                raise RuntimeError("HOME_VISIT_LEDGER_FULL")
+            stamp = ctx.clock_ns()
+            note = {"run_id": ctx.run_id, "target": activity["target"], "label": target["label"],
+                    "landmark_id": target.get("landmark_id") or (target.get("navigation_target") or {}).get("entity_id"),
+                    "x_m": target["x_m"], "y_m": target["y_m"], "scope": home_object_scope(target),
+                    "status": status, "reason": evidence.get("interruption_reason") or evidence.get("reason"), "time_ns": stamp}
+            if status == "COMPLETED":
+                note["announcement"] = {key: evidence[key] for key in ("status", "job_id", "error") if key in evidence}
+            event = ctx.world.observe("home:run:" + ctx.run_id, "visits", {"attempts": attempts + [note]},
+                domain="task_experience", measurement_time_ns=stamp, confidence=1, source="life.home")
+            if not event.accepted:
+                raise RuntimeError("HOME_VISIT_MEMORY_REJECTED")
+            if status == "COMPLETED":
+                from .object_names import object_name
+                location = evidence["inspection"]["location"]
+                event = ctx.world.observe(note["landmark_id"] or activity["target"], "home_visit", dict(note,
+                    name_hu=object_name(target["label"]),
+                    **{key: location[key] for key in ("frame_id", "x_m", "y_m")},
+                    object_measurement_ns=location["measurement_time_ns"],
+                    motion_authority=False, evidence=evidence), domain="object_identity",
+                    measurement_time_ns=stamp, confidence=1, source="life.home",
+                    validity_scope=ValidityScope.from_jsonable(location["validity_scope"]))
+                if not event.accepted:
+                    raise RuntimeError("HOME_VISIT_NOTE_REJECTED")

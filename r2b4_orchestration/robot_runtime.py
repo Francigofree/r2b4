@@ -363,8 +363,8 @@ class PublicRobotRuntime:
             self.behaviors.register(name, factory)
         self.brain = BrainCore(program_interface, self.behaviors, self.world, clock_ns=clock_ns,
                                event_sink=self._brain_event, execution_lock=self._action_lock)
-        from .life_policy import LifePolicy
-        self.life = LifePolicy(self.brain, spatial=self.spatial, object_memory=self.object_memory, person_identity=self.person_identity,
+        from .life_execution import LifeExecution
+        self.life = LifeExecution(self.brain, spatial=self.spatial, object_memory=self.object_memory, person_identity=self.person_identity,
             persist=self._persist, evidence=self._queue_evidence,
             invocation_valid=lambda run_id: self.skills is not None and self.skills.accepts(run_id),
             stop_motion=self._release_skill_motion, localization_search=lambda: self.localization.search)

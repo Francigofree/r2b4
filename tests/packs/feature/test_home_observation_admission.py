@@ -7,7 +7,7 @@ import pytest
 
 from robot_skills import observe_objects
 from r2b4_orchestration.brain_core import BrainCore
-from r2b4_orchestration.life_policy import LifePolicy
+from r2b4_orchestration.life_execution import LifeExecution
 from r2b4_orchestration.world_model import PublicWorldModel
 
 
@@ -65,13 +65,13 @@ def test_inspection_result_survives_speech_wait_only_for_its_admitted_activity(f
     behaviors = SimpleNamespace(revoke=lambda reason: None)
     brain = BrainCore(robot, behaviors, world, clock_ns=clock)
     try:
-        started = LifePolicy(brain).start_life("run", "source", exercise_motion=False, observe_environment=True)
+        started = LifeExecution(brain).start_life("run", "source", exercise_motion=False, observe_environment=True)
         activity = dict(activity_id="inspection", skill="observe_objects", type="object_inspection",
                         selected_ns=now[0]-3_000_000_000, wait_s=0)
         life = dict(started["life"], phase="ACTIVE", activity=activity)
         brain._change(started["goal_id"], "LIFE_ACTIVITY_SELECTED", life=tuple(sorted(life.items())))
         image_ns = now[0]-(20_000_000 if fresh_at_admission else 2_000_000_000)
-        LifePolicy(brain).life_environment("run", dict(running=True, vision_generation=1, odometry_epoch={"generation": 1},
+        LifeExecution(brain).life_environment("run", dict(running=True, vision_generation=1, odometry_epoch={"generation": 1},
             observed_monotonic_ns=now[0], objects=[], processed_image={"measurement_ns": image_ns}))
         identity = "inspection"
         if changed_activity:
@@ -81,12 +81,12 @@ def test_inspection_result_survives_speech_wait_only_for_its_admitted_activity(f
             brain._change(started["goal_id"], "LIFE_ACTIVITY_SELECTED", life=tuple(sorted(life.items())))
         now[0] += 3_000_000_000  # Incidental speech completes after the camera result.
         if fresh_at_admission and not changed_activity:
-            completed = LifePolicy(brain).complete_life_activity("run", identity)
+            completed = LifeExecution(brain).complete_life_activity("run", identity)
             evidence = completed["life"]["activity"]["outcome"]
             assert evidence["image_measurement_ns"] == image_ns
             assert evidence["activity_id"] == "inspection"
         else:
             with pytest.raises(RuntimeError, match="LIFE_OBJECT_INSPECTION_UNPROVEN"):
-                LifePolicy(brain).complete_life_activity("run", identity)
+                LifeExecution(brain).complete_life_activity("run", identity)
     finally:
         brain.revoke("TEST_FINISHED")

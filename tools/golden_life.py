@@ -280,7 +280,9 @@ def assess_plans(records, activities, interruptions, memory_inputs, perceptions)
     stored cursor or the main skill's plan-completed flag is never a witness.
     """
     from copy import deepcopy
-    from r2b4_orchestration.life_policy import plan_activity, spatial_opportunities, fresh_people
+    from r2b4_orchestration.life_execution import plan_activity
+    from r2b4_orchestration.spatial_service import spatial_opportunities
+    from r2b4_orchestration.person_interaction import fresh_people
     from r2b4_orchestration.local_task_planner import LocalTaskPlanner
     from r2b4_orchestration.person_identity import _context, _fresh_tracks, _source_values
     from r2b4_orchestration.task_graph import TaskGraph

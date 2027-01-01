@@ -7,7 +7,8 @@ import sys
 
 import pytest
 
-from r2b4_orchestration.life_policy import choose_home_object, spatial_opportunities
+from r2b4_orchestration.life_policy import choose_home_object
+from r2b4_orchestration.spatial_service import spatial_opportunities
 from r2b4_orchestration.spatial_service import SpatialQuery
 from r2b4_orchestration.world_model import PublicWorldModel, ValidityScope, WorldQuery, WorldQueryResult
 from r2b4_orchestration.world_memory import WorldMemoryArchive

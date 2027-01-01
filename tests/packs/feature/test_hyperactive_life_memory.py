@@ -7,7 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from r2b4_orchestration.life_policy import choose_opportunity, spatial_opportunities
+from r2b4_orchestration.life_policy import choose_opportunity
+from r2b4_orchestration.spatial_service import spatial_opportunities
 from r2b4_orchestration.spatial_service import SpatialQuery
 from tests.packs.feature.test_persistent_map_memory import Clock, host, localized_status, MAP
 from tests.packs.feature.test_hyperactive_life import LifeBackend, configure, poll, ROOT

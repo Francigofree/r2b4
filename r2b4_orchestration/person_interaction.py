@@ -108,3 +108,40 @@ def name_reply(text, *, multiple=False, clothing=None):
     if multiple:
         return {"status": "SPEAKER_UNCERTAIN"}
     return {"status": "NAMED", "name": name, "attribution": "ADDRESSED_SINGLE_PERSON"}
+
+
+def fresh_people(life, now):
+    env = life.get("environment") or {}
+    stamp = env.get("observed_monotonic_ns")
+    if (env.get("state") != "OBSERVING" or type(stamp) is not int
+            or not 0 <= now-stamp < 500_000_000):
+        return []
+    maximum_age = 500_000_000 if life.get("mode") == "home" else 350_000_000
+    return [p for p in env.get("people", ()) if type(p.get("measurement_time_ns")) is int
+            and 0 <= now-p["measurement_time_ns"] < maximum_age
+            and now < p.get("expires_ns", 0)]
+
+
+def scene_people(state, now, *, home=False):
+    environment = {}
+    from .person_identity import _context, _fresh_tracks, _source_values
+    try:
+        context, measured, _, tracks = _context(dict(state, schema="R2B4_PERSON_STATE_V1"), now)
+        maximum_age = 500_000_000 if home else 350_000_000
+        people = _fresh_tracks(tracks, measured, now, maximum_age, context[0],
+                               observation_max_age_ns=maximum_age)
+        environment["people"] = [{"track_id": track["track_id"],
+            "measurement_time_ns": track["measurement_monotonic_ns"],
+            "expires_ns": track["prediction_valid_until_ns"], **_source_values(context),
+            **({**{k: obj.get(k) for obj in state.get("objects", ()) if obj.get("object_id") == track["track_id"]
+               for k in ("clothing_color",)},
+               "x_m": track["x_m"], "y_m": track["y_m"]} if home else {})}
+            for track in people.values()]
+    except ValueError:
+        environment["people"] = []
+    return environment["people"]
+
+
+import hashlib as _source_hashlib
+from pathlib import Path as _SourcePath
+LIFE_SOURCE_HASH = _source_hashlib.sha256(_SourcePath(__file__).read_bytes()).hexdigest()

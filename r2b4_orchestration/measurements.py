@@ -132,3 +132,32 @@ class MeasurementInterfaceAdapter:
             owners = {key for key, _ in self._sessions.values()}
         for owner in owners:
             self.close_invocation(owner)
+
+
+from collections.abc import Mapping
+
+def measurement_evidence(snapshot, now, after_ns):
+    """Keep original native provenance; a fresh envelope cannot renew old data."""
+    if (not isinstance(snapshot, Mapping) or snapshot.get("schema") != "R2B4_MEASUREMENTS_V1"
+            or snapshot.get("state") != "AVAILABLE" or not snapshot.get("generation")
+            or not snapshot.get("config_id")):
+        raise RuntimeError("LIFE_SENSOR_EVIDENCE_UNAVAILABLE")
+    rows = []
+    for row in snapshot.get("devices", ()):
+        if not isinstance(row, Mapping):
+            continue
+        stamp = row.get("measurement_time_ns") if isinstance(row, Mapping) else None
+        if (row.get("valid") is True and row.get("state") == "FRESH"
+                and type(stamp) is int and after_ns <= stamp <= now
+                and now - stamp < 500_000_000 and type(row.get("sequence")) is int):
+            rows.append({key: row.get(key) for key in (
+                "device_id", "kind", "sequence", "measurement_time_ns", "generation")})
+    if not rows:
+        raise RuntimeError("LIFE_SENSOR_DATA_STALE_OR_INVALID")
+    return {"generation": snapshot["generation"], "config_id": snapshot["config_id"],
+            "devices": rows[:32]}
+
+
+import hashlib as _source_hashlib
+from pathlib import Path as _SourcePath
+LIFE_SOURCE_HASH = _source_hashlib.sha256(_SourcePath(__file__).read_bytes()).hexdigest()

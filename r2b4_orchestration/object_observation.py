@@ -75,3 +75,86 @@ class ObjectObservationAdapter:
                 error = error or exc
         if error is not None:
             raise error
+
+
+from collections.abc import Mapping
+
+def visual_objects(snapshot, now):
+    """Original tracker image evidence, independent of physical range knowledge."""
+    tracker, vision = (snapshot.get(key) for key in ("tracker_generation", "vision_generation"))
+    if any(not isinstance(value, str) or not 0 < len(value) <= 64 for value in (tracker, vision)):
+        return []
+    result = []
+    for obj in snapshot.get("objects", ())[:16]:
+        stamp, label, identifier = (obj.get(key) for key in ("image_measurement_ns", "label", "object_id"))
+        confidence = obj.get("confidence")
+        if (type(stamp) is not int or not 0 <= now-stamp < 500_000_000
+                or not isinstance(label, str) or not 0 < len(label) <= 64 or label == "person"
+                or not isinstance(identifier, str) or not identifier.endswith(":"+tracker)
+                or type(confidence) not in (int, float) or not .45 <= confidence <= 1):
+            continue
+        result.append(dict(track_id=identifier, label=label, image_measurement_ns=stamp,
+            confidence=confidence, tracker_generation=tracker, vision_generation=vision,
+            range_known=(obj.get("range_status") == "FRESH"
+                         and type(obj.get("range_scan_ns")) is int
+                         and 0 <= now-obj["range_scan_ns"] < 500_000_000
+                         and type(obj.get("range_valid_until_ns")) is int
+                         and now < obj["range_valid_until_ns"])))
+    return result
+
+
+def qualify_scene(snapshot, now, *, error=None, world_revision=None):
+    state = snapshot if isinstance(snapshot, Mapping) else {}
+    stamp = state.get("observed_monotonic_ns")
+    ready = bool(state.get("running") and state.get("vision_generation") and state.get("odometry_epoch")
+                 and type(stamp) is int and 0 <= now-stamp < 500_000_000)
+    failure = error or state.get("error")
+    objects = [obj for obj in state.get("objects", ())
+        if isinstance(obj, Mapping) and isinstance(obj.get("object_id"), str)
+        and obj.get("range_status") == "FRESH"
+        and type(obj.get("range_scan_ns")) is int and 0 <= now-obj["range_scan_ns"] < 500_000_000
+        and type(obj.get("range_valid_until_ns")) is int and now < obj["range_valid_until_ns"]]
+    environment = {"state": "DEGRADED" if failure else "OBSERVING" if ready else "STARTING",
+        "error": str(failure)[:256] if failure else None,
+        "vision_generation": state.get("vision_generation"),
+        "tracker_generation": state.get("tracker_generation"),
+        "odometry_epoch": state.get("odometry_epoch"),
+        "observed_monotonic_ns": state.get("observed_monotonic_ns"),
+        "fresh_object_ids": [obj["object_id"] for obj in objects[:32]],
+        "world_revision": world_revision}
+    return state, environment, objects, ready and not failure
+
+
+def inspection_evidence(state, environment, objects, activity, now, *, home=False, visit_target=None):
+    image_ns = (state.get("processed_image") or {}).get("measurement_ns")
+    new_objects = [obj for obj in objects
+        if type(obj.get("image_measurement_ns")) is int
+        and activity["selected_ns"] <= obj["image_measurement_ns"] <= now
+        and now-obj["image_measurement_ns"] < 500_000_000
+        and activity["selected_ns"] <= obj["range_scan_ns"]]
+    if new_objects or (type(image_ns) is int and activity["selected_ns"] <= image_ns <= now
+                       and now-image_ns < 500_000_000):
+        target = activity.get("target_evidence") or {}
+        source_matches = all(state.get(key) == target.get(key) for key in
+                             ("vision_generation", "tracker_generation", "odometry_epoch"))
+        if target.get("kind") == "last_known":
+            source_matches = bool(visit_target and visit_target.get("landmark_id") == target.get("landmark_id")
+                and all(state.get(key) == visit_target.get(key) for key in
+                        ("vision_generation", "tracker_generation", "odometry_epoch")))
+        observed_id = (visit_target or {}).get("track_id", target.get("track_id"))
+        evidence = {**environment,
+            "activity_id": activity["activity_id"],
+            "image_measurement_ns": image_ns,
+            "target_observed": any(obj.get("object_id") == observed_id
+                and (not home or obj.get("label") == target.get("label")) for obj in new_objects)
+                and (not home or source_matches),
+            "matched_target": visit_target,
+            "objects": [{k: obj.get(k) for k in ("object_id", "label", "range_scan_ns", "image_measurement_ns")}
+                        for obj in new_objects[:16]]}
+        return evidence
+    return None
+
+
+import hashlib as _source_hashlib
+from pathlib import Path as _SourcePath
+LIFE_SOURCE_HASH = _source_hashlib.sha256(_SourcePath(__file__).read_bytes()).hexdigest()

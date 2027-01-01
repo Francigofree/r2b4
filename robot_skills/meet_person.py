@@ -1,7 +1,118 @@
 """One reusable Brain-owned encounter through the common HOME execution path."""
-from r2b4_orchestration.life_execution import run_life
 
 
 async def run(robot, target_track_id, timeout_s=90):
+    from r2b4_orchestration.life_execution import run_life
     return await run_life(robot, timeout_s, 30, True, True, True,
                           home=True, person_target=target_track_id)
+
+
+class MeetPerson:
+    """LVL2 task semantics; Brain remains the sole graph cursor and goal owner."""
+
+    @staticmethod
+    def bind(original, node, state, context, now):
+        from r2b4_orchestration.person_interaction import fresh_people, same_person_source
+        activity = {**original, "parameters": dict(node.parameters), "skill": node.action.removeprefix("skill.")}
+        if activity["skill"] == "speak":
+            note = state.get("encounter") or {}
+            activity.update(type="home_person_close", parameters={"timeout_s": 12, "text":
+                ("Örülök, hogy megismertelek, "+note["name"]+". Folytatom a feladatomat." if note.get("name") else
+                 "Rendben, nem baj, ha most nem beszélgetünk. Folytatom a feladatomat.")})
+            activity.pop("speech", None)
+            return activity, None
+        current = next((p for p in fresh_people(context, now) if p["track_id"] == node.target_entity_id), None)
+        if current is None or not same_person_source(current, original["target_evidence"]):
+            return None, "PERSON_TARGET_LOST"
+        activity["target_evidence"] = current
+        if activity["skill"] == "ask_person_name":
+            activity.update(type="home_person_name")
+            activity.pop("speech", None)
+        return activity, None
+
+    @staticmethod
+    def audio(state, activity, action, parameters, result, environment, now):
+        if activity["skill"] == "ask_person_name":
+            turn = dict(state.get("turn") or {})
+            if action == "hri.ask" and result.get("job_id"):
+                turn = {"job_id": result["job_id"], "status": result.get("status"),
+                    "multiple_people": len(environment.get("people", ())) > 1 or environment.get("person_count", 0) > 1,
+                    "clothing": activity["target_evidence"].get("clothing_color"),
+                    "continuous": turn.get("continuous", True), "started_ns": now}
+            if result.get("job_id") == turn.get("job_id") and action in {"hri.job", "hri.cancel"}:
+                turn.update(result)
+            state["turn"] = turn
+        elif activity["type"] == "home_person_close":
+            if action == "hri.speak" and parameters.get("text") == activity["parameters"]["text"]:
+                state["close_audio"] = dict(result)
+            elif result.get("job_id") and result["job_id"] == (state.get("close_audio") or {}).get("job_id"):
+                state["close_audio"] = dict(result)
+
+    @staticmethod
+    def observe(state, activity, scene, environment, objects, now, *, visit_target=None):
+        if activity["skill"] != "ask_person_name" or not state.get("turn"):
+            return
+        from r2b4_orchestration.person_interaction import conversation_present
+        turn = dict(state["turn"])
+        ref = {**activity["target_evidence"], "target_track_id": activity["target"]}
+        if not conversation_present(ref, dict(scene, schema="R2B4_PERSON_STATE_V1"), now):
+            turn["continuous"] = False
+        if len(environment["people"]) > 1 or environment["person_count"] > 1:
+            turn["multiple_people"] = True
+        state["turn"] = turn
+
+    @staticmethod
+    def complete(ctx, state, activity, *, announce):
+        if activity["skill"] == "approach_person":
+            from r2b4_orchestration.behavior_system import completed_activity_evidence
+            evidence = completed_activity_evidence(ctx.behaviors.snapshot(), activity, status=ctx.robot.read("v3.status"))
+            state.clear()
+            MeetPerson.remember(ctx, activity, {"status": "APPROACHED", **evidence})
+            ctx.save()
+        elif activity["skill"] == "ask_person_name":
+            from r2b4_orchestration.person_interaction import completed_turn_outcome
+            turn = state.pop("turn", {})
+            ref = {**activity["target_evidence"], "target_track_id": activity["target"]}
+            current, status = ctx.robot.read("person.state"), ctx.robot.read("v3.status")
+            outcome = completed_turn_outcome(ref, current, status, turn, ctx.clock_ns())
+            evidence = ctx.people.remember_encounter(target=ref, person_state=current, run_id=ctx.run_id, outcome=outcome, audio=turn)
+            state["encounter"] = evidence
+            MeetPerson.remember(ctx, activity, evidence)
+            ctx.save()
+            return evidence, "COMPLETED", {"person_encounter": evidence}
+        else:
+            evidence = state.pop("close_audio", {"status": "UNCONFIRMED"})
+        return evidence, "COMPLETED", {}
+
+    @staticmethod
+    def abandon(ctx, state, activity, reason, evidence, *, status="SKIPPED"):
+        MeetPerson.remember(ctx, activity, {"status": reason, **evidence})
+        state.clear()
+
+    @staticmethod
+    def recipe(activity):
+        from r2b4_orchestration.task_graph import TaskGraph, TaskNode, TaskNodeKind
+        target = activity["target"]
+        nodes = (
+            TaskNode("approach", TaskNodeKind.ACTION, action="skill.approach_person",
+                parameters=activity["parameters"], target_entity_id=target, timeout_s=35, on_success="name"),
+            TaskNode("name", TaskNodeKind.ACTION, action="skill.ask_person_name",
+                parameters={"target_track_id": target, "timeout_s": 30}, target_entity_id=target,
+                timeout_s=35, on_success="close"),
+            TaskNode("close", TaskNodeKind.ACTION, action="skill.speak",
+                parameters={"text": "Köszönöm. Folytatom a feladatomat.", "timeout_s": 12},
+                target_entity_id=target, timeout_s=15))
+        return TaskGraph(nodes, "approach", constraints=(("life_objective", activity),),
+                         method_id="skill.meet_person", method_version="1")
+
+    @staticmethod
+    def remember(ctx, activity, evidence):
+            fact = ctx.world.read("home:run:"+ctx.run_id, "encounters")
+            rows = list(fact.to_jsonable()["value"].get("attempts", ())) if fact.observation else []
+            rows = [r for r in rows if r["target_track_id"] != activity["target"]]
+            note = {"target_track_id": activity["target"], "time_ns": ctx.clock_ns(),
+                    "clothing_color": activity["target_evidence"].get("clothing_color"), **evidence}
+            event = ctx.world.observe("home:run:"+ctx.run_id, "encounters", {"attempts": [*rows, note][-16:]},
+                domain="task_experience", measurement_time_ns=ctx.clock_ns(), confidence=1., source="life.home")
+            if not event.accepted:
+                raise RuntimeError("HOME_ENCOUNTER_MEMORY_REJECTED")

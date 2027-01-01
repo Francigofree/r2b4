@@ -194,3 +194,22 @@ class ObjectMemory:
                 landmark = {"landmark_id": "object_landmark:"+digest}
             state["landmark"] = landmark
         return self._write(observation, state, "STATIONARY", point)
+
+
+import math
+
+def _home_attempted(attempts, obj, landmark):
+    return any(old.get("landmark_id") == landmark["entity_id"] or old.get("target") in
+        {obj["entity_id"], landmark["entity_id"]} or
+        (not old.get("landmark_id") and old.get("label") == obj.get("label")
+         and old.get("scope") == home_object_scope(obj)
+         and math.hypot(old["x_m"]-obj["x_m"], old["y_m"]-obj["y_m"]) <= .5) for old in attempts)
+
+def home_object_scope(obj):
+    import json
+    return json.dumps(obj.get("odometry_epoch"), sort_keys=True, separators=(",", ":"))
+
+
+import hashlib as _source_hashlib
+from pathlib import Path as _SourcePath
+LIFE_SOURCE_HASH = _source_hashlib.sha256(_SourcePath(__file__).read_bytes()).hexdigest()

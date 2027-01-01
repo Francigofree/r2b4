@@ -797,3 +797,81 @@ class SpatialService:
 
 
 __all__ = ["SpatialService", "SpatialQuery", "SpatialQueryResult", "SpatialEntity", "SpatialRelation"]
+
+
+def spatial_opportunities(spatial, context, now):
+    """Close a small decision input from the spatial owner's qualified view."""
+    result = {"places": [], "objects": [], "object_landmarks": [],
+              "revision": spatial.get("revision"), "qualified": False}
+    if not spatial.get("truncated"):
+        for entity in spatial.get("entities", ()):
+            for fact in entity.get("facts", ()):
+                value = fact.get("value") or {}
+                if (fact.get("domain") == "object_landmark" and fact.get("source") == "object_memory"
+                        and fact.get("freshness") == "FRESH" and fact.get("state") in {"KNOWN", "LIKELY"}
+                        and not fact.get("conflicts") and value.get("state") == "STATIONARY"):
+                    result["object_landmarks"].append(dict(value, entity_id=entity["entity_id"],
+                        clock_epoch=fact.get("clock_epoch"),
+                        validity_scope=fact.get("validity_scope"), measurement_time_ns=fact.get("measurement_time_ns")))
+    context = context or {}
+    persistent, pose = context.get("persistent_map") or {}, context.get("global_pose") or {}
+    stamp = context.get("status_time_ns")
+    local = context.get("local_pose") or {}
+    if (not spatial.get("truncated") and type(stamp) is int and 0 <= now-stamp < 500_000_000
+            and context.get("local_geometry_usable") is True and local.get("frame_id") == "R2B4_ODOM_LOCAL"
+            and all(type(local.get(k)) in (int, float) and math.isfinite(local[k]) for k in ("x_m", "y_m"))):
+        for entity in spatial.get("entities", ()):
+            for fact in entity.get("facts", ()):
+                value = fact.get("value") or {}
+                point = value.get("tracking_position_odom_m")
+                if (fact.get("domain") != "object_position" or fact.get("freshness") != "FRESH"
+                        or fact.get("state") not in {"KNOWN", "LIKELY"} or fact.get("conflicts") or value.get("label") == "person"
+                        or not value.get("tracker_generation") or not value.get("vision_generation")
+                        or (value.get("odometry_epoch") or {}).get("odom_generation") != context.get("localization_generation")
+                        or not isinstance(point, (list, tuple)) or len(point) != 2
+                        or any(type(v) not in (int, float) or not math.isfinite(v) for v in point)
+                        or type(value.get("expires_ns")) is not int or now >= value["expires_ns"]):
+                    continue
+                result["objects"].append(dict(entity_id=entity["entity_id"], kind="live", label=value.get("label"),
+                    track_id=value.get("track_id"), tracker_generation=value["tracker_generation"],
+                    vision_generation=value["vision_generation"], odometry_epoch=value["odometry_epoch"],
+                    world_revision=fact.get("world_revision"), measurement_time_ns=fact.get("measurement_time_ns"),
+                    x_m=point[0], y_m=point[1], distance_m=math.hypot(point[0]-local["x_m"], point[1]-local["y_m"]),
+                    map_id=None, map_revision=None))
+    if (spatial.get("truncated") or persistent.get("localized") is not True
+            or persistent.get("mode") != "localization" or type(stamp) is not int
+            or not 0 <= now-stamp < 500_000_000
+            or any(type(pose.get(k)) not in (int, float) or not math.isfinite(pose[k]) for k in ("x_m", "y_m"))):
+        return result
+    result["qualified"] = True
+    for entity in spatial.get("entities", ()):
+        for fact in entity.get("facts", ()):
+            scope, value = fact.get("validity_scope") or {}, fact.get("value") or {}
+            if (fact.get("freshness") != "FRESH" or fact.get("state") != "KNOWN" or fact.get("conflicts")
+                    or scope.get("map_id") != persistent.get("map_id")
+                    or scope.get("map_revision") != persistent.get("map_revision")
+                    or scope.get("frame_id") != "R2B4_BOOT_ROBOT_MAP"
+                    or any(type(value.get(k)) not in (int, float) or not math.isfinite(value[k]) for k in ("x_m", "y_m"))):
+                continue
+            domain = fact.get("domain")
+            if domain == "room_topology" and fact.get("source") in {"place_teaching:HUMAN", "place_memory:AUTONOMOUS"}:
+                bucket = "places"
+            elif domain == "object_landmark" and fact.get("source") == "object_memory" and value.get("state") == "STATIONARY":
+                if any(obj.get("track_id") == value.get("track_id") for obj in result["objects"]):
+                    continue
+                bucket = "objects"
+            else:
+                continue
+            result[bucket].append({"entity_id": entity["entity_id"], "label": value.get("label"),
+                "kind": "last_known" if domain == "object_landmark" else "place",
+                "track_id": value.get("track_id"), "world_revision": fact.get("world_revision"),
+                "measurement_time_ns": fact.get("measurement_time_ns"),
+                "x_m": value["x_m"], "y_m": value["y_m"],
+                "distance_m": math.hypot(value["x_m"]-pose["x_m"], value["y_m"]-pose["y_m"]),
+                "map_id": scope["map_id"], "map_revision": scope["map_revision"]})
+    return result
+
+
+import hashlib as _source_hashlib
+from pathlib import Path as _SourcePath
+LIFE_SOURCE_HASH = _source_hashlib.sha256(_SourcePath(__file__).read_bytes()).hexdigest()
