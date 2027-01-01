@@ -12,6 +12,18 @@ async def run(robot, target_track_id, timeout_s=30):
     async with robot.objects() as objects:
         await objects.snapshot()
         await robot.call("motion.prepare", navigation=True)
+        # Cold navigation preparation must not age the admitted person view.
+        try:
+            async with asyncio.timeout(2):
+                while True:
+                    snapshot = await objects.snapshot()
+                    try:
+                        reference(target_track_id, dict(snapshot, schema="R2B4_PERSON_STATE_V1"), time.monotonic_ns())
+                        break
+                    except ValueError:
+                        await asyncio.sleep(.05)
+        except TimeoutError:
+            pass  # The behavior owner records target loss and canonical STOP.
         state = await robot.call("behavior.start", name="approach_person", target_track_id=target_track_id,
             max_duration_s=timeout_s, session_watchdog_s=timeout_s+3, max_v_mps=.15)
         identity = state["behavior_id"]

@@ -595,7 +595,7 @@ class _PersonApproach(_MissionProgram):
             yaw_rad=math.atan2(dy, dx), frame_id="R2B4_ODOM_LOCAL", **params)
 
     def step(self, robot, state, status):
-        from .person_interaction import view, at_conversation_distance
+        from .person_interaction import view, at_conversation_distance, retained_target
         person = robot.read("person.state")
         estimate = status.get("estimate") or {}
         pose = estimate.get("local_pose") or {}
@@ -607,6 +607,17 @@ class _PersonApproach(_MissionProgram):
         # robot pose merely because Nav2 completed between two images.
         current = view(self.target, {**person, "robot_pose": {**pose, "measurement_ns": status["monotonic_ns"]}}, self.clock_ns())
         if current is None:
+            retained = retained_target(self.target, person, self.clock_ns())
+            if retained is not None:
+                if math.hypot(retained["x_m"]-self.initial["x_m"], retained["y_m"]-self.initial["y_m"]) > .30:
+                    return BehaviorUpdate(BehaviorLifecycle.FAILED, "PERSON_TARGET_MOVED")
+                distance = math.hypot(retained["x_m"]-pose["x_m"], retained["y_m"]-pose["y_m"])
+                if distance < 1.0:
+                    return BehaviorUpdate(BehaviorLifecycle.FAILED, "PERSON_PERSONAL_SPACE")
+                update = super().step(robot, state, status)
+                if update and update.lifecycle in {BehaviorLifecycle.ACTIVE, BehaviorLifecycle.COMPLETED}:
+                    return BehaviorUpdate(BehaviorLifecycle.ACTIVE, "PERSON_TRACK_RETAINED")
+                return update
             return BehaviorUpdate(BehaviorLifecycle.FAILED, "PERSON_TARGET_LOST")
         if current["distance_m"] < 1.0:
             return BehaviorUpdate(BehaviorLifecycle.FAILED, "PERSON_PERSONAL_SPACE")

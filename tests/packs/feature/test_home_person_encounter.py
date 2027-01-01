@@ -197,3 +197,95 @@ def test_atomic_name_turn_disables_mic_until_playback_and_releases_before_transc
     assert receipt['status']=='HEARD' and receipt['microphone_released'] is True
     assert receipt['question_finished_ns'] <= receipt['listening_started_ns'] <= receipt['listening_finished_ns']
     assert not mic.capturing
+
+
+def test_brief_person_sighting_interrupts_cruise_but_never_admits_motion_from_old_interest(tmp_path):
+    import threading
+    class BlinkScene(PersonScene):
+        visible=False
+        def snapshot(self):
+            state=super().snapshot()
+            state['objects']=[o for o in state['objects'] if o['label']=='person'] if self.visible else []
+            if not self.visible:
+                state['tracks']=[]
+                state['processed_image']['person_count']=0
+            return state
+    async def scenario():
+        with audio_stack(tmp_path):
+            async with robot_service(tmp_path,backend_factory=HomeBackend) as (owner,backend,sdk):
+                await setup_home(owner,backend)
+                backend.empty_scene=True
+                scene=BlinkScene(backend)
+                owner.object_observation.client_factory=lambda:scene
+                review_entered=threading.Event(); release_review=threading.Event()
+                dispatch=owner.dispatch
+                def pause_review(request):
+                    if request.get('action')=='brain.life.review' and not release_review.is_set():
+                        review_entered.set()
+                        assert release_review.wait(3)
+                    return dispatch(request)
+                owner.dispatch=pause_review
+                done=asyncio.Event(); polling=asyncio.create_task(poll(owner,done))
+                try:
+                    run=await sdk.skill.run('home_life',duration_s=5,activity_s=60,return_to_start=False)
+                    await eventually(review_entered.is_set)
+                    scene.visible=True
+                    await eventually(lambda: bool((owner.brain.snapshot()['primary_goal']['life'].get('environment') or {}).get('people')))
+                    scene.visible=False
+                    await asyncio.sleep(.45)
+                    release_review.set()
+                    await eventually(lambda:any(e.kind=='LIFE_ACTIVITY_INTERRUPTED' and e.to_jsonable()['reason']=='PERSON_PRIORITY' for e in owner.brain.history()))
+                    await asyncio.sleep(.25)
+                    assert not backend.active
+                    assert not any(a=='v3.command.navigate' for a,_ in backend.calls)
+                    life=owner.brain.snapshot()['primary_goal']['life']
+                    assert life.get('suspended_plan') and life.get('awaiting_priority_context')
+                    await sdk.stop()
+                    await eventually(lambda:not owner.skills.active)
+                    assert not backend.active and not owner.object_observation.active
+                finally:
+                    release_review.set();done.set();await polling
+    asyncio.run(scenario())
+
+
+def test_hri_uses_native_observed_age_without_extending_teaching_or_accepting_prediction():
+    from r2b4_orchestration.person_identity import qualified_track_reference
+    from r2b4_orchestration.person_interaction import HRI_OBSERVATION_MAX_AGE_NS
+    now=time.monotonic_ns()
+    state=dict(schema='R2B4_PERSON_STATE_V1',running=True,error=None,observed_monotonic_ns=now,
+        tracker_generation='tracker',vision_generation='camera',frame_id='R2B4_ODOM_LOCAL',
+        odometry_epoch=dict(bridge_generation=1,source_session_id=2,source_pid=1123,odom_generation=1),
+        tracks=[dict(track_id='person-0:tracker',x_m=3.,y_m=0.,confidence=.7,
+            measurement_monotonic_ns=now-400_000_000,prediction_valid_until_ns=now+1_500_000_000,estimate_status='OBSERVED')])
+    target=reference('person-0:tracker',state,now)
+    assert qualified_track_reference(target,state,now=now) is None  # The teaching contract stays stricter.
+    state['tracks'][0]['estimate_status']='PREDICTED'
+    with pytest.raises(ValueError): reference('person-0:tracker',state,now)
+    state['tracks'][0]['estimate_status']='OBSERVED'
+    state['tracks'][0]['measurement_monotonic_ns']=now-HRI_OBSERVATION_MAX_AGE_NS
+    with pytest.raises(ValueError): reference('person-0:tracker',state,now)
+
+
+def test_prediction_retains_only_an_existing_approach_and_never_proves_arrival():
+    from r2b4_orchestration.behavior_system import _PersonApproach,BehaviorLifecycle
+    now=time.monotonic_ns(); clock=[now];actions=[]
+    person=dict(schema='R2B4_PERSON_STATE_V1',running=True,error=None,observed_monotonic_ns=now,
+        tracker_generation='tracker',vision_generation='camera',frame_id='R2B4_ODOM_LOCAL',
+        odometry_epoch=dict(bridge_generation=1,source_session_id=2,source_pid=1123,odom_generation=1),
+        robot_pose=dict(x_m=0.,y_m=0.,yaw_rad=0.,measurement_ns=now),
+        tracks=[dict(track_id='person-0:tracker',x_m=3.,y_m=0.,confidence=.9,
+            measurement_monotonic_ns=now,prediction_valid_until_ns=now+2_000_000_000,estimate_status='OBSERVED')])
+    robot=SimpleNamespace(read=lambda name:person,execute=lambda a,**p:actions.append((a,p)) or {'command_id':'c'})
+    approach=_PersonApproach(lambda:clock[0]);approach.start(robot,{'target_track_id':'person-0:tracker'})
+    state=SimpleNamespace(mission_id='mission-c',lifecycle=BehaviorLifecycle.ACTIVE)
+    status=dict(monotonic_ns=now,estimate={'localization_quality':{'generation':1},
+        'local_pose':{'frame_id':'R2B4_ODOM_LOCAL','x_m':1.85,'y_m':0.,'yaw_rad':0.}},
+        mission={'mission_id':'mission-c','mode':'NAVIGATE','lifecycle':'ACTIVE'},
+        navigation={'mission_id':'mission-c','status':'COMPLETE'},safety_decision='ALLOW')
+    clock[0]=now+600_000_000;person['observed_monotonic_ns']=clock[0]
+    person['tracks'][0]['estimate_status']='PREDICTED';status['monotonic_ns']=clock[0]
+    assert approach.step(robot,state,status).lifecycle is BehaviorLifecycle.ACTIVE
+    with pytest.raises(ValueError): reference('person-0:tracker',person,clock[0])
+    clock[0]=now+1_000_000_000;person['observed_monotonic_ns']=clock[0];status['monotonic_ns']=clock[0]
+    assert approach.step(robot,state,status).reason=='PERSON_TARGET_LOST'
+    assert len(actions)==1

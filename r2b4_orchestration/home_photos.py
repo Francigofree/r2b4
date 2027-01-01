@@ -14,7 +14,7 @@ import time
 import unicodedata
 
 
-HOME_PHOTO_DIRECTORY = Path(os.environ.get("R2B4_HOME_PHOTO_DIRECTORY") or "/Pic/home")
+HOME_PHOTO_DIRECTORY = Path(os.environ.get("R2B4_HOME_PHOTO_DIRECTORY") or Path(__file__).resolve().parents[1] / "pic")
 LIFE_SOURCE_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 

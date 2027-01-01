@@ -89,7 +89,7 @@ def _context(person_state, now):
     return context, stamp, sequence, tracks
 
 
-def _fresh_tracks(tracks, stamp, now, age_limit, tracker_generation):
+def _fresh_tracks(tracks, stamp, now, age_limit, tracker_generation, *, observation_max_age_ns=PERSON_OBSERVATION_MAX_AGE_NS):
     visible = {}
     for track in tracks:
         if not isinstance(track, Mapping):
@@ -100,7 +100,7 @@ def _fresh_tracks(tracks, stamp, now, age_limit, tracker_generation):
                 or not track_id.endswith(":"+tracker_generation) or track.get("estimate_status") != "OBSERVED"
                 or type(measured) is not int or not 0 <= measured <= stamp
                 or type(until) is not int or not stamp <= now < until
-                or now-measured >= min(age_limit, PERSON_OBSERVATION_MAX_AGE_NS)
+                or now-measured >= min(age_limit, observation_max_age_ns, 500_000_000)
                 or until-measured > MAX_FOLLOW_TARGET_AGE_NS
                 or isinstance(confidence, bool) or not isinstance(confidence, (int, float))
                 or not math.isfinite(confidence) or not .5 <= confidence <= 1
@@ -123,13 +123,14 @@ def _source_values(context):
         **dict(zip(_ODOMETRY_FIELDS, (bridge, session, pid, odom))))
 
 
-def qualified_track_reference(target, person_state, *, now):
+def qualified_track_reference(target, person_state, *, now, observation_max_age_ns=PERSON_OBSERVATION_MAX_AGE_NS):
     """An anonymous search result remains bound to its original owner epochs."""
     if not isinstance(target, Mapping):
         return None
     try:
         context, stamp, _, tracks = _context(person_state, now)
-        visible = _fresh_tracks(tracks, stamp, now, 350_000_000, context[0])
+        visible = _fresh_tracks(tracks, stamp, now, observation_max_age_ns, context[0],
+                                observation_max_age_ns=observation_max_age_ns)
     except ValueError:
         return None
     track = visible.get(target.get("target_track_id"))

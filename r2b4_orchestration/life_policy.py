@@ -317,8 +317,9 @@ def fresh_people(life, now):
     if (env.get("state") != "OBSERVING" or type(stamp) is not int
             or not 0 <= now-stamp < 500_000_000):
         return []
+    maximum_age = 500_000_000 if life.get("mode") == "home" else 350_000_000
     return [p for p in env.get("people", ()) if type(p.get("measurement_time_ns")) is int
-            and 0 <= now-p["measurement_time_ns"] < 350_000_000
+            and 0 <= now-p["measurement_time_ns"] < maximum_age
             and now < p.get("expires_ns", 0)]
 
 
@@ -339,6 +340,20 @@ def choose_home_person(life, now):
             "target": person["track_id"], "target_evidence": person, "wait_s": 0,
             "speech": "Szia! Szeretnék bemutatkozni. Lassan közelebb megyek, és egy méterre megállok.",
             "purpose": "Meet one new source-bound person before other HOME work."}
+
+
+def home_person_interest(life, now):
+    """Remember a brief sighting for task cancellation, never for motion admission."""
+    offer = choose_home_person(life, now)
+    if offer is not None:
+        return offer
+    pending = life.get("person_attention")
+    if (life.get("mode") != "home" or not life.get("announce", True) or life.get("closing")
+            or life.get("requested_target") or not pending
+            or not 0 <= now-pending["target_evidence"]["measurement_time_ns"] < 2_000_000_000):
+        return None
+    attempts = (life.get("memory_context") or {}).get("home_encounters", ())
+    return None if any(a["target_track_id"] == pending["target"] for a in attempts) else pending
 
 
 def visual_objects(snapshot, now):
@@ -700,7 +715,7 @@ class LifePolicy:
                 life["navigation_readiness"] = navigation_readiness(status)
             if memory_context is not None:
                 life["memory_context"] = memory_context
-            goal = self._prepare_life_plan(goal, life, now)
+            goal = self._prepare_life_plan(goal, life, now, status=status)
             life["decision_time_ns"] = now
             self.brain.update_policy_goal(goal.goal_id, "LIFE_ACTIVITY_INPUT", life=tuple(sorted(life.items())))
             activity = {**choose_activity(life, now), "activity_id": uuid.uuid4().hex,
@@ -734,7 +749,30 @@ class LifePolicy:
             raise RuntimeError("LIFE_RUNTIME_GENERATION_CHANGED")
         life["runtime_generation"] = generation
 
-    def _prepare_life_plan(self, goal, life, now):
+    def _prepare_life_plan(self, goal, life, now, *, status=None):
+        from v3.resident_status import stop_is_acknowledged
+        # A camera result can be fresh between two worker reviews. Keep that
+        # social interest on the existing goal, but require a new fresh view
+        # before creating any approach. READY is an owned phase boundary.
+        interest = home_person_interest(life, now)
+        if interest is not None and not life.get("recovery_pending"):
+            objective = (goal.task_graph.to_jsonable()["constraints"]["life_objective"]
+                         if goal.task_graph else {})
+            if (goal.task_graph is not None and objective.get("type") != "home_person_encounter"
+                    and not life.get("suspended_plan") and stop_is_acknowledged(status)):
+                life["suspended_plan"] = {"graph": goal.task_graph.to_jsonable(),
+                    "node_id": goal.current_node_id, "plan": life["plan"]}
+                life["priority_pending"] = {"requested_ns": now,
+                    "observed_ns": interest["target_evidence"]["measurement_time_ns"]}
+                life.pop("plan_input", None)
+                goal = self.brain.update_policy_goal(goal.goal_id, "LIFE_PLAN_SUSPENDED", task_graph=None,
+                    current_node_id=None, life=tuple(sorted(life.items())), reason="PERSON_PRIORITY")
+            if goal.task_graph is None and choose_home_person(life, now) is None:
+                life["awaiting_priority_context"] = True
+                life.pop("plan_input", None)
+                return goal
+        else:
+            life.pop("awaiting_priority_context", None)
         # A safety observation may temporarily precede the next plan node.
         # It never consumes that node or restores old dispatch permission.
         if goal.task_graph is None and life.get("suspended_plan") and not life.get("recovery_pending"):
@@ -754,7 +792,7 @@ class LifePolicy:
                                     reason="PRIORITY_CONTEXT_UNAVAILABLE")
             life.pop("priority_pending", None)
             life.pop("awaiting_priority_context", None)
-            priority = choose_home_person(life, now) if life.get("mode") == "home" else choose_opportunity(life, now)
+            priority = home_person_interest(life, now) if life.get("mode") == "home" else choose_opportunity(life, now)
             if priority is None or priority["type"] not in {"person_interaction", "home_person_encounter"}:
                 saved = life.pop("suspended_plan")
                 graph = TaskGraph.from_jsonable(saved["graph"])
@@ -831,7 +869,7 @@ class LifePolicy:
             reason = None
             if activity["skill"] != "follow_person":
                 _, reason = plan_activity(goal.task_graph, goal.current_node_id, life, now)
-            priority = choose_home_person(life, now) if life.get("mode") == "home" else choose_opportunity(life, now)
+            priority = home_person_interest(life, now) if life.get("mode") == "home" else choose_opportunity(life, now)
             if reason is None and life.get("mode") == "home" and activity["skill"] == "room_cruise":
                 priority = priority or choose_home_object(life, now)
                 if priority is not None:
@@ -1086,7 +1124,9 @@ class LifePolicy:
             from .person_identity import _context, _fresh_tracks, _source_values
             try:
                 context, measured, _, tracks = _context(dict(state, schema="R2B4_PERSON_STATE_V1"), now)
-                people = _fresh_tracks(tracks, measured, now, 350_000_000, context[0])
+                maximum_age = 500_000_000 if life.get("mode") == "home" else 350_000_000
+                people = _fresh_tracks(tracks, measured, now, maximum_age, context[0],
+                                       observation_max_age_ns=maximum_age)
                 environment["people"] = [{"track_id": track["track_id"],
                     "measurement_time_ns": track["measurement_monotonic_ns"],
                     "expires_ns": track["prediction_valid_until_ns"], **_source_values(context),
@@ -1098,6 +1138,9 @@ class LifePolicy:
                 environment["people"] = []
             activity = life.get("activity") or {}
             environment["person_count"] = (state.get("processed_image") or {}).get("person_count", len(environment["people"]))
+            offer = choose_home_person({**life, "environment": environment}, now)
+            if offer is not None:
+                life["person_attention"] = offer
             if life["phase"] == "ACTIVE" and activity.get("type") == "home_person_name" and life.get("person_turn"):
                 turn = dict(life["person_turn"])
                 from .person_interaction import view, at_conversation_distance

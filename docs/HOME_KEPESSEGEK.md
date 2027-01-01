@@ -23,7 +23,8 @@ A [03:14-es adatokra épülő stabilizáció](analysis/20270101_home_motion_stab
 natív LiDAR-STOP-ot és a Nav2 akadálytörlését azonosította: a tervezőmargin
 12 cm, a körvonal alatti akadálytörlés kikapcsolva, a végső védelem változatlan.
 A tárgylátogatások megközelítési és vizsgálati szakaszán háttérben készülnek
-beszédes nevű fényképek a `/Pic/home/` alá, eredeti kamerametaadatokkal.
+beszédes nevű fényképek alapértelmezésben a projekt `pic/` könyvtárába kerülnek
+(`/home/alba/project_r2b4/pic`), eredeti kamerametaadatokkal.
 A kamera névleges mountja a felhasználó becslése alapján 21 cm / +10° felfelé.
 Az utolsó, 13:31-kor indított rövid kör egy tartós látogatással, három mentett
 fotóval és `SUCCEEDED/CLOSED` eredménnyel zárt. A visszatérés becsült eltérése

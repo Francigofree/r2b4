@@ -24,10 +24,16 @@ udvarias lezárás. A konkrét megfigyelés és eredmény vezeti, nincs bemutat�
   A meglévő kétfázisú yield/cancel/STOP út adja át a végrehajtást. A megszakított
   feladat csak újraminősített kontextussal folytatható. Ember hiányában az eddigi
   tárgylátogatás, helyi összegzés és hazatérés marad.
+  A két felülvizsgálat közé eső friss észlelés legfeljebb 2 s-os, a Brain-goalon
+  tárolt találkozási szándékot hagy. Ez csak cancel/STOP-ra vagy álló várakozásra
+  használható; új megközelítéshez újra friss személyadat szükséges. A személy
+  egy már futó tárgygráfot annak igazoltan álló lépéshatárán is megelőzhet.
 
 ## Találkozás és turn-taking
 
-1. A robot egy konkrét, `OBSERVED`, legfeljebb 350 ms korú személytracket választ.
+1. A robot egy konkrét, `OBSERVED`, legfeljebb 500 ms korú személytracket választ,
+   a közös észlelő natív megfigyelési határán belül. `PREDICTED` adat nem indít
+   megközelítést és nem igazol odaérést. A névtanítás szűkebb 350 ms-os kapuja megmarad.
    A tracker-, kamera- és odometriaepoch a cél része. Egyszerre egy címzett van.
 2. Rövid „Szia, szeretnék bemutatkozni” jelzi a szándékot, miközben lassan
    megközelít. A névleges cél 1,15 m; ez tartalék a kért kb. 1 m-es távolsághoz.
@@ -38,6 +44,10 @@ udvarias lezárás. A konkrét megfigyelés és eredmény vezeti, nincs bemutat�
    személymérést is vár. Célvesztés, forrásváltás, 0,30 m-nél nagyobb célelmozdulás
    vagy 1 m alatti mérés lezárja a megközelítést. Nincs automatikus üldözés vagy
    vak hátrálás. A mért tartomány nem fizikai túlfutási garancia.
+   A már kiadott, véges Nav2-cél legfeljebb 1 s-os kamera-kimaradásnál a meglévő,
+   változatlan source/track folytonosságával megmaradhat. Ez nem ad új célt,
+   célelmozdulást, személyes teret vagy odaérést nem írhat felül; a kérdéshez
+   új `OBSERVED` mérés kell. Forrásvesztés vagy a keret lejárta STOP-ot jelent.
 4. Álló helyzetben: „R2B4 vagyok, egy otthoni robot. Hogy hívnak?” Több embernél
    a robot megnevezi a megfigyelt felsőszínt, és kéri a nevet és a felső színét
    egy válaszban. Példa: „Anna vagyok, kék felsőben.”

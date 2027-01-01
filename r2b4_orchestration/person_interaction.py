@@ -5,16 +5,21 @@ import unicodedata
 
 from .person_identity import _context, _fresh_tracks, _source_values, qualified_track_reference
 
+# The active shared perception owner marks an observed camera/LiDAR result
+# usable for 500 ms. Predictions retain identity longer but cannot pass here.
+HRI_OBSERVATION_MAX_AGE_NS = 500_000_000
+
 
 def reference(track_id, state, now):
     context, stamp, _, tracks = _context(state, now)
-    if track_id not in _fresh_tracks(tracks, stamp, now, 350_000_000, context[0]):
+    if track_id not in _fresh_tracks(tracks, stamp, now, HRI_OBSERVATION_MAX_AGE_NS, context[0],
+            observation_max_age_ns=HRI_OBSERVATION_MAX_AGE_NS):
         raise ValueError("PERSON_SELECTED_TRACK_STALE_OR_UNAVAILABLE")
     return {"target_track_id": track_id, **_source_values(context)}
 
 
 def view(target, state, now):
-    track = qualified_track_reference(target, state, now=now)
+    track = qualified_track_reference(target, state, now=now, observation_max_age_ns=HRI_OBSERVATION_MAX_AGE_NS)
     pose = state.get("robot_pose") or {}
     stamp = pose.get("measurement_ns")
     if (track is None or type(stamp) is not int or not 0 <= now-stamp < 350_000_000
@@ -27,6 +32,33 @@ def view(target, state, now):
             "heading_error_rad": math.atan2(math.sin(angle), math.cos(angle)),
             "person_measurement_ns": track["measurement_monotonic_ns"], "pose_time_ns": stamp,
             "x_m": track["x_m"], "y_m": track["y_m"]}
+
+
+def retained_target(target, state, now):
+    """Existing track continuity during a brief camera gap, never an admission.
+
+    The native tracker may retain a prediction for two seconds. A previously
+    admitted fixed approach uses at most one second; it cannot start another
+    goal, change its target or prove arrival from this result.
+    """
+    try:
+        context, _, _, tracks = _context(state, now)
+    except ValueError:
+        return None
+    if any(target.get(k) != v for k,v in _source_values(context).items()):
+        return None
+    matching = [t for t in tracks if t.get("track_id") == target.get("target_track_id")]
+    if len(matching) != 1:
+        return None
+    track = matching[0]
+    measured, until = track.get("measurement_monotonic_ns"), track.get("prediction_valid_until_ns")
+    if (track.get("estimate_status") not in {"OBSERVED", "PREDICTED"}
+            or type(measured) is not int or not 0 <= now-measured < 1_000_000_000
+            or type(until) is not int or not now < until <= measured+2_000_000_000
+            or type(track.get("confidence")) not in (int,float) or not .2 <= track["confidence"] <= 1
+            or any(type(track.get(k)) not in (int,float) or not math.isfinite(track[k]) for k in ("x_m","y_m"))):
+        return None
+    return track
 
 
 def at_conversation_distance(result):
