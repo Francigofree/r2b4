@@ -11,8 +11,12 @@ H3-ból naplóalapú helyi beszámoló is működik. Az LVL0–LVL3 katalógus, 
 LVL2 `visit_object` és a H4 bounded kezdőpózra visszatérése implementált;
 H1-M-ből a tartós tárgyazonosság, dátumozott eseményarchívum és új észlelés
 nélküli, mentett térképi tárgyfelidézés is implementált, motormentes scope-ban.
-az emberi találkozás és az emberhez vitt beszámoló még fejlesztendő. Autostart/deploy vagy
-bootváltozás nem történt.
+A 03:05-ös, hang nélküli 60 s-os körben két tartós látogatás és a kezdőhelyre,
+kezdőirányba visszatérés sikerült, humán megerősítéssel; a becsült végpóz eltérése
+4,7 cm / 1,14°. Ez a rövid H4-szelet fizikai sikere. A teljes 300 s-os HOME
+lezárása még nem igazolt: a legutóbbi hosszú próba megközelítéskor megszakadt.
+Az emberi találkozás és az emberhez vitt beszámoló még fejlesztendő.
+Autostart/deploy vagy bootváltozás nem történt.
 
 ## Aktuális implementáció — H0/H1 első szelet
 
@@ -357,8 +361,16 @@ lokális fallback, utólagos újraankorozás vagy lazább érkezési tolerancia.
 scan-időköz és TF-horizont célzott beállítást kapott, frissességi lazítás nélkül.
 A 02:52-es körben három látogatás után 105-ös progress-hiba maradt; a humán
 megfigyelés szabad pályát és a kezdőhely előtti 65–70 cm-es megállást igazolt.
-A fölösleges tárgyfigyelő munkafázis utáni igénye is elengedve; az élő folytatás
-és a bizonyítási korlátok a fenti feljegyzésben maradnak.
+A fölösleges tárgyfigyelő munkafázis utáni igénye is elengedve. A javítás utáni
+03:02-es hosszú próba egy látogatás után `LIFE_BLOCKED_OUTCOME_UNPROVEN` hibával,
+még a munkafázis vége előtt megszakadt (**FAIL**). A 03:05-ös rövid kör két
+látogatással, sikeres visszatéréssel és saját runtime-leállással zárt.
+A friss térképi végpóz 4,7 cm / 1,14° eltérést adott, a felhasználó a tényleges
+visszaérkezést is megerősítette. **Rövid H4 fizikai próba: PASS; teljes 300 s-os
+HOME a végső javításokkal: NOT PROVEN.** A választási replay MATCH (16 döntés),
+a végső alap-/release-ellenőrzés 24/34 PASS, a megőrzött HYPERACTIVE-út két
+regressziója PASS; ezek saját szoftveres scope-jukra vonatkoznak.
+A részletes élő eredmény és a capture-vesztés korlátja a fenti feljegyzésben van.
 
 ## Elvárt működés
 

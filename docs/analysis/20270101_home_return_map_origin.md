@@ -182,3 +182,54 @@ nem történt; a runtime leállt. Ez a konkrét futás **FAIL**, az observer kor
 elengedésének fizikai hatásáról nem ad eredményt. A választási replay az aktuális
 forrással **MATCH, 26 döntés**. A BLOCKED bizonyítékhiány pontos belső oka ebből
 a szűk kivonatból nem állítható; a kapu változatlanul elutasította az eredményt.
+
+## Sikeres rövid visszatérés a végső változattal
+
+Run `c90a2902508e43b5b0bcb289cc218197`,
+[03:05-ös eredeti MCAP](../../runtime/captures/v3_20270101_030535_42991_capture.mcap),
+159532257 byte, SHA-256
+`05eec6878ab40f30b062c64ae6cd46576771e1e206d7477356a9a02ccf9fbce7`.
+[Mozzanatsor](../../tmp/home_return_20270101_followup/live_release_60/activity/activity.html) ·
+[forráskivonat](../../tmp/home_return_20270101_followup/live_release_60/review.json) ·
+[terminális skilleredmény](../../tmp/home_return_20270101_followup/live_release_60/result.json).
+
+A hang nélküli munkafázis 60,221 s után, két tartós látogatással (`tv`, `chair`
+detektorcímke) ért véget (`msg-000000006104`). A visszatérés az eredeti
+SLAM-térképi kezdőpózt kapta, ugyanazzal a runtime-/map-/SLAM-/odometriakötéssel
+(`msg-000000006194`). Natív action-eredménye `status=4 / code=0`, cancel nélkül
+(`msg-000000008450`). A host friss végpóz-ellenőrzése
+`arrival_verified=true`, **0,04739 m / 0,01989 rad (1,14°)** eltérést adott
+(`msg-000000008489`). Ez becsült térképi póz, nem független centiméteres mérés.
+
+A felhasználó külön megerősítette, hogy a robot ténylegesen visszaért ennek a
+futásnak az induló helyére és irányába: **„Igen, visszaért.”** A skill
+`SUCCEEDED / CLOSED`, scope-ja `H0_H1_H3_H4_RETURN`; a saját runtime leállt.
+**A rövid H4 fizikai próba PASS.** Beszéd ebben a körben nem volt engedélyezve;
+emberhez vitt beszámoló és teljes 300 s-os lezárás nem volt a próba része.
+
+A visszatérés előtt a Following státusza STOPPED lett
+([kiegészítő státuszpillanatkép](../../tmp/home_return_20270101_followup/live_release_60/following_during_return.json),
+`5246885083574 ns`); a navigáció a saját igényével végigfutott. A Nav2 záró
+HOLD-számlálói: 0 epizód, 0 folytatás, nincs kimerülés. A SLAM 197 visszaadott
+pózt és üres rejection-oklistát adott; az utolsó 64 mérés mérési időtől
+elfogadásig tartó késése medián 180 ms, p95 230 ms, maximum 432 ms.
+Ez a rövid futás eredménye; a hosszú futás késői SLAM-késésének megszűnését
+és az observer elengedésének önálló teljesítményhatását nem bizonyítja.
+
+A rögzített, lezárt helyi választási határ replayje az aktuális forrással
+**MATCH, 16 döntés**; ez nem ROS-/MCU-/fizikai replay. Az MCAP strukturálisan
+COMPLETE, 487 natív tickmintával, dekódolási hiba nélkül. A public producer
+1083 kumulatív elveszett eseményt jelzett, és a mozzanatsor hiányos
+intervallumokat is jelöl; teljes, veszteségmentes eseményláncot nem állítunk.
+A fenti kezdőpóz-, ablakvég-, return-action- és végpóz-események a forrásban
+közvetlenül jelen vannak. A HYPERACTIVE production-worker két konfigurációs
+regressziója is PASS maradt.
+
+## Következő konkrét határ
+
+A végső változat teljes, 300 s-os HOME-lezárása **NOT PROVEN**. A 03:02-es
+`LIFE_BLOCKED_OUTCOME_UNPROVEN` megközelítési határ eredeti evidence-ét kell
+szűken követni; hiányzó eredmény nem minősíthető teljesített látogatássá.
+Ezt követi az ugyanazon végső változattal végigfutó hosszú munkafázis és H4
+fizikai ellenőrzése. A H1-M teljes kikapcsolás utáni tárgy-visszakeresése,
+a H2 emberi találkozás és az emberhez vitt beszámoló külön nyitott HOME-cél.
