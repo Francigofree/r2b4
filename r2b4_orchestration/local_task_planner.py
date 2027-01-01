@@ -195,27 +195,9 @@ class LocalTaskPlanner:
         is offered only when that capability is requested by this invocation.
         Brain revalidates every node against the next closed decision input.
         """
-        from .task_graph import TaskGraph, TaskNode, TaskNodeKind
-        from .skill_tasks import task_owner
+        from .skill_tasks import task_owner, program_owner
         owner = task_owner(activity)
-        if owner is not None:
-            return owner.recipe(activity)
-        env = life.get("environment") or {}
-        stamp, now = env.get("observed_monotonic_ns"), life.get("decision_time_ns")
-        inspect = (life.get("observe_environment") and env.get("state") == "OBSERVING"
-                   and type(stamp) is int and type(now) is int and 0 <= now-stamp < 500_000_000
-                   and activity["skill"] in {"approach_object", "go_to_place", "room_cruise"})
-        nodes = [TaskNode("act", TaskNodeKind.ACTION, action="skill." + activity["skill"],
-            parameters=activity["parameters"], target_entity_id=activity.get("target"),
-            timeout_s=120, on_success="inspect" if inspect else None)]
-        if inspect:
-            nodes.append(TaskNode("inspect", TaskNodeKind.ACTION, action="skill.observe_objects",
-                parameters={"timeout_s": 5}, timeout_s=10,
-                target_entity_id=activity.get("target") if activity["skill"] == "approach_object" else None))
-        return TaskGraph(tuple(nodes), "act", constraints=(("life_objective", activity),),
-            method_id="life." + activity["type"], method_version="1",
-            learning_snapshot_id=(life.get("memory_context") or {}).get("learning", {}).get("snapshot_id"),
-            planning_world_revision=(life.get("memory_context") or {}).get("revision"))
+        return owner.recipe(activity) if owner is not None else program_owner(life["program"]).recipe(activity, life)
 
     def resolve(self, text: str, interface: object, *, goal_id: str | None = None) -> LocalResolution:
         snapshot = read_learning_snapshot(interface)

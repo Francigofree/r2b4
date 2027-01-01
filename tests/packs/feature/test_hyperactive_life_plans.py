@@ -169,7 +169,7 @@ def test_fresh_scene_approaches_and_names_object_or_greets_bound_person_without_
 
 
 def test_version_matched_owner_experience_changes_the_eligible_objective():
-    from r2b4_orchestration.life_policy import choose_opportunity
+    from robot_skills.hyperactive_life import choose_opportunity
     now = time.monotonic_ns()
     life = dict(started_ns=now, activity_s=20, memory_context=dict(
         objects=[dict(entity_id="object:chair", distance_m=3.)],

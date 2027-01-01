@@ -472,6 +472,32 @@ class SkillClient:
             results.append(result)
         return results
 
+    async def task(self, name, parameters=None, *, timeout_s=90, announce=True):
+        """Execute this repository recipe on the existing goal and cursor.
+
+        The skill owns its recipe and result semantics. This is the same SDK
+        node dispatcher used when an autonomous policy selects the recipe.
+        """
+        from .life_execution import run_task
+        return await run_task(self.robot, name, parameters or {}, timeout_s=timeout_s, announce=announce)
+
+    async def _task_recipe(self, activity):
+        """Load only the recipe source admitted by the host for this node."""
+        source = await self.source(activity["task_skill"])
+        if source["source_hash"] != activity["task_source_hash"]:
+            raise RuntimeError("SKILL_RECIPE_SOURCE_CHANGED")
+        key = (activity["task_skill"], source["source_hash"])
+        cache = getattr(self, "_task_recipes", None)
+        if cache is None:
+            self._task_recipes = cache = {}
+        if key not in cache:
+            module = types.ModuleType("_r2b4_task_"+key[0]+"_"+key[1])
+            module.__file__, module.__package__ = source["source_path"], ""
+            sys.modules[module.__name__] = module
+            exec(compile(source["source"], module.__file__, "exec"), module.__dict__)
+            cache[key] = module.Task
+        return cache[key]
+
     async def test(self, name, *, timeout_s=30):
         return await self.robot.call("skill.test", name=name, timeout_s=timeout_s)
 

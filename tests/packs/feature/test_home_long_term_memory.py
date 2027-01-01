@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from r2b4_orchestration.life_policy import choose_home_object
+from robot_skills.home_life import choose_home_object
 from r2b4_orchestration.spatial_service import spatial_opportunities
 from r2b4_orchestration.spatial_service import SpatialQuery
 from r2b4_orchestration.world_model import PublicWorldModel, ValidityScope, WorldQuery, WorldQueryResult

@@ -9,12 +9,48 @@ from r2b4_orchestration.basic_skill_support import seconds
 
 async def run(robot, entity_id: str, timeout_s: float = 90, announce: bool = True):
     seconds(timeout_s)
-    from r2b4_orchestration.life_execution import run_life
-    return await run_life(robot, timeout_s, 1, True, announce, True, home=True, target=entity_id)
+    return await robot.skill.task("visit_object", {"entity_id": entity_id}, timeout_s=timeout_s, announce=announce)
 
 
-class VisitObject:
+class Task:
     """LVL2 task semantics; Brain remains the sole graph cursor and goal owner."""
+
+    requires_motion = True
+    observe_environment = True
+
+    @staticmethod
+    async def execute_step(robot, activity, announce):
+        if activity["skill"] == "speak":
+            if not announce:
+                return None
+            try:
+                return await robot.hri.speak(**activity["parameters"])
+            except (OSError, RuntimeError, TimeoutError):
+                return None
+        return await robot.skill.invoke(activity["skill"], **activity["parameters"])
+
+    @staticmethod
+    def interruption_message(reason):
+        return None
+
+    @staticmethod
+    def request(parameters, context, now):
+        from r2b4_orchestration.object_memory import visit_candidates
+        target = parameters.get("entity_id")
+        if not isinstance(target, str) or not 0 < len(target) <= 256 or set(parameters) != {"entity_id"}:
+            raise ValueError("visit_object requires a bounded entity_id")
+        candidates = visit_candidates(context.get("memory_context") or {}, context.get("environment") or {}, now, target)
+        return Task.offer(min(candidates, key=lambda row: (row["distance_m"], row["entity_id"]))) if candidates else None
+
+    @staticmethod
+    def offer(target):
+        from r2b4_orchestration.object_names import object_name
+        return {"type": "home_object_visit", "skill": "visit_object", "task_skill": "visit_object",
+            "parameters": {"entity_id": target["navigation_target"]["entity_id"]},
+            "wait_s": 0, "target": target["entity_id"], "target_evidence": target,
+            "speech": ("Felkeresem egy megjegyzett tárgy utolsó ismert helyét: " if target.get("kind") == "last_known"
+                       else "Felkeresem ezt a tárgyat: ") + object_name(target.get("label")) + ".",
+            "purpose": "Approach a qualified instance, then prove a new observation before naming it."}
 
     @staticmethod
     def persist_completion(ctx, activity):
@@ -70,10 +106,14 @@ class VisitObject:
             state["pending_inspection"] = evidence
 
     @staticmethod
-    def complete(ctx, state, activity, *, announce):
+    def completion_input(ctx, activity):
+        return {"behavior": ctx.behaviors.snapshot()} if activity["skill"] == "approach_object" else {}
+
+    @staticmethod
+    def complete(ctx, state, activity, *, announce, inputs):
         if activity["skill"] == "approach_object":
             from r2b4_orchestration.behavior_system import completed_activity_evidence
-            evidence = completed_activity_evidence(ctx.behaviors.snapshot(), activity, home=True)
+            evidence = completed_activity_evidence(inputs["behavior"], activity, home=True)
             state["approach"] = {"target": activity["target"], "plan_id": activity["plan_id"], "evidence": evidence}
         elif activity["skill"] == "observe_objects":
             evidence = state.pop("pending_inspection", None)
@@ -81,7 +121,7 @@ class VisitObject:
                 raise RuntimeError("LIFE_OBJECT_INSPECTION_UNPROVEN")
             if not evidence.get("target_observed"):
                 outcome = {"reason": "OBJECT_NOT_REOBSERVED", "inspection": evidence}
-                VisitObject.remember(ctx, activity, "UNCONFIRMED", outcome)
+                Task.remember(ctx, activity, "UNCONFIRMED", outcome)
                 state.clear()
                 return outcome, "BLOCKED", {}
             evidence["location"] = ctx.objects.inspection_location(activity["target_evidence"], evidence.get("matched_target"), activity["target"])
@@ -96,14 +136,14 @@ class VisitObject:
             if evidence.get("status") not in {"PLAYED", "DISABLED", "REJECTED", "UNCONFIRMED", "FAILED", "TIMEOUT", "CANCELLED"}:
                 raise RuntimeError("HOME_VISIT_AUDIO_OUTCOME_UNPROVEN")
             evidence = {**evidence, "approach": approach["evidence"], "inspection": inspection["evidence"]}
-            VisitObject.remember(ctx, activity, "COMPLETED", evidence)
+            Task.remember(ctx, activity, "COMPLETED", evidence)
             state.clear()
             return evidence, "COMPLETED", {"home_visits_completed": 1, "home_visits_announced": int(evidence["status"] == "PLAYED")}
         return evidence, "COMPLETED", {}
 
     @staticmethod
     def abandon(ctx, state, activity, reason, evidence, *, status="SKIPPED"):
-        VisitObject.remember(ctx, activity, status, {**evidence, "reason": reason})
+        Task.remember(ctx, activity, status, {**evidence, "reason": reason})
         state.clear()
 
     @staticmethod

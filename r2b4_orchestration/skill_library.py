@@ -45,10 +45,14 @@ class SkillLibrary:
         for name, metadata in self._basic.items():
             self._path(name)
             if (not isinstance(metadata, dict) or set(metadata) - {
-                    "category", "requires_motion", "capabilities", "summary", "result_description", "level", "uses"}):
+                    "category", "requires_motion", "capabilities", "summary", "result_description", "level", "uses", "task_recipe", "autonomy_program"}):
                 raise ValueError("invalid basic skill metadata")
             if type(metadata.get("level", 0)) is not int or not 0 <= metadata.get("level", 0) <= 3:
                 raise ValueError("skill level must be an integer in [0, 3]")
+            if "autonomy_program" in metadata and (type(metadata["autonomy_program"]) is not bool or metadata.get("level") != 3):
+                raise ValueError("autonomy_program requires a repository LVL3 skill")
+            if "task_recipe" in metadata and (type(metadata["task_recipe"]) is not bool or metadata.get("level", 0) < 1):
+                raise ValueError("task_recipe requires a repository skill at level 1..3")
             uses = metadata.get("uses", [])
             if not isinstance(uses, list) or any(not isinstance(child, str) for child in uses):
                 raise ValueError("skill uses must be a list of skill names")

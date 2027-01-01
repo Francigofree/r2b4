@@ -13,7 +13,8 @@ import pytest
 from r2b4_orchestration.robot_sdk import AsyncRobotSDK
 from r2b4_orchestration.brain_core import BrainCore
 from r2b4_orchestration.life_execution import LifeExecution
-from r2b4_orchestration.life_policy import choose_activity, choose_home_object
+from r2b4_orchestration.life_policy import choose_activity
+from robot_skills.home_life import choose_home_object
 from r2b4_orchestration.world_model import PublicWorldModel
 from r2b4_perception.person_protocol import compact_person_snapshot
 from tests.packs.feature.test_hyperactive_life import LifeBackend, configure, poll, ROOT
@@ -416,7 +417,8 @@ def test_home_ready_pose_full_visit_and_durable_note(tmp_path, hold_cruise):
             inputs[event["goal_id"]] = event["life"]
         if event["kind"] == "LIFE_ACTIVITY_SELECTED":
             activity = event["life"]["activity"]
-            expected = choose_activity(inputs[event["goal_id"]], activity["selected_ns"])
+            from r2b4_orchestration.life_execution import resolve_activity
+            expected = resolve_activity(inputs[event["goal_id"]], activity["selected_ns"])[0]
             assert all(activity.get(key) == expected.get(key) for key in ("type", "skill", "parameters", "target"))
             replayed += 1
     assert replayed >= 4

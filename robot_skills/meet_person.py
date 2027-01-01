@@ -2,13 +2,49 @@
 
 
 async def run(robot, target_track_id, timeout_s=90):
-    from r2b4_orchestration.life_execution import run_life
-    return await run_life(robot, timeout_s, 30, True, True, True,
-                          home=True, person_target=target_track_id)
+    return await robot.skill.task("meet_person", {"target_track_id": target_track_id}, timeout_s=timeout_s)
 
 
-class MeetPerson:
+class Task:
     """LVL2 task semantics; Brain remains the sole graph cursor and goal owner."""
+
+    requires_motion = True
+    observe_environment = True
+
+    @staticmethod
+    async def execute_step(robot, activity, announce):
+        if activity["skill"] == "speak":
+            try:
+                return await robot.hri.speak(**activity["parameters"])
+            except (OSError, RuntimeError, TimeoutError):
+                return None
+        try:
+            return await robot.skill.invoke(activity["skill"], **activity["parameters"])
+        except (OSError, RuntimeError, TimeoutError) as exc:
+            if activity["skill"] != "ask_person_name" or not str(exc).startswith(("HRI_", "RuntimeError:HRI_")):
+                raise
+            return {"status": "UNAVAILABLE"}
+
+    @staticmethod
+    def interruption_message(reason):
+        return ("Most elvesztettelek szem elől. Folytatom a feladatomat." if reason == "YIELD" else
+                "Most nem tudlak biztonságosan megszólítani. Folytatom a feladatomat.")
+
+    @staticmethod
+    def request(parameters, context, now):
+        from r2b4_orchestration.person_interaction import fresh_people
+        target = parameters.get("target_track_id")
+        if not isinstance(target, str) or not target.startswith("person-") or len(target) > 256 or set(parameters) != {"target_track_id"}:
+            raise ValueError("meet_person requires a current target_track_id")
+        person = next((p for p in fresh_people(context, now) if p["track_id"] == target), None)
+        return Task.offer(person) if person else None
+
+    @staticmethod
+    def offer(person):
+        return {"type": "home_person_encounter", "skill": "meet_person", "task_skill": "meet_person",
+            "parameters": {"target_track_id": person["track_id"]}, "target": person["track_id"],
+            "target_evidence": person, "wait_s": 0,
+            "purpose": "Meet one source-bound person, with explicit name attribution and durable encounter memory."}
 
     @staticmethod
     def persist_completion(ctx, activity):
@@ -77,21 +113,29 @@ class MeetPerson:
         state["turn"] = turn
 
     @staticmethod
-    def complete(ctx, state, activity, *, announce):
+    def completion_input(ctx, activity):
+        if activity["skill"] == "approach_person":
+            return {"behavior": ctx.behaviors.snapshot(), "status": ctx.robot.read("v3.status")}
+        if activity["skill"] == "ask_person_name":
+            return {"person": ctx.robot.read("person.state"), "status": ctx.robot.read("v3.status")}
+        return {}
+
+    @staticmethod
+    def complete(ctx, state, activity, *, announce, inputs):
         if activity["skill"] == "approach_person":
             from r2b4_orchestration.behavior_system import completed_activity_evidence
-            evidence = completed_activity_evidence(ctx.behaviors.snapshot(), activity, status=ctx.robot.read("v3.status"))
+            evidence = completed_activity_evidence(inputs["behavior"], activity, status=inputs["status"])
             state.clear()
-            MeetPerson.remember(ctx, activity, {"status": "APPROACHED", **evidence})
+            Task.remember(ctx, activity, {"status": "APPROACHED", **evidence})
         elif activity["skill"] == "ask_person_name":
             from r2b4_orchestration.person_interaction import completed_turn_outcome
             turn = state.pop("turn", {})
             ref = {**activity["target_evidence"], "target_track_id": activity["target"]}
-            current, status = ctx.robot.read("person.state"), ctx.robot.read("v3.status")
+            current, status = inputs["person"], inputs["status"]
             outcome = completed_turn_outcome(ref, current, status, turn, ctx.clock_ns())
             evidence = ctx.people.remember_encounter(target=ref, person_state=current, run_id=ctx.run_id, outcome=outcome, audio=turn)
             state["encounter"] = evidence
-            MeetPerson.remember(ctx, activity, evidence)
+            Task.remember(ctx, activity, evidence)
             return evidence, "COMPLETED", {"person_encounter": evidence}
         else:
             evidence = state.pop("close_audio", {"status": "UNCONFIRMED"})
@@ -99,7 +143,7 @@ class MeetPerson:
 
     @staticmethod
     def abandon(ctx, state, activity, reason, evidence, *, status="SKIPPED"):
-        MeetPerson.remember(ctx, activity, {"status": reason, **evidence})
+        Task.remember(ctx, activity, {"status": reason, **evidence})
         state.clear()
 
     @staticmethod

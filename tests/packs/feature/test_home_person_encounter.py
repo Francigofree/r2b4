@@ -292,7 +292,7 @@ def test_prediction_retains_only_an_existing_approach_and_never_proves_arrival()
 
 
 def test_home_interest_does_not_change_hyperactive_policy():
-    from r2b4_orchestration.life_policy import home_person_interest
+    from robot_skills.home_life import home_person_interest
     now=time.monotonic_ns()
     life={'announce':True,'environment':{'state':'OBSERVING','observed_monotonic_ns':now,
         'people':[{'track_id':'person-0:tracker','measurement_time_ns':now,'expires_ns':now+200_000_000}]}}

@@ -15,43 +15,55 @@ from r2b4_orchestration.life_policy import life_parameters
 LIFE_SOURCE_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
-async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, announce=True, observe_environment=True,
-                   *, home=False, target=None, return_to_start=False, return_timeout_s=90, person_target=None):
+async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, announce=True,
+                   observe_environment=True, *, program):
+    """Shared SDK supervision; the LVL3 program owns its work and closing."""
     life_parameters(exercise_motion, activity_s, observe_environment)
     if duration_s is not None and (type(duration_s) not in (int, float)
             or not math.isfinite(duration_s) or not 0 < duration_s <= 3600):
         raise ValueError("duration_s must be None or finite and in (0, 3600]")
     if type(announce) is not bool:
         raise ValueError("announce must be bool")
-    if type(return_to_start) is not bool:
-        raise ValueError("return_to_start must be bool")
-    from .basic_skill_support import seconds
-    seconds(return_timeout_s, "return_timeout_s", maximum=180)
-    if target is not None and (not isinstance(target, str) or not 0 < len(target) <= 256):
-        raise ValueError("entity_id must be a bounded nonempty string")
     started = await robot.call("brain.life.start", exercise_motion=exercise_motion, activity_s=activity_s,
-                               observe_environment=observe_environment, announce=announce,
-                               program="meet_person" if person_target else "visit_object" if target else "home_life" if home else "hyperactive_life",
-                               target=person_target or target)
+        observe_environment=observe_environment, announce=announce, program=program.name)
     try:
         if exercise_motion:
             await robot.call("motion.prepare", navigation=True, capture_mode="full", capture_hz=5)
-        return await _run_started_life(robot, started, duration_s, activity_s, exercise_motion, announce,
-                                       observe_environment, home, target, return_to_start, return_timeout_s, person_target)
+        program.started(robot, started)
+        return await _run_started_life(robot, started, duration_s, activity_s, exercise_motion,
+                                       announce, observe_environment, worker_program=program)
     except BaseException as exc:
         try:
-            await asyncio.shield(robot.call("brain.life.abort", execution_id=started["life"]["execution_id"],
-                                            reason=type(exc).__name__))
+            await asyncio.shield(robot.call("brain.life.abort", execution_id=started["life"]["execution_id"], reason=type(exc).__name__))
         except (OSError, RuntimeError, TimeoutError):
-            pass  # The parent invocation's terminal cleanup remains authoritative.
+            pass
+        raise
+    finally:
+        program.release()
+
+
+async def run_task(robot, name, parameters, *, timeout_s=90, announce=True):
+    """Generic SDK entry for a finite recipe, independent of HOME/LIFE policy."""
+    from .basic_skill_support import seconds
+    seconds(timeout_s, maximum=3600)
+    if not isinstance(parameters, dict) or type(announce) is not bool:
+        raise ValueError("task parameters must be an object and announce must be bool")
+    started = await robot.call("brain.life.start", program="task", task_skill=name, task_parameters=parameters, announce=announce)
+    motion, observe = started["life"]["exercise_motion"], started["life"]["observe_environment"]
+    try:
+        if motion:
+            await robot.call("motion.prepare", navigation=True, capture_mode="full", capture_hz=5)
+        return await _run_started_life(robot, started, timeout_s, 1, motion, announce, observe, task_name=name)
+    except BaseException as exc:
+        try:
+            await asyncio.shield(robot.call("brain.life.abort", execution_id=started["life"]["execution_id"], reason=type(exc).__name__))
+        except (OSError, RuntimeError, TimeoutError):
+            pass
         raise
 
 
 async def _run_started_life(robot, started, duration_s, activity_s, exercise_motion, announce,
-                             observe_environment, home, target, return_to_start, return_timeout_s, person_target=None):
-    from .home_photos import HomeVisitPhotos
-    photos = HomeVisitPhotos(robot, started["skill_run_id"]) if home else None
-
+                             observe_environment, *, worker_program=None, task_name=None):
     async def optional_speech(text, timeout_s=15):
         try:
             return await robot.hri.speak(text, timeout_s=timeout_s)
@@ -87,25 +99,15 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                     await asyncio.sleep(.2)
         except TimeoutError as exc:
             raise TimeoutError("LIFE_STATUS_WAIT_TIMEOUT") from exc
+        node_owner = await robot.skill._task_recipe(choice) if choice.get("task_skill") else None
         async def execute():
             if choice["wait_s"]:
                 await asyncio.sleep(choice["wait_s"])
-            if home and choice["skill"] == "speak":
-                # Naming is also a semantic result. The host independently
-                # records audio delivery, including disabled/unavailable HRI.
-                if announce:
-                    return await optional_speech(**choice["parameters"])
-                return None
-            if choice["skill"] == "ask_person_name":
-                try:
-                    return await robot.skill.invoke(choice["skill"], **choice["parameters"])
-                except (OSError, RuntimeError, TimeoutError) as exc:
-                    if not str(exc).startswith(("HRI_", "RuntimeError:HRI_")):
-                        raise
-                    return {"status": "UNAVAILABLE"}
+            if node_owner is not None:
+                return await node_owner.execute_step(robot, choice, announce)
             return await robot.skill.invoke(choice["skill"], **choice["parameters"])
-        if photos is not None:
-            photos.request(choice)
+        if worker_program is not None:
+            worker_program.selected(choice)
         with robot.activity_scope(choice["activity_id"]):
             work = [asyncio.create_task(execute())]
             if announce and choice.get("speech") and choice["skill"] != "speak":
@@ -153,12 +155,11 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                         "go_to_place": "PLACE_NAVIGATION_FAILED:", "approach_object": "PLACE_NAVIGATION_FAILED:"}
             if not str(exc).startswith(prefixes.get(choice["skill"], "\0")):
                 raise exc
-            await robot.call("brain.life.blocked", activity_id=choice["activity_id"])
+            blocked = await robot.call("brain.life.blocked", activity_id=choice["activity_id"])
             if announce:
-                await optional_speech("Most nem tudlak biztonságosan megszólítani. Folytatom a feladatomat."
-                    if choice["skill"] == "approach_person" else
-                    "Ez a kísérlet nem sikerült. Új érzékelési ellenőrzés után más lehetőséget keresek.")
-            return
+                message = node_owner.interruption_message("BLOCKED") if node_owner is not None else None
+                await optional_speech(message or "Ez a kísérlet nem sikerült. Új érzékelési ellenőrzés után más lehetőséget keresek.")
+            return blocked
         finally:
             cleanup_tasks = [*work, *([visual_audio] if visual_audio is not None else [])]
             for task in cleanup_tasks:
@@ -191,10 +192,12 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                         raise RuntimeError("LIFE_CHILD_CLEANUP_FAILED") from result
         if yielded:
             await robot.call("brain.life.yield", activity_id=choice["activity_id"])
-            if announce and choice["skill"] == "approach_person":
-                await optional_speech("Most elvesztettelek szem elől. Folytatom a feladatomat.")
-            if announce and not home:
-                await optional_speech("Új helyzetet észleltem. Módosítom a tervemet.")
+            if announce and node_owner is not None and node_owner.interruption_message("YIELD"):
+                await optional_speech(node_owner.interruption_message("YIELD"))
+            if announce and worker_program is not None:
+                message = worker_program.yield_message()
+                if message:
+                    await optional_speech(message)
             return
         return await robot.call("brain.life.complete", activity_id=choice["activity_id"])
 
@@ -204,9 +207,8 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
         try:
             # Preparation and the actual native self-check do not consume the life window.
             await activity()
-            if announce:
-                await optional_speech("A helyi érzékelési önellenőrzés kész. " +
-                    ("Ellenőrzöm a navigációt, majd felfedezek." if exercise_motion else "Álló helyzetben figyelem az érzékelőimet."))
+            if announce and worker_program is not None:
+                await optional_speech(worker_program.ready_message(exercise_motion))
             async with asyncio.timeout(90):
                 while True:
                     ready = await robot.call("brain.life.ready")
@@ -218,17 +220,19 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                 async with window:
                     while True:
                         completed = await activity()
-                        if target and completed and completed["life"].get("home_visits_completed"):
-                            break
-                        if person_target and completed and completed["life"].get("activity", {}).get("type") == "home_person_close":
-                            break
+                        if task_name and completed:
+                            plan = completed["life"].get("plan") or {}
+                            if plan.get("state") == "COMPLETED":
+                                break
+                            if plan.get("state") == "REVISED":
+                                raise RuntimeError("SKILL_TASK_FAILED:" + str(plan.get("reason")))
             except TimeoutError:
                 if not window.expired():
                     raise
             # Revoke the motion phase before waiting for background cleanup.
             finished = await robot.call("brain.life.finish")
-            if photos is not None:
-                photos.close()
+            if worker_program is not None:
+                worker_program.release()
             if observer is not None:
                 # Object discovery belongs to the work window. Revoke this
                 # demand before reporting/return; the existing owners release
@@ -239,56 +243,30 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                 except asyncio.CancelledError:
                     pass
                 observer = None
-            if target and not finished["life"].get("home_visits_completed"):
-                raise RuntimeError("OBJECT_VISIT_NOT_COMPLETED")
-            if person_target and not finished["life"].get("person_encounter"):
-                raise RuntimeError("PERSON_ENCOUNTER_NOT_COMPLETED")
-            if home:
-                # The same reusable skill can recall an older run after restart.
-                # The policy records outcomes; this SDK procedure renders them.
-                report = await robot.skill.invoke("report_home_run", run_id=started["skill_run_id"], announce=announce)
-            elif announce:
-                summary = finished["life"].get("summary") or {"completed": 0, "blocked": 0}
-                await optional_speech("Az önálló életablak véget ért. "
-                    f"{summary['completed']} tevékenységet fejeztem be, "
-                    f"{summary['blocked']} kísérlet akadályba ütközött. A mozgást leállítottam." +
-                    (" A környezeti megfigyelés közben nem volt folyamatos." if
-                     (finished["life"].get("communication") or {}).get("environment_was_degraded") else ""))
-            if home and return_to_start:
-                await robot.call("brain.life.close", timeout_s=return_timeout_s)
-                async with asyncio.timeout(return_timeout_s + 5):
-                    while True:
-                        closed = await activity()
-                        if closed and closed["life"].get("return_outcome"):
-                            finished = closed
-                            break
+            if task_name and (finished["life"].get("plan") or {}).get("state") != "COMPLETED":
+                raise RuntimeError("SKILL_TASK_NOT_COMPLETED:" + task_name)
+            if worker_program is not None:
+                finished = await worker_program.finish(robot, started, finished, ready, activity, announce, optional_speech)
         except Exception as exc:
             failure = exc
         finally:
-            if photos is not None:
-                photos.close()
+            if worker_program is not None:
+                worker_program.release()
             if observer is not None:
                 observer.cancel()
     if failure is not None:
         raise failure
-    return {"status": "COMPLETED", "reason": "OBJECT_VISIT_COMPLETED" if target else "HOME_WORK_WINDOW_ENDED" if home else "MEASUREMENT_WINDOW_ENDED",
-            "goal_id": started["goal_id"], "goal_satisfaction": "UNASSESSED",
-            **({"scope": "OBJECT_VISIT" if target else "H0_H1_H3_H4_RETURN" if return_to_start else "H0_H1_H3",
-                "origin": ready["origin"], "return": finished["life"].get("return_outcome"),
-                "visits_completed": finished["life"].get("home_visits_completed", 0),
-                "visits_announced": finished["life"].get("home_visits_announced", 0),
-                "report": report,
-                "person_encounter": finished["life"].get("person_encounter"),
-                "photos": photos.snapshot(),
-                "summary": finished["life"].get("summary", {})} if home else {})}
+    if task_name:
+        return {"status": "COMPLETED", "scope": "SKILL_TASK", "task": task_name,
+                "goal_id": started["goal_id"], "result": (finished["life"].get("activity") or {}).get("outcome")}
+    return worker_program.result(started, finished, ready)
 
 
 from collections.abc import Mapping
 from copy import deepcopy
 import uuid
-from .life_policy import (LifePolicy, LIFE_PROGRAMS, HOME_PROGRAMS, policy_identity,
-                          require_current_sources, choose_home_person, home_person_interest,
-                          visual_speech, choose_home_object, choose_opportunity)
+from .life_policy import LifePolicy, policy_identity, require_current_sources
+
 from .behavior_system import BehaviorLifecycle
 from .task_graph import TaskGraph
 from .object_names import object_name
@@ -296,7 +274,7 @@ from .spatial_service import spatial_opportunities
 from .person_interaction import fresh_people
 from .measurements import measurement_evidence
 from .object_observation import qualify_scene, inspection_evidence, visual_objects
-from .skill_tasks import TaskCapabilities, task_owner, task_state
+from .skill_tasks import TaskCapabilities, task_owner, task_state, recipe_owner, program_owner, repository_programs
 
 def runtime_evidence(status, now):
     """Qualify the current owner without granting positive motion admission."""
@@ -336,19 +314,29 @@ def navigation_readiness(status):
 
 def resolve_activity(life, now):
     """Resolve one policy offer to a recipe node; no dispatch or cursor mutation."""
-    activity = LifePolicy.choose(life, now)
+    if life.get("program") == "task" and life.get("autonomous_started_ns") and not life.get("recovery_pending"):
+        if life.get("plan_input"):
+            activity = {"skill": "continue_task"}
+        else:
+            activity = recipe_owner(life["task_skill"]).request(life["task_parameters"], life, now)
+            if activity is None:
+                activity = {"type": "sensor_watch", "skill": "measure_sensors",
+                    "parameters": {"timeout_s": 2, "after_ns": now}, "wait_s": .1,
+                    "purpose": "Await the recipe's qualified capability input."}
+    else:
+        activity = LifePolicy.choose(life, now)
     if activity["skill"] == "continue_task":
         pending = life["plan_input"]
         activity, reason = plan_activity(TaskGraph.from_jsonable(pending["graph"]), pending["node_id"], life, now)
         if reason is not None:
             raise RuntimeError("SKILL_TASK_OFFER_REVOKED:" + reason)
         if task_owner(activity) is None:
-            from .life_policy import communicate_activity
-            activity = communicate_activity(activity, life, now)
+            activity = program_owner(life["program"]).communicate(activity, life, now)
         return activity, None
     owner = task_owner(activity)
-    if owner is None or life.get("plan_input") or activity["skill"] not in {"visit_object", "meet_person"}:
+    if owner is None or life.get("plan_input") or activity["skill"] != activity.get("task_skill"):
         return activity, None
+    activity["task_source_hash"] = owner.source_hash
     graph = owner.recipe(activity)
     node, reason = owner.bind(activity, graph.node(graph.entry), {}, life, now)
     if reason is not None:
@@ -366,57 +354,8 @@ def plan_activity(graph, node_id, life, now):
     owner = task_owner(original)
     if owner is not None:
         return owner.bind(original, node, task_state(life), life, now)
-    if activity["skill"] == "observe_objects":
-        env = life.get("environment") or {}
-        stamp = env.get("observed_monotonic_ns")
-        if (env.get("state") != "OBSERVING" or type(stamp) is not int
-                or not 0 <= now-stamp < 500_000_000):
-            return None, "OBSERVATION_CAPABILITY_UNAVAILABLE"
-        activity["parameters"]["after_ns"] = now
-        if target and (original.get("target_evidence") or {}).get("track_id"):
-            activity["parameters"]["target_id"] = original["target_evidence"]["track_id"]
-    if target and original["skill"] in {"go_to_place", "approach_object", "observe_objects"}:
-        bucket = "places" if original["skill"] == "go_to_place" else "objects"
-        current = next((row for row in memory.get(bucket, ()) if row["entity_id"] == target), None)
-        previous = original.get("target_evidence") or {}
-        if current is None or any(current.get(k) != previous.get(k) for k in ("map_id", "map_revision")):
-            return None, "TARGET_KNOWLEDGE_CHANGED"
-        if previous.get("kind") == "live" and any(current.get(k) != previous.get(k) for k in
-                ("track_id", "label", "tracker_generation", "vision_generation", "odometry_epoch")):
-            return None, "OBJECT_SOURCE_CHANGED"
-        if original["type"] == "home_object_visit" and current.get("stationary") is not True:
-            return None, "OBJECT_NO_LONGER_STATIONARY"
-        if (bucket == "objects" and all(type(row.get(k)) in (int, float)
-                for row in (current, previous) for k in ("x_m", "y_m"))
-                and math.hypot(current["x_m"]-previous["x_m"], current["y_m"]-previous["y_m"]) > .25):
-            return None, "OBJECT_LOCATION_CHANGED"
-        activity["target_evidence"] = current
-        if activity["skill"] == "observe_objects":
-            env = life.get("environment") or {}
-            stamp = env.get("observed_monotonic_ns")
-            if (env.get("state") != "OBSERVING" or type(stamp) is not int
-                    or not 0 <= now-stamp < 500_000_000
-                    or current.get("track_id") not in env.get("fresh_object_ids", ())):
-                return None, "INSPECTION_TARGET_NOT_VISIBLE"
-    if activity["skill"] == "follow_person":
-        person = next((p for p in fresh_people(life, now) if p["track_id"] == target), None)
-        if person is None:
-            return None, "PERSON_NO_LONGER_VISIBLE"
-        previous = original.get("target_evidence") or {}
-        if any(person.get(k) != previous.get(k) for k in (
-                "vision_generation", "tracker_generation", "odometry_bridge_generation", "odometry_source_session_id",
-                "odometry_source_pid", "odometry_generation")):
-            return None, "PERSON_SOURCE_CHANGED"
-        activity["target_evidence"] = person
-    if node.node_id == "inspect":
-        targeted = target is not None
-        activity.update(type="object_inspection" if targeted else "environment_survey", target=target,
-            target_evidence=activity.get("target_evidence") if targeted else None, wait_s=0,
-            purpose=("Verify the approached object with a new camera/LiDAR observation." if targeted else
-                     "Inspect the environment from the reached viewpoint with new camera/LiDAR evidence."),
-            speech=("Megvizsgálom ezt a tárgyat: " + object_name(activity["target_evidence"].get("label")) + ".")
-                if targeted else "Megfigyelem a környezetet az új nézőpontból.")
-    return activity, None
+    return program_owner(life["program"]).bind(original, node, life, now)
+
 
 def _life_state(goal):
     # Goal/event snapshots are immutable. Only the recipe's new version changes.
@@ -452,29 +391,32 @@ class LifeExecution:
             raise RuntimeError("SKILL_INVOCATION_REVOKED")
 
     def start_life(self, run_id, source_hash, *, exercise_motion=True, activity_s=20, observe_environment=False,
-                   skill="hyperactive_life", announce=True, program=None, target=None):
+                   skill="hyperactive_life", announce=True, program=None, task_skill=None, task_parameters=None):
+        if program == "task":
+            owner = recipe_owner(task_skill)
+            exercise_motion, observe_environment = owner.requires_motion, owner.observe_environment
+            activity_s = 1
         config = {**life_parameters(exercise_motion, activity_s, observe_environment), **policy_identity()}
         if type(announce) is not bool:
             raise ValueError("announce must be bool")
         config["announce"] = announce
         program = program or skill
-        if program not in LIFE_PROGRAMS:
+        if program == "task":
+            owner = recipe_owner(task_skill)
+            if not isinstance(task_parameters, dict):
+                raise ValueError("task_parameters must be an object")
+            config.update(task_skill=task_skill, task_parameters=task_parameters)
+            if (exercise_motion, observe_environment) != (owner.requires_motion, owner.observe_environment):
+                raise ValueError("task capability requirements do not match its recipe")
+        elif task_skill is not None or task_parameters is not None:
+            raise ValueError("task fields require program=task")
+        if program not in repository_programs() | {"task"}:
             raise ValueError("unknown life skill")
-        if program == "visit_object":
-            if not isinstance(target, str) or not 0 < len(target) <= 256:
-                raise ValueError("visit_object requires a bounded entity_id")
-            config["requested_target"] = target
-        elif program == "meet_person":
-            if not isinstance(target, str) or not target.startswith("person-") or len(target) > 256:
-                raise ValueError("meet_person requires a current target_track_id")
-            config["requested_person"] = target
-        elif target is not None:
-            raise ValueError("target is only valid for visit_object")
         config["program"] = program
-        if program in HOME_PROGRAMS:
+        if program != "task" and program_owner(program).requires_origin:
             if not exercise_motion or not observe_environment:
                 raise ValueError("HOME requires navigation and observation")
-            config.update(mode="home", run_id=run_id)
+            config.update(mode=program_owner(program).mode, run_id=run_id)
         with self.brain.policy_transaction():
             goal = self.brain.policy_goal()
             if (goal is not None and goal.skill_run_id == run_id and goal.life
@@ -520,7 +462,7 @@ class LifeExecution:
                     graph = proposed_graph or LocalTaskPlanner.life_plan({k: v for k, v in activity.items()
                         if k not in {"activity_id", "selected_ns", "readiness", "world_revision"}}, life)
                     life["plan"] = {"plan_id": uuid.uuid4().hex, "revision": 1, "state": "ACTIVE",
-                                    "created_ns": now, "generation": readiness["generation"]}
+                                    "created_ns": now, "generation": readiness["generation"] if readiness else None}
                     owner = task_owner(activity)
                     life["skill_task"] = ({"owner": graph.method_id, "plan_id": life["plan"]["plan_id"], "state": {}}
                                           if owner is not None else {})
@@ -550,7 +492,7 @@ class LifeExecution:
         # A camera result can be fresh between two worker reviews. Keep that
         # social interest on the existing goal, but require a new fresh view
         # before creating any approach. READY is an owned phase boundary.
-        interest = home_person_interest(life, now)
+        interest = None if life.get("program") == "task" else self.policy.priority(life, now)
         if interest is not None and not life.get("recovery_pending"):
             objective = (goal.task_graph.to_jsonable()["constraints"]["life_objective"]
                          if goal.task_graph else {})
@@ -563,7 +505,7 @@ class LifeExecution:
                 life.pop("plan_input", None)
                 goal = self.brain.update_policy_goal(goal.goal_id, "LIFE_PLAN_SUSPENDED", task_graph=None,
                     current_node_id=None, life=tuple(sorted(life.items())), reason="PERSON_PRIORITY")
-            if goal.task_graph is None and choose_home_person(life, now) is None:
+            if goal.task_graph is None and self.policy.priority(life, now) is None:
                 life["awaiting_priority_context"] = True
                 life.pop("plan_input", None)
                 return goal
@@ -666,10 +608,11 @@ class LifeExecution:
             reason = None
             if activity["skill"] not in {"follow_person", "approach_person"}:
                 _, reason = plan_activity(goal.task_graph, goal.current_node_id, life, now)
-            priority_reason, priority = self.policy.interruption(life, activity, now)
+            priority_reason, priority = ((None, None) if life.get("program") == "task"
+                                         else self.policy.interruption(life, activity, now))
             reason = reason or priority_reason
             if reason is None:
-                speech = visual_speech(life, now) if speech_available and activity["skill"] == "room_cruise" else None
+                speech = program_owner(life["program"]).visual_speech(life, now) if speech_available and life.get("program") != "task" else None
                 if speech is not None:
                     communication = dict(life.get("communication") or {})
                     communication["visual_pending"] = {**speech, "activity_id": activity_id, "requested_ns": now}
@@ -789,7 +732,7 @@ class LifeExecution:
             activity = life.get("activity") or {}
             owner = task_owner(activity)
             if (owner is not None and life["phase"] == "ACTIVE" and activity.get("activity_id") == activity_id):
-                owner.audio(task_state(life), activity, action, parameters, result,
+                owner.audio(task_state(life, activity), activity, action, parameters, result,
                             life.get("environment") or {}, self.clock_ns())
                 self.brain.update_policy_goal(goal.goal_id, "SKILL_TASK_AUDIO_OBSERVED", life=tuple(sorted(life.items())))
                 return
@@ -869,14 +812,15 @@ class LifeExecution:
             from .person_interaction import scene_people
             environment["people"] = scene_people(state, now, home=home)
             environment["person_count"] = (state.get("processed_image") or {}).get("person_count", len(environment["people"]))
-            offer = choose_home_person({**life, "environment": environment}, now)
+            offer = (self.policy.priority({**life, "environment": environment}, now)
+                     if life.get("mode") == "home" else None)
             if offer is not None:
                 life["person_attention"] = offer
             activity = life.get("activity") or {}
             if life["phase"] == "ACTIVE":
                 owner = task_owner(activity)
                 if owner is not None:
-                    owner.observe(task_state(life), activity, state, environment, objects, now, visit_target=visit_target)
+                    owner.observe(task_state(life, activity), activity, state, environment, objects, now, visit_target=visit_target)
                 elif activity.get("skill") == "observe_objects" and ready:
                     evidence = inspection_evidence(state, environment, objects, activity, now)
                     previous = life.get("pending_object_evidence") or {}
@@ -903,40 +847,37 @@ class LifeExecution:
                 self.brain.update_policy_goal(goal.goal_id, "LIFE_BEHAVIOR_BOUND", life=tuple(sorted(life.items())))
 
     def complete_life_activity(self, run_id, activity_id):
+        # External reads and durable storage cannot retain the lock needed by STOP.
+        original = self.brain.policy_goal(run_id)
+        activity = dict(original.life).get("activity") or {}
+        owner = task_owner(activity)
+        caps = self._task_capabilities(original)
+        inputs = owner.completion_input(caps, activity) if owner is not None else None
         with self.brain.policy_transaction():
+            self._require_invocation(run_id)
             goal = self.brain.policy_goal(run_id)
             life = _life_state(goal)
-            activity = life.get("activity")
-            if life["phase"] != "ACTIVE" or not activity or activity["activity_id"] != activity_id:
+            if (goal.goal_id != original.goal_id or life["phase"] != "ACTIVE"
+                    or not activity or activity["activity_id"] != activity_id
+                    or (life.get("activity") or {}).get("activity_id") != activity_id):
                 raise RuntimeError("LIFE_ACTIVITY_IDENTITY_MISMATCH")
             if life.get("yield_request"):
                 raise RuntimeError("LIFE_ACTIVITY_YIELD_PENDING")
             if self.clock_ns() < activity["selected_ns"] + int(activity["wait_s"] * 1e9):
                 raise RuntimeError("LIFE_OBSERVATION_INTERVAL_UNPROVEN")
+            outcome, summary = "COMPLETED", {}
             if activity["skill"] == "measure_sensors":
                 evidence = life.pop("pending_sensor_evidence", None)
                 if evidence is None:
                     raise RuntimeError(life.get("sensor_error", "LIFE_SENSOR_COMPLETION_UNPROVEN"))
-                # Revalidate original source times at completion, not just receipt.
-                measurement_evidence({"schema": "R2B4_MEASUREMENTS_V1", "state": "AVAILABLE",
-                    **evidence, "devices": [{**row, "valid": True, "state": "FRESH"}
-                                              for row in evidence["devices"]]},
+                measurement_evidence({"schema": "R2B4_MEASUREMENTS_V1", "state": "AVAILABLE", **evidence,
+                    "devices": [{**row, "valid": True, "state": "FRESH"} for row in evidence["devices"]]},
                     self.clock_ns(), activity["selected_ns"])
                 life["sensor_evidence"] = evidence
                 life.pop("recovery_pending", None)
-            elif task_owner(activity) is not None:
-                owner = task_owner(activity)
-                evidence, outcome, summary = owner.complete(self._task_capabilities(goal), task_state(life), activity, announce=life["announce"])
-                for key, value in summary.items():
-                    life[key] = life.get(key, 0) + value if type(value) is int else value
-                if outcome != "COMPLETED":
-                    self._remember_life_outcome(goal, life, activity, evidence, outcome)
-                    life.update(phase="READY", activity={**activity, "outcome": evidence})
-                    life["plan"] = {**life["plan"], "state": "REVISED", "reason": evidence["reason"]}
-                    life.pop("plan_input", None)
-                    life.pop("skill_task", None)
-                    return self.brain.update_policy_goal(goal.goal_id, "SKILL_TASK_UNCONFIRMED", task_graph=None,
-                        current_node_id=None, life=tuple(sorted(life.items())), reason=evidence["reason"]).to_jsonable()
+            elif owner is not None:
+                evidence, outcome, summary = owner.complete(caps, task_state(life, activity), activity,
+                    announce=life["announce"], inputs=inputs)
             elif activity["skill"] == "observe_objects":
                 evidence = life.pop("pending_object_evidence", None)
                 if evidence is None or evidence.get("activity_id") != activity_id:
@@ -945,14 +886,38 @@ class LifeExecution:
                     raise RuntimeError("LIFE_OBJECT_TARGET_UNPROVEN")
             else:
                 from .behavior_system import completed_activity_evidence
-                evidence = completed_activity_evidence(self.behaviors.snapshot(), activity,
-                    home=life.get("mode") == "home")
+                evidence = completed_activity_evidence(self.behaviors.snapshot(), activity, home=life.get("mode") == "home")
                 if activity["skill"] == "return_to_origin":
                     life["return_outcome"] = evidence
+            completion = {"activity_id": activity_id, "plan_id": activity.get("plan_id"),
+                "plan_revision": activity.get("plan_revision"), "evidence": evidence, "status": outcome, "summary": summary}
+            life.update(phase="COMPLETING", completion=completion)
+            self.brain.update_policy_goal(goal.goal_id, "LIFE_COMPLETION_PENDING", life=tuple(sorted(life.items())))
+        # One request remains pending; neither READY nor a successor cursor exists.
+        # A concurrent STOP may revoke it while storage is finishing.
+        if owner is not None:
+            owner.persist_completion(caps, activity)
+        with self.brain.policy_transaction():
+            self._require_invocation(run_id)
+            goal = self.brain.policy_goal(run_id)
+            life = _life_state(goal)
+            if (goal.goal_id != original.goal_id or life.get("phase") != "COMPLETING"
+                    or life.get("completion") != completion):
+                raise RuntimeError("LIFE_COMPLETION_REVOKED")
+            life.pop("completion")
+            for key, value in summary.items():
+                life[key] = life.get(key, 0) + value if type(value) is int else value
+            self._remember_life_outcome(goal, life, activity, evidence, outcome)
+            if outcome != "COMPLETED":
+                life.update(phase="READY", activity={**activity, "outcome": evidence})
+                life["plan"] = {**life["plan"], "state": "REVISED", "reason": evidence["reason"]}
+                life.pop("plan_input", None)
+                life.pop("skill_task", None)
+                return self.brain.update_policy_goal(goal.goal_id, "SKILL_TASK_UNCONFIRMED", task_graph=None,
+                    current_node_id=None, life=tuple(sorted(life.items())), reason=evidence["reason"]).to_jsonable()
             if activity["skill"] != "measure_sensors":
                 life["consecutive_blocked"] = 0
                 life.pop("recovery_generation", None)
-            self._remember_life_outcome(goal, life, activity, evidence, "COMPLETED")
             life.update(phase="CLOSED" if activity["skill"] == "return_to_origin" else "READY",
                         activity={**activity, "outcome": evidence})
             goal = self.brain.update_policy_goal(goal.goal_id, "LIFE_ACTIVITY_COMPLETED",
@@ -989,7 +954,7 @@ class LifeExecution:
     def _abandon_task(self, goal, life, activity, reason, evidence, *, status="SKIPPED"):
         owner = task_owner(activity)
         if owner is not None:
-            owner.abandon(self._task_capabilities(goal), task_state(life), activity, reason, evidence, status=status)
+            owner.abandon(self._task_capabilities(goal), task_state(life, {**activity, "plan_id": life["plan"]["plan_id"]}), activity, reason, evidence, status=status)
 
     def _remember_life_outcome(self, goal, life, activity, evidence, status):
         if activity["skill"] == "measure_sensors":
@@ -1093,7 +1058,7 @@ class LifeExecution:
                     source="life.home")
                 if not event.accepted:
                     raise RuntimeError("HOME_RUN_MEMORY_REJECTED")
-            for key in ("suspended_plan", "plan_input", "yield_request", "priority_pending", "awaiting_priority_context", "skill_task"):
+            for key in ("suspended_plan", "plan_input", "yield_request", "priority_pending", "awaiting_priority_context", "skill_task", "completion"):
                 life.pop(key, None)
             return self.brain.update_policy_goal(goal.goal_id, "LIFE_ABORTED" if aborted else "LIFE_WINDOW_ENDED",
                 task_graph=None, current_node_id=None,
@@ -1115,7 +1080,7 @@ class LifeExecution:
         # A policy request has the same revocable invocation as its child skills.
         # The worker cannot provide readiness, outcomes or another owner's ID.
         if action == "brain.life.start":
-            if set(params) - {"exercise_motion", "activity_s", "observe_environment", "announce", "program", "target"}:
+            if set(params) - {"exercise_motion", "activity_s", "observe_environment", "announce", "program", "task_skill", "task_parameters"}:
                 raise ValueError("unknown life parameters")
             require_current_sources()
             with self.brain.policy_transaction():
@@ -1198,19 +1163,11 @@ class LifeExecution:
                 status = self.robot.read("v3.status")
                 self.evidence("life_input", {"run_id": run_id, "action": action,
                     "activity_id": params["activity_id"], "status": status})
-            with self.brain.policy_transaction():
-                self._require_invocation(run_id)
-                if action == "brain.life.blocked":
+            if action == "brain.life.blocked":
+                with self.brain.policy_transaction():
+                    self._require_invocation(run_id)
                     return self.blocked_life_activity(run_id, status=status, **params)
-            result = self.complete_life_activity(run_id, **params)
-            activity = result["life"].get("activity") or {}
-            owner = task_owner(activity)
-            if owner is not None:
-                self._require_invocation(run_id)
-                owner.persist_completion(self._task_capabilities(self.brain.policy_goal(run_id)), activity)
-                self._require_invocation(run_id)
-                result["durability"] = "SAVED"
-            return result
+            return self.complete_life_activity(run_id, **params)
         if action == "brain.life.close":
             if set(params) != {"timeout_s"}:
                 raise ValueError("life.close requires timeout_s")
@@ -1246,7 +1203,7 @@ class LifeExecution:
         fact = self.memory.read("life:experience", "activities")
         memory.update(clock_epoch=self.memory.clock_epoch,
             episodes=fact.to_jsonable()["value"].get("episodes", []) if fact.observation else [])
-        if life.get("mode") == "home":
+        if life.get("mode") == "home" or life.get("program") == "task":
             fact_home = self.memory.read("home:run:" + run_id, "visits")
             memory["home_attempts"] = fact_home.to_jsonable()["value"].get("attempts", []) if fact_home.observation else []
             encounters = self.memory.read("home:run:"+run_id, "encounters")
