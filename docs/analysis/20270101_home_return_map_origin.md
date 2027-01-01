@@ -126,3 +126,59 @@ A HOLD állapota és kimerülésének külön diagnosztikai oka most közvetlen�
 meglévő Nav2 MCAP-observation része is, az action-result mellett.
 Az új beállítás célzott SLAM/TF-regressziója 44 PASS; a végső diagnosztikai
 ellenőrzés 15 PASS, `./r test` 24 PASS, `./r test release` 34 PASS.
+
+## Teljes próba a natív SLAM/TF-beállítással
+
+Run `3aaa8436a8f2418e9275111b503929e4`,
+[02:52-es MCAP](../../runtime/captures/v3_20270101_025203_35326_capture.mcap),
+632680299 byte, SHA-256
+`181e024c6c02284310a9bf627b6bbf4e5187ddc8fb79e2be9bc779232bb2e123`.
+[Mozzanatsor](../../tmp/home_return_20270101_followup/live_slam_schedule_300/activity/activity.html) ·
+[forráskivonat](../../tmp/home_return_20270101_followup/live_slam_schedule_300/review.json).
+
+A munkafázis 300,474 s és három tartós látogatás. Az eredeti helyi választási
+határ replayje az akkori forrással **MATCH, 26 döntés**. Az új SLAM/TF-paraméter
+nem adott teljes H4-sikert: a return első két actionje cancel, a harmadik
+`status=6 / code=105`, natív `Failed to make progress`. A HOLD-keret ekkor
+nem merült ki (`episodes=2, resumes=2, exhausted=false`). A visszatérés
+228 rögzített natív mintájából 205 lokalizációs HOLD, 21 ACTIVE és 2 PENDING.
+Ez a forráshoz kötött HOLD/progress-hiba, nem bizonyított fizikai akadály.
+
+Az utolsó visszatérési mintán a térképi origótól mért távolság 0,640 m
+(`msg-000000030933`). A felhasználó megerősítette: a robot a kezdőhely felé
+mozgott, a pálya szabad volt, és 65–70 cm-rel előtte állt meg. A funkcionális
+H4-eredmény ezért **FAIL**; hazaérkezés nincs igazolva. A saját runtime leállt.
+
+A SLAM végső számlálója 620 visszaadott, 121 méréskor miatt elutasított póz;
+a záró 64-es ablak mediánja 520 ms, p95-e 743 ms. A késői befogadási probléma
+megmaradt. A két különböző fizikai futásból nem következik önálló CPU- vagy
+paraméterhatás bizonyítása. A capture strukturálisan COMPLETE, 1826 tickmintával,
+2039 kumulatív public eseményvesztéssel; a teljes eseménylánc nem igazolt.
+
+## A munkafázis tárgyfigyelési igényének elengedése
+
+A source szerint a közös worker tárgyfigyelője eddig csak a visszatérés utáni
+`finally` ágban állt le. Így a lezárási navigáció alatt is fenntartotta a saját
+kamera-/Following-igényét, holott az aktuális H4 csak helyi riportot és
+térképi visszatérést használ. Ez konkrét, szükségtelen számítási igény;
+a korábbi SLAM-késés kizárólagos CPU-gyökérokát nem bizonyítja.
+
+A közös LIFE-worker most a canonical munkafázis-STOP után, a riport és return
+előtt canceli és lezárja a saját observer-sessionjét. A meglévő owner a saját
+lease elengedése után aszinkron állíthatja le a már fölösleges szolgáltatást;
+a worker nem vár a teljes folyamat-teardownra. Más fogyasztó igénye megmarad.
+A későbbi emberhez vitt beszámoló külön személymegfigyelést igényel majd.
+
+A production SDK/worker regresszió külön megfigyelő mellett igazolja, hogy a
+return dispatchénél csak az idegen session él, az a skill után is lekérdezhető,
+és a HOME nem nyitja újra a sajátját. Ezzel együtt STOP és odometriai drift:
+3 PASS; `./r test` 24 PASS, `./r test release` 34 PASS.
+
+A javítás utáni 300 s-ra kért próba (`001b6c6e480a404098d3809bb3b2dd0d`,
+[03:02-es MCAP](../../runtime/captures/v3_20270101_030220_42991_capture.mcap))
+egy tartós látogatás után, megközelítéskor `LIFE_BLOCKED_OUTCOME_UNPROVEN`
+hibával megszakadt. Teljes invokációja 153,925 s, `LIFE_WINDOW_ENDED` és return
+nem történt; a runtime leállt. Ez a konkrét futás **FAIL**, az observer korábbi
+elengedésének fizikai hatásáról nem ad eredményt. A választási replay az aktuális
+forrással **MATCH, 26 döntés**. A BLOCKED bizonyítékhiány pontos belső oka ebből
+a szűk kivonatból nem állítható; a kapu változatlanul elutasította az eredményt.

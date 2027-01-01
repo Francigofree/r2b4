@@ -11656,3 +11656,11 @@ Warning: class_loader.ClassLoader: SEVERE WARNING!!! Attempting to unload librar
 [INFO] [1798768143.129141871] [planner_server]: Destroying
 [WARN] [1798768334.059703476] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
 [WARN] [1798768334.059760291] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[WARN] [1798768950.334695092] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798768950.334749852] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798769094.894070744] [global_costmap.global_costmap]: Destroying
+[INFO] [1798769094.904935832] [planner_server]: Destroying
+[WARN] [1798769146.127863163] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798769146.127911108] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798769242.018877230] [global_costmap.global_costmap]: Destroying
+[INFO] [1798769242.059069193] [planner_server]: Destroying

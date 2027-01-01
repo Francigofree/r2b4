@@ -28,7 +28,9 @@ minősített SLAM-térképi pózt használja, runtime-/boot-/odometria- és pont
 map-/gráfrevízió-/SLAM-session kötéssel; dispatch és érkezés ugyanabban a
 frame-ben történik. Scope-váltás nem enged visszatérést, a végpóz továbbra is
 legfeljebb 0,2 m / 15° eltéréssel igazolandó. `return_to_start=false` ezt
-a célzott H1-próbán kikapcsolja. H2, az emberhez vitt beszámoló és a H5 még nyitott.
+a célzott H1-próbán kikapcsolja. A LIFE a munkafázis STOP-ja után lezárja a saját
+tárgyfigyelését, még a riport/return előtt; az idegen fogyasztók és a navigáció
+erőforrásigénye megmarad. H2, az emberhez vitt beszámoló és a H5 még nyitott.
 `brain.life.start/ready/next/complete/blocked/review/yield/finish/close/abort`
 csak aktív skillinvokációból kérhető. A `program` a meglévő LIFE vagy a véges
 `visit_object` receptet választja; a top-level skill neve ettől eltérhet.

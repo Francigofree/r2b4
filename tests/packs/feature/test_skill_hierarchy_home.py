@@ -253,6 +253,46 @@ def test_stop_after_window_end_prevents_closing_motion(tmp_path):
     asyncio.run(scenario())
 
 
+def test_home_releases_own_discovery_before_return_and_preserves_other_observer(tmp_path):
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
+            await setup_home(owner, backend)
+            backend.empty_scene = True
+            opened = set()
+            return_observers = []
+            dispatch = owner.dispatch
+            def observe_requests(request):
+                action = request.get("action")
+                parameters = request.get("parameters") or {}
+                if action == "behavior.start" and parameters.get("name") == "return_to_origin":
+                    return_observers.append(set(opened))
+                result = dispatch(request)
+                if action == "objects.open":
+                    opened.add(result["handle"])
+                elif action == "objects.close":
+                    opened.discard(parameters["handle"])
+                return result
+            owner.dispatch = observe_requests
+            async with sdk.objects() as independent:
+                await independent.snapshot()
+                done = asyncio.Event()
+                polling = asyncio.create_task(poll(owner, done))
+                try:
+                    run = await sdk.skill.run("home_life", duration_s=.8, activity_s=10,
+                        announce=False, return_timeout_s=3)
+                    await eventually(lambda: not owner.skills.active, timeout=7)
+                    result = await sdk.skill.status(run["run_id"])
+                    assert result["state"] == "SUCCEEDED", result
+                    assert return_observers == [{independent.handle}]
+                    assert (await independent.snapshot())["objects"] == []
+                    assert opened == {independent.handle}
+                finally:
+                    done.set()
+                    await polling
+            assert not opened
+    asyncio.run(scenario())
+
+
 def test_host_closing_deadline_rejects_late_request_before_new_motion(tmp_path):
     async def scenario():
         async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):

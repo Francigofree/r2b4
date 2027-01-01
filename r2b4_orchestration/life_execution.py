@@ -207,6 +207,16 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                     raise
             # Revoke the motion phase before waiting for background cleanup.
             finished = await robot.call("brain.life.finish")
+            if observer is not None:
+                # Object discovery belongs to the work window. Revoke this
+                # demand before reporting/return; the existing owners release
+                # unused vision/Following compute without touching other peers.
+                observer.cancel()
+                try:
+                    await observer
+                except asyncio.CancelledError:
+                    pass
+                observer = None
             if target and not finished["life"].get("home_visits_completed"):
                 raise RuntimeError("OBJECT_VISIT_NOT_COMPLETED")
             if home:

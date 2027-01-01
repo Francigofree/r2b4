@@ -76,7 +76,10 @@ Közeli azonos tárgyak fizikai szétválasztása, a ≥3 tárgyas próba és fi
 nincs igazolva. Térképi scope-/hely-/stabilitásváltozás tervrevízióval kihagyható;
 a képi forráskötést az érkezés utáni újraészlelés ellenőrzi. Az
 engedett navigációs kudarc a meglévő STOP-pal igazolt BLOCKED útba kerül.
-Más hiba megszakítja a futást. A munkaablak végén STOP és saját cleanup történik;
+Más hiba megszakítja a futást. A munkaablak végén STOP után a worker lezárja
+a saját tárgyfigyelő-sessionjét, még a riport és visszatérés előtt. A már nem
+igényelt kamera-/Following-számítás a meglévő ownerben elengedhető; más fogyasztó
+igénye és a navigáció megmarad. A szolgáltatás teljes teardownjára nem vár.
 A H3 első helyi lezáró beszámolója a World ugyanazon futásnaplójából sorolja fel
 a ténylegesen meglátogatott tárgyakat és a kimaradt kísérletek számát; eredmény
 nélkül nem állít látogatást. A strukturált `report` hang nélkül is visszatér.
@@ -350,7 +353,12 @@ A HOME ezért induláskor SLAM-térképi pózt köt a fenti scope-hoz, és ugyan
 a frame-ben ellenőrzi a visszatérést. Térkép-/sessioncsere hibát ad; nincs
 lokális fallback, utólagos újraankorozás vagy lazább érkezési tolerancia.
 Átmeneti globális HOLD változatlan identitás mellett megengedett; dispatchhez
-és érkezéshez ismét minősített póz kell. A késői SLAM-késleltetés nyitott marad.
+és érkezéshez ismét minősített póz kell. A késői SLAM-késleltetés miatt a natív
+scan-időköz és TF-horizont célzott beállítást kapott, frissességi lazítás nélkül.
+A 02:52-es körben három látogatás után 105-ös progress-hiba maradt; a humán
+megfigyelés szabad pályát és a kezdőhely előtti 65–70 cm-es megállást igazolt.
+A fölösleges tárgyfigyelő munkafázis utáni igénye is elengedve; az élő folytatás
+és a bizonyítási korlátok a fenti feljegyzésben maradnak.
 
 ## Elvárt működés
 
