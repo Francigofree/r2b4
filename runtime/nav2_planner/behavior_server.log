@@ -5062,3 +5062,6 @@ terminate called after throwing an instance of 'rclcpp::exceptions::RCLError'
 [WARN] [1798831932.717729324] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
 [WARN] [1798831932.717845047] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
 [INFO] [1798832077.652013468] [behavior_server]: Destroying
+[WARN] [1798846579.944765877] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798846579.945369326] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798846597.262383517] [behavior_server]: Destroying

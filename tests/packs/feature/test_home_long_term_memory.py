@@ -255,7 +255,7 @@ def test_recalled_visit_through_sdk_worker_requires_new_canonical_instance_obser
                 assert len(attempts) == 1 and attempts[0]['landmark_id'] == 'object_landmark:recalled'
                 note = owner.world.read('object_landmark:recalled', 'home_visit')
                 if seen:
-                    assert result['result']['scope'] == 'SKILL_TASK'
+                    assert result['result']['scope'] == 'OBJECT_VISIT'
                     assert result['result']['result']['inspection']['target_observed'] is True
                     assert note.value['evidence']['inspection']['matched_target']['track_id'] == 'chair-return:new'
                     memories = await query_world(sdk, kind='memories', entity_id='object_landmark:recalled')

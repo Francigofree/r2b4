@@ -67,7 +67,7 @@ class ObjectMemory:
         fact = self.world.read("object:" + str(track), "location")
         if (fact.observation is None or fact.freshness != "FRESH" or fact.conflicts
                 or fact.observation.validity_scope is None
-                or any(fact.value.get(k) != (landmark.value if target.get("kind") == "last_known" else target).get(k) for k in
+                or any(fact.value.get(k) != landmark.value.get(k) for k in
                        ("label", "tracker_generation", "vision_generation", "odometry_epoch"))):
             return None
         return {"entity_id": fact.entity_id, "track_id": track, "label": fact.value["label"],
@@ -80,7 +80,7 @@ class ObjectMemory:
     def inspection_location(self, target, matched, entity_id):
         """Qualify the new association and its current World location."""
         fact = self.world.read(matched["entity_id"] if matched else entity_id, "location")
-        expected = matched if target.get("kind") == "last_known" else target
+        expected = matched if target.get("landmark_id") else target
         keys = ("label", "tracker_generation", "vision_generation", "odometry_epoch")
         if not matched:
             keys = ("track_id", *keys)
@@ -229,9 +229,24 @@ def home_object_scope(obj):
 def visit_target_changed(target, memory):
     """Revalidate admitted map knowledge without requiring camera visibility."""
     navigation = target.get("navigation_target") or {}
+    scope = navigation.get("validity_scope") or {}
+    context = memory.get("object_context") or {}
+    persistent = context.get("persistent_map") or {}
+    if (persistent and (persistent.get("map_id") != scope.get("map_id")
+            or persistent.get("map_revision") != scope.get("map_revision")
+            or persistent.get("mode") != ("mapping" if scope.get("runtime_pid") is not None else "localization"))
+            or scope.get("runtime_pid") is not None and context and (
+                context.get("runtime_pid") != scope["runtime_pid"]
+                or context.get("clock_epoch") != navigation.get("clock_epoch")
+                or persistent and persistent.get("odometry_epoch") != navigation.get("odometry_epoch"))):
+        return "TARGET_KNOWLEDGE_CHANGED"
+    if context and (not context.get("current") or not context.get("complete")):
+        return "TARGET_CONTEXT_UNAVAILABLE"
     current = next((row for row in memory.get("object_landmarks", ())
                     if row["entity_id"] == navigation.get("entity_id")), None)
-    if (current is None or current.get("validity_scope") != navigation.get("validity_scope")
+    if current is None:
+        return "TARGET_CONTEXT_UNAVAILABLE"
+    if (current.get("validity_scope") != navigation.get("validity_scope")
             or ((navigation.get("validity_scope") or {}).get("map_revision") is None
                 and current.get("odometry_epoch") != navigation.get("odometry_epoch"))):
         return "TARGET_KNOWLEDGE_CHANGED"
@@ -247,35 +262,26 @@ def visit_candidates(memory, env, now, requested_target=None):
     if len(attempts) >= 16:
         return []  # Bounded ledger capacity cannot silently re-enable a visit.
     candidates = []
-    for obj in memory.get("objects", ()):
-        if (not seeing or obj.get("kind") != "live" or not obj.get("stationary")
-                or obj.get("track_id") not in env.get("fresh_object_ids", ())):
+    for landmark in memory.get("object_landmarks", ()):
+        # Match optional live evidence to this canonical instance, including
+        # source generations. Reused track IDs after reboot cannot suppress a
+        # remembered target or attach an unrelated observation to it.
+        live = [obj for obj in memory.get("objects", ()) if seeing and obj.get("kind") == "live"
+                and landmark.get("track_epoch") == (memory.get("object_context") or {}).get("clock_epoch")
+                and obj.get("stationary") and obj.get("track_id") in env.get("fresh_object_ids", ())
+                and all(obj.get(key) == landmark.get(key) for key in
+                    ("track_id", "label", "tracker_generation", "vision_generation", "odometry_epoch"))]
+        recalled = next((obj for obj in memory.get("objects", ())
+                         if obj.get("kind") == "last_known" and obj["entity_id"] == landmark["entity_id"]), None)
+        obj = live[0] if len(live) == 1 else recalled
+        if obj is None:
             continue
-        landmarks = [row for row in memory.get("object_landmarks", ())
-                     if row.get("track_id") == obj["track_id"] and row.get("label") == obj.get("label")]
-        if len(landmarks) != 1:
-            continue
-        landmark = landmarks[0]
         if _home_attempted(attempts, obj, landmark):
             continue
         if requested_target not in (None, obj["entity_id"], landmark["entity_id"]):
             continue
         candidates.append(dict(obj, landmark_id=landmark["entity_id"], navigation_target={key: landmark.get(key)
-            for key in ("entity_id", "x_m", "y_m", "validity_scope", "odometry_epoch")}))
-    # Saved, localized map knowledge is useful before any new visual detection.
-    # The following inspection must prove a new canonical instance association.
-    if memory.get("qualified"):
-        for obj in memory.get("objects", ()):
-            if obj.get("kind") != "last_known":
-                continue
-            landmark = next((row for row in memory.get("object_landmarks", ())
-                             if row["entity_id"] == obj["entity_id"]), None)
-            if (landmark is None or _home_attempted(attempts, obj, landmark)
-                    or any(row["landmark_id"] == obj["entity_id"] for row in candidates)
-                    or requested_target not in (None, obj["entity_id"])):
-                continue
-            candidates.append(dict(obj, landmark_id=landmark["entity_id"], navigation_target={key: landmark.get(key)
-                for key in ("entity_id", "x_m", "y_m", "validity_scope", "odometry_epoch")}))
+            for key in ("entity_id", "x_m", "y_m", "validity_scope", "odometry_epoch", "clock_epoch")}))
     return candidates
 
 

@@ -515,7 +515,7 @@ def test_home_instance_continuity_does_not_repeat_a_changed_track_id():
     obj = dict(kind="live", entity_id="object:chair-new", track_id="chair-new", stationary=True,
                label="chair", x_m=2., y_m=0., distance_m=1., odometry_epoch={"odom_generation": 1})
     landmark = dict(entity_id="object_landmark:chair", track_id="chair-new", label="chair",
-                    x_m=2., y_m=0., validity_scope={"map_id": "slam:room"})
+                    x_m=2., y_m=0., validity_scope={"map_id": "slam:room"}, odometry_epoch=obj["odometry_epoch"])
     life = dict(memory_context={"objects": [obj], "object_landmarks": [landmark], "home_attempts": []},
                 environment={"state": "OBSERVING", "observed_monotonic_ns": 100,
                              "fresh_object_ids": ["chair-new"]})
@@ -560,8 +560,8 @@ def test_home_cannot_claim_visit_from_incomplete_pose_or_wrong_heading(tmp_path,
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("problem", ["empty", "source_changed"])
-def test_home_inspection_needs_original_target_and_source(tmp_path, problem):
+@pytest.mark.parametrize("problem", ["empty", "unassociated"])
+def test_home_inspection_needs_fresh_canonical_instance_association(tmp_path, problem):
     async def scenario():
         with audio_stack(tmp_path):
             async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
@@ -576,6 +576,7 @@ def test_home_inspection_needs_original_target_and_source(tmp_path, problem):
                                 state["objects"] = []
                             else:
                                 state["vision_generation"] = "replacement-camera"
+                                state["objects"][0]["position_odom_m"] = [8., 0.]
                         return state
                 owner.object_observation.client_factory = lambda: BrokenInspection(backend)
                 done = asyncio.Event()

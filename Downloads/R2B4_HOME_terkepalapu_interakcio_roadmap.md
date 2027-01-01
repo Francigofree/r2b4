@@ -1,0 +1,80 @@
+# HOME roadmap kiegészítés – térképalapú funkcionális interakciók
+
+**Javaslat / base: 0416507aad64792d9af879182c27cf7879a7f6b6, 2027-01-01.** A meglévő docs/HOME_KEPESSEGEK.md-be integrálandó H1-M, H2, H3, H4, H5 folytatásaként, nem külön roadmap. Részletes forrásbizonyíték és kontroll a mellékelt forrás-auditban. **A Codex az aktuális forrás alapján döntsön a legkisebb megvalósításról.**
+
+## Cél
+A robot **a térbeli tudása alapján cselekedjen, az új érzékeléssel pedig ellenőrizze és pontosítsa a tudást**. A kamera kiesése ne törölje a minősített álló tárgy térképi célját. Újraészlelés, korlátozott keresés, helybizonytalanság és memóriafrissítés. Dinamikus ember tartós személyazonossága és aktuális helye külön tény.
+
+**A cél megtartása nem a motorengedély megtartása.** Safety, STOP/cancel/ownerhalál, lease, friss lokalizáció, akadályvédelem és half-duplex HRI változatlan. SLAM Toolbox, Nav2, Motion Core, WorldModel, ObjectMemory, SpatialService, PersonIdentity meglévő felelősségei maradnak. Brain egyetlen goal/cursor, LifeExecution közös futtatás, LVL3 Program választ, LVL2 Task recept és eredmény, LVL1/LVL0 részfunkció. Nincs új adatbázis, térkép, navigátor, párhuzamos executive, központi skillnév szerinti ág vagy új LLM.
+
+## Forrásból igazolt prioritás
+- A 19:55 HOME futásban két H2 célvesztés: 3,027 és 10,216 s host→native PENDING/STOP; egyiknél sem lett pozitív motorengedély. A friss személymérés addigra elvesztette érvényességét; a host indítási részintervallumok pontos oka még nyitott. Külön heartbeat/STOP confirmation FAIL. 22/22 rögzített Life-forráshash egyezés.
+- A friss mentett snapshotban 33 tárgylandmark, mind map_revision=null, tehát a kikapcsolás után használható tartós térképmemória fizikailag még nem igazolt.
+- A meglévő navigáció már kamera nélkül navigálhat minősített landmarkhoz. Saját kontroll: azonos RUN_MAP + kamera hiány: SpatialService 1 landmark, direkt behavior 1 navigációt kér, HOME candidate **0**; mentett localization map ugyanezen kontroll: 1 landmark, 1 candidate. Ez a konkrét ajánlási hiány az első objektumos fejlesztés, nem új navigációs rendszer.
+- VisitObject.Task a lineáris approach → inspect → name receptet használja; OBJECT_NOT_REOBSERVED esetén BLOCKED és task lezárás. A LifeExecution nem-COMPLETED completion ága jelenleg törli a gráfot, tehát ne feltételezd a LIFE on_failure használatát. 18 meglévő landmark teszt és 2 saját motormentes kontroll PASS; fizikai bizonyíték csak a korábban rögzített futás.
+
+## 3. Beillesztendő roadmap – kis, lezárható szeletek
+
+A korábbi H1-M, H2, H3, H4, H5 feladatokat kell kiegészíteni, nem átnevezni vagy duplikálni. A következő TMP (térképi működés) azonosítók a HOME roadmap alfejezetének javasolt slice-címkéi.
+
+### TMP0 – működő alap rögzítése és célzott parancskésés (P0, szűk)
+**Cél:** stabil indulás és bizonyítható befejezés; H2 alapkésése ne legyen elfedve a memóriával.
+- Eredeti capture alapján a 3,027 / 10,216 s host→native késést bontsd előkészítés/STOP, processz indítás, első mailbox publish, natív befogadás/ACK időkre. A meglévő owner és napló legyen a mérési pont; a PID47465 cleanup eltérés külön vizsgálandó. Ne növeld vakon a freshness vagy watchdog határokat, ne építs új parancsbuszt.
+- A tényleges nyers capture alapján a H2 célvesztése nem igazolt Nav2 planítási hiba. A H2 javítása és a statikus térképi cél fejlesztése külön bizonyíték. A késés javítása párhuzamosan előkészíthető a TMP1–2-vel, de mozgásos elfogadást csak igazolt biztonságos STOP mellett.
+- **Elfogadás:** pontos időszakasz ismert, javítás után két célzott, engedélyezett indulás/megállás működik; a korábbi HOME GOLDEN fő viselkedése megmarad. Nincs új teljes rendszeraudit. Ha a gyökérok bizonyíték hiányában nyitott, jelöld, ne találgass.
+
+### TMP1 – H1-M térképi és tárgymemória működésének igazolása (P1)
+**Cél:** a robot ma megjegyzett tárgyat holnap tényleg megtalálhat.
+- Meglévő SLAM Toolbox mentés → konkrét map_id/revision → localization mód, ismert indulási hely vagy meglévő relokalizáció. A hint nélküli globális relokalizáció jelenlegi projektgyökér-problémáját csak ha ez az út használatos, célzottan ellenőrizd (slam_toolbox_bridge.py:300 status_path.parents[2], RAM útvonalból /dev lesz; explicit project root).
+- A két külön széket és egy fix tárgyat már a megfelelő **mentett térképre lokalizált** módban tanítsd; canonical world.save, teljes kikapcsolás, visszatöltés, azonos map/revision. Ne relabeld automatikusan a korábbi RUN_MAP tényeit, ne töröld a történeti adatokat.
+- A jelenlegi mentett térképi last_known út reuse, külön memóriarendszer nincs.
+- **Elfogadás:** új detekció előtt visszaolvasható landmark ID, friss localization után ugyanaz navigálható, egy cél felkeresése és friss újraészlelése sikerül. Két azonos osztályú példány külön marad. Rossz térkép/revízió vagy lokalizálatlan állapot nem ad célt. További többnapos teszt később, nem ipari minősítés.
+
+### TMP2 – a térképi cél legyen elsődleges (P1, lényegi kis funkció)
+**Cél:** nem kell a tárgynak folyamatosan a kamerán lennie; ne essen ki a feladatválasztásból.
+- SpatialService 803–873: a már minősített azonos RUN_MAP stationary landmarkot is lehessen felajánlani last-known tudásként friss globális póz, helyes runtime/session/odometry/map scope mellett. Ne tágítsd blanket módon a jelenlegi qualified flaget (mentett helyek qualification); explicit megfelelő landmark-ajánlat. A mentett map út marad.
+- ObjectMemory 243–279: a célválasztás landmark ID szerint legyen egységes, ne egy régi track ID szerint. Friss track kiegészítő evidence, nem útvonal előfeltétele. Különösen ellenőrizd a rebootkor újrahasznált track ID és a last_known kizárási feltételét. Meglévő minősítő owner közli a koordinátát/frame-et; Brain nem számolja.
+- Task.bind/visit_target_changed: különítsd el a friss kontextus átmeneti hiányát (bounded HOLD/várakozás), a tényleges térkép-/scope-váltást/konfliktust és az igazolt tárgyelmozdulást (cél érvénytelenítés/replan). A hiányos query nem bizonyít elmozdulást. Ne adjon stale adat új mozgásjogot.
+- **Elfogadás:** meglévő laborpróba 1→0 gap helyett ugyanazon RUN_MAP + kamerahiány 1 minősített jelölt, saved map ugyancsak 1; új boot RUN_MAP továbbra sem használható. Direkt visit_object és HOME ugyanazt a receptet használja. Engedélyezett élő próba: tárgy oldalra kerül a kamerából / rövid takarás, a robot a minősített térképi célhoz tovább navigál, majd friss vizsgálat. Negatív kontroll: valódi scope-/helyváltozás, STOP vagy nem biztonságos ösvény esetén nem indul/továbbmegy.
+
+### TMP3 – bounded aktív tárgykeresés és nézőpont (P1)
+**Cél:** a helyre érkezés után a robot ne egyetlen sikertelen kameraképnél adja fel.
+- A meglévő LVL2 visit_object.Task receptet fejleszd. Beszéd és tartós siker csak friss, ugyanahhoz az instance-hoz kötött pozitív eredmény után. A nyers kamera/LiDAR eseményekből az ObjectObservation/ObjectMemory igazolja az új hely/ID-t.
+- Első próbálkozás: meglévő standoff és inspect. Ha nincs találat, 2–5 s **kiinduló, mérés alapján hangolható** célfenntartás / friss megfigyelési ablak, majd legfeljebb kis számú (pl. két) alternatív nézőpont. Álló körülnézés, már meglévő turn_by és observe_objects, csak szükség esetén másik Nav2 által elérhető, costmap szerint biztonságos megfigyelési pont. Ne használj vak hátrálást vagy a tárgy fizikai koordinátáját szabad navigációs pontként. A meglévő nézőpont- és biztonsági logikát használd.
+- Legegyszerűbb újrahasznosítható LVL1 eljárás pl. inspect_object/reacquire_object, amely az aktív LVL2 Task adott node-jában a már meglévő SDK-eljárásokkal bounded keresést végez. Nincs külön cursor, nem indít önálló LVL2 taskot futó taskból. Task.observe/complete a tényleges host receiptet és friss post-view kép/range associationt ellenőrzi. Az eredmény szemantikus, a keresés feladata nem találja ki a látogatássikert. A meglévő on_failure él önmagában nem működik a LIFE completion ágon, ne építs hipotetikus recovery frameworköt. Ha generikus bővítés szükséges, csak valódi ilyen szerződéshatáron.
+- Ha valamelyik nézőpont sikeres, a régi task folytatódik, név és mentés. Ha nem: keresett terület/rögzített nézőpontok alapján NOT_FOUND_IN_SEARCHED_AREA vagy UNCONFIRMED; a feladat elegánsan lezár, másik feladat választható. Szenzorhiba, megakadályozott mozgatás és takarás külön ok, nem bizonyított hiány.
+- **Elfogadás:** 1 tárgy eltűnik a megközelítés közben, majd 1. vagy 2. nézőpontból felismerhető; ugyanaz a landmark, egy siker. Másik próba: valóban nincs ott, bounded feladás, nincs téves siker, nincs végtelen körözés. STOP/cancel közben nincs késői command/mentés/cursor. Elég két célzott kontroll és rövid élő próba, ne követelj száz scenariót.
+
+### TMP4 – eredmény visszacsatolása és változó tárgyhely (P2)
+**Cél:** a robot külön tudja, hogy valami létezett és hogy jelenleg hol van.
+- A World meglévő object_landmark, object_identity, task_experience és archive adatait használd. Eredeti hely, eredeti mérési idő, map/scope és megfigyelés-forrás maradjon meg. A friss pozitív újraészlelés megerősít; a friss, megfelelő nézőpontból/range-ből bejárt keresési terület nem-találata a **helyre** vonatkozó bizonytalanságot növeli. Nincs törlés, nincs új "utolsó látás" timestamp egy sikertelen keresés miatt. Ne adj önkényes 82%-ot vagy ±25 cm-t olyan adatnak, amely nincs mérve.
+- A meglévő MOVING→STATIONARY azonos track esetén már kezeli elmozdulást; a másik track, ugyanaz a címke önmagában nem újraazonosítás. Több azonos szék esetén meglévő, egyértelmű idő-/térbeli társítás és kizáró evidence; hiányában AMBIGUOUS/UNRESOLVED. Új megfigyelési bizonyítékot gyűjt, nem von össze kényszerrel. Elfogadható, hogy egy később áthelyezett teljesen azonos szék tartós fizikai ID-ja nem bizonyítható.
+- A felkeresési ledgerben legyen a korábbi eredmény és ok, de egy sikertelen hely ne zárja ki örökre a későbbi új evidence alapján történő kísérletet. Futtatáson belül bounded dedup/cooldown a meglévő ledger alapján. Ne hozz létre második táblát/memória-ownert. A tartós mentés existing ctx.save/world.save, cancellation és egyszeri completion megőrizve.
+- **Elfogadás:** egy szék elmozdítása megfigyelt folytonossággal azonos ID-t frissít; két azonos címke takarás/átrendezés után bizonytalan, nem téves összevonás. Üres régi helyen a történeti hely megmarad, az aktuálisan használható hely bizonytalanná válik; csak friss, minősített bizonyítékkal áll vissza, újraindítás után is. Fájl/snapshot és archive ellenőrzés elég; nincs új probabilisztikus framework.
+
+### TMP5 – H2 rugalmas, térképi kontextusú emberi találkozás (P2, TMP0 és a fenti minta után)
+**Cél:** a rövid vizuális megszakadás ne vessen véget az egész társas interakciónak; a robot keressen újra, ne indítson vak üldözést.
+- MeetPerson.Task és approach_person meglévő út marad. Tartós személyazonosság külön a gyorsan elévülő person_position tracktől. Utolsó észlelési hely/terület csak keresési hipotézis, megőrzött intent. 2–5 s kezdő visszaszerzési ablak, szükség esetén bounded körülnézés / meglévő search_person módszer. Ha a track elavul, **a feladat nem bukik automatikusan**, ugyanakkor közvetlen személymegközelítéshez a friss, azonos személy és safety feltételek maradnak. Ha a robotnak a kereséshez mozognia kell, az csak a minősített térképi szabad megfigyelési pontra, Nav2 és friss LiDAR mellett történjen, nem a személy régi helyére mint interakciós célra. A már engedélyezett véges, igazoltan biztonságos út esetleges folytatása külön capability-owner döntés; a memory nem adhat motorjogot. Név/azonosság alapján nem lehet aktuális helyet feltételezni.
+- Megtaláláskor új friss OBSERVED, célazonosság, hely és emberi távolság ellenőrzése; új megközelítés csak új kvalifikációval. A 19:55-ös command start latency nem oldható meg pusztán hosszabb HRI TTL-lel. Ha a személy távozott, elutasítja vagy bizonytalan, lezárás és másik tevékenység.
+- Köszönés, bemutatkozás, friss 1–1,3m/irány bizonyíték és STOP után névkérdés, explicit fél-duplex, forráshoz kötött névválasz és memória. Több embernél a ruhaszín nem globális személyazonosító, meglévő attribution. Késői válasz nem köthető új emberhez.
+- **Elfogadás:** első egyemberes siker (közelítés, álló helyzet, tényleges hangforduló, mentés); rövid takarás esetén ugyanazon találkozás kísérlete folytatódik, friss újraészlelés igazol; ténylegesen elment embernél bounded feladás és HOME folytatás. Két ember/névcsere kontroll később, kereséskor safety/STOP érvényes. H2 fizikai PASS csak friss tényleges siker.
+
+### TMP6 – integrált HOME és tudáskarbantartás (P3)
+**Cél:** használható embodied AI környezetismeret, nem demonstráció.
+- HOME Program választ jól minősített emlékezeti célt, új tárgyat vagy kis terület-újraellenőrzést. Költség (távolság, elérhetőség), információ haszna, korábbi látogatás/utolsó ellenőrzés, közben személy prioritás. Először egyszerű szabály: még nem felkeresett vagy régen ellenőrzött minősített tárgy, rövid út; hiányos/ambiguous esetben ne keressen végtelenül. Már meglévő visited_area/coverage felhasználható, de csak a valódi lefedettség scope-jában. Nincs új teljes környezetfeltérképező rendszer.
+- H3 hiteles beszámoló: megfigyelte / felkereste / nem találta a keresett helyen / bizonytalan. H4 report_to_person meglévő H2 és H3 felhasználásával, utána a már működő return. Ember hiányában helyi riport. Normál ablakvég és explicit STOP külön.
+- H5: 300 s integrált futás, legalább több tárgypéldány, emberi találkozás, beszámoló és hazatérés eredeti MCAP-pal. A már elért 13:59 GOLDEN nem írható felül; az új verzióra külön evidencia.
+- **Későbbi opcionális cél:** kompakt szemantikus térkép/World query az LLM számára, mért haszon alapján időbeli változás becslése, tanulás a sikertelen viewpointokból. Nem előfeltétel. Ne tölts teljes world dumpot LLM-be, és ne építs új ontológiát.
+
+## 4. Felelősségi határ és elfogadási szabályok
+
+LVL0: query_world/query_spatial/observe_objects, turn_by/navigate_to, speak/ask/save_memory. LVL1: meglévő approach_object/remember_objects/approach_person/ask_person_name/search_person; ha indokolt egy bounded inspect/reacquire eljárás. LVL2: visit_object és meet_person saját Task; később report_to_person. LVL3: HOME Program. Nem kötelező új skillnév vagy minden szint megjárása; a működő funkció az eredmény.
+
+A közös funkció legyen ugyanaz direkt SDK hívásnál és HOME alatt; a feladatnak egy goal/cursor, az adott invokációból származó friss evidence, bounded idő és recovery. Független safety hardver/owner változatlan. A minimálisan szükséges teszt: az érintett pozitív és egy negatív határ, release csak közös command/composition határnál a repo előírása szerint; érdemi slice után rövid, külön engedélyezett fizikai teszt. Nem kell a teljes 300 s minden apró lépéshez. A mérést a meglévő mcap activity/DIAG és mentett World alapján az adott commit/run-hoz kötve végezd. CPU és memória csak mért működési hátrány esetén optimalizálandó.
+
+## 5. Codex prompt (az átadott terv használatához)
+
+„Integráld a mellékelt térképalapú HOME roadmap-kiegészítést a docs/HOME_KEPESSEGEK.md-be. Source-first ellenőrizd az aktuális implementációt: azonos RUN_MAP minősített álló landmark kamera nélkül is legyen felkereshető (a direkt behavior út már képes rá), igazold a meglévő mentett térképes H1-M működést, majd építs bounded újrakeresést és eredmény-visszacsatolást a visit_object/meet_person saját skillreceptjeibe. Ne építs új memória-, navigációs vagy executive rendszert; különítsd el az álló tárgy, az elmozdított tárgy és a dinamikus ember helyének minősítését. A vizuális kiesés ne törölje a feladatot, de az érvénytelen mozgási cél soha ne adjon motorjogot. A friss 19:55 futás 3/10 s host→native indulási késését és külön cleanup hibáját célzottan tisztázd. Kis funkcionális szeletekben haladj, a HOME GOLDEN, canonical STOP és half-duplex HRI megőrzésével; csak bizonyított hiányosságra módosíts, élő próba külön jóváhagyással.”
+
+
+A pontos forráshelyek, a csatolt DIAG és activity evidence részletei, a tesztkorlátok és a reprodukció a forrás-audit mellékletében. A DOT GitHub/RPi5-öt nem módosította, Codexet nem indított.

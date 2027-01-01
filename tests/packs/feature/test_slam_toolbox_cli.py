@@ -87,6 +87,8 @@ def test_supervisor_selects_native_overlay_per_node_and_keeps_bridge_underlay(mo
     assert launched[0][0][0] == str(selected_node.resolve())
     assert launched[1][0][:3] == [str(paths["prefix"] / "bin/python"),
                                  "-m", "r2b4_hardware.slam_toolbox_bridge"]
+    bridge_command = launched[1][0]
+    assert bridge_command[bridge_command.index("--project-root") + 1] == str(tmp_path)
     assert all(options["env"] == environment for _, options in launched)
     state = slam_toolbox._read_json(paths["state"])
     common = selected_node.parent.parent / "libtoolbox_common.so"

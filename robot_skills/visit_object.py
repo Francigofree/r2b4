@@ -91,7 +91,7 @@ class Task:
 
     @staticmethod
     def wait_for_context(reason, elapsed_ns):
-        return False
+        return reason == "TARGET_CONTEXT_UNAVAILABLE" and elapsed_ns < 3_000_000_000
 
     @staticmethod
     def perception_target(objects, activity):
@@ -103,6 +103,12 @@ class Task:
         activity = {**original, "parameters": dict(node.parameters), "skill": node.action.removeprefix("skill.")}
         if activity["skill"] != "speak":
             reason = visit_target_changed(original["target_evidence"], context.get("memory_context") or {})
+            if (reason == "TARGET_CONTEXT_UNAVAILABLE" and activity["skill"] == "approach_object"
+                    and (context.get("activity") or {}).get("behavior_id")):
+                # The running navigation owner already checks its bound fact
+                # and localization. A partial planner view must not discard
+                # that intent or establish a second motion authority.
+                reason = None
             if reason:
                 return None, reason
         if activity["skill"] == "observe_objects":

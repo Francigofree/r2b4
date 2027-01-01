@@ -3,6 +3,8 @@ import pytest
 
 from r2b4_orchestration.robot_runtime import PublicRobotRuntime
 from r2b4_orchestration.spatial_service import SpatialQuery
+from r2b4_orchestration.spatial_service import spatial_opportunities
+from robot_skills.home_life import choose_home_object
 from r2b4_orchestration.world_model import PublicWorldModel
 from v3.robot_interface import RobotInterface
 from test_object_memory import objects
@@ -205,9 +207,45 @@ def test_run_map_knowledge_outlives_visual_expiry_only_in_its_original_scope(tmp
         assert bool(current) is (boundary == 'camera')
         assert landmarks(owner, False)[0].observation == original
         assert not owner.spatial_query(SpatialQuery(entity_id='object:chair-1:tracker', require_current=True)).entities
+        memory = spatial_opportunities(owner.spatial_query(SpatialQuery(require_current=True, limit=64)).to_jsonable(),
+            owner.spatial.context_snapshot(), clock.now)
+        candidate = choose_home_object(dict(memory_context=memory, environment={}), clock.now)
+        assert bool(candidate) is (boundary == 'camera')
+        assert memory['qualified'] is (boundary == 'revision')  # Saved-place qualification stays distinct.
+        if candidate:
+            assert candidate['target_evidence']['kind'] == 'last_known'
+            assert candidate['parameters']['entity_id'] == fact.entity_id
         started = owner.behaviors.start('navigate_object', {'entity_id': fact.entity_id})
         assert started.lifecycle.value == ('STARTING' if boundary == 'camera' else 'FAILED')
         assert any(action.endswith('.navigate') for action, _ in motion.calls) is (boundary == 'camera')
+    finally:
+        owner.close()
+
+
+def test_saved_landmark_candidate_survives_reused_track_id_without_new_association(tmp_path):
+    clock = Clock()
+    owner, _ = owner_at(tmp_path, clock, 'a')
+    try:
+        fact, = stable(owner, clock)
+        clock.now += 1_000_000_000
+        status, slam = localized_status(clock, pid=456)
+        status['estimate']['localization_quality']['generation'] = 7
+        status['estimate']['local_pose'] = dict(frame_id='R2B4_ODOM_LOCAL', x_m=0., y_m=0., yaw_rad=0.)
+        slam['bridge'].update(generation=7, bridge_generation=1)
+        owner.ingest_status(status, runtime_pid=456, slam_status=slam)
+        state = objects(clock)
+        state['odometry_epoch'].update(source_pid=1456, bridge_generation=1)
+        state.update(vision_generation='new-camera')
+        state['objects'][0]['position_odom_m'] = [8., 0.]
+        owner.ingest_objects(state)  # Same track string; new evidence is not this landmark's identity.
+        memory = spatial_opportunities(owner.spatial_query(SpatialQuery(require_current=True, limit=64)).to_jsonable(),
+            owner.spatial.context_snapshot(), clock.now)
+        assert any(obj['kind'] == 'live' for obj in memory['objects'])
+        candidate = choose_home_object(dict(memory_context=memory, environment={}), clock.now)
+        assert candidate['parameters']['entity_id'] == fact.entity_id
+        assert candidate['target_evidence']['kind'] == 'last_known'
+        assert owner.object_memory.visit_target(candidate['target_evidence']) is None
+        assert owner.world.read(fact.entity_id, 'location').observation == fact.observation
     finally:
         owner.close()
 

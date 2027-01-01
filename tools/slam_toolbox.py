@@ -452,6 +452,7 @@ def _supervise(root: Path) -> int:
                      "-p", "mode:=" + state["slam_mode"]],
             "bridge": [str(paths["prefix"] / "bin" / "python"), "-m", "r2b4_hardware.slam_toolbox_bridge",
                        "--socket", str(paths["socket"]), "--status-path", str(paths["bridge"]),
+                       "--project-root", str(root),
                        "--maximum-pose-age-ns", str(maximum_pose_age_ns),
                        "--output-dir", str(paths["work"]), "--map-id", state["map_id"],
                        "--slam-mode", state["slam_mode"]],

@@ -143,7 +143,7 @@ def inspection_evidence(state, environment, objects, activity, now, *, home=Fals
         target = activity.get("target_evidence") or {}
         source_matches = all(state.get(key) == target.get(key) for key in
                              ("vision_generation", "tracker_generation", "odometry_epoch"))
-        if target.get("kind") == "last_known":
+        if target.get("landmark_id"):
             source_matches = bool(visit_target and visit_target.get("landmark_id") == target.get("landmark_id")
                 and all(state.get(key) == visit_target.get(key) for key in
                         ("vision_generation", "tracker_generation", "odometry_epoch")))

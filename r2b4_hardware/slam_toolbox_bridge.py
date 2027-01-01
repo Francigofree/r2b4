@@ -297,7 +297,7 @@ def run(args) -> int:
         if restored is None or args.slam_mode != "localization":
             raise ValueError("global localization requires a saved localization map")
         from .global_relocalization import NativeGlobalRelocalizer
-        global_localizer = NativeGlobalRelocalizer(node, status_path.parents[2],
+        global_localizer = NativeGlobalRelocalizer(node, Path(args.project_root).resolve(),
             args.restore_map, restored, ros_offset_ns)
     initial_pose_publisher = node.create_publisher(PoseWithCovarianceStamped, "/initialpose", 1)
     broadcaster = TransformBroadcaster(node)
@@ -628,6 +628,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--socket", required=True)
     parser.add_argument("--status-path", required=True)
+    parser.add_argument("--project-root", required=True)
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--maximum-pose-age-ns", type=int, required=True)
     parser.add_argument("--max-duration-s", type=int, default=7200)

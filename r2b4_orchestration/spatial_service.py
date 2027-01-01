@@ -817,6 +817,12 @@ def spatial_opportunities(spatial, context, now):
     context = context or {}
     persistent, pose = context.get("persistent_map") or {}, context.get("global_pose") or {}
     stamp = context.get("status_time_ns")
+    current_map = (type(stamp) is int and 0 <= now-stamp < 500_000_000
+                   and persistent.get("localized") is True
+                   and pose.get("frame_id") == "R2B4_BOOT_ROBOT_MAP"
+                   and all(type(pose.get(k)) in (int, float) and math.isfinite(pose[k]) for k in ("x_m", "y_m")))
+    result["object_context"] = dict(runtime_pid=context.get("runtime_pid"), clock_epoch=spatial.get("clock_epoch"),
+        persistent_map=persistent, current=current_map, complete=not spatial.get("truncated", False))
     local = context.get("local_pose") or {}
     if (not spatial.get("truncated") and type(stamp) is int and 0 <= now-stamp < 500_000_000
             and context.get("local_geometry_usable") is True and local.get("frame_id") == "R2B4_ODOM_LOCAL"
@@ -839,6 +845,25 @@ def spatial_opportunities(spatial, context, now):
                     world_revision=fact.get("world_revision"), measurement_time_ns=fact.get("measurement_time_ns"),
                     x_m=point[0], y_m=point[1], distance_m=math.hypot(point[0]-local["x_m"], point[1]-local["y_m"]),
                     map_id=None, map_revision=None))
+    # These landmarks already passed SpatialService's map/session/continuity
+    # qualification. A camera track is optional evidence, never their identity.
+    # Keep the saved-place `qualified` flag restricted to localization mode.
+    if current_map and not spatial.get("truncated"):
+        for value in result["object_landmarks"]:
+            scope = value.get("validity_scope") or {}
+            run_map = value.get("navigation_scope") == "RUN_MAP"
+            if (scope.get("frame_id") != "R2B4_BOOT_ROBOT_MAP"
+                    or scope.get("map_id") != persistent.get("map_id")
+                    or scope.get("map_revision") != persistent.get("map_revision")
+                    or persistent.get("mode") != ("mapping" if run_map else "localization")
+                    or run_map and (scope.get("runtime_pid") != context.get("runtime_pid")
+                        or value.get("clock_epoch") != spatial.get("clock_epoch")
+                        or value.get("odometry_epoch") != persistent.get("odometry_epoch"))
+                    or not run_map and (scope.get("map_revision") is None or scope.get("runtime_pid") is not None)):
+                continue
+            result["objects"].append(dict(value, kind="last_known",
+                distance_m=math.hypot(value["x_m"]-pose["x_m"], value["y_m"]-pose["y_m"]),
+                map_id=scope["map_id"], map_revision=scope["map_revision"]))
     if (spatial.get("truncated") or persistent.get("localized") is not True
             or persistent.get("mode") != "localization" or type(stamp) is not int
             or not 0 <= now-stamp < 500_000_000
@@ -857,10 +882,6 @@ def spatial_opportunities(spatial, context, now):
             domain = fact.get("domain")
             if domain == "room_topology" and fact.get("source") in {"place_teaching:HUMAN", "place_memory:AUTONOMOUS"}:
                 bucket = "places"
-            elif domain == "object_landmark" and fact.get("source") == "object_memory" and value.get("state") == "STATIONARY":
-                if any(obj.get("track_id") == value.get("track_id") for obj in result["objects"]):
-                    continue
-                bucket = "objects"
             else:
                 continue
             result[bucket].append({"entity_id": entity["entity_id"], "label": value.get("label"),

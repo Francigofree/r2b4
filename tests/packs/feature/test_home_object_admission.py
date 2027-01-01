@@ -11,7 +11,7 @@ from tests.packs.feature.test_robot_skill_sdk import robot_service, eventually
 from tests.packs.feature.test_skill_audio import audio_stack
 
 
-@pytest.mark.parametrize("loss_at", ["preparation", "active", "no_reobservation"])
+@pytest.mark.parametrize("loss_at", ["preparation", "active", "replacement", "no_reobservation"])
 def test_home_map_approach_survives_visual_loss_but_visit_requires_reobservation(tmp_path, monkeypatch, loss_at):
     async def scenario():
         with audio_stack(tmp_path):
@@ -23,7 +23,13 @@ def test_home_map_approach_survives_visual_loss_but_visit_requires_reobservation
                 class IntermittentScene(HomeScene):
                     def snapshot(self):
                         backend.empty_scene = time.monotonic() < gap_until
-                        return super().snapshot()
+                        if loss_at == 'replacement' and gap_until and not backend.empty_scene:
+                            backend.visual_new_source = True
+                        state = super().snapshot()
+                        if loss_at == 'replacement' and getattr(backend, 'visual_new_source', False):
+                            for obj in state['objects']:
+                                obj['object_id'] = 'chair-return:' + state['tracker_generation']
+                        return state
 
                 owner.object_observation.client_factory = lambda: IntermittentScene(backend)
                 execute = backend.execute
@@ -71,6 +77,32 @@ def test_home_map_approach_survives_visual_loss_but_visit_requires_reobservation
                     done.set()
                     await polling
     asyncio.run(scenario())
+
+
+def test_visit_context_gap_waits_boundedly_but_scope_change_invalidates_immediately():
+    from copy import deepcopy
+    from robot_skills.visit_object import Task
+    from r2b4_orchestration.object_memory import visit_target_changed
+    scope = dict(frame_id='R2B4_BOOT_ROBOT_MAP', map_id='slam:room', map_revision=None, runtime_pid=123)
+    navigation = dict(entity_id='object_landmark:chair', x_m=2., y_m=0., validity_scope=scope,
+        odometry_epoch={'source_session_id': 2}, clock_epoch='boot-a')
+    target = dict(navigation_target=navigation)
+    memory = dict(object_landmarks=[], object_context=dict(runtime_pid=123, clock_epoch='boot-a',
+        current=True, complete=False, persistent_map=dict(map_id='slam:room', map_revision=None,
+            mode='mapping', odometry_epoch=navigation['odometry_epoch'])))
+    reason = visit_target_changed(target, memory)
+    assert reason == 'TARGET_CONTEXT_UNAVAILABLE'
+    assert Task.wait_for_context(reason, 0)
+    assert not Task.wait_for_context(reason, 3_000_000_000)
+    recovered = deepcopy(memory)
+    recovered['object_context']['complete'] = True
+    recovered['object_landmarks'] = [navigation]
+    assert visit_target_changed(target, recovered) is None
+    recovered['object_landmarks'][0] = dict(navigation, x_m=4.)
+    assert visit_target_changed(target, recovered) == 'OBJECT_LOCATION_CHANGED'
+    memory['object_context']['persistent_map']['odometry_epoch'] = {'source_session_id': 3}
+    reason = visit_target_changed(target, memory)
+    assert reason == 'TARGET_KNOWLEDGE_CHANGED' and not Task.wait_for_context(reason, 0)
 
 
 @pytest.mark.parametrize("problem", ["map", "session", "moved", "unlocalized"])
