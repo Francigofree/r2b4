@@ -481,8 +481,7 @@ def validated_bound_reference(robot, target, now):
                 raise ValueError("TARGET_BINDING_IDENTITY_CHANGED")
             target = dict(qualified)
         except Exception as exc:
-            self._node_failure(generation, "TARGET_BINDING_VALIDATION_FAILED:" + type(exc).__name__ + ":" + str(exc))
-            return
+            raise ValueError("TARGET_BINDING_VALIDATION_FAILED:" + type(exc).__name__ + ":" + str(exc)) from exc
     try:
         person_state = robot.read("person.state")
         track = qualified_track_reference(target, person_state, now=now)

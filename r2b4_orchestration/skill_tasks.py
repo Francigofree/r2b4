@@ -27,7 +27,7 @@ class TaskCapabilities:
     def save(self):
         self.spatial.sync_world()
         if not self.persist(force=True):
-            raise RuntimeError("HOME_VISIT_MEMORY_NOT_DURABLE")
+            raise RuntimeError("SKILL_TASK_MEMORY_NOT_DURABLE")
 
 
 # Only repository-declared recipes run host-side. Listing user skill files still

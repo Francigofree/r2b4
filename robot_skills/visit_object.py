@@ -1,4 +1,4 @@
-"""One finite object visit through the same Brain recipe used by HOME.
+"""One finite object visit through its own reusable SDK recipe.
 
 entity_id selects a fresh stationary instance or a qualified last-known landmark,
 including after reboot without a new detection. Success needs a new association.

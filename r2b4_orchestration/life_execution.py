@@ -151,7 +151,7 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
             try:
                 blocked = await robot.call("brain.life.blocked", activity_id=choice["activity_id"])
             except (OSError, RuntimeError, TimeoutError) as rejected:
-                raise exc from rejected  # Only an owned terminal failure may recover.
+                raise rejected from exc  # Preserve the owner's fail-closed verdict.
             if announce:
                 message = node_owner.interruption_message("BLOCKED") if node_owner is not None else None
                 await optional_speech(message or "Ez a kísérlet nem sikerült. Új érzékelési ellenőrzés után más lehetőséget keresek.")
@@ -744,6 +744,7 @@ class LifeExecution:
             from .person_interaction import scene_people
             detailed = life.get("program") == "task" or program_owner(life["program"]).detailed_people
             environment["people"] = scene_people(state, now, home=detailed)
+            environment["person_max_age_ns"] = 500_000_000 if detailed else 350_000_000
             environment["person_count"] = (state.get("processed_image") or {}).get("person_count", len(environment["people"]))
             if life.get("program") != "task":
                 program_owner(life["program"]).observe_scene(life, state, environment, now, ready)
@@ -1100,18 +1101,10 @@ class LifeExecution:
             program_owner(life["program"]).augment_memory(caps, memory, now)
         learned = read_learning_snapshot(self.memory)
         memory["learning"] = {"snapshot_id": learned.snapshot_id, "methods": learned.methods}
-        if (remember_anchor and life.get("mode") != "home" and life.get("autonomous_started_ns")
-                and memory["qualified"] and life["exercise_motion"] and stop_is_acknowledged(status)):
-            pose = context["global_pose"]
-            stamp = context.get("status_time_ns")
-            if (type(stamp) is int and 0 <= now-stamp < 500_000_000
-                    and not any(p["distance_m"] < .75 for p in memory["places"])
-                    and not spatial.get("truncated")):
-                self._require_invocation(run_id)
-                key = (context["persistent_map"]["map_id"], round(pose["x_m"]), round(pose["y_m"]))
-                identifier = "place:life:"+hashlib.sha256(repr(key).encode()).hexdigest()[:16]
-                anchor = self.spatial.remember_place(entity_id=identifier,
-                    name="Önállóan megjegyzett hely", request_id=identifier)
+        if life.get("program") != "task":
+            self._require_invocation(run_id)
+            anchor = program_owner(life["program"]).remember_context(caps, life, memory, spatial, context, status, now, remember_anchor)
+            if anchor is not None:
                 self.evidence("life_place", {"run_id": run_id, "place": anchor, "context": context})
                 spatial = self.spatial.query(SpatialQuery(require_current=True, limit=64)).to_jsonable()
                 memory.update(spatial_opportunities(spatial, context, self.clock_ns()))

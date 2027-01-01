@@ -14,6 +14,13 @@ szelete implementált. A HOME új látható személyhez kezdeményez találkozá
 ha nincs új ember, az eddigi tárgy-/riport-/visszatérési viselkedés marad.
 Az új H2 fizikai elfogadása a külön futás eredményéhez kötött. A [18:05-ös H2-hiba és javítás](analysis/20270101_home_h2_followup.md) az eredeti MCAP-ból követhető.
 
+A H2-höz kapcsolódó [ownership-tisztítás](analysis/20270101_skill_ownership.md)
+a két LVL2 saját, önálló SDK-receptjébe viszi a feladatspecifikus folyamatot
+és részállapotot. A HOME/LIFE tevékenységreceptjeit és lezárását a saját LVL3
+programjaik birtokolják; a központi policy/futtató katalógusból delegál.
+Új funkcionális skill hozzáadása nem igényelhet feladatspecifikus központi ágat.
+Az egyetlen Brain goal/cursor és a kanonikus STOP-életciklus megmarad.
+
 A felhasználó a
 03:14-es visszatérést kifejezetten jónak értékelte (humán becslés: kb. 3,4 cm,
 5–20°). Az eredeti friss térképi végpóz 4,83 cm / 4,76° eltérést adott;
@@ -52,9 +59,11 @@ Autostart/deploy vagy bootváltozás nem történt.
 
 A [home_life](../robot_skills/home_life.py) és a HYPERACTIVE ugyanazt a
 [közös worker-életciklust](../r2b4_orchestration/life_execution.py), Brain-goalt és
-TaskGraph-ownert használja. A LIFE/HOME szakmai döntéseit a
-[LifePolicy](../r2b4_orchestration/life_policy.py) alkalmazza a Brain szűk,
-futáshoz kötött goal-API-ján. A host az invokáció admissionjét, lineage-ét és
+TaskGraph-ownert használja. A LVL3 szakmai döntéseit a saját `Program`, a LVL2
+folyamatát a saját `Task` adja; a
+[LifePolicy](../r2b4_orchestration/life_policy.py) felügyel és delegál.
+A közös futtató a Brain szűk, futáshoz kötött goal-API-ját használja.
+A host az invokáció admissionjét, lineage-ét és
 cleanupját kezeli; nem épít második feladatmemóriát vagy cursort.
 A HOME friss natív önellenőrzés és navigációs readiness
 után a meglévő GoalOriginben rögzíti a teljes, minősített SLAM-térképi kezdőpózt.

@@ -19,7 +19,9 @@ udvarias lezárás. A konkrét megfigyelés és eredmény vezeti, nincs bemutat�
   a [PersonIdentity](../r2b4_orchestration/person_identity.py) a tartós személytudást.
 - **LVL2 [meet_person](../robot_skills/meet_person.py):** a meglévő Brain
   TaskGraphban `approach_person → ask_person_name → speak`; ugyanaz a
-  [LIFE-végrehajtás](../r2b4_orchestration/life_execution.py), külön executor nélkül.
+  [közös végrehajtás](../r2b4_orchestration/life_execution.py), külön executor nélkül.
+  A recept, a hangforduló részállapota és a lezárás a skill sajátja;
+  önálló SDK-meghívása HOME-riport és hazatérés nélkül működik.
 - **LVL3 HOME:** új látható ember elsőbbséget kap a tárgyfeladattal szemben.
   A meglévő kétfázisú yield/cancel/STOP út adja át a végrehajtást. A megszakított
   feladat csak újraminősített kontextussal folytatható. Ember hiányában az eddigi

@@ -13,12 +13,12 @@ from tests.packs.feature.test_skill_runtime_lifecycle import RuntimeOwner
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def remember(owner, run, *, complete=True):
+def remember(owner, run, *, complete=True, prefix="skill:run:"):
     attempts = [{"run_id": run, "target": "object:chair", "label": "chair", "status": "COMPLETED",
                  "announcement": {"status": "DISABLED"}},
                 {"run_id": run, "target": "object:tv", "label": "tv", "status": "UNCONFIRMED"}]
     def observe(attribute, value):
-        event = owner.world.observe("skill:run:"+run, attribute, value, domain="task_experience",
+        event = owner.world.observe(prefix+run, attribute, value, domain="task_experience",
             measurement_time_ns=time.monotonic_ns(), confidence=1, source="life.home")
         assert event.accepted
     observe("visits", {"attempts": attempts[:1]})
@@ -34,11 +34,12 @@ async def install(sdk):
         await sdk.skill.create(name, (ROOT/"robot_skills"/(name+".py")).read_text())
 
 
-def test_old_run_report_survives_restart_and_ram_eviction_without_double_counting(tmp_path):
+@pytest.mark.parametrize("prefix", ["skill:run:", "home:run:"])
+def test_old_run_report_survives_restart_and_ram_eviction_without_double_counting(tmp_path, prefix):
     async def scenario():
         async with robot_service(tmp_path, backend_factory=RuntimeOwner) as (owner, backend, sdk):
             await install(sdk)
-            attempts = remember(owner, "old-run")
+            attempts = remember(owner, "old-run", prefix=prefix)
             run = await sdk.skill.run("report_home_run", run_id="old-run", announce=False)
             first = await finished(owner, sdk, run["run_id"])
             assert first["state"] == "SUCCEEDED", first
@@ -51,7 +52,7 @@ def test_old_run_report_survives_restart_and_ram_eviction_without_double_countin
                     measurement_time_ns=time.monotonic_ns(), confidence=1, source="test.later")
                 if i%50 == 0:
                     assert owner.execute("world.save", {})["durability"] == "SAVED"
-            assert not owner.world.query(WorldQuery(entity_id="skill:run:old-run")).facts
+            assert not owner.world.query(WorldQuery(entity_id=prefix+"old-run")).facts
             assert owner.execute("world.save", {})["durability"] == "SAVED"
             assert not backend.calls
         async with robot_service(tmp_path, backend_factory=RuntimeOwner) as (owner, backend, sdk):

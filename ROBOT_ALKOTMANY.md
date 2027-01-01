@@ -34,8 +34,9 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   nem birtokolja őket. A meglévő cél-/terv-/lifecycle-/memória-ownerek fejlődnek;
   párhuzamos executive vagy planner nem épülhet melléjük. Az automatikus élet
   nem igényelhet külső magas szintű LLM-et. Az S1 helyi policy és activity-állapot
-  a Brain skill-goalján él; szakmai átmeneteit a LifePolicy a Brain futáshoz
-  kötött goal-API-ján alkalmazza, második állapotowner nélkül. A worker azonos
+  a Brain skill-goalján él; a LVL3 `Program` választ, a LVL2 `Task` saját
+  receptjét és eredményét kezeli. A LifePolicy delegál, a közös végrehajtó a
+  Brain futáshoz kötött goal-API-ját használja, második cursor nélkül. A worker azonos
   invokációban hívja az alsó skilleket.
   Az S4 célgráfja/cursora és legfeljebb egy felfüggesztett terve ugyanezen a
   goalon él; a meglévő LocalTaskPlanner komponál, a worker ugyanazon SDK-val
@@ -47,6 +48,12 @@ Az elfogadott alapállapot nem írja át a korábbi mérések bizonyítási korl
   a planner állapotmentes receptet ad, a worker ugyanazon SDK-val végrehajt.
   A katalógus kapcsolatai nem motorengedélyek. Normál HOME-ablaklejárat
   bounded lezárást engedhet; STOP/cancel/fault után hazatérés sem indulhat.
+  Új funkcionális skillhez a saját source és repository-katalógus a bővítési
+  pont; központi vezérlőben feladatspecifikus ág nem adható hozzá.
+  A recipe részállapota ugyanazon goalon, owner/plan-kötésben tárolható;
+  tartós I/O alatt a meglévő completion függőben marad, cursor csak sikeres
+  mentés és ismételt invokációellenőrzés után léphet. Részletek:
+  [funkcionális skill-ownership](docs/analysis/20270101_skill_ownership.md).
 - Egy állapottartó felelősségnek egy ownere van. Az owner saját feladatának
   megfelelő esemény-, aszinkron vagy periodikus végrehajtást használhat.
 - Szenzor, hajtás, lokalizáció, navigáció, vision, hang és skill önálló

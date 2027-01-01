@@ -137,7 +137,7 @@ def fresh_people(life, now):
     if (env.get("state") != "OBSERVING" or type(stamp) is not int
             or not 0 <= now-stamp < 500_000_000):
         return []
-    maximum_age = 500_000_000 if life.get("mode") == "home" else 350_000_000
+    maximum_age = env.get("person_max_age_ns", 500_000_000 if life.get("mode") == "home" else 350_000_000)
     return [p for p in env.get("people", ()) if type(p.get("measurement_time_ns")) is int
             and 0 <= now-p["measurement_time_ns"] < maximum_age
             and now < p.get("expires_ns", 0)]

@@ -293,3 +293,19 @@ class Program:
     @staticmethod
     def bind_action(goal, life, action, params, now):
         return params
+
+    @staticmethod
+    def remember_context(ctx, life, memory, spatial, context, status, now, enabled):
+        from v3.resident_status import stop_is_acknowledged
+        import hashlib
+        if (not enabled or not life.get("autonomous_started_ns") or not memory["qualified"]
+                or not life["exercise_motion"] or not stop_is_acknowledged(status)):
+            return None
+        stamp = context.get("status_time_ns")
+        if (type(stamp) is not int or not 0 <= now-stamp < 500_000_000
+                or any(p["distance_m"] < .75 for p in memory["places"]) or spatial.get("truncated")):
+            return None
+        pose = context["global_pose"]
+        key = (context["persistent_map"]["map_id"], round(pose["x_m"]), round(pose["y_m"]))
+        identifier = "place:life:"+hashlib.sha256(repr(key).encode()).hexdigest()[:16]
+        return ctx.spatial.remember_place(entity_id=identifier, name="Önállóan megjegyzett hely", request_id=identifier)

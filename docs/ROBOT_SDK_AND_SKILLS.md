@@ -35,20 +35,24 @@ a célzott H1-próbán kikapcsolja. A LIFE a munkafázis STOP-ja után lezárja 
 tárgyfigyelését, még a riport/return előtt; az idegen fogyasztók és a navigáció
 erőforrásigénye megmarad. H2, az emberhez vitt beszámoló és a H5 még nyitott.
 `brain.life.start/ready/next/complete/blocked/review/yield/finish/close/abort`
-csak aktív skillinvokációból kérhető. A `program` a meglévő LIFE vagy a véges
-`visit_object` receptet választja; a top-level skill neve ettől eltérhet.
-A LVL2 `visit_object` ugyanazzal a végrehajtóval más skillből is `invoke`-olható,
+csak aktív skillinvokációból kérhető. A repository-katalógus `autonomy_program`
+és `task_recipe` deklarációjából választ ownert; a top-level skill neve ettől eltérhet.
+Az önálló LVL2 belépő `robot.skill.task(name, parameters, timeout_s=...)`.
+A `visit_object` és `meet_person` saját recepttel, HOME-riport/return nélkül,
+ugyanazzal a végrehajtóval más skillből is `invoke`-olható,
 friss újraészleléshez kötött teljesítést és tartós mentést követelve. Mentett
 `object_landmark:*` emléket reboot után, új detekció nélkül is felkereshet;
 ehhez azonos gráfrevízió friss lokalizációja kell. Aktív objective fölé
 nem indul második; explicit új kérés befejezett/abortált objective után kérhető.
 Az `abort` saját execution-idhez kötött, canonical STOP-pal zár; nem indít hazatérést.
 A [szintek és ownership egyetlen terve a HOME-roadmap](HOME_KEPESSEGEK.md#lvl0lvl3-skillhierarchia-és-felelősségi-szerződés). A Brain a saját goalján tartja az activityt és célgráfot; a LifePolicy a futáshoz
-kötött goal-API-n eredeti owner-méréshez/behavior-idhez köti a lezárást.
+kötött delegációt kezeli; az LVL2 saját eredményét capability-owner receipthez
+köti. A közös futtató az invokációt és cursort felügyeli.
 A worker nem szolgáltat sikerflaget.
 A motormentes LVL1 `report_home_run(run_id, announce=True)` eljárás egy lezárt
 HOME-munkafázis tényszerű riportját adja, akár restart után, az archívumból.
-A HOME és a `visit_object` ugyanezt `invoke`-olja. Hiányos futás-/ledger-evidence
+A HOME ezt `invoke`-olja; az önálló tárgylátogatás saját eredményt ad.
+Hiányos futás-/ledger-evidence
 explicit hiba; az opcionális hangkézbesítés külön `announcement`, nem robotikai
 sikerfeltétel. A struktúra és a számlálók a World saját naplójából származnak.
 A `measure_sensors(after_ns=...)` új, eredeti monotonic mintára várhat;
@@ -102,7 +106,7 @@ a `cleanup` külön `PENDING/CLOSED/FAILED` állapotot adhat. A natív kliens a 
 I/O-/szolgáltatás-release-ét a háttérben fejezi be, más fogyasztó igénye megmarad.
 A már lezárt peer válaszának elvesztése nem állíthatja le a Following ownert.
 
-A LifePolicy S3-szabálya a friss anonim személytrack, a minősített térbeli memória
+A LVL3 `hyperactive_life.Program` S3-szabálya a friss anonim személytrack, a minősített térbeli memória
 és a saját korábbi eredmények alapján választ követést, elveszett személy
 keresését, tárgyvizsgálatot/megközelítést, helyre visszatérést vagy RC-t.
 A SpatialService a mentett térképhez és friss lokalizációhoz köti a célokat;
@@ -122,7 +126,7 @@ minősítését a [roadmap](AGENTIKUS_KEPESSEGEK.md) tartja nyilván.
 Az S4 a kiválasztott célhoz szükséges megközelítést/visszatérést és új
 megfigyelést a meglévő TaskGraph-on komponálja. Eltűnt cél módosítja a következő
 lépést; friss személy prioritásosan megszakíthatja a fizikai activityt.
-`brain.life.review(activity_id=...)` a LifePolicyban választ, majd saját behavior-cancel
+`brain.life.review(activity_id=...)` a LVL3 policyjától kér prioritást, majd saját behavior-cancel
 és canonical STOP történik. A worker lezárja a gyermekmunkát; csak ezután kér
 `brain.life.yield(activity_id=...)` visszaigazolást. Friss STOP/zero, azonos
 generáció, új natív szenzorminta és új célminősítés kell a folytatáshoz.

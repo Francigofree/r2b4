@@ -315,26 +315,9 @@ class LocalTaskPlanner:
             if segment is None:
                 return None
             rows.extend(segment)
-        searches = [index for index, row in enumerate(rows) if row["action"] in {"behavior.search_any_person", "behavior.search_person"}]
-        follows = [index for index, row in enumerate(rows) if row["action"] == "behavior.follow_person"]
-        if (len(searches) != 1 or len(follows) != 1 or searches[0] >= follows[0]
-                or not rows[-1].get("return_to_origin") or len(rows) > 30):
-            return None
-        rows[searches[0]]["bind_target"] = True
-        rows[follows[0]]["use_bound_target"] = True
-        nodes = []
-        for index, row in enumerate(rows):
-            duration = row["parameters"].get("max_duration_s", 0)
-            node = {**row, "node_id": f"step-{index}", "kind": "action",
-                    "timeout_s": min(3600, max(120, duration + 5))}
-            if index + 1 < len(rows):
-                node["on_success"] = f"step-{index + 1}"
-            if index == searches[0]:
-                node.update(on_failure="not-found", failure_on=["TARGET_LOST"])
-            nodes.append(node)
-        nodes.append({"node_id": "not-found", "kind": "report", "failure_code": "TARGET_LOST",
-                      "message": "Nem találtam frissen azonosított személyt, ezért a követés nem indult el."})
-        return LocalResolution(plan={"entry": "step-0", "nodes": nodes})
+        from .person_skills import search_follow_return_recipe
+        graph = search_follow_return_recipe(rows)
+        return LocalResolution(plan=graph) if graph else None
 
     def _house_search(self, text: str, interface: object) -> LocalResolution | None:
         match = re.fullmatch(r"(?:keress (?:valakit|egy embert) a (?:lakasban|hazban)|(?:find|search for) (?:someone|a person) in the (?:house|apartment))(?:\s+(?:es|and)\s+(kovesd(?: ot)?|follow(?: them)?)(.*))?", text)
@@ -350,25 +333,8 @@ class LocalTaskPlanner:
         if len(rooms) > 6:
             # No silent omission of known search places when the graph is full.
             return LocalResolution(spoken_text="Ennyi ismert helyet egy feladatban nem tudok végigkeresni; szűkítsd a keresési helyeket.", unfulfilled=True)
-        nodes = []
-        for index, room in enumerate(rooms):
-            next_place = f"place-{index + 1}" if index + 1 < len(rooms) else "exhausted"
-            nodes.append({**_step("v3.command.navigate"), "node_id": f"place-{index}",
-                "kind": "action", "target_entity_id": room, "on_success": f"search-{index}",
-                "on_failure": next_place, "failure_on": ["NO_PATH"]})
-            search = {**_step("behavior.search_any_person", max_duration_s=60),
-                "node_id": f"search-{index}", "kind": "action", "on_failure": next_place,
-                "failure_on": ["TARGET_LOST"], "bind_target": bool(follow_rows)}
-            if follow_rows:
-                search["on_success"] = "follow"
-            nodes.append(search)
-        if follow_rows:
-            duration = follow_rows[0]["parameters"].get("max_duration_s", 120)
-            nodes.append({**follow_rows[0], "node_id": "follow", "kind": "action",
-                          "timeout_s": min(3600, max(120, duration + 5)), "use_bound_target": True})
-        nodes.append({"node_id": "exhausted", "kind": "report", "failure_code": "TARGET_LOST",
-                      "message": "A megismert keresési helyeken nem lett friss személytalálat."})
-        return LocalResolution(plan={"entry": "place-0", "nodes": nodes})
+        from .person_skills import house_search_recipe
+        return LocalResolution(plan=house_search_recipe(rooms, follow_rows))
 
     def _method(self, text: str, interface: object) -> list[dict[str, object]] | None:
         duration = None
@@ -442,16 +408,8 @@ class LocalTaskPlanner:
         rows = self._method(parts[0].strip(" .,"), interface)
         if not rows or len(rows) != 1 or rows[0]["action"] != "v3.command.navigate":
             return None
-        target = rows[0]["target_entity_id"]
-        return LocalResolution(plan={"entry": "navigate", "nodes": [
-            {**rows[0], "node_id": "navigate", "kind": "action", "on_failure": "refresh", "failure_on": ["NO_PATH"]},
-            {"node_id": "refresh", "kind": "world_wait", "timeout_s": 5,
-             "condition": {"entity_id": target, "attribute": "location", "predicate": "exists", "require_current": True,
-                           "newer_than_node_entry": True},
-             "on_success": "retry", "on_failure": "report", "failure_on": ["TIMEOUT"]},
-            {**rows[0], "node_id": "retry", "kind": "action", "on_failure": "report", "failure_on": ["NO_PATH"]},
-            {"node_id": "report", "kind": "report", "message": "A célhoz nem lett igazolt járható út vagy új, használható céladat.", "failure_code": "NO_PATH"},
-        ]})
+        from .spatial_navigation import navigation_recovery_recipe
+        return LocalResolution(plan=navigation_recovery_recipe(rows[0]))
 
     @staticmethod
     def _facts(interface: object, *, domain: str | None = None, entity_id: str | None = None) -> tuple[Mapping[str, object], ...]:

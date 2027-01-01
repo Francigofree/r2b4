@@ -199,59 +199,16 @@ class Program:
     @staticmethod
     def bind(original, node, life, now):
         activity = {**original, "parameters": dict(node.parameters), "skill": node.action.removeprefix("skill.")}
-        target = node.target_entity_id
-        memory = life.get("memory_context") or {}
-        if activity["skill"] == "observe_objects":
-            env = life.get("environment") or {}
-            stamp = env.get("observed_monotonic_ns")
-            if (env.get("state") != "OBSERVING" or type(stamp) is not int
-                    or not 0 <= now-stamp < 500_000_000):
+        if node.node_id == "inspect":
+            from r2b4_orchestration.object_observation import observation_available
+            if not observation_available(life.get("environment") or {}, now):
                 return None, "OBSERVATION_CAPABILITY_UNAVAILABLE"
             activity["parameters"]["after_ns"] = now
-            if target and (original.get("target_evidence") or {}).get("track_id"):
-                activity["parameters"]["target_id"] = original["target_evidence"]["track_id"]
-        if target and original["skill"] in {"go_to_place", "approach_object", "observe_objects"}:
-            bucket = "places" if original["skill"] == "go_to_place" else "objects"
-            current = next((row for row in memory.get(bucket, ()) if row["entity_id"] == target), None)
-            previous = original.get("target_evidence") or {}
-            if current is None or any(current.get(k) != previous.get(k) for k in ("map_id", "map_revision")):
-                return None, "TARGET_KNOWLEDGE_CHANGED"
-            if previous.get("kind") == "live" and any(current.get(k) != previous.get(k) for k in
-                    ("track_id", "label", "tracker_generation", "vision_generation", "odometry_epoch")):
-                return None, "OBJECT_SOURCE_CHANGED"
-            if original["type"] == "home_object_visit" and current.get("stationary") is not True:
-                return None, "OBJECT_NO_LONGER_STATIONARY"
-            if (bucket == "objects" and all(type(row.get(k)) in (int, float)
-                    for row in (current, previous) for k in ("x_m", "y_m"))
-                    and math.hypot(current["x_m"]-previous["x_m"], current["y_m"]-previous["y_m"]) > .25):
-                return None, "OBJECT_LOCATION_CHANGED"
-            activity["target_evidence"] = current
-            if activity["skill"] == "observe_objects":
-                env = life.get("environment") or {}
-                stamp = env.get("observed_monotonic_ns")
-                if (env.get("state") != "OBSERVING" or type(stamp) is not int
-                        or not 0 <= now-stamp < 500_000_000
-                        or current.get("track_id") not in env.get("fresh_object_ids", ())):
-                    return None, "INSPECTION_TARGET_NOT_VISIBLE"
-        if activity["skill"] == "follow_person":
-            person = next((p for p in fresh_people(life, now) if p["track_id"] == target), None)
-            if person is None:
-                return None, "PERSON_NO_LONGER_VISIBLE"
-            previous = original.get("target_evidence") or {}
-            if any(person.get(k) != previous.get(k) for k in (
-                    "vision_generation", "tracker_generation", "odometry_bridge_generation", "odometry_source_session_id",
-                    "odometry_source_pid", "odometry_generation")):
-                return None, "PERSON_SOURCE_CHANGED"
-            activity["target_evidence"] = person
-        if node.node_id == "inspect":
-            targeted = target is not None
-            activity.update(type="object_inspection" if targeted else "environment_survey", target=target,
-                target_evidence=activity.get("target_evidence") if targeted else None, wait_s=0,
-                purpose=("Verify the approached object with a new camera/LiDAR observation." if targeted else
-                         "Inspect the environment from the reached viewpoint with new camera/LiDAR evidence."),
-                speech=("Megvizsgálom ezt a tárgyat: " + object_name(activity["target_evidence"].get("label")) + ".")
-                    if targeted else "Megfigyelem a környezetet az új nézőpontból.")
+            activity.update(type="environment_survey", target=None, target_evidence=None, wait_s=0,
+                purpose="Inspect the environment from the reached viewpoint with new camera/LiDAR evidence.",
+                speech="Megfigyelem a környezetet az új nézőpontból.")
         return activity, None
+
     detailed_people = True
 
     @staticmethod
@@ -355,3 +312,7 @@ class Program:
             params["max_duration_s"] = min(params.get("max_duration_s", 300.), remaining)
             params["session_watchdog_s"] = min(params.get("session_watchdog_s", remaining), remaining)
         return params
+
+    @staticmethod
+    def remember_context(*args):
+        return None

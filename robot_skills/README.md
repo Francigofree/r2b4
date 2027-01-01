@@ -14,8 +14,9 @@ A meglévő `invoke` és az SDK `sequence` ugyanabban az invokációban kombiná
 A [GOLDEN funkcionálisan lezárt, humán elfogadású alap](../docs/AGENTIKUS_KEPESSEGEK.md).
 A [home_life](home_life.py) védett LVL3 H0/H1 szelete a közös életciklust használja: érvényes kezdőpóz után friss, stabil tárgypéldány megközelítése, felé fordulás, újraészlelés, magyar név és tartós megjegyzés. Helyi riport és bounded kezdőpózra visszatérés is van; H2, az emberhez vitt beszámoló és fizikai elfogadás még nyitott.
 Az [hyperactive_life](hyperactive_life.py) védett LVL3 katalóguselem,
-`origin=repository`; az SDK `list(level=0..3)` szűrést ad. A LifePolicy a Brain ugyanazon goalján választ és
-eredeti owner-mérésből/behaviorből ellenőrzi az activityt, az alsó skill ugyanazt
+`origin=repository`; az SDK `list(level=0..3)` szűrést ad. A LVL3 program választ,
+a LVL2 saját receptet és szemantikus eredményt ad. A LifePolicy delegál, a közös
+futtató a Brain ugyanazon goalját/cursorát használja. Az alsó skill ugyanazt
 az SDK-t és invokációt használja. Az alapértelmezés folyamatos; `duration_s`
 csak külön mérési ablak. Minősített hely-/tárgymemória és friss személyészlelés
 is alakítja a választást; ez nem teljes GOLDEN képességlefedettség.

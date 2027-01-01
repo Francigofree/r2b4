@@ -15,28 +15,35 @@ async def run(robot, run_id: str, announce: bool = True, timeout_s: float = 15):
         raise ValueError("run_id must be bounded nonempty text")
     if type(announce) is not bool:
         raise ValueError("announce must be bool")
-    entity = "skill:run:" + run_id
-    result = await robot.skill.invoke("query_world", entity_id=entity, domain="task_experience", limit=64)
-    values = {row["attribute"]: row["value"] for row in result.get("facts", ())
-              if row.get("entity_id") == entity and row.get("domain") == "task_experience" and row.get("value") is not None}
-    source = "WORLD_FACTS"
-    summary = values.get("summary")
-    if summary is None or summary.get("attempt_count", 0) and "visits" not in values:
-        result = await robot.skill.invoke("query_world", entity_id=entity, domain="task_experience",
-                                         kind="memories", limit=64)
-        status = result.get("memory_status") or {}
-        if result.get("truncated") or status.get("error") or not status.get("available"):
-            raise RuntimeError("HOME_REPORT_HISTORY_UNAVAILABLE")
-        # Each archived ledger is a full snapshot. Choose the latest version;
-        # concatenation would count the same visit repeatedly.
-        values = {}
-        for row in sorted(result.get("memories", ()), key=lambda row: row["memory_sequence"]):
-            event = row["event"]
-            observation = event["observation"]
-            if event.get("accepted") and observation.get("entity_id") == entity:
-                values[observation["attribute"]] = observation["value"]
+    history_error = False
+    summary = None
+    for entity in ("skill:run:"+run_id, "home:run:"+run_id):
+        result = await robot.skill.invoke("query_world", entity_id=entity, domain="task_experience", limit=64)
+        values = {row["attribute"]: row["value"] for row in result.get("facts", ())
+                  if row.get("entity_id") == entity and row.get("domain") == "task_experience" and row.get("value") is not None}
+        source = "WORLD_FACTS"
         summary = values.get("summary")
-        source = "MEMORY_ARCHIVE"
+        if summary is None or summary.get("attempt_count", 0) and "visits" not in values:
+            result = await robot.skill.invoke("query_world", entity_id=entity, domain="task_experience",
+                                             kind="memories", limit=64)
+            status = result.get("memory_status") or {}
+            if result.get("truncated") or status.get("error") or not status.get("available"):
+                history_error = True
+                continue
+            # Each archived ledger is a full snapshot. Choose the latest version;
+            # concatenation would count the same visit repeatedly.
+            values = {}
+            for row in sorted(result.get("memories", ()), key=lambda row: row["memory_sequence"]):
+                event = row["event"]
+                observation = event["observation"]
+                if event.get("accepted") and observation.get("entity_id") == entity:
+                    values[observation["attribute"]] = observation["value"]
+            summary = values.get("summary")
+            source = "MEMORY_ARCHIVE"
+        if summary is not None:
+            break
+    if summary is None and history_error:
+        raise RuntimeError("HOME_REPORT_HISTORY_UNAVAILABLE")
     if (not summary or summary.get("run_id") != run_id
             or summary.get("phase") not in {"WINDOW_ENDED", "ABORTED"}):
         raise RuntimeError("HOME_REPORT_RUN_NOT_FINISHED")

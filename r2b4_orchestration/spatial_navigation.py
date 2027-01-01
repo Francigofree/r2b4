@@ -53,3 +53,16 @@ async def navigate(robot, entity_id, *, behavior="navigate_place", timeout_s=90,
     finally:
         if state.get("behavior_id") == identity and state.get("lifecycle") in {"STARTING", "ACTIVE"}:
             await robot.call("behavior.cancel", reason="PLACE_NAVIGATION_SKILL_EXIT")
+
+
+def navigation_recovery_recipe(navigation):
+    target = navigation["target_entity_id"]
+    return {"entry": "navigate", "nodes": [
+        {**navigation, "node_id": "navigate", "kind": "action", "on_failure": "refresh", "failure_on": ["NO_PATH"]},
+        {"node_id": "refresh", "kind": "world_wait", "timeout_s": 5,
+         "condition": {"entity_id": target, "attribute": "location", "predicate": "exists", "require_current": True,
+                       "newer_than_node_entry": True},
+         "on_success": "retry", "on_failure": "report", "failure_on": ["TIMEOUT"]},
+        {**navigation, "node_id": "retry", "kind": "action", "on_failure": "report", "failure_on": ["NO_PATH"]},
+        {"node_id": "report", "kind": "report", "message": "A célhoz nem lett igazolt járható út vagy új, használható céladat.", "failure_code": "NO_PATH"},
+    ]}

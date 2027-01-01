@@ -46,6 +46,9 @@ végezhető. A korábbi GOLDEN-kapuk és lezárási programok nem aktív feladat
   A világmodell megfigyelést/tudást ad; a geometriai térkép ownere a SLAM Toolbox.
   Egy állapottartó felelősségnek egy ownere legyen; a természetes adatfüggőségek
   maradhatnak. A kliens a saját igényét engedje el; más fogyasztó működését őrizze meg.
+  Új funkcionális skillhez ne kerüljön feladatspecifikus ág a LifeExecution,
+  LifePolicy, Brain, Planner vagy RobotRuntime kódjába: a skill és a repository
+  katalógus legyen a bővítési pont. Részletek: [skill-ownership](docs/analysis/20270101_skill_ownership.md).
   A [korábbi decentralizációs eredmények](docs/DECENTRALIZACIO.md) háttéranyagok,
   nem aktív fejlesztési program.
 - Jelentős új driver vagy algoritmus előtt célzottan ellenőrizd a karbantartott
