@@ -57,7 +57,7 @@ def test_home_map_approach_survives_visual_loss_but_visit_requires_reobservation
                     assert command["frame_id"] == "R2B4_BOOT_ROBOT_MAP"
                     assert command["expected_runtime_pid"] == 123 and command["capture"] is False
                     note = owner.world.read(next(f.entity_id for f in owner.world.snapshot().facts.values() if f.domain == "object_landmark"), "home_visit").observation
-                    attempts = owner.world.read("home:run:"+run["run_id"], "visits").to_jsonable()["value"]["attempts"]
+                    attempts = owner.world.read("skill:run:"+run["run_id"], "visits").to_jsonable()["value"]["attempts"]
                     assert len(attempts) == 1
                     if loss_at == "no_reobservation":
                         assert note is None and attempts[0]["status"] == "UNCONFIRMED"

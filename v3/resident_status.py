@@ -254,3 +254,45 @@ def _tick_status(
         "mission": mission_payload,
         "navigation": navigation_payload,
     }
+
+
+def runtime_evidence(status, now):
+    """Qualify the current owner without granting positive motion admission."""
+    stamp = status.get("monotonic_ns") if isinstance(status, Mapping) else None
+    if type(stamp) is not int or not 0 <= now - stamp < 500_000_000:
+        raise RuntimeError("LIFE_STATUS_STALE")
+    if status.get("state") != "RUNNING" or status.get("fault_layer"):
+        raise RuntimeError("LIFE_RUNTIME_FAULT")
+    decision, reason = status.get("safety_decision"), status.get("safety_reason")
+    generation = ((status.get("estimate") or {}).get("localization_quality") or {}).get("generation")
+    return {"monotonic_ns": stamp, "safety_decision": decision, "safety_reason": reason,
+            "generation": generation}
+
+def require_ready(status, now):
+    evidence = runtime_evidence(status, now)
+    decision, reason = evidence["safety_decision"], evidence["safety_reason"]
+    if decision != "ALLOW" and not (decision == "STOP" and reason == "NOT_ACTIVE"):
+        raise RuntimeError("LIFE_SAFETY_STOP:" + str(reason))
+    return evidence
+
+def navigation_readiness(status):
+    """Consume the same localization capability contract as canonical Nav2 admission."""
+    from r2b4_motion.contracts import LocalizationQuality, LocalizationRequirement, QualityState
+    estimate = status.get("estimate") or {}
+    fields = dict(estimate.get("localization_quality") or {})
+    try:
+        fields.pop("__type__", None)
+        for key in ("local_translation", "heading", "global_position"):
+            fields[key] = QualityState(fields[key])
+        quality = LocalizationQuality(**fields)
+        ready = (quality.supports(LocalizationRequirement(True, True, True))
+                 and estimate.get("map_to_odom") is not None
+                 and (estimate.get("local_pose") or estimate).get("frame_id") == "R2B4_ODOM_LOCAL")
+    except (KeyError, TypeError, ValueError):
+        ready = False
+    return {"ready": ready, "reason": None if ready else "NAV2_LOCALIZATION_HOLD"}
+
+
+import hashlib as _source_hashlib
+from pathlib import Path as _SourcePath
+LIFE_SOURCE_HASH = _source_hashlib.sha256(_SourcePath(__file__).read_bytes()).hexdigest()

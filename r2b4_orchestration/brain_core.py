@@ -1144,33 +1144,12 @@ class BrainCore:
                 self._node_failure(generation, f"WORLD_TARGET_UNAVAILABLE:{type(exc).__name__}:{exc}")
                 return
         if step.use_bound_target:
-            target = dict(goal.target)
-            if target.get("binding_session_id") is not None:
-                try:
-                    validation = self.robot.execute("person.validate_target", target=target)
-                    if not isinstance(validation, Mapping) or validation.get("status") != "VALIDATED":
-                        raise ValueError("TARGET_BINDING_UNPROVEN")
-                    qualified = validation.get("target")
-                    if (not isinstance(qualified, Mapping) or any(qualified.get(key) != target.get(key)
-                            for key in ("target_entity_id", "target_track_id", "tracker_generation", "vision_generation",
-                                        "odometry_bridge_generation", "odometry_source_session_id", "odometry_source_pid",
-                                        "odometry_generation", "binding_session_id"))):
-                        raise ValueError("TARGET_BINDING_IDENTITY_CHANGED")
-                    target = dict(qualified)
-                except Exception as exc:
-                    self._node_failure(generation, "TARGET_BINDING_VALIDATION_FAILED:" + type(exc).__name__ + ":" + str(exc))
-                    return
-            from .person_identity import qualified_track_reference
+            from .person_identity import validated_bound_reference
             try:
-                person_state = self.robot.read("person.state")
-                track = qualified_track_reference(target, person_state, now=self.clock_ns())
-            except Exception as exc:
-                self.fail(goal.goal_id, "TARGET_BINDING_STATUS_ERROR:"+type(exc).__name__)
+                params.update(validated_bound_reference(self.robot, dict(goal.target), self.clock_ns()))
+            except ValueError as exc:
+                self._node_failure(generation, str(exc))
                 return
-            if track is None:
-                self.fail(goal.goal_id, "TARGET_BINDING_STALE")
-                return
-            params["target_track_id"] = track["track_id"]
         if goal.origin is not None and step.action != "vision.observe":
             try:
                 session = goal.origin.navigation_parameters(self.robot, self.clock_ns, cancel_event=cancel_event)

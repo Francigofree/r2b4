@@ -251,11 +251,12 @@ def test_recalled_visit_through_sdk_worker_requires_new_canonical_instance_obser
                 result = await sdk.skill.status(run['run_id'])
                 assert result['state'] == ('SUCCEEDED' if seen else 'FAILED'), result
                 assert sum(a == 'v3.command.navigate' for a, _ in backend.calls) == 1
-                attempts = owner.world.read('home:run:'+run['run_id'], 'visits').value['attempts']
+                attempts = owner.world.read('skill:run:'+run['run_id'], 'visits').value['attempts']
                 assert len(attempts) == 1 and attempts[0]['landmark_id'] == 'object_landmark:recalled'
                 note = owner.world.read('object_landmark:recalled', 'home_visit')
                 if seen:
-                    assert result['result']['visits_completed'] == 1
+                    assert result['result']['scope'] == 'SKILL_TASK'
+                    assert result['result']['result']['inspection']['target_observed'] is True
                     assert note.value['evidence']['inspection']['matched_target']['track_id'] == 'chair-return:new'
                     memories = await query_world(sdk, kind='memories', entity_id='object_landmark:recalled')
                     assert any(row['event']['observation']['attribute'] == 'home_visit' for row in memories['memories'])

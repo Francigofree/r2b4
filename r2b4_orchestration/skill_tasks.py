@@ -20,6 +20,10 @@ class TaskCapabilities:
     run_id: str
     goal_id: str
 
+    @property
+    def ledger_entity(self):
+        return "skill:run:" + self.run_id
+
     def save(self):
         self.spatial.sync_world()
         if not self.persist(force=True):
@@ -37,10 +41,18 @@ from types import SimpleNamespace
 RECIPE_ROOT = Path(__file__).resolve().parents[1] / "robot_skills"
 
 
-@lru_cache(maxsize=32)
-def _recipe(name, root, kind="task_recipe"):
+@lru_cache(maxsize=8)
+def _catalog(root):
     from .skill_library import SkillLibrary
     library = SkillLibrary(root)
+    path = Path(root) / "basic.json"
+    loaded = SimpleNamespace(__file__=str(path), LIFE_SOURCE_HASH=hashlib.sha256(path.read_bytes()).hexdigest())
+    return library, loaded
+
+
+@lru_cache(maxsize=32)
+def _recipe(name, root, kind="task_recipe"):
+    library, _ = _catalog(root)
     if library._basic.get(name, {}).get(kind) is not True:
         raise ValueError("SKILL_RECIPE_NOT_DECLARED:" + name)
     source = library.load(name)
@@ -66,17 +78,22 @@ def program_owner(name):
 
 
 def repository_programs():
-    from .skill_library import SkillLibrary
-    return frozenset(name for name, metadata in SkillLibrary(RECIPE_ROOT)._basic.items()
+    library, _ = _catalog(str(RECIPE_ROOT))
+    return frozenset(name for name, metadata in library._basic.items()
                      if metadata.get("autonomy_program") is True)
 
 
+def repository_compositions():
+    library, _ = _catalog(str(RECIPE_ROOT))
+    return frozenset(name for name, metadata in library._basic.items()
+                     if metadata.get("task_recipe") or metadata.get("autonomy_program"))
+
+
 def recipe_sources():
-    from .skill_library import SkillLibrary
-    library = SkillLibrary(RECIPE_ROOT)
-    return tuple(("recipe:"+name+":"+kind, _recipe(name, str(RECIPE_ROOT), kind)[1])
+    library, catalog_source = _catalog(str(RECIPE_ROOT))
+    return (("skill_catalog", catalog_source), *tuple(("recipe:"+name+":"+kind, _recipe(name, str(RECIPE_ROOT), kind)[1])
                  for name, metadata in library._basic.items() for kind in ("task_recipe", "autonomy_program")
-                 if metadata.get(kind) is True)
+                 if metadata.get(kind) is True))
 
 
 def task_owner(objective):

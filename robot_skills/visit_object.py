@@ -19,6 +19,19 @@ class Task:
     observe_environment = True
 
     @staticmethod
+    def before_dispatch(activity, behavior, status):
+        from r2b4_orchestration.behavior_system import BehaviorLifecycle
+        from v3.resident_status import stop_is_acknowledged
+        return (activity["skill"] == "approach_object" and activity.get("behavior_id") is None
+                and behavior.lifecycle not in {BehaviorLifecycle.STARTING, BehaviorLifecycle.ACTIVE}
+                and stop_is_acknowledged(status))
+
+    @staticmethod
+    def pending_dispatch_error(error, activity):
+        return (isinstance(error, TimeoutError) and str(error) ==
+                "PLACE_LOCALIZATION_TIMEOUT:" + str(activity["parameters"].get("entity_id")))
+
+    @staticmethod
     async def execute_step(robot, activity, announce):
         if activity["skill"] == "speak":
             if not announce:
@@ -32,6 +45,13 @@ class Task:
     @staticmethod
     def interruption_message(reason):
         return None
+
+    @staticmethod
+    def augment_memory(ctx, memory, now):
+        fact = ctx.world.read(ctx.ledger_entity, "visits")
+        memory["home_attempts"] = fact.to_jsonable()["value"].get("attempts", []) if fact.observation else []
+        for obj in memory["objects"]:
+            obj["stationary"] = ctx.objects.stationary_track(obj, now)
 
     @staticmethod
     def request(parameters, context, now):
@@ -172,7 +192,7 @@ class Task:
         target = activity.get("target_evidence") or {}
         if not target or target.get("kind") not in {"live", "last_known"}:
             return
-        fact = ctx.world.read("home:run:" + ctx.run_id, "visits")
+        fact = ctx.world.read(ctx.ledger_entity, "visits")
         attempts = list(fact.to_jsonable()["value"].get("attempts", ())) if fact.observation else []
         if len(attempts) >= 16:
             raise RuntimeError("HOME_VISIT_LEDGER_FULL")
@@ -183,7 +203,7 @@ class Task:
                 "status": status, "reason": evidence.get("interruption_reason") or evidence.get("reason"), "time_ns": stamp}
         if status == "COMPLETED":
             note["announcement"] = {key: evidence[key] for key in ("status", "job_id", "error") if key in evidence}
-        event = ctx.world.observe("home:run:" + ctx.run_id, "visits", {"attempts": attempts + [note]},
+        event = ctx.world.observe(ctx.ledger_entity, "visits", {"attempts": attempts + [note]},
             domain="task_experience", measurement_time_ns=stamp, confidence=1, source="life.home")
         if not event.accepted:
             raise RuntimeError("HOME_VISIT_MEMORY_REJECTED")

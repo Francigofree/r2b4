@@ -1185,3 +1185,48 @@ def completed_activity_evidence(state, activity, *, home=False, status=None):
     if state.result:
         evidence["result"] = dict(state.result)
     return evidence
+
+
+def blocked_activity_evidence(state, activity, status, now):
+    from v3.resident_status import stop_is_acknowledged, require_ready
+    allowed = {"room_cruise": {"REQUESTED_EXECUTION_UNPROVEN"},
+               "search_person": {"SEARCH_VIEWS_EXHAUSTED"},
+               "go_to_place": {"NO_PATH", "NAV2_FAILED", "NAVIGATION_STALLED", "DURATION_LIMIT"},
+               "approach_object": {"NO_PATH", "NAV2_FAILED", "NAVIGATION_STALLED", "DURATION_LIMIT",
+                                   "OBJECT_TARGET_UNAVAILABLE", "OBJECT_ARRIVAL_TOLERANCE_NOT_MET"},
+               "approach_person": {"PERSON_TARGET_LOST", "PERSON_TARGET_MOVED", "PERSON_PERSONAL_SPACE",
+                                   "PERSON_SOURCE_CHANGED", "PERSON_ARRIVAL_UNCONFIRMED", "NO_PATH", "NAV2_FAILED", "DURATION_LIMIT"}}
+    if (state.behavior_id != activity.get("behavior_id") or state.lifecycle is not BehaviorLifecycle.FAILED
+            or state.reason not in allowed.get(activity["skill"], ())
+            or state.started_ns is None or state.started_ns < activity["selected_ns"]):
+        raise RuntimeError("LIFE_BLOCKED_OUTCOME_UNPROVEN")
+    if activity["skill"] == "room_cruise" and (not state.completion_on_duration
+            or type(state.requested_duration_ns) is not int or state.requested_duration_ns <= 0
+            or state.requested_duration_ns != int(activity["parameters"]["duration_s"]*1e9)
+            or type(state.deadline_ns) is not int or state.measurement_time_ns < state.deadline_ns
+            or state.execution_started_ns is not None
+                and state.measurement_time_ns < state.execution_started_ns + state.requested_duration_ns):
+        raise RuntimeError("LIFE_BLOCKED_OUTCOME_UNPROVEN")
+    if (activity["skill"] in {"go_to_place", "approach_object"}
+            and dict(state.parameters).get("entity_id") != activity["parameters"].get("entity_id")):
+        raise RuntimeError("LIFE_BLOCKED_TARGET_UNPROVEN")
+    stopped = require_ready(status, now)
+    generation = activity["readiness"].get("generation")
+    if (not stop_is_acknowledged(status)
+            or stopped["monotonic_ns"] < state.measurement_time_ns
+            or type(generation) is not int or generation <= 0
+            or stopped["generation"] != generation):
+        raise RuntimeError("LIFE_BLOCKED_STOP_UNPROVEN")
+    return {"behavior_id": state.behavior_id, "mission_id": state.mission_id,
+        "execution_started_ns": state.execution_started_ns, "measurement_time_ns": state.measurement_time_ns,
+        "reason": state.reason, "stop_evidence": stopped}
+
+
+def owns_target_tracking(name):
+    """The active capability already handles short loss and native prediction."""
+    return name in {"follow_person", "approach_person"}
+
+
+import hashlib as _source_hashlib
+from pathlib import Path as _SourcePath
+LIFE_SOURCE_HASH = _source_hashlib.sha256(_SourcePath(__file__).read_bytes()).hexdigest()

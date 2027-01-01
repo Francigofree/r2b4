@@ -115,7 +115,6 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
         visual_audio = None
         yielded = False
         before_dispatch = False
-        target_timeout = "PLACE_LOCALIZATION_TIMEOUT:" + str(choice["parameters"].get("entity_id"))
         try:
             # Speech is a separate owned audio request, never a motion preempt.
             while True:
@@ -126,7 +125,7 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                         task.result()
                 if not pending:
                     break
-                if choice["skill"] not in {"measure_sensors", "observe_objects", "speak"}:
+                if pending:
                     review = await robot.call("brain.life.review", activity_id=choice["activity_id"],
                         speech_available=announce and all(task.done() for task in work[1:])
                             and (visual_audio is None or visual_audio.done()))
@@ -138,7 +137,7 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                         with robot.activity_scope(choice["activity_id"]):
                             visual_audio = asyncio.create_task(optional_speech(review["speech"]))
         except TimeoutError as exc:
-            if choice["skill"] != "approach_object" or str(exc) != target_timeout:
+            if node_owner is None or not getattr(node_owner, "pending_dispatch_error", lambda *args: False)(exc, choice):
                 raise
             # A waiting child is not an outcome owner. Ask the host whether
             # this original target really disappeared before any dispatch.
@@ -149,13 +148,10 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
         except RuntimeError as exc:
             # Only the host can qualify a failed original behavior and its STOP.
             # Error text from a worker is never recovery evidence.
-            prefixes = {"room_cruise": "ROOM_CRUISE_FAILED:",
-                        "search_person": "BEHAVIOR_FAILED:",
-                        "approach_person": "PERSON_APPROACH_FAILED:",
-                        "go_to_place": "PLACE_NAVIGATION_FAILED:", "approach_object": "PLACE_NAVIGATION_FAILED:"}
-            if not str(exc).startswith(prefixes.get(choice["skill"], "\0")):
-                raise exc
-            blocked = await robot.call("brain.life.blocked", activity_id=choice["activity_id"])
+            try:
+                blocked = await robot.call("brain.life.blocked", activity_id=choice["activity_id"])
+            except (OSError, RuntimeError, TimeoutError) as rejected:
+                raise exc from rejected  # Only an owned terminal failure may recover.
             if announce:
                 message = node_owner.interruption_message("BLOCKED") if node_owner is not None else None
                 await optional_speech(message or "Ez a kísérlet nem sikerült. Új érzékelési ellenőrzés után más lehetőséget keresek.")
@@ -171,20 +167,12 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
                 # can observe that cancellation before this task cancels it.
                 # These terminal reports still require brain.life.yield's
                 # independent behavior identity and fresh canonical STOP proof.
-                cancelled_child = {
-                    "room_cruise": "ROOM_CRUISE_CANCELLED:LIFE_REPLAN",
-                    "follow_person": "FOLLOW_PERSON_CANCELLED:LIFE_REPLAN",
-                    "search_person": "BEHAVIOR_FAILED:LIFE_REPLAN",
-                    "go_to_place": "PLACE_NAVIGATION_CANCELLED:LIFE_REPLAN",
-                    "approach_object": "PLACE_NAVIGATION_CANCELLED:LIFE_REPLAN",
-                    "approach_person": "PERSON_APPROACH_FAILED:LIFE_REPLAN",
-                }.get(choice["skill"])
                 for index, result in enumerate(cleanup):
                     if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError):
-                        if index == 0 and isinstance(result, RuntimeError) and str(result) == cancelled_child:
+                        if index == 0 and isinstance(result, RuntimeError) and str(result).endswith(":LIFE_REPLAN"):
                             continue
-                        if (index == 0 and before_dispatch and choice["skill"] == "approach_object"
-                                and isinstance(result, TimeoutError) and str(result) == target_timeout):
+                        if (index == 0 and before_dispatch and node_owner is not None
+                                and getattr(node_owner, "pending_dispatch_error", lambda *args: False)(result, choice)):
                             continue
                         if (index == 0 and before_dispatch and isinstance(result, RuntimeError)
                                 and str(result).removeprefix("RuntimeError:") == "LIFE_ACTIVITY_REQUEST_REVOKED"):
@@ -267,7 +255,8 @@ from copy import deepcopy
 import uuid
 from .life_policy import LifePolicy, policy_identity, require_current_sources
 
-from .behavior_system import BehaviorLifecycle
+from .behavior_system import BehaviorLifecycle, blocked_activity_evidence, owns_target_tracking
+from v3.resident_status import runtime_evidence, require_ready, navigation_readiness
 from .task_graph import TaskGraph
 from .object_names import object_name
 from .spatial_service import spatial_opportunities
@@ -276,41 +265,8 @@ from .measurements import measurement_evidence
 from .object_observation import qualify_scene, inspection_evidence, visual_objects
 from .skill_tasks import TaskCapabilities, task_owner, task_state, recipe_owner, program_owner, repository_programs
 
-def runtime_evidence(status, now):
-    """Qualify the current owner without granting positive motion admission."""
-    stamp = status.get("monotonic_ns") if isinstance(status, Mapping) else None
-    if type(stamp) is not int or not 0 <= now - stamp < 500_000_000:
-        raise RuntimeError("LIFE_STATUS_STALE")
-    if status.get("state") != "RUNNING" or status.get("fault_layer"):
-        raise RuntimeError("LIFE_RUNTIME_FAULT")
-    decision, reason = status.get("safety_decision"), status.get("safety_reason")
-    generation = ((status.get("estimate") or {}).get("localization_quality") or {}).get("generation")
-    return {"monotonic_ns": stamp, "safety_decision": decision, "safety_reason": reason,
-            "generation": generation}
 
-def require_ready(status, now):
-    evidence = runtime_evidence(status, now)
-    decision, reason = evidence["safety_decision"], evidence["safety_reason"]
-    if decision != "ALLOW" and not (decision == "STOP" and reason == "NOT_ACTIVE"):
-        raise RuntimeError("LIFE_SAFETY_STOP:" + str(reason))
-    return evidence
 
-def navigation_readiness(status):
-    """Consume the same localization capability contract as canonical Nav2 admission."""
-    from r2b4_motion.contracts import LocalizationQuality, LocalizationRequirement, QualityState
-    estimate = status.get("estimate") or {}
-    fields = dict(estimate.get("localization_quality") or {})
-    try:
-        fields.pop("__type__", None)
-        for key in ("local_translation", "heading", "global_position"):
-            fields[key] = QualityState(fields[key])
-        quality = LocalizationQuality(**fields)
-        ready = (quality.supports(LocalizationRequirement(True, True, True))
-                 and estimate.get("map_to_odom") is not None
-                 and (estimate.get("local_pose") or estimate).get("frame_id") == "R2B4_ODOM_LOCAL")
-    except (KeyError, TypeError, ValueError):
-        ready = False
-    return {"ready": ready, "reason": None if ready else "NAV2_LOCALIZATION_HOLD"}
 
 def resolve_activity(life, now):
     """Resolve one policy offer to a recipe node; no dispatch or cursor mutation."""
@@ -386,6 +342,10 @@ class LifeExecution:
         self.stop_motion = stop_motion
         self.localization_search = localization_search or (lambda: None)
 
+    @staticmethod
+    def _requires_origin(life):
+        return life.get("program") != "task" and program_owner(life["program"]).requires_origin
+
     def _require_invocation(self, run_id):
         if not self.invocation_valid(run_id):
             raise RuntimeError("SKILL_INVOCATION_REVOKED")
@@ -432,7 +392,7 @@ class LifeExecution:
             life = _life_state(goal)
             if life["phase"] != "READY":
                 raise RuntimeError("LIFE_ACTIVITY_STILL_PENDING")
-            if life.get("mode") == "home" and life.get("sensor_evidence") and not life.get("autonomous_started_ns"):
+            if self._requires_origin(life) and life.get("sensor_evidence") and not life.get("autonomous_started_ns"):
                 raise RuntimeError("HOME_START_NOT_READY")
             now = self.clock_ns()
             if life.get("closing") and now >= life["closing_deadline_ns"]:
@@ -496,7 +456,7 @@ class LifeExecution:
         if interest is not None and not life.get("recovery_pending"):
             objective = (goal.task_graph.to_jsonable()["constraints"]["life_objective"]
                          if goal.task_graph else {})
-            if (goal.task_graph is not None and objective.get("type") != "home_person_encounter"
+            if (goal.task_graph is not None and not self.policy.is_priority(life, objective)
                     and not life.get("suspended_plan") and stop_is_acknowledged(status)):
                 life["suspended_plan"] = {"graph": goal.task_graph.to_jsonable(),
                     "node_id": goal.current_node_id, "plan": life["plan"], "skill_task": life.pop("skill_task", {})}
@@ -505,7 +465,7 @@ class LifeExecution:
                 life.pop("plan_input", None)
                 goal = self.brain.update_policy_goal(goal.goal_id, "LIFE_PLAN_SUSPENDED", task_graph=None,
                     current_node_id=None, life=tuple(sorted(life.items())), reason="PERSON_PRIORITY")
-            if goal.task_graph is None and self.policy.priority(life, now) is None:
+            if goal.task_graph is None and self.policy.fresh_priority(life, now) is None:
                 life["awaiting_priority_context"] = True
                 life.pop("plan_input", None)
                 return goal
@@ -529,7 +489,7 @@ class LifeExecution:
             life.pop("priority_pending", None)
             life.pop("awaiting_priority_context", None)
             priority = self.policy.priority(life, now)
-            if priority is None or priority["type"] not in {"person_interaction", "home_person_encounter"}:
+            if priority is None or not self.policy.is_priority(life, priority):
                 saved = life.pop("suspended_plan")
                 graph = TaskGraph.from_jsonable(saved["graph"])
                 _, reason = plan_activity(graph, saved["node_id"], {**life, "skill_task": saved.get("skill_task", {})}, now)
@@ -546,9 +506,9 @@ class LifeExecution:
         if goal.task_graph is not None:
             _, reason = plan_activity(goal.task_graph, goal.current_node_id, life, now)
             if reason is not None:
-                if life.get("mode") == "home":
-                    objective = goal.task_graph.to_jsonable()["constraints"]["life_objective"]
-                    owner = task_owner(objective)
+                objective = goal.task_graph.to_jsonable()["constraints"]["life_objective"]
+                owner = task_owner(objective)
+                if owner is not None:
                     if (owner is not None and owner.wait_for_context(reason, now-(goal.node_started_ns or now))):
                         life["awaiting_priority_context"] = True
                         life.pop("plan_input", None)
@@ -587,26 +547,24 @@ class LifeExecution:
             stopped = readiness["safety_decision"] == "STOP"
             if (readiness["safety_decision"] != "ALLOW"
                     and not (stopped and (readiness["safety_reason"] == "NOT_ACTIVE"
-                                         or life.get("mode") == "home"))):
+                                         or self._requires_origin(life)))):
                 return {"status": "CONTINUE"}
             # HOME may abandon a held activity for a newly visible object.
             # This requests only cancellation and canonical zero. A new task
             # still needs acknowledged STOP, fresh measurement and require_ready.
             self._life_generation(life, readiness)
             state = self.behaviors.snapshot()
-            before_dispatch = (life.get("mode") == "home" and activity["skill"] == "approach_object"
-                and activity.get("behavior_id") is None
-                and state.lifecycle not in {BehaviorLifecycle.STARTING, BehaviorLifecycle.ACTIVE}
-                and stop_is_acknowledged(status))
+            owner = task_owner(activity)
+            before_dispatch = bool(owner and getattr(owner, "before_dispatch", lambda *args: False)(activity, state, status))
             if (not before_dispatch and (state.behavior_id != activity.get("behavior_id")
                     or state.lifecycle not in {BehaviorLifecycle.STARTING, BehaviorLifecycle.ACTIVE})
-                    or activity["skill"] in {"measure_sensors", "observe_objects"}):
+):
                 return {"status": "CONTINUE"}
             life["memory_context"] = memory_context
             # Do not reinterpret a following owner's short prediction/target
             # HOLD as another planner's person-loss recovery.
             reason = None
-            if activity["skill"] not in {"follow_person", "approach_person"}:
+            if not owns_target_tracking(state.name):
                 _, reason = plan_activity(goal.task_graph, goal.current_node_id, life, now)
             priority_reason, priority = ((None, None) if life.get("program") == "task"
                                          else self.policy.interruption(life, activity, now))
@@ -622,7 +580,8 @@ class LifeExecution:
                     return {"status": "CONTINUE", "speech": speech["text"]}
                 return {"status": "CONTINUE"}
             life["yield_request"] = {"reason": reason, "requested_ns": now,
-                "evidence": priority.get("target_evidence") if reason in {"PERSON_PRIORITY", "HOME_OBJECT_AVAILABLE"} else memory_context,
+                "evidence": priority.get("target_evidence") if priority is not None and reason == priority_reason else memory_context,
+                "suspend_plan": self.policy.suspends(life, reason) if life.get("program") != "task" else False,
                 "generation": readiness["generation"], "readiness": readiness}
             if before_dispatch:
                 life["yield_request"].update(before_dispatch=True,
@@ -654,14 +613,14 @@ class LifeExecution:
                     or stopped["monotonic_ns"] < max(state.measurement_time_ns or 0, request["requested_ns"])
                     or stopped["generation"] != request["generation"]):
                 raise RuntimeError("LIFE_YIELD_STOP_UNPROVEN")
-            if request["reason"] == "PERSON_PRIORITY":
+            if request.get("suspend_plan") is True:
                 if life.get("suspended_plan"):
                     raise RuntimeError("LIFE_SUSPENDED_PLAN_CONFLICT")
                 life["suspended_plan"] = {"graph": goal.task_graph.to_jsonable(),
                     "node_id": goal.current_node_id, "plan": life["plan"], "skill_task": life.pop("skill_task", {})}
                 life["priority_pending"] = {"requested_ns": request["requested_ns"],
                     "observed_ns": (life.get("environment") or {}).get("observed_monotonic_ns", 0)}
-            life["plan"] = {**life["plan"], "state": "SUSPENDED" if request["reason"] == "PERSON_PRIORITY" else "REVISED",
+            life["plan"] = {**life["plan"], "state": "SUSPENDED" if request.get("suspend_plan") is True else "REVISED",
                             "revision": life["plan"]["revision"] + 1, "reason": request["reason"]}
             outcome = {"behavior_id": None if before_dispatch else state.behavior_id,
                        "mission_id": None if before_dispatch else state.mission_id,
@@ -670,7 +629,7 @@ class LifeExecution:
                        "reason": "NOT_DISPATCHED" if before_dispatch else state.reason,
                        "interruption_reason": request["reason"], "stop_evidence": stopped,
                        "before_dispatch": before_dispatch}
-            if request["reason"] != "PERSON_PRIORITY":
+            if request.get("suspend_plan") is not True:
                 self._abandon_task(goal, life, activity, request["reason"], outcome)
             life.pop("yield_request")
             life.pop("plan_input", None)
@@ -704,7 +663,7 @@ class LifeExecution:
                     self.brain.update_policy_goal(goal.goal_id, "LIFE_READINESS_WAIT", life=tuple(sorted(life.items())))
                 return {"status": "WAITING", "reason": "NAV2_LOCALIZATION_HOLD"}
             life.pop("readiness_wait_reason", None)
-            if life.get("mode") == "home":
+            if self._requires_origin(life):
                 if origin is None or origin_context is None:
                     raise RuntimeError("HOME_ORIGIN_UNPROVEN")
                 if (origin.localization_generation != life.get("runtime_generation")
@@ -736,36 +695,12 @@ class LifeExecution:
                             life.get("environment") or {}, self.clock_ns())
                 self.brain.update_policy_goal(goal.goal_id, "SKILL_TASK_AUDIO_OBSERVED", life=tuple(sorted(life.items())))
                 return
-            communication = dict(life.get("communication") or {})
-            pending = dict(communication.get("visual_pending") or {})
-            if (life.get("mode") == "home" and life["phase"] == "ACTIVE"
-                    and pending and pending["activity_id"] == activity_id):
-                changed = False
-                if action == "hri.speak" and parameters.get("text") == pending["text"] and result.get("job_id"):
-                    pending["job_id"] = result["job_id"]
-                    communication["visual_pending"], changed = pending, True
-                if (action == "hri.speak" and parameters.get("text") == pending["text"]
-                        and result.get("status") in {"REJECTED", "UNCONFIRMED"}):
-                    if result["status"] == "REJECTED":
-                        communication["visual_attempted"] = [label for label in communication.get("visual_attempted", ())
-                            if label != pending["observation"]["label"]]
-                    communication["visual_last_unconfirmed"] = {**pending, **result}
-                    communication.pop("visual_pending", None)
-                    communication["visual_retry_after_ns"] = self.clock_ns()+2_000_000_000
-                    changed = True
-                if (result.get("job_id") and result["job_id"] == pending.get("job_id")
-                        and result.get("status") in {"PLAYED", "FAILED", "TIMEOUT", "CANCELLED"}):
-                    if result["status"] == "PLAYED":
-                        communication["visual_names"] = [*communication.get("visual_names", ()), pending["observation"]["label"]]
-                        communication["visual_last_played"] = {**pending, "status": "PLAYED", "played_ns": self.clock_ns()}
-                    communication.pop("visual_pending", None)
-                    communication["visual_retry_after_ns"] = self.clock_ns()+2_000_000_000
-                    changed = True
-                if changed:
-                    life["communication"] = communication
-                    self.brain.update_policy_goal(goal.goal_id, "HOME_VISUAL_NAME_PLAYED" if result.get("status") == "PLAYED"
-                        else "HOME_VISUAL_AUDIO_OBSERVED", life=tuple(sorted(life.items())))
-                    return
+            if life.get("program") != "task":
+                event = program_owner(life["program"]).observe_audio(life, activity, action, parameters,
+                    result, activity_id, self.clock_ns())
+                if event:
+                    self.brain.update_policy_goal(goal.goal_id, event, life=tuple(sorted(life.items())))
+
     def life_measurement(self, run_id, snapshot, activity_id=None):
         """Consume only a completed native-owner response, never a worker success flag."""
         with self.brain.policy_transaction():
@@ -806,16 +741,12 @@ class LifeExecution:
             now = self.clock_ns()
             state, environment, objects, ready = qualify_scene(snapshot, now, error=error,
                 world_revision=getattr(self.memory, "revision", None))
-            home = life.get("mode") == "home"
-            if home:
-                environment["visual_objects"] = visual_objects(state, now) if ready else []
             from .person_interaction import scene_people
-            environment["people"] = scene_people(state, now, home=home)
+            detailed = life.get("program") == "task" or program_owner(life["program"]).detailed_people
+            environment["people"] = scene_people(state, now, home=detailed)
             environment["person_count"] = (state.get("processed_image") or {}).get("person_count", len(environment["people"]))
-            offer = (self.policy.priority({**life, "environment": environment}, now)
-                     if life.get("mode") == "home" else None)
-            if offer is not None:
-                life["person_attention"] = offer
+            if life.get("program") != "task":
+                program_owner(life["program"]).observe_scene(life, state, environment, now, ready)
             activity = life.get("activity") or {}
             if life["phase"] == "ACTIVE":
                 owner = task_owner(activity)
@@ -831,7 +762,7 @@ class LifeExecution:
                 reason="BACKGROUND_PERCEPTION_DEGRADED" if environment["state"] == "DEGRADED" else "BACKGROUND_PERCEPTION_OBSERVED")
             return True
 
-    def life_behavior(self, run_id, state):
+    def life_behavior(self, run_id, state, activity_id=None):
         with self.brain.policy_transaction():
             try:
                 goal = self.brain.policy_goal(run_id)
@@ -839,8 +770,7 @@ class LifeExecution:
                 return
             life = _life_state(goal)
             activity = life.get("activity")
-            names = {"go_to_place": "navigate_place", "approach_object": "navigate_object", "search_person": "search_any_person"}
-            if (life["phase"] == "ACTIVE" and activity and names.get(activity["skill"], activity["skill"]) == state.name
+            if (life["phase"] == "ACTIVE" and activity and activity.get("activity_id") == activity_id
                     and state.started_ns is not None and state.started_ns >= activity["selected_ns"]
                     and activity.get("behavior_id") != state.behavior_id):
                 life["activity"] = {**activity, "behavior_id": state.behavior_id}
@@ -886,9 +816,8 @@ class LifeExecution:
                     raise RuntimeError("LIFE_OBJECT_TARGET_UNPROVEN")
             else:
                 from .behavior_system import completed_activity_evidence
-                evidence = completed_activity_evidence(self.behaviors.snapshot(), activity, home=life.get("mode") == "home")
-                if activity["skill"] == "return_to_origin":
-                    life["return_outcome"] = evidence
+                evidence = completed_activity_evidence(self.behaviors.snapshot(), activity, home=self._requires_origin(life))
+
             completion = {"activity_id": activity_id, "plan_id": activity.get("plan_id"),
                 "plan_revision": activity.get("plan_revision"), "evidence": evidence, "status": outcome, "summary": summary}
             life.update(phase="COMPLETING", completion=completion)
@@ -918,8 +847,10 @@ class LifeExecution:
             if activity["skill"] != "measure_sensors":
                 life["consecutive_blocked"] = 0
                 life.pop("recovery_generation", None)
-            life.update(phase="CLOSED" if activity["skill"] == "return_to_origin" else "READY",
-                        activity={**activity, "outcome": evidence})
+            phase = "READY"
+            if life.get("program") != "task":
+                phase = program_owner(life["program"]).node_completed(life, activity, evidence)
+            life.update(phase=phase, activity={**activity, "outcome": evidence})
             goal = self.brain.update_policy_goal(goal.goal_id, "LIFE_ACTIVITY_COMPLETED",
                 life=tuple(sorted(life.items())), reason="OWNER_OUTCOME_OBSERVED")
             if activity.get("plan_id"):
@@ -939,11 +870,7 @@ class LifeExecution:
         with self.brain.policy_transaction():
             goal = self.brain.policy_goal(run_id)
             life = _life_state(goal)
-            if (life["phase"] != "WINDOW_ENDED" or life.get("program") != "home_life"
-                    or goal.origin is None or life.get("closing")):
-                raise RuntimeError("HOME_CLOSING_NOT_ADMITTED")
-            life.update(phase="READY", closing=True, return_timeout_s=timeout_s,
-                        closing_deadline_ns=self.clock_ns() + int(timeout_s * 1e9))
+            program_owner(life["program"]).begin_closing(life, goal.origin, timeout_s, self.clock_ns())
             return self.brain.update_policy_goal(goal.goal_id, "HOME_CLOSING_STARTED", life=tuple(sorted(life.items())),
                                 reason="NORMAL_WORK_WINDOW_ENDED").to_jsonable()
 
@@ -991,40 +918,10 @@ class LifeExecution:
             if life.get("yield_request"):
                 raise RuntimeError("LIFE_ACTIVITY_YIELD_PENDING")
             state = self.behaviors.snapshot()
-            allowed = {"room_cruise": {"REQUESTED_EXECUTION_UNPROVEN"},
-                       "search_person": {"SEARCH_VIEWS_EXHAUSTED"},
-                       "go_to_place": {"NO_PATH", "NAV2_FAILED", "NAVIGATION_STALLED", "DURATION_LIMIT"},
-                       "approach_object": {"NO_PATH", "NAV2_FAILED", "NAVIGATION_STALLED", "DURATION_LIMIT",
-                                           "OBJECT_TARGET_UNAVAILABLE", "OBJECT_ARRIVAL_TOLERANCE_NOT_MET"},
-                       "approach_person": {"PERSON_TARGET_LOST", "PERSON_TARGET_MOVED", "PERSON_PERSONAL_SPACE",
-                                           "PERSON_SOURCE_CHANGED", "PERSON_ARRIVAL_UNCONFIRMED", "NO_PATH", "NAV2_FAILED", "DURATION_LIMIT"}}
-            if (state.behavior_id != activity.get("behavior_id") or state.lifecycle is not BehaviorLifecycle.FAILED
-                    or state.reason not in allowed.get(activity["skill"], ())
-                    or state.started_ns is None or state.started_ns < activity["selected_ns"]):
-                raise RuntimeError("LIFE_BLOCKED_OUTCOME_UNPROVEN")
-            if activity["skill"] == "room_cruise" and (not state.completion_on_duration
-                    or type(state.requested_duration_ns) is not int or state.requested_duration_ns <= 0
-                    or state.requested_duration_ns != int(activity["parameters"]["duration_s"]*1e9)
-                    or type(state.deadline_ns) is not int or state.measurement_time_ns < state.deadline_ns
-                    or state.execution_started_ns is not None
-                        and state.measurement_time_ns < state.execution_started_ns + state.requested_duration_ns):
-                raise RuntimeError("LIFE_BLOCKED_OUTCOME_UNPROVEN")
-            if (activity["skill"] in {"go_to_place", "approach_object"}
-                    and dict(state.parameters).get("entity_id") != activity["parameters"].get("entity_id")):
-                raise RuntimeError("LIFE_BLOCKED_TARGET_UNPROVEN")
-            stopped = require_ready(status, self.clock_ns())
+            outcome = blocked_activity_evidence(state, activity, status, self.clock_ns())
             generation = activity["readiness"].get("generation")
-            if (not stop_is_acknowledged(status)
-                    or stopped["monotonic_ns"] < state.measurement_time_ns
-                    or type(generation) is not int or generation <= 0
-                    or stopped["generation"] != generation):
-                raise RuntimeError("LIFE_BLOCKED_STOP_UNPROVEN")
             if life.get("consecutive_blocked", 0) >= 3:
                 raise RuntimeError("LIFE_RECOVERY_EXHAUSTED")
-            outcome = {"behavior_id": state.behavior_id, "mission_id": state.mission_id,
-                "execution_started_ns": state.execution_started_ns,
-                "measurement_time_ns": state.measurement_time_ns, "reason": state.reason,
-                "stop_evidence": stopped}
             self._remember_life_outcome(goal, life, activity, outcome, "BLOCKED")
             self._abandon_task(goal, life, activity, state.reason, outcome, status="BLOCKED")
             life.update(phase="READY", activity={**activity, "outcome": outcome},
@@ -1047,17 +944,8 @@ class LifeExecution:
             if aborted and life.get("closing") and not life.get("return_outcome"):
                 life["return_outcome"] = {"status": "FAILED", "reason": "CLOSING_ABORTED"}
             life["phase"] = "ABORTED" if aborted else "WINDOW_ENDED"
-            if life.get("mode") == "home":
-                fact = self.memory.read("home:run:" + run_id, "visits")
-                attempts = list(fact.to_jsonable()["value"].get("attempts", ())) if fact.observation else []
-                event = self.memory.observe("home:run:" + run_id, "summary",
-                    {"run_id": run_id, "goal_id": goal.goal_id, "phase": life["phase"],
-                     "attempt_count": len(attempts), "visits_completed": life.get("home_visits_completed", 0),
-                     "visits_announced": life.get("home_visits_announced", 0)},
-                    domain="task_experience", measurement_time_ns=self.clock_ns(), confidence=1,
-                    source="life.home")
-                if not event.accepted:
-                    raise RuntimeError("HOME_RUN_MEMORY_REJECTED")
+            if life.get("program") != "task":
+                program_owner(life["program"]).finish_host(self._task_capabilities(goal), life)
             for key in ("suspended_plan", "plan_input", "yield_request", "priority_pending", "awaiting_priority_context", "skill_task", "completion"):
                 life.pop(key, None)
             return self.brain.update_policy_goal(goal.goal_id, "LIFE_ABORTED" if aborted else "LIFE_WINDOW_ENDED",
@@ -1087,14 +975,14 @@ class LifeExecution:
                 self._require_invocation(run_id)
                 return self.start_life(run_id, invocation.get("source_hash"),
                     skill=invocation["name"], **params)
-        home = dict(self.brain.policy_goal(run_id).life).get("mode") == "home"
+        needs_origin = self._requires_origin(dict(self.brain.policy_goal(run_id).life))
         if action in {"brain.life.next", "brain.life.ready"}:
             if params:
                 raise ValueError("life.next accepts no parameters")
             goal = self.brain.policy_goal(run_id)
             status = self._read_life_status(run_id, action) if dict(goal.life)["exercise_motion"] else None
             origin = origin_context = origin_runtime = None
-            if action == "brain.life.ready" and home and goal.origin is None:
+            if action == "brain.life.ready" and needs_origin and goal.origin is None:
                 if status is not None and navigation_readiness(status)["ready"] and dict(goal.life).get("sensor_evidence"):
                     from .goal_origin import capture_goal_origin
                     try:
@@ -1186,7 +1074,7 @@ class LifeExecution:
         with self.brain.policy_transaction():
             self._require_invocation(run_id)
             result = self.finish_life(run_id, aborted=aborted)
-        if home and not self.persist(force=True):
+        if needs_origin and not self.persist(force=True):
             raise RuntimeError("HOME_RUN_MEMORY_NOT_DURABLE")
         return result
 
@@ -1203,13 +1091,13 @@ class LifeExecution:
         fact = self.memory.read("life:experience", "activities")
         memory.update(clock_epoch=self.memory.clock_epoch,
             episodes=fact.to_jsonable()["value"].get("episodes", []) if fact.observation else [])
-        if life.get("mode") == "home" or life.get("program") == "task":
-            fact_home = self.memory.read("home:run:" + run_id, "visits")
-            memory["home_attempts"] = fact_home.to_jsonable()["value"].get("attempts", []) if fact_home.observation else []
-            encounters = self.memory.read("home:run:"+run_id, "encounters")
-            memory["home_encounters"] = encounters.to_jsonable()["value"].get("attempts", []) if encounters.observation else []
-            for obj in memory["objects"]:
-                obj["stationary"] = self.object_memory.stationary_track(obj, now)
+        caps = self._task_capabilities(self.brain.policy_goal(run_id))
+        if life.get("program") == "task":
+            owner = recipe_owner(life["task_skill"])
+            if hasattr(owner, "augment_memory"):
+                owner.augment_memory(caps, memory, now)
+        else:
+            program_owner(life["program"]).augment_memory(caps, memory, now)
         learned = read_learning_snapshot(self.memory)
         memory["learning"] = {"snapshot_id": learned.snapshot_id, "methods": learned.methods}
         if (remember_anchor and life.get("mode") != "home" and life.get("autonomous_started_ns")
@@ -1266,20 +1154,6 @@ class LifeExecution:
                         or life["phase"] != "ACTIVE"
                         or life.get("yield_request") and action != "behavior.cancel"):
                     raise RuntimeError("LIFE_ACTIVITY_REQUEST_REVOKED")
-            name = params.get("name") if action == "behavior.start" else action.removeprefix("behavior.")
-            if action.startswith("behavior.") and name == "return_to_origin":
-                if any(key.startswith("origin") for key in params):
-                    raise ValueError("origin is resolved by the policy goal owner")
-                goal = self.brain.policy_goal(run_id)
-                life = _life_state(goal)
-                if not life.get("closing") or life["activity"]["skill"] != "return_to_origin":
-                    raise RuntimeError("HOME_RETURN_NOT_SELECTED")
-                if goal.origin is None:
-                    raise RuntimeError("GOAL_ORIGIN_UNAVAILABLE")
-                params.update({"origin_" + key: value for key, value in goal.origin.to_jsonable().items()})
-                remaining = (life["closing_deadline_ns"] - self.clock_ns()) / 1e9
-                if remaining <= 0:
-                    raise RuntimeError("HOME_CLOSING_DEADLINE_EXPIRED")
-                params["max_duration_s"] = min(params.get("max_duration_s", 300.0), remaining)
-                params["session_watchdog_s"] = min(params.get("session_watchdog_s", remaining), remaining)
+            if primary and primary.skill_run_id == run_id and life.get("program") != "task":
+                params = program_owner(life["program"]).bind_action(goal, life, action, params, self.clock_ns())
         return params

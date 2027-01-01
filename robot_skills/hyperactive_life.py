@@ -26,7 +26,7 @@ def choose_opportunity(life, now):
 
     candidates = []
     def offer(score, kind, skill, parameters, purpose, speech, target=None, evidence=None, wait_s=0):
-        from .outcome_learning import life_method_weight
+        from r2b4_orchestration.outcome_learning import life_method_weight
         if kind != "person_interaction":
             score *= life_method_weight(memory.get("learning") or {}, "life." + kind, "1")
         candidates.append((score, {"type": kind, "skill": skill, "parameters": parameters,
@@ -255,3 +255,41 @@ class Program:
                 speech=("Megvizsgálom ezt a tárgyat: " + object_name(activity["target_evidence"].get("label")) + ".")
                     if targeted else "Megfigyelem a környezetet az új nézőpontból.")
         return activity, None
+    detailed_people = False
+    fresh_priority = staticmethod(choose_opportunity)
+
+    @staticmethod
+    def observe_audio(*args):
+        return None
+
+    @staticmethod
+    def observe_scene(*args):
+        pass
+
+    @staticmethod
+    def finish_host(*args):
+        pass
+
+    @staticmethod
+    def begin_closing(*args):
+        raise RuntimeError("PROGRAM_HAS_NO_CLOSING_RECIPE")
+
+    @staticmethod
+    def is_priority(objective):
+        return objective.get("type") == "person_interaction"
+
+    @staticmethod
+    def suspends(reason):
+        return reason == "PERSON_PRIORITY"
+
+    @staticmethod
+    def augment_memory(ctx, memory, now):
+        pass
+
+    @staticmethod
+    def node_completed(life, activity, evidence):
+        return "READY"
+
+    @staticmethod
+    def bind_action(goal, life, action, params, now):
+        return params

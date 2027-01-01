@@ -60,7 +60,7 @@ async def run(robot, **parameters):
                             else "LIFE_CHILD_CLEANUP_FAILED") in result["error"]
                     assert not backend.active
                     assert not any(action == "v3.command.navigate" for action, _ in backend.calls)
-                    assert not owner.world.read("home:run:"+run["run_id"], "visits").observation
+                    assert not owner.world.read("skill:run:"+run["run_id"], "visits").observation
                 finally:
                     done.set()
                     await polling

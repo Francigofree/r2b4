@@ -15,7 +15,7 @@ async def run(robot, run_id: str, announce: bool = True, timeout_s: float = 15):
         raise ValueError("run_id must be bounded nonempty text")
     if type(announce) is not bool:
         raise ValueError("announce must be bool")
-    entity = "home:run:" + run_id
+    entity = "skill:run:" + run_id
     result = await robot.skill.invoke("query_world", entity_id=entity, domain="task_experience", limit=64)
     values = {row["attribute"]: row["value"] for row in result.get("facts", ())
               if row.get("entity_id") == entity and row.get("domain") == "task_experience" and row.get("value") is not None}

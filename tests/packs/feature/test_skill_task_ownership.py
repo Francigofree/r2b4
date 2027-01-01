@@ -123,3 +123,51 @@ def test_new_recipe_is_standalone_parameterized_and_uses_one_goal_cursor(tmp_pat
     # SDK only names the recipe; lookup/admission belongs exclusively to host.
     with audio_stack(tmp_path, play=lambda text, **kw: spoken.append(text) or 'test-player'):
         asyncio.run(scenario())
+
+
+def test_stop_during_storage_cannot_advance_recipe_cursor(tmp_path, monkeypatch):
+    import threading
+    fixture_catalog(tmp_path, monkeypatch)
+    entered, release = threading.Event(), threading.Event()
+    async def scenario():
+        async with robot_service(tmp_path) as (owner, backend, sdk):
+            await configure(owner)
+            await sdk.skill.create('mark_fixture', SOURCE)
+            await sdk.skill.create('speak', (Path(__file__).parents[3] / 'robot_skills/speak.py').read_text())
+            original = owner.life.persist
+            def delayed_save(*, force=False):
+                entered.set()
+                if not release.wait(4):
+                    raise RuntimeError('TEST_STORAGE_TIMEOUT')
+                return original(force=force)
+            owner.life.persist = delayed_save
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run('mark_fixture', marker='held result')
+                await eventually(entered.is_set)
+                goal = owner.brain.snapshot()['primary_goal']
+                assert goal['life']['phase'] == 'COMPLETING' and goal['current_node_id'] == 'mark'
+                # Fresh results still cannot select another node while commit is pending.
+                try:
+                    owner.life.next_life_activity(run['run_id'])
+                except RuntimeError as error:
+                    assert str(error) == 'LIFE_ACTIVITY_STILL_PENDING'
+                else:
+                    raise AssertionError('cursor escaped a pending commit')
+                # Revoke while I/O is blocked. The existing STOP path must return.
+                await asyncio.wait_for(asyncio.to_thread(owner.preempt, 'TEST_STOP_DURING_SAVE'), 1)
+                release.set()
+                await eventually(lambda: not owner.skills.active)
+                events = [e for e in owner.brain.history() if e.state.skill_run_id == run['run_id']]
+                assert not any(e.kind in {'LIFE_ACTIVITY_COMPLETED', 'LIFE_PLAN_ADVANCED', 'LIFE_PLAN_COMPLETED'}
+                               and (dict(e.state.life).get('activity') or {}).get('target') == 'held result'
+                               for e in events)
+                assert (await sdk.skill.status(run['run_id']))['state'] != 'SUCCEEDED'
+                assert not backend.active
+            finally:
+                release.set()
+                done.set()
+                await polling
+    with audio_stack(tmp_path, play=lambda text, **kw: 'test-player'):
+        asyncio.run(scenario())

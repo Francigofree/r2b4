@@ -12,6 +12,14 @@ class Task:
     observe_environment = True
 
     @staticmethod
+    def before_dispatch(activity, behavior, status):
+        return False
+
+    @staticmethod
+    def pending_dispatch_error(error, activity):
+        return False
+
+    @staticmethod
     async def execute_step(robot, activity, announce):
         if activity["skill"] == "speak":
             try:
@@ -29,6 +37,11 @@ class Task:
     def interruption_message(reason):
         return ("Most elvesztettelek szem elől. Folytatom a feladatomat." if reason == "YIELD" else
                 "Most nem tudlak biztonságosan megszólítani. Folytatom a feladatomat.")
+
+    @staticmethod
+    def augment_memory(ctx, memory, now):
+        fact = ctx.world.read(ctx.ledger_entity, "encounters")
+        memory["home_encounters"] = fact.to_jsonable()["value"].get("attempts", []) if fact.observation else []
 
     @staticmethod
     def request(parameters, context, now):
@@ -164,12 +177,12 @@ class Task:
 
     @staticmethod
     def remember(ctx, activity, evidence):
-        fact = ctx.world.read("home:run:"+ctx.run_id, "encounters")
+        fact = ctx.world.read(ctx.ledger_entity, "encounters")
         rows = list(fact.to_jsonable()["value"].get("attempts", ())) if fact.observation else []
         rows = [r for r in rows if r["target_track_id"] != activity["target"]]
         note = {"target_track_id": activity["target"], "time_ns": ctx.clock_ns(),
                 "clothing_color": activity["target_evidence"].get("clothing_color"), **evidence}
-        event = ctx.world.observe("home:run:"+ctx.run_id, "encounters", {"attempts": [*rows, note][-16:]},
+        event = ctx.world.observe(ctx.ledger_entity, "encounters", {"attempts": [*rows, note][-16:]},
             domain="task_experience", measurement_time_ns=ctx.clock_ns(), confidence=1., source="life.home")
         if not event.accepted:
             raise RuntimeError("HOME_ENCOUNTER_MEMORY_REJECTED")

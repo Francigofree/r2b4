@@ -835,7 +835,14 @@ class PublicRobotRuntime:
         return self.interface.execute(action, **params)
 
     def _life_action(self, run_id, action, params):
-        # Host owns invocation admission and lineage, policy owns task semantics.
+        # Completion never dispatches motion. Its two-phase commit rechecks the
+        # invocation under the goal lock; storage must not retain the action
+        # lock needed by STOP and terminal cleanup.
+        if action == "brain.life.complete":
+            if self.skills is None or run_id is None or not self.skills.accepts(run_id):
+                raise RuntimeError("LIFE_REQUIRES_ACTIVE_SKILL_INVOCATION")
+            return self.life.request(run_id, action, params, self.skills.status(run_id))
+        # Host owns invocation admission and lineage; skills own task semantics.
         with self._action_lock:
             if self.skills is None or run_id is None or not self.skills.accepts(run_id):
                 raise RuntimeError("LIFE_REQUIRES_ACTIVE_SKILL_INVOCATION")
@@ -881,7 +888,7 @@ class PublicRobotRuntime:
                     state = self.behaviors.start(name, params, max_duration_s=duration,
                                                  completion_on_duration=completion_on_duration,
                                                  lineage=self._skill_goals.get(run_id))
-                    self.life.life_behavior(run_id, state)
+                    self.life.life_behavior(run_id, state, activity_id=activity_id)
                     if not self.skills.accepts(run_id):
                         self.behaviors.revoke("SKILL_INVOCATION_REVOKED")
                         self.interface.stop()
@@ -1352,8 +1359,8 @@ class PublicRobotRuntime:
             raise RuntimeError(self._skill_cleanup_error)
         if set(params) - {"name", "parameters", "goal_id", "subtask_id"}:
             raise ValueError("unknown skill invocation parameters")
-        from .life_policy import LIFE_PROGRAMS
-        if params.get("name") in LIFE_PROGRAMS:
+        from .skill_tasks import repository_compositions
+        if params.get("name") in repository_compositions():
             from .life_policy import require_current_sources
             require_current_sources()
         goal_id = params.pop("goal_id", None)

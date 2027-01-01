@@ -56,7 +56,7 @@ def test_two_people_are_prioritized_named_once_and_saved_without_changing_object
                 await eventually(lambda: not owner.skills.active, timeout=16)
                 result = await sdk.skill.status(run['run_id'])
                 assert result['state'] == 'SUCCEEDED', result
-                encounters = owner.world.read('home:run:'+run['run_id'],'encounters').value['attempts']
+                encounters = owner.world.read('skill:run:'+run['run_id'],'encounters').value['attempts']
                 assert {r.get('name') for r in encounters} == {'Anna','Péter'}, encounters
                 assert len(encounters) == 2
                 assert all(r['audio']['microphone_released'] and r['audio']['question_played'] for r in encounters)
@@ -315,7 +315,7 @@ def test_home_review_leaves_short_person_prediction_to_existing_approach_owner(t
         with audio_stack(tmp_path,transcribe=lambda u:'Nem szeretnék beszélgetni.') as (audio,_,__):
             async with robot_service(tmp_path,backend_factory=HomeBackend) as (owner,backend,sdk):
                 await setup_home(owner,backend);backend.nav_duration=1.
-                for name in ('approach_person','ask_person_name'):
+                for name in ('approach_person','ask_person_name','meet_person'):
                     owner.skill_library.create(name,(ROOT/'robot_skills'/(name+'.py')).read_text())
                 scene=GapScene(backend);owner.object_observation.client_factory=lambda:scene
                 done=asyncio.Event();polling=asyncio.create_task(poll(owner,done))
@@ -324,7 +324,7 @@ def test_home_review_leaves_short_person_prediction_to_existing_approach_owner(t
                     await eventually(lambda:not owner.skills.active,timeout=10)
                     result=await sdk.skill.status(run['run_id'])
                     assert result['state']=='SUCCEEDED',result
-                    attempts=owner.world.read('home:run:'+run['run_id'],'encounters').value['attempts']
+                    attempts=owner.world.read('skill:run:'+run['run_id'],'encounters').value['attempts']
                     assert any(a.get('status')=='DECLINED' for a in attempts),attempts
                     assert not backend.active
                 finally:done.set();await polling

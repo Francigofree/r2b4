@@ -18,7 +18,7 @@ def remember(owner, run, *, complete=True):
                  "announcement": {"status": "DISABLED"}},
                 {"run_id": run, "target": "object:tv", "label": "tv", "status": "UNCONFIRMED"}]
     def observe(attribute, value):
-        event = owner.world.observe("home:run:"+run, attribute, value, domain="task_experience",
+        event = owner.world.observe("skill:run:"+run, attribute, value, domain="task_experience",
             measurement_time_ns=time.monotonic_ns(), confidence=1, source="life.home")
         assert event.accepted
     observe("visits", {"attempts": attempts[:1]})
@@ -51,7 +51,7 @@ def test_old_run_report_survives_restart_and_ram_eviction_without_double_countin
                     measurement_time_ns=time.monotonic_ns(), confidence=1, source="test.later")
                 if i%50 == 0:
                     assert owner.execute("world.save", {})["durability"] == "SAVED"
-            assert not owner.world.query(WorldQuery(entity_id="home:run:old-run")).facts
+            assert not owner.world.query(WorldQuery(entity_id="skill:run:old-run")).facts
             assert owner.execute("world.save", {})["durability"] == "SAVED"
             assert not backend.calls
         async with robot_service(tmp_path, backend_factory=RuntimeOwner) as (owner, backend, sdk):
@@ -77,7 +77,7 @@ def test_report_distinguishes_missing_evidence_and_optional_audio(tmp_path, prob
                 for attribute, value in (("visits", {"attempts": []}), ("summary",
                         {"run_id": "one-run", "phase": "WINDOW_ENDED", "attempt_count": 0,
                          "visits_completed": 0, "visits_announced": 0})):
-                    owner.world.observe("home:run:one-run", attribute, value, domain="task_experience",
+                    owner.world.observe("skill:run:one-run", attribute, value, domain="task_experience",
                         measurement_time_ns=time.monotonic_ns(), confidence=1, source="life.home")
             run = await sdk.skill.run("report_home_run", run_id="one-run", announce=problem=="audio_absent")
             terminal = await finished(owner, sdk, run["run_id"])

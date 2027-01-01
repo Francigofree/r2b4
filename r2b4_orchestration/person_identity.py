@@ -464,3 +464,35 @@ class PersonIdentity:
             self._invalidate_one(entity, "PERSON_TARGET_BINDING_STALE")
             raise ValueError("PERSON_TARGET_BINDING_STALE")
         return result
+
+
+def validated_bound_reference(robot, target, now):
+    """Person capability owns named and anonymous source/track qualification."""
+    if target.get("binding_session_id") is not None:
+        try:
+            validation = robot.execute("person.validate_target", target=target)
+            if not isinstance(validation, Mapping) or validation.get("status") != "VALIDATED":
+                raise ValueError("TARGET_BINDING_UNPROVEN")
+            qualified = validation.get("target")
+            if (not isinstance(qualified, Mapping) or any(qualified.get(key) != target.get(key)
+                    for key in ("target_entity_id", "target_track_id", "tracker_generation", "vision_generation",
+                                "odometry_bridge_generation", "odometry_source_session_id", "odometry_source_pid",
+                                "odometry_generation", "binding_session_id"))):
+                raise ValueError("TARGET_BINDING_IDENTITY_CHANGED")
+            target = dict(qualified)
+        except Exception as exc:
+            self._node_failure(generation, "TARGET_BINDING_VALIDATION_FAILED:" + type(exc).__name__ + ":" + str(exc))
+            return
+    try:
+        person_state = robot.read("person.state")
+        track = qualified_track_reference(target, person_state, now=now)
+    except Exception as exc:
+        raise ValueError("TARGET_BINDING_STATUS_ERROR:"+type(exc).__name__) from exc
+    if track is None:
+        raise ValueError("TARGET_BINDING_STALE")
+    return {"target_track_id": track["track_id"]}
+
+
+import hashlib as _source_hashlib
+from pathlib import Path as _SourcePath
+LIFE_SOURCE_HASH = _source_hashlib.sha256(_SourcePath(__file__).read_bytes()).hexdigest()

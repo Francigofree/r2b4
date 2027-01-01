@@ -165,7 +165,7 @@ def test_home_names_visual_only_object_during_cruise_without_claiming_visit(tmp_
                     assert all(active and command == "v3.command.explore" for _, active, command in played)
                     assert not any(action == "v3.command.navigate" for action, _ in backend.calls)
                     assert not owner.world.read("object:tv-1:tracker", "location").observation
-                    assert not owner.world.read("home:run:"+run["run_id"], "visits").observation
+                    assert not owner.world.read("skill:run:"+run["run_id"], "visits").observation
                     assert result["result"]["visits_completed"] == 0
                 finally:
                     done.set()
@@ -384,7 +384,7 @@ def test_home_ready_pose_full_visit_and_durable_note(tmp_path, hold_cruise):
                                  and e["life"]["activity"]["type"] == "home_object_visit")
                     assert visit["life"]["activity"]["readiness"]["safety_reason"] == "NOT_ACTIVE"
                     assert visit["life"]["sensor_evidence"]["devices"][0]["measurement_time_ns"] > held["monotonic_ns"]
-                    visits = owner.world.read("home:run:"+run["run_id"], "visits").to_jsonable()["value"]["attempts"]
+                    visits = owner.world.read("skill:run:"+run["run_id"], "visits").to_jsonable()["value"]["attempts"]
                     assert len(visits) == 1 and visits[0]["status"] == "COMPLETED"
                     note = owner.world.read(next(f.entity_id for f in owner.world.snapshot().facts.values() if f.domain == "object_landmark"), "home_visit").to_jsonable()
                     assert note["value"]["name_hu"] == "szék"
@@ -503,7 +503,7 @@ def test_home_empty_new_view_completes_survey_and_continues(tmp_path):
                     assert any(e.kind == "LIFE_ACTIVITY_COMPLETED"
                         and e.to_jsonable()["life"]["activity"]["type"] == "environment_survey"
                         for e in owner.brain.history())
-                    assert not owner.world.read("home:run:"+run["run_id"], "visits").observation
+                    assert not owner.world.read("skill:run:"+run["run_id"], "visits").observation
                     assert not backend.active and not owner.object_observation._sessions
                 finally:
                     done.set()
@@ -549,7 +549,7 @@ def test_home_cannot_claim_visit_from_incomplete_pose_or_wrong_heading(tmp_path,
                         assert not backend.calls
                         assert not any(e.kind == "LIFE_READY" for e in owner.brain.history())
                     else:
-                        attempts = owner.world.read("home:run:" + run["run_id"], "visits").value["attempts"]
+                        attempts = owner.world.read("skill:run:" + run["run_id"], "visits").value["attempts"]
                         assert len(attempts) == 1 and attempts[0]["status"] == "BLOCKED"
                         assert attempts[0]["reason"] == "OBJECT_ARRIVAL_TOLERANCE_NOT_MET"
                         assert state["result"]["visits_completed"] == 0

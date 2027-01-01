@@ -35,7 +35,7 @@ def choose_home_person(life, now):
     if not people:
         return None
     person = min(people, key=lambda p: (p.get("distance_m", float("inf")), p["track_id"]))
-    from .skill_tasks import recipe_owner
+    from r2b4_orchestration.skill_tasks import recipe_owner
     return recipe_owner("meet_person").offer(person)
 
 def home_person_interest(life, now):
@@ -81,13 +81,13 @@ def choose_home_object(life, now):
     are withheld instead of being promoted into new persistent identities.
     The run ledger is a World fact, not a second mutable list in the worker.
     """
-    from .object_memory import visit_candidates
+    from r2b4_orchestration.object_memory import visit_candidates
     candidates = visit_candidates(life.get("memory_context") or {}, life.get("environment") or {},
                                   now, life.get("requested_target"))
     if not candidates:
         return None
     obj = min(candidates, key=lambda row: (row["distance_m"], row["entity_id"]))
-    from .skill_tasks import recipe_owner
+    from r2b4_orchestration.skill_tasks import recipe_owner
     return recipe_owner("visit_object").offer(obj)
 
 
@@ -155,7 +155,9 @@ class Program:
             "purpose": "Find a fresh stationary object using the existing exploration owner."}
 
     priority = staticmethod(home_person_interest)
-    visual_speech = staticmethod(visual_speech)
+    @staticmethod
+    def visual_speech(life, now):
+        return visual_speech(life, now) if (life.get("activity") or {}).get("skill") == "room_cruise" else None
 
     @staticmethod
     def communicate(activity, life, now):
@@ -250,3 +252,106 @@ class Program:
                 speech=("Megvizsgálom ezt a tárgyat: " + object_name(activity["target_evidence"].get("label")) + ".")
                     if targeted else "Megfigyelem a környezetet az új nézőpontból.")
         return activity, None
+    detailed_people = True
+
+    @staticmethod
+    def observe_audio(life, activity, action, parameters, result, activity_id, now):
+        communication = dict(life.get("communication") or {})
+        pending = dict(communication.get("visual_pending") or {})
+        if (life.get("mode") == "home" and life["phase"] == "ACTIVE"
+                and pending and pending["activity_id"] == activity_id):
+            changed = False
+            if action == "hri.speak" and parameters.get("text") == pending["text"] and result.get("job_id"):
+                pending["job_id"] = result["job_id"]
+                communication["visual_pending"], changed = pending, True
+            if (action == "hri.speak" and parameters.get("text") == pending["text"]
+                    and result.get("status") in {"REJECTED", "UNCONFIRMED"}):
+                if result["status"] == "REJECTED":
+                    communication["visual_attempted"] = [label for label in communication.get("visual_attempted", ())
+                        if label != pending["observation"]["label"]]
+                communication["visual_last_unconfirmed"] = {**pending, **result}
+                communication.pop("visual_pending", None)
+                communication["visual_retry_after_ns"] = now+2_000_000_000
+                changed = True
+            if (result.get("job_id") and result["job_id"] == pending.get("job_id")
+                    and result.get("status") in {"PLAYED", "FAILED", "TIMEOUT", "CANCELLED"}):
+                if result["status"] == "PLAYED":
+                    communication["visual_names"] = [*communication.get("visual_names", ()), pending["observation"]["label"]]
+                    communication["visual_last_played"] = {**pending, "status": "PLAYED", "played_ns": now}
+                communication.pop("visual_pending", None)
+                communication["visual_retry_after_ns"] = now+2_000_000_000
+                changed = True
+            if changed:
+                life["communication"] = communication
+                return "HOME_VISUAL_NAME_PLAYED" if result.get("status") == "PLAYED" else "HOME_VISUAL_AUDIO_OBSERVED"
+        return None
+
+    @staticmethod
+    def finish_host(ctx, life):
+        fact = ctx.world.read(ctx.ledger_entity, "visits")
+        attempts = list(fact.to_jsonable()["value"].get("attempts", ())) if fact.observation else []
+        event = ctx.world.observe(ctx.ledger_entity, "summary",
+            {"run_id": ctx.run_id, "goal_id": ctx.goal_id, "phase": life["phase"],
+             "attempt_count": len(attempts), "visits_completed": life.get("home_visits_completed", 0),
+             "visits_announced": life.get("home_visits_announced", 0)},
+            domain="task_experience", measurement_time_ns=ctx.clock_ns(), confidence=1,
+            source="life.home")
+        if not event.accepted:
+            raise RuntimeError("HOME_RUN_MEMORY_REJECTED")
+
+    @staticmethod
+    def begin_closing(life, origin, timeout_s, now):
+        if (life["phase"] != "WINDOW_ENDED" or life.get("program") != "home_life"
+                or origin is None or life.get("closing")):
+            raise RuntimeError("HOME_CLOSING_NOT_ADMITTED")
+        life.update(phase="READY", closing=True, return_timeout_s=timeout_s,
+                    closing_deadline_ns=now + int(timeout_s * 1e9))
+
+    @staticmethod
+    def observe_scene(life, scene, environment, now, ready):
+        from r2b4_orchestration.object_observation import visual_objects
+        environment["visual_objects"] = visual_objects(scene, now) if ready else []
+        offer = choose_home_person({**life, "environment": environment}, now)
+        if offer is not None:
+            life["person_attention"] = offer
+
+    fresh_priority = staticmethod(choose_home_person)
+
+    @staticmethod
+    def is_priority(objective):
+        return objective.get("task_skill") == "meet_person"
+
+    @staticmethod
+    def suspends(reason):
+        return reason == "PERSON_PRIORITY"
+
+    @staticmethod
+    def augment_memory(ctx, memory, now):
+        from r2b4_orchestration.skill_tasks import recipe_owner
+        recipe_owner("visit_object").augment_memory(ctx, memory, now)
+        recipe_owner("meet_person").augment_memory(ctx, memory, now)
+
+    @staticmethod
+    def node_completed(life, activity, evidence):
+        if activity["skill"] == "return_to_origin":
+            life["return_outcome"] = evidence
+            return "CLOSED"
+        return "READY"
+
+    @staticmethod
+    def bind_action(goal, life, action, params, now):
+        name = params.get("name") if action == "behavior.start" else action.removeprefix("behavior.")
+        if action.startswith("behavior.") and name == "return_to_origin":
+            if any(key.startswith("origin") for key in params):
+                raise ValueError("origin is resolved by the policy goal owner")
+            if not life.get("closing") or life["activity"]["skill"] != "return_to_origin":
+                raise RuntimeError("HOME_RETURN_NOT_SELECTED")
+            if goal.origin is None:
+                raise RuntimeError("GOAL_ORIGIN_UNAVAILABLE")
+            params.update({"origin_"+key: value for key, value in goal.origin.to_jsonable().items()})
+            remaining = (life["closing_deadline_ns"]-now)/1e9
+            if remaining <= 0:
+                raise RuntimeError("HOME_CLOSING_DEADLINE_EXPIRED")
+            params["max_duration_s"] = min(params.get("max_duration_s", 300.), remaining)
+            params["session_watchdog_s"] = min(params.get("session_watchdog_s", remaining), remaining)
+        return params

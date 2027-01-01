@@ -7,8 +7,6 @@ from __future__ import annotations
 import math
 import hashlib
 from pathlib import Path
-from .object_names import object_name
-from .person_interaction import fresh_people
 
 from .skill_tasks import repository_programs
 LIFE_PROGRAMS = repository_programs()
@@ -18,11 +16,13 @@ def _source_modules():
     # Each owner captures its own source when imported, even if it predates us.
     from . import brain_core, life_policy, local_task_planner, outcome_learning, object_names, life_execution, home_photos
     from .skill_tasks import recipe_sources
-    from . import skill_tasks, object_observation, person_interaction, measurements, object_memory, spatial_service
+    from . import skill_tasks, object_observation, person_interaction, measurements, object_memory, spatial_service, person_identity, behavior_system
+    from v3 import resident_status
     return (("brain", brain_core), ("policy", life_policy), ("planner", local_task_planner),
             ("learning", outcome_learning), ("object_names", object_names), ("execution", life_execution),
             ("home_photos", home_photos),
             ("skill_tasks", skill_tasks), ("objects", object_observation), ("people", person_interaction),
+            ("person_identity", person_identity), ("behaviors", behavior_system), ("status", resident_status),
             ("measurements", measurements), ("object_memory", object_memory), ("spatial", spatial_service), *recipe_sources())
 
 def policy_identity():
@@ -53,7 +53,7 @@ def life_parameters(exercise_motion, activity_s, observe_environment=False):
 
 def choose_activity(life, now):
     activity = _choose_activity(life, now)
-    if activity["skill"] in {"continue_task", "visit_object", "meet_person", "measure_sensors"}:
+    if activity.get("task_skill") or activity["skill"] in {"continue_task", "measure_sensors"}:
         return activity
     from .skill_tasks import program_owner
     return program_owner(life["program"]).communicate(activity, life, now)
@@ -113,3 +113,18 @@ class LifePolicy:
     def interruption(life, activity, now):
         from .skill_tasks import program_owner
         return program_owner(life["program"]).interruption(life, activity, now)
+
+    @staticmethod
+    def fresh_priority(life, now):
+        from .skill_tasks import program_owner
+        return program_owner(life["program"]).fresh_priority(life, now)
+
+    @staticmethod
+    def is_priority(life, objective):
+        from .skill_tasks import program_owner
+        return program_owner(life["program"]).is_priority(objective)
+
+    @staticmethod
+    def suspends(life, reason):
+        from .skill_tasks import program_owner
+        return program_owner(life["program"]).suspends(reason)
