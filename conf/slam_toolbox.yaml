@@ -20,14 +20,14 @@ slam_toolbox:
     debug_logging: false
     scan_queue_size: 1
     throttle_scans: 1
-    # Keep localization posteriors within their existing 0.5 s admission
-    # deadline alongside Nav2 on the four-core robot; skip excess matches.
-    minimum_time_interval: 0.28
-    # Cover scan age (~0.14 s), ~0.30 s between admitted scans and the 0.10 s
-    # TF publication cycle. The shorter horizon caused RPP transform waits
-    # and recovery despite healthy localization. This is TF availability;
-    # original scan/odom/global-fix timestamps and V3 freshness gates remain.
-    transform_timeout: 0.50
+    # Bound scan-matching load and graph growth during a full HOME window.
+    # The 0.28 s rate exceeded the unchanged 0.5 s pose-admission deadline
+    # late in the measured 300 s run; upstream drops scans before matching.
+    minimum_time_interval: 0.45
+    # Cover the admitted-scan interval, ~0.14 s source age, matching and the
+    # 0.10 s TF publication cycle. This is native TF availability only;
+    # restamp remains off and original global fixes still expire at 0.5 s.
+    transform_timeout: 0.90
     tf_buffer_duration: 5.0
     transform_publish_period: 0.1
     restamp_tf: false

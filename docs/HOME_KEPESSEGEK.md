@@ -23,9 +23,13 @@ TaskGraph-ownert használja. A LIFE/HOME szakmai döntéseit a
 futáshoz kötött goal-API-ján. A host az invokáció admissionjét, lineage-ét és
 cleanupját kezeli; nem épít második feladatmemóriát vagy cursort.
 A HOME friss natív önellenőrzés és navigációs readiness
-után a meglévő GoalOriginben rögzíti a teljes lokális kezdőpózt. A SpatialService
-runtime-/odometria-/frame-kötést és az opcionális SLAM-kontextust ad hozzá;
-ez futáspóz, nem mentett térképi hely. Csak ezután indul a 300 s-os munkaablak.
+után a meglévő GoalOriginben rögzíti a teljes, minősített SLAM-térképi kezdőpózt.
+A SpatialService friss lokalizációt, runtime-/boot-/odometria-kötést és pontos
+map-/gráfrevízió-/SLAM-session azonosságot követel. Mapping közben a null
+gráfrevízió ugyanazon élő SLAM-sessionben használható; ez futáspóz, nem mentett
+hely vagy restart után folytatható feladat. Átmenetileg hiányzó térképi kontextus
+az eredeti H0-readiness keretében várakozik, munkaóra és pozitív parancs nélkül.
+Csak a minősítés után indul a 300 s-os munkaablak.
 
 A meglévő ObjectMemory stabilitási evidence-ével minősített friss tárgyhoz és
 érvényes térképi tárgyhelyéhez a planner
@@ -336,8 +340,17 @@ széklátogatás, egy UNCONFIRMED kísérlet és helyi riport; a visszatérési 
 `NAV2_FAILED`-del zárt, saját cleanup után aktív runtime nem maradt.
 **Teljes HOME: FAIL; fizikai visszatérés: NOT PROVEN.** Az új hat regresszió,
 a rögzített választási input replayje, a 24 alap- és 34 release-teszt PASS/MATCH
-a saját scope-jában. A következő H4-lépés a konkrét visszatérési Nav2-action
-hibájának megőrzése és javítása; a késői SLAM-késleltetés is nyitott.
+a saját scope-jában. A visszatérés további fejlesztését az
+[új élő folytatás](analysis/20270101_home_return_map_origin.md) rögzíti.
+A Nav2-telemetria most a terminális action-státuszt, hibakódot és célazonosságot
+is megőrzi. Az új rövid körben három látogatás és sikeres Nav2-visszatérés után
+a helyi origóhoz mért eltérés még 33 cm volt: az odometriai cél dispatchkori
+térképi átszámítása és a későbbi helyi érkezési ellenőrzés eltért.
+A HOME ezért induláskor SLAM-térképi pózt köt a fenti scope-hoz, és ugyanabban
+a frame-ben ellenőrzi a visszatérést. Térkép-/sessioncsere hibát ad; nincs
+lokális fallback, utólagos újraankorozás vagy lazább érkezési tolerancia.
+Átmeneti globális HOLD változatlan identitás mellett megengedett; dispatchhez
+és érkezéshez ismét minősített póz kell. A késői SLAM-késleltetés nyitott marad.
 
 ## Elvárt működés
 
@@ -503,8 +516,8 @@ robot-framework és korábbi GOLDEN-kapuk újbóli lezárása nincs a scope-ban.
   maradhat ismeretlen a név; ne fusson újra az egész találkozás minden döntésnél.
   Több ember beszéde nem köthető automatikusan az éppen kiválasztott személyhez.
 - A normál SLAM térképezés/lokalizáció futás közben működik. A mentett térképhez
-  kötött hely és a jelen futás odometriájához kötött kezdőpóz külön érvényességi
-  scope; egyiket sem szabad a másikként használni. Térképmódváltás és új mentett
+  kötött hely és a HOME élő SLAM-sessionjéhez kötött térképi kezdőpóz külön
+  érvényességi scope; egyiket sem szabad a másikként használni. Térképmódváltás és új mentett
   térkép kiválasztása ne legyen minden feladatváltás része.
 - Beszámolóba csak tényleges észlelés, elfogadott név és ownerrel igazolt
   eredmény kerüljön. A kihagyás és bizonytalanság is eredmény, nem kitalált siker.

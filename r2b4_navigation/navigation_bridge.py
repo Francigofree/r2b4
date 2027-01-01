@@ -1184,6 +1184,10 @@ def run(args):
                 sensor_hold.revalidate(now, current[0]["source_ns"], (scan_ns, odom_ns, tf_ns),
                     fresh=fresh, action_pending=(cancelling or sending is not None or handle is not None))
                 if sensor_hold.exhausted:
+                    if terminal_status is None:
+                        diagnostics.record_error(now, "SENSOR_HOLD_EXHAUSTED",
+                            message=f"episodes={sensor_hold.episodes}; resumes={sensor_hold.resumes}",
+                            goal_id=state["child_goal_id"])
                     terminal_status = "FAILED"
                 elif sensor_hold.active:
                     fresh = False

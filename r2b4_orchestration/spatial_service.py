@@ -273,10 +273,10 @@ class SpatialService:
             return context
 
     def qualify_run_origin(self, origin):
-        """Bind an existing GoalOrigin to current odometry and optional SLAM identity.
+        """Qualify a runtime-bound local or SLAM-frame GoalOrigin.
 
-        A running mapping session is allowed. Its map binding is recorded as
-        provenance, never promoted to a saved-map place or a restartable goal.
+        A running mapping session is allowed. A global origin requires its
+        localized SLAM identity; it is never a restartable saved-map place.
         """
         import math
         context = self.context_snapshot() or {}

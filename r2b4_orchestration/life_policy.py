@@ -1380,7 +1380,16 @@ class LifePolicy:
             if action == "brain.life.ready" and home and goal.origin is None:
                 if status is not None and navigation_readiness(status)["ready"] and dict(goal.life).get("sensor_evidence"):
                     from .goal_origin import capture_goal_origin
-                    origin = capture_goal_origin(self.robot, self.clock_ns, frame_id="R2B4_BOOT_ROBOT_MAP")
+                    try:
+                        origin = capture_goal_origin(self.robot, self.clock_ns, frame_id="R2B4_BOOT_ROBOT_MAP")
+                    except ValueError as exc:
+                        if str(exc) != "GOAL_ORIGIN_MAP_CONTEXT_UNQUALIFIED":
+                            raise
+                        # The native status may recover before Spatial's next
+                        # completed context. Wait within H0's existing budget;
+                        # no origin, work clock or positive command exists yet.
+                        self.evidence("life_input", {"run_id": run_id, "action": action, "status": status})
+                        return {"status": "WAITING", "reason": str(exc)}
                     origin_context = self.spatial.qualify_run_origin(origin)
                     self.evidence("home_origin", {"run_id": run_id,
                         "origin": origin.to_jsonable(), "context": origin_context})

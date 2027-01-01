@@ -282,11 +282,14 @@ class _OriginNavigation(_MissionProgram):
         if update is None or update.lifecycle is not BehaviorLifecycle.COMPLETED:
             return update
         estimate = status.get("estimate") or {}
+        quality = estimate.get("localization_quality") or {}
         pose = estimate.get("local_pose" if self.origin.frame_id == "R2B4_ODOM_LOCAL" else "global_pose") or {}
         stamp = status.get("monotonic_ns")
         if (type(stamp) is not int or not 0 <= self.clock_ns()-stamp < 500_000_000
                 or state.started_ns is None or stamp < state.started_ns
-                or (estimate.get("localization_quality") or {}).get("generation") != self.origin.localization_generation
+                or quality.get("generation") != self.origin.localization_generation
+                or quality.get("global_position" if self.origin.frame_id == "R2B4_BOOT_ROBOT_MAP"
+                               else "local_translation") not in {"GOOD", "DEGRADED"}
                 or pose.get("frame_id") != self.origin.frame_id
                 or any(type(pose.get(k)) not in (int, float) or not math.isfinite(pose[k])
                        for k in ("x_m", "y_m", "yaw_rad"))):
@@ -294,11 +297,13 @@ class _OriginNavigation(_MissionProgram):
         distance = math.hypot(pose["x_m"]-self.origin.x_m, pose["y_m"]-self.origin.y_m)
         error = math.atan2(math.sin(pose["yaw_rad"]-self.origin.yaw_rad),
                            math.cos(pose["yaw_rad"]-self.origin.yaw_rad))
-        if distance > .2 or abs(error) > math.radians(15):
-            return BehaviorUpdate(BehaviorLifecycle.FAILED, "GOAL_ORIGIN_ARRIVAL_TOLERANCE_NOT_MET")
-        return replace(update, result=tuple(sorted(dict(arrival_verified=True, distance_m=distance,
+        reached = distance <= .2 and abs(error) <= math.radians(15)
+        result = tuple(sorted(dict(arrival_verified=reached, distance_m=distance,
             heading_error_rad=error, pose_time_ns=stamp, origin_runtime_pid=self.origin.runtime_pid,
-            origin_frame_id=self.origin.frame_id).items())))
+            origin_frame_id=self.origin.frame_id).items()))
+        if not reached:
+            return BehaviorUpdate(BehaviorLifecycle.FAILED, "GOAL_ORIGIN_ARRIVAL_TOLERANCE_NOT_MET", result=result)
+        return replace(update, result=result)
 
 
 class _PlaceNavigation(_MissionProgram):

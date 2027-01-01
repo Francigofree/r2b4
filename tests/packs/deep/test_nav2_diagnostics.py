@@ -53,6 +53,11 @@ def test_fixed_navigation_result_preserves_failure_and_cancel_lineage_in_bounded
         status=6, code=102, message="TF failure", cancel_requested=False)
     assert cancelled["mission_id"] == "return-mission" and cancelled["child_goal_id"] == 30
     assert cancelled["status"] == 5 and cancelled["cancel_requested"] is True
+    hold = dict(episodes=4, resumes=3, exhausted=True)
+    row = telemetry.snapshot(1_200_000_000, scan_ns=1_100_000_000,
+        odom_ns=1_000_000_000, tf_ns=1_000_000_000, active=True, robot_pose=None,
+        state={"sensor_hold": hold})
+    assert row["sensor_hold"] == hold
 
 
 def test_callback_latency_separates_scan_production_dds_and_executor_without_retiming():

@@ -471,6 +471,7 @@ class Nav2Telemetry:
             "mppi_raw_command": self.raw_command, "mppi_raw_command_count": self.raw_command_count,
             "motion_evidence": self.motion_evidence,
             "rc_recovery": state.get("rc_recovery"),
+            "sensor_hold": state.get("sensor_hold"),
             "goal_geometry": {"rejections": state.get("goal_geometry_rejections"),
                 "last_rejection": state.get("goal_geometry_last_rejection"),
                 "events": state.get("goal_geometry_rejection_events"),

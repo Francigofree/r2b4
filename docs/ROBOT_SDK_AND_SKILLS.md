@@ -23,7 +23,11 @@ helyi beszámolót ad. A HRI opcionális; `announce=false` minden beszédet tilt
 A `visits_completed` robotikai/memóriaeredmény, a külön `visits_announced`
 kizárólag saját `PLAYED` eredményt számol. A megjegyzés `announcement` mezője
 megőrzi a tiltott/hibás/bizonytalan hangkézbesítést is. A HOME normál ablakvégén bounded `return_to_origin` lépéssel tér vissza az eredeti
-x/y/yaw pózra, friss host-behavior utófeltétellel; `return_to_start=false` ezt
+x/y/yaw pózra, friss host-behavior utófeltétellel. A HOME az induláskori,
+minősített SLAM-térképi pózt használja, runtime-/boot-/odometria- és pontos
+map-/gráfrevízió-/SLAM-session kötéssel; dispatch és érkezés ugyanabban a
+frame-ben történik. Scope-váltás nem enged visszatérést, a végpóz továbbra is
+legfeljebb 0,2 m / 15° eltéréssel igazolandó. `return_to_start=false` ezt
 a célzott H1-próbán kikapcsolja. H2, az emberhez vitt beszámoló és a H5 még nyitott.
 `brain.life.start/ready/next/complete/blocked/review/yield/finish/close/abort`
 csak aktív skillinvokációból kérhető. A `program` a meglévő LIFE vagy a véges
