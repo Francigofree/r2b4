@@ -576,3 +576,4 @@
 [INFO] [1798765478.617304171] [lifecycle_manager_following]: Destroying lifecycle_manager_following
 [WARN] [1798766058.317900068] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
 [WARN] [1798766058.317945180] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798766361.880270366] [lifecycle_manager_following]: Destroying lifecycle_manager_following

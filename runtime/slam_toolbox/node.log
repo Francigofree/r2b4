@@ -11097,3 +11097,6 @@ Unregistering sensor: Custom Described Lidar
 [INFO] [1798766042.757875328] [slam_toolbox]: Activating
 [WARN] [1798766050.912514293] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
 Registering sensor: [Custom Described Lidar]
+[INFO] [1798766372.879362385] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+terminate called after throwing an instance of 'std::runtime_error'
+  what():  context cannot be slept with because it's invalid

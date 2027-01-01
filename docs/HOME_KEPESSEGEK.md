@@ -331,6 +331,13 @@ eredeti generáció- és admission-kapuk élnek; STOP/yield/outcome továbbra is
 friss natív bizonyítékot kíván. A cirkálás késői állapotolvasása is csak az
 eredeti behavior és határidő alatt ismételhető. Ez nem oldja fel a globális
 lokalizáció követelményét és nem igazol fizikai hazaérkezést.
+A javítás utáni hang nélküli, 300 s-os munkafázis lefutott: egy tartósított
+széklátogatás, egy UNCONFIRMED kísérlet és helyi riport; a visszatérési mission
+`NAV2_FAILED`-del zárt, saját cleanup után aktív runtime nem maradt.
+**Teljes HOME: FAIL; fizikai visszatérés: NOT PROVEN.** Az új hat regresszió,
+a rögzített választási input replayje, a 24 alap- és 34 release-teszt PASS/MATCH
+a saját scope-jában. A következő H4-lépés a konkrét visszatérési Nav2-action
+hibájának megőrzése és javítása; a késői SLAM-késleltetés is nyitott.
 
 ## Elvárt működés
 
