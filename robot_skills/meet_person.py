@@ -11,6 +11,19 @@ class MeetPerson:
     """LVL2 task semantics; Brain remains the sole graph cursor and goal owner."""
 
     @staticmethod
+    def persist_completion(ctx, activity):
+        if activity["skill"] in {"approach_person", "ask_person_name"}:
+            ctx.save()
+
+    @staticmethod
+    def wait_for_context(reason, elapsed_ns):
+        return reason == "PERSON_TARGET_LOST" and elapsed_ns < 2_000_000_000
+
+    @staticmethod
+    def perception_target(objects, activity):
+        return None
+
+    @staticmethod
     def bind(original, node, state, context, now):
         from r2b4_orchestration.person_interaction import fresh_people, same_person_source
         activity = {**original, "parameters": dict(node.parameters), "skill": node.action.removeprefix("skill.")}
@@ -25,6 +38,8 @@ class MeetPerson:
         if current is None or not same_person_source(current, original["target_evidence"]):
             return None, "PERSON_TARGET_LOST"
         activity["target_evidence"] = current
+        if activity["skill"] == "approach_person":
+            activity["speech"] = "Szia! Szeretnék bemutatkozni. Lassan közelebb megyek, és egy méterre megállok."
         if activity["skill"] == "ask_person_name":
             activity.update(type="home_person_name")
             activity.pop("speech", None)
@@ -68,7 +83,6 @@ class MeetPerson:
             evidence = completed_activity_evidence(ctx.behaviors.snapshot(), activity, status=ctx.robot.read("v3.status"))
             state.clear()
             MeetPerson.remember(ctx, activity, {"status": "APPROACHED", **evidence})
-            ctx.save()
         elif activity["skill"] == "ask_person_name":
             from r2b4_orchestration.person_interaction import completed_turn_outcome
             turn = state.pop("turn", {})
@@ -78,7 +92,6 @@ class MeetPerson:
             evidence = ctx.people.remember_encounter(target=ref, person_state=current, run_id=ctx.run_id, outcome=outcome, audio=turn)
             state["encounter"] = evidence
             MeetPerson.remember(ctx, activity, evidence)
-            ctx.save()
             return evidence, "COMPLETED", {"person_encounter": evidence}
         else:
             evidence = state.pop("close_audio", {"status": "UNCONFIRMED"})
@@ -95,7 +108,7 @@ class MeetPerson:
         target = activity["target"]
         nodes = (
             TaskNode("approach", TaskNodeKind.ACTION, action="skill.approach_person",
-                parameters=activity["parameters"], target_entity_id=target, timeout_s=35, on_success="name"),
+                parameters={"target_track_id": target, "timeout_s": 30}, target_entity_id=target, timeout_s=35, on_success="name"),
             TaskNode("name", TaskNodeKind.ACTION, action="skill.ask_person_name",
                 parameters={"target_track_id": target, "timeout_s": 30}, target_entity_id=target,
                 timeout_s=35, on_success="close"),
@@ -107,12 +120,16 @@ class MeetPerson:
 
     @staticmethod
     def remember(ctx, activity, evidence):
-            fact = ctx.world.read("home:run:"+ctx.run_id, "encounters")
-            rows = list(fact.to_jsonable()["value"].get("attempts", ())) if fact.observation else []
-            rows = [r for r in rows if r["target_track_id"] != activity["target"]]
-            note = {"target_track_id": activity["target"], "time_ns": ctx.clock_ns(),
-                    "clothing_color": activity["target_evidence"].get("clothing_color"), **evidence}
-            event = ctx.world.observe("home:run:"+ctx.run_id, "encounters", {"attempts": [*rows, note][-16:]},
-                domain="task_experience", measurement_time_ns=ctx.clock_ns(), confidence=1., source="life.home")
-            if not event.accepted:
-                raise RuntimeError("HOME_ENCOUNTER_MEMORY_REJECTED")
+        fact = ctx.world.read("home:run:"+ctx.run_id, "encounters")
+        rows = list(fact.to_jsonable()["value"].get("attempts", ())) if fact.observation else []
+        rows = [r for r in rows if r["target_track_id"] != activity["target"]]
+        note = {"target_track_id": activity["target"], "time_ns": ctx.clock_ns(),
+                "clothing_color": activity["target_evidence"].get("clothing_color"), **evidence}
+        event = ctx.world.observe("home:run:"+ctx.run_id, "encounters", {"attempts": [*rows, note][-16:]},
+            domain="task_experience", measurement_time_ns=ctx.clock_ns(), confidence=1., source="life.home")
+        if not event.accepted:
+            raise RuntimeError("HOME_ENCOUNTER_MEMORY_REJECTED")
+
+import hashlib as _source_hashlib
+from pathlib import Path as _SourcePath
+LIFE_SOURCE_HASH = _source_hashlib.sha256(_SourcePath(__file__).read_bytes()).hexdigest()

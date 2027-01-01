@@ -125,6 +125,12 @@ def qualify_scene(snapshot, now, *, error=None, world_revision=None):
     return state, environment, objects, ready and not failure
 
 
+def observation_available(environment, now):
+    stamp = environment.get("observed_monotonic_ns")
+    return (environment.get("state") == "OBSERVING" and type(stamp) is int
+            and 0 <= now-stamp < 500_000_000)
+
+
 def inspection_evidence(state, environment, objects, activity, now, *, home=False, visit_target=None):
     image_ns = (state.get("processed_image") or {}).get("measurement_ns")
     new_objects = [obj for obj in objects

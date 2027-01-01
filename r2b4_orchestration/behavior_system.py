@@ -1153,3 +1153,35 @@ class BehaviorSystem:
 __all__ = ["BEHAVIOR_SCHEMA", "BehaviorEvent", "BehaviorLifecycle", "BehaviorProgram",
            "BehaviorSnapshot", "BehaviorSystem", "BehaviorUpdate", "BehaviorWorldQueryReference",
            "RobotOperations"]
+
+
+def completed_activity_evidence(state, activity, *, home=False, status=None):
+    """Interpret only this owner's terminal receipt for the admitted activity."""
+    if (state.behavior_id != activity.get("behavior_id")
+            or state.lifecycle is not BehaviorLifecycle.COMPLETED):
+        raise RuntimeError("LIFE_BEHAVIOR_COMPLETION_UNPROVEN")
+    if activity["skill"] in {"room_cruise", "follow_person"}:
+        if (state.reason != "REQUESTED_DURATION_REACHED" or state.execution_started_ns is None
+                or state.measurement_time_ns-state.execution_started_ns < int(activity["parameters"]["duration_s"]*1e9)):
+            raise RuntimeError("LIFE_BEHAVIOR_COMPLETION_UNPROVEN")
+    elif activity["skill"] == "approach_person":
+        from v3.resident_status import stop_is_acknowledged
+        if (dict(state.result).get("arrival_verified") is not True
+                or dict(state.result).get("target_track_id") != activity["target"]
+                or not stop_is_acknowledged(status)):
+            raise RuntimeError("PERSON_APPROACH_STOP_UNPROVEN")
+    elif activity["skill"] in {"go_to_place", "approach_object"}:
+        if dict(state.result).get("entity_id") != activity["parameters"]["entity_id"]:
+            raise RuntimeError("LIFE_NAVIGATION_TARGET_UNPROVEN")
+        if home and dict(state.result).get("arrival_verified") is not True:
+            raise RuntimeError("HOME_OBJECT_ARRIVAL_UNPROVEN")
+    elif activity["skill"] == "search_person" and state.reason != "PERSON_FOUND":
+        raise RuntimeError("LIFE_PERSON_SEARCH_UNPROVEN")
+    elif activity["skill"] == "return_to_origin" and dict(state.result).get("arrival_verified") is not True:
+        raise RuntimeError("HOME_RETURN_ARRIVAL_UNPROVEN")
+    evidence = {"behavior_id": state.behavior_id, "mission_id": state.mission_id,
+                "execution_started_ns": state.execution_started_ns,
+                "measurement_time_ns": state.measurement_time_ns, "reason": state.reason}
+    if state.result:
+        evidence["result"] = dict(state.result)
+    return evidence

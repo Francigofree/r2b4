@@ -77,6 +77,22 @@ class ObjectMemory:
                     "measurement_time_ns": fact.observation.measurement_time_ns,
                     "validity_scope": fact.observation.validity_scope.to_jsonable()}}
 
+    def inspection_location(self, target, matched, entity_id):
+        """Qualify the new association and its current World location."""
+        fact = self.world.read(matched["entity_id"] if matched else entity_id, "location")
+        expected = matched if target.get("kind") == "last_known" else target
+        keys = ("label", "tracker_generation", "vision_generation", "odometry_epoch")
+        if not matched:
+            keys = ("track_id", *keys)
+        if (fact.observation is None or fact.freshness != "FRESH" or fact.conflicts or expected is None
+                or any(fact.value.get(key) != expected.get(key) for key in keys)
+                or fact.observation.validity_scope is None):
+            raise RuntimeError("HOME_OBJECT_LOCATION_UNPROVEN")
+        return (matched["location"] if matched else
+            {**{key: fact.value.get(key) for key in ("frame_id", "x_m", "y_m")},
+             "measurement_time_ns": fact.observation.measurement_time_ns,
+             "validity_scope": fact.observation.validity_scope.to_jsonable()})
+
     def _write(self, observation, state, status, point):
         source, scope = observation.value, observation.validity_scope
         value = dict(state["landmark"], label=source["label"], state=status,
@@ -208,6 +224,59 @@ def _home_attempted(attempts, obj, landmark):
 def home_object_scope(obj):
     import json
     return json.dumps(obj.get("odometry_epoch"), sort_keys=True, separators=(",", ":"))
+
+
+def visit_target_changed(target, memory):
+    """Revalidate admitted map knowledge without requiring camera visibility."""
+    navigation = target.get("navigation_target") or {}
+    current = next((row for row in memory.get("object_landmarks", ())
+                    if row["entity_id"] == navigation.get("entity_id")), None)
+    if (current is None or current.get("validity_scope") != navigation.get("validity_scope")
+            or ((navigation.get("validity_scope") or {}).get("map_revision") is None
+                and current.get("odometry_epoch") != navigation.get("odometry_epoch"))):
+        return "TARGET_KNOWLEDGE_CHANGED"
+    if math.hypot(current["x_m"]-navigation["x_m"], current["y_m"]-navigation["y_m"]) > .6:
+        return "OBJECT_LOCATION_CHANGED"
+    return None
+
+
+def visit_candidates(memory, env, now, requested_target=None):
+    stamp = env.get("observed_monotonic_ns")
+    seeing = (env.get("state") == "OBSERVING" and type(stamp) is int and 0 <= now-stamp < 500_000_000)
+    attempts = memory.get("home_attempts", ())
+    if len(attempts) >= 16:
+        return []  # Bounded ledger capacity cannot silently re-enable a visit.
+    candidates = []
+    for obj in memory.get("objects", ()):
+        if (not seeing or obj.get("kind") != "live" or not obj.get("stationary")
+                or obj.get("track_id") not in env.get("fresh_object_ids", ())):
+            continue
+        landmarks = [row for row in memory.get("object_landmarks", ())
+                     if row.get("track_id") == obj["track_id"] and row.get("label") == obj.get("label")]
+        if len(landmarks) != 1:
+            continue
+        landmark = landmarks[0]
+        if _home_attempted(attempts, obj, landmark):
+            continue
+        if requested_target not in (None, obj["entity_id"], landmark["entity_id"]):
+            continue
+        candidates.append(dict(obj, landmark_id=landmark["entity_id"], navigation_target={key: landmark.get(key)
+            for key in ("entity_id", "x_m", "y_m", "validity_scope", "odometry_epoch")}))
+    # Saved, localized map knowledge is useful before any new visual detection.
+    # The following inspection must prove a new canonical instance association.
+    if memory.get("qualified"):
+        for obj in memory.get("objects", ()):
+            if obj.get("kind") != "last_known":
+                continue
+            landmark = next((row for row in memory.get("object_landmarks", ())
+                             if row["entity_id"] == obj["entity_id"]), None)
+            if (landmark is None or _home_attempted(attempts, obj, landmark)
+                    or any(row["landmark_id"] == obj["entity_id"] for row in candidates)
+                    or requested_target not in (None, obj["entity_id"])):
+                continue
+            candidates.append(dict(obj, landmark_id=landmark["entity_id"], navigation_target={key: landmark.get(key)
+                for key in ("entity_id", "x_m", "y_m", "validity_scope", "odometry_epoch")}))
+    return candidates
 
 
 import hashlib as _source_hashlib

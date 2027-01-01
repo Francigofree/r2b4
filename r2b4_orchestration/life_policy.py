@@ -9,7 +9,6 @@ import hashlib
 from pathlib import Path
 from .object_names import object_name
 from .person_interaction import fresh_people
-from .object_memory import _home_attempted, home_object_scope
 
 LIFE_PROGRAMS = frozenset({"hyperactive_life", "home_life", "visit_object", "meet_person"})
 HOME_PROGRAMS = LIFE_PROGRAMS - {"hyperactive_life"}
@@ -54,10 +53,12 @@ def life_parameters(exercise_motion, activity_s, observe_environment=False):
 
 def choose_activity(life, now):
     activity = _choose_activity(life, now)
-    if activity["skill"] == "ask_person_name" or activity.get("type") == "home_person_close":
+    if activity["skill"] in {"continue_task", "visit_object", "meet_person", "measure_sensors"}:
         return activity
-    if activity["skill"] == "measure_sensors":
-        return activity  # Audio must not age a completed native self-check.
+    return communicate_activity(activity, life, now)
+
+
+def communicate_activity(activity, life, now):
     previous = life.get("communication") or {}
     communication = dict(previous)
     activity.pop("speech_context", None)
@@ -127,13 +128,7 @@ def _choose_activity(life, now):
                     "wait_s": min(1., life["activity_s"]),
                     "purpose": "Await qualified localization; recheck fresh owner status before requesting exploration."}
         if life.get("plan_input"):
-            from .task_graph import TaskGraph
-            from .life_execution import plan_activity
-            pending = life["plan_input"]
-            activity, reason = plan_activity(TaskGraph.from_jsonable(pending["graph"]),
-                                            pending["node_id"], life, now)
-            if reason is None:
-                return activity
+            return {"type": "continue_task", "skill": "continue_task"}
         if life.get("closing"):
             return {"type": "home_return", "skill": "return_to_origin",
                 "parameters": {"timeout_s": life["return_timeout_s"]}, "wait_s": 0,
@@ -181,10 +176,9 @@ def choose_home_person(life, now):
     if not people:
         return None
     person = min(people, key=lambda p: (p.get("distance_m", float("inf")), p["track_id"]))
-    return {"type": "home_person_encounter", "skill": "approach_person",
-            "parameters": {"target_track_id": person["track_id"], "timeout_s": 30},
+    return {"type": "home_person_encounter", "skill": "meet_person",
+            "parameters": {"target_track_id": person["track_id"]},
             "target": person["track_id"], "target_evidence": person, "wait_s": 0,
-            "speech": "Szia! Szeretnék bemutatkozni. Lassan közelebb megyek, és egy méterre megállok.",
             "purpose": "Meet one new source-bound person before other HOME work."}
 
 def home_person_interest(life, now):
@@ -230,48 +224,14 @@ def choose_home_object(life, now):
     are withheld instead of being promoted into new persistent identities.
     The run ledger is a World fact, not a second mutable list in the worker.
     """
-    memory, env = life.get("memory_context") or {}, life.get("environment") or {}
-    stamp = env.get("observed_monotonic_ns")
-    seeing = (env.get("state") == "OBSERVING" and type(stamp) is int and 0 <= now-stamp < 500_000_000)
-    attempts = memory.get("home_attempts", ())
-    if len(attempts) >= 16:
-        return None  # Bounded ledger capacity cannot silently re-enable a visit.
-    candidates = []
-    for obj in memory.get("objects", ()):
-        if (not seeing or obj.get("kind") != "live" or not obj.get("stationary")
-                or obj.get("track_id") not in env.get("fresh_object_ids", ())):
-            continue
-        landmarks = [row for row in memory.get("object_landmarks", ())
-                     if row.get("track_id") == obj["track_id"] and row.get("label") == obj.get("label")]
-        if len(landmarks) != 1:
-            continue
-        landmark = landmarks[0]
-        if _home_attempted(attempts, obj, landmark):
-            continue
-        if life.get("requested_target") not in (None, obj["entity_id"], landmark["entity_id"]):
-            continue
-        candidates.append(dict(obj, landmark_id=landmark["entity_id"], navigation_target={key: landmark.get(key)
-            for key in ("entity_id", "x_m", "y_m", "validity_scope", "odometry_epoch")}))
-    # Saved, localized map knowledge is useful before any new visual detection.
-    # The following inspection must prove a new canonical instance association.
-    if memory.get("qualified"):
-        for obj in memory.get("objects", ()):
-            if obj.get("kind") != "last_known":
-                continue
-            landmark = next((row for row in memory.get("object_landmarks", ())
-                             if row["entity_id"] == obj["entity_id"]), None)
-            if (landmark is None or _home_attempted(attempts, obj, landmark)
-                    or any(row["landmark_id"] == obj["entity_id"] for row in candidates)
-                    or life.get("requested_target") not in (None, obj["entity_id"])):
-                continue
-            candidates.append(dict(obj, landmark_id=landmark["entity_id"], navigation_target={key: landmark.get(key)
-                for key in ("entity_id", "x_m", "y_m", "validity_scope", "odometry_epoch")}))
+    from .object_memory import visit_candidates
+    candidates = visit_candidates(life.get("memory_context") or {}, life.get("environment") or {},
+                                  now, life.get("requested_target"))
     if not candidates:
         return None
     obj = min(candidates, key=lambda row: (row["distance_m"], row["entity_id"]))
-    return {"type": "home_object_visit", "skill": "approach_object",
-        "parameters": {"entity_id": obj["navigation_target"]["entity_id"], "standoff_m": 1., "verify_arrival": True,
-                       "timeout_s": 45, "localization_timeout_s": 3},
+    return {"type": "home_object_visit", "skill": "visit_object",
+        "parameters": {"entity_id": obj["navigation_target"]["entity_id"]},
         "wait_s": 0, "target": obj["entity_id"], "target_evidence": obj,
         "speech": ("Felkeresem egy megjegyzett tárgy utolsó ismert helyét: " if obj.get("kind") == "last_known"
                    else "Felkeresem ezt a tárgyat: ") + object_name(obj.get("label")) + ".",

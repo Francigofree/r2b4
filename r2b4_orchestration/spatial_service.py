@@ -8,6 +8,7 @@ planning after a restart; current coordinates still require source revalidation.
 from __future__ import annotations
 
 import json
+import math
 import hashlib
 import threading
 import time

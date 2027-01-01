@@ -441,7 +441,8 @@ def assess_plans(records, activities, interruptions, memory_inputs, perceptions)
 
 def replay_policy(records):
     """Replay only the declared closed local choice boundary, using predecision input."""
-    from r2b4_orchestration.life_policy import choose_activity, policy_identity
+    from r2b4_orchestration.life_policy import policy_identity
+    from r2b4_orchestration.life_execution import resolve_activity
     inputs, matched = {}, 0
     current_source = policy_identity()
     for row in records:
@@ -456,7 +457,7 @@ def replay_policy(records):
         before = inputs.pop(key, None)
         if before is None or any(before.get(k) != v for k, v in current_source.items()):
             return {"verdict": "NOT PROVEN", "reason": "Predecision input or matching policy source is missing"}
-        expected = choose_activity(before, before["decision_time_ns"])
+        expected = resolve_activity(before, before["decision_time_ns"])[0]
         actual = value["life"]["activity"]
         if any(actual.get(k) != v for k, v in expected.items()):
             return {"verdict": "MISMATCH", "decision_id": value["decision_id"],

@@ -66,6 +66,27 @@ def at_conversation_distance(result):
                 and abs(result["heading_error_rad"]) <= .30)
 
 
+def same_person_source(current, previous):
+    return all(current.get(k) == previous.get(k) for k in (
+        "tracker_generation", "vision_generation", "odometry_bridge_generation",
+        "odometry_source_session_id", "odometry_source_pid", "odometry_generation"))
+
+
+def conversation_present(target, state, now):
+    current = view(target, state, now)
+    return (at_conversation_distance(current) if current is not None
+            else retained_target(target, state, now) is not None)
+
+
+def completed_turn_outcome(target, state, status, turn, now):
+    from v3.resident_status import stop_is_acknowledged
+    qualified = (turn.get("continuous") is True and turn.get("microphone_released") is True
+        and turn.get("question_played") is True and stop_is_acknowledged(status)
+        and at_conversation_distance(view(target, state, now)))
+    return ({"HEARD": "ANSWERED", "TIMEOUT": "SILENCE"}.get(turn.get("status"), "AUDIO_UNCONFIRMED")
+            if qualified else "UNCONFIRMED")
+
+
 def folded(text):
     return "".join(c for c in unicodedata.normalize("NFD", text.casefold())
                    if unicodedata.category(c) != "Mn")
