@@ -1380,7 +1380,7 @@ class LifePolicy:
             if action == "brain.life.ready" and home and goal.origin is None:
                 if status is not None and navigation_readiness(status)["ready"] and dict(goal.life).get("sensor_evidence"):
                     from .goal_origin import capture_goal_origin
-                    origin = capture_goal_origin(self.robot, self.clock_ns)
+                    origin = capture_goal_origin(self.robot, self.clock_ns, frame_id="R2B4_BOOT_ROBOT_MAP")
                     origin_context = self.spatial.qualify_run_origin(origin)
                     self.evidence("home_origin", {"run_id": run_id,
                         "origin": origin.to_jsonable(), "context": origin_context})

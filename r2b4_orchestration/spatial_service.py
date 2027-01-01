@@ -281,17 +281,24 @@ class SpatialService:
         import math
         context = self.context_snapshot() or {}
         stamp = context.get("status_time_ns")
-        pose = context.get("local_pose") or {}
+        global_origin = origin.frame_id == "R2B4_BOOT_ROBOT_MAP"
+        pose = context.get("global_pose" if global_origin else "local_pose") or {}
         if (type(stamp) is not int or not 0 <= self.clock_ns()-stamp < _CONTEXT_MAX_AGE_NS
                 or context.get("local_geometry_usable") is not True
                 or context.get("runtime_pid") != origin.runtime_pid
                 or context.get("localization_generation") != origin.localization_generation
-                or origin.frame_id != "R2B4_ODOM_LOCAL" or pose.get("frame_id") != origin.frame_id
+                or origin.frame_id not in {"R2B4_ODOM_LOCAL", "R2B4_BOOT_ROBOT_MAP"}
+                or pose.get("frame_id") != origin.frame_id
                 or any(type(pose.get(k)) not in (int, float) or not math.isfinite(pose[k])
                        for k in ("x_m", "y_m", "yaw_rad"))):
             raise RuntimeError("HOME_ORIGIN_CONTEXT_UNQUALIFIED")
         persistent = context.get("persistent_map")
-        return {"scope": "RUN_ODOMETRY", "clock_epoch": context["clock_epoch"],
+        if global_origin and (not persistent or persistent.get("localized") is not True
+                or persistent.get("map_id") != origin.map_id
+                or persistent.get("map_revision") != origin.map_revision
+                or persistent.get("bridge_generation") != origin.slam_generation):
+            raise RuntimeError("HOME_ORIGIN_MAP_CONTEXT_UNQUALIFIED")
+        return {"scope": "RUN_MAP" if global_origin else "RUN_ODOMETRY", "clock_epoch": context["clock_epoch"],
                 "runtime_pid": context["runtime_pid"], "localization_generation": context["localization_generation"],
                 "frame_id": origin.frame_id, "persistent_map": persistent,
                 "context_time_ns": stamp, "motion_authority": False}

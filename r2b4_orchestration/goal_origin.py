@@ -30,7 +30,7 @@ def _capture_identity(runtime):
     return mode, validate_capture_hz(hz)
 
 
-def _runtime_context(robot, clock_ns, cancel_event=None, *, require_ready=True):
+def _runtime_context(robot, clock_ns, cancel_event=None, *, require_ready=True, frame_id=None):
     _cancelled(cancel_event)
     runtime = robot.read("operator.status")
     if (not isinstance(runtime, Mapping) or runtime.get("runtime_running") is not True
@@ -58,15 +58,17 @@ def _runtime_context(robot, clock_ns, cancel_event=None, *, require_ready=True):
         raise ValueError("GOAL_ORIGIN_LOCALIZATION_GENERATION_UNAVAILABLE")
     if quality.get("pose_discontinuity") is True or quality.get("heading") not in {"GOOD", "DEGRADED"}:
         raise ValueError("GOAL_ORIGIN_LOCALIZATION_UNQUALIFIED")
-    # Use the continuous local odometry frame when available. A new global fix
-    # can adjust map coordinates without changing this goal's physical origin.
+    # Generic finite goals retain their local default. HOME explicitly anchors
+    # its origin in the SLAM frame, so accumulated odometry drift cannot move it.
     pose = next((candidate for candidate in (estimate.get("local_pose"), estimate.get("global_pose"), estimate)
-                 if isinstance(candidate, Mapping) and candidate.get("frame_id") in {LOCAL_FRAME_ID, GLOBAL_FRAME_ID}), None)
+                 if isinstance(candidate, Mapping) and candidate.get("frame_id") in {LOCAL_FRAME_ID, GLOBAL_FRAME_ID}
+                 and (frame_id is None or candidate.get("frame_id") == frame_id)), None)
     if pose is None or any(type(pose.get(name)) not in {int, float} or not math.isfinite(pose[name])
                            for name in ("x_m", "y_m", "yaw_rad")):
         raise ValueError("GOAL_ORIGIN_POSE_UNAVAILABLE")
     position_quality = "local_translation" if pose["frame_id"] == LOCAL_FRAME_ID else "global_position"
-    if quality.get(position_quality) not in {"GOOD", "DEGRADED"}:
+    if (quality.get(position_quality) not in {"GOOD", "DEGRADED"}
+            and (require_ready or pose["frame_id"] == LOCAL_FRAME_ID)):
         raise ValueError("GOAL_ORIGIN_LOCALIZATION_UNQUALIFIED")
     # Detect a host session/capture transition during the status read. The
     # physical command will also bind the returned expected_runtime_pid.
@@ -79,6 +81,23 @@ def _runtime_context(robot, clock_ns, cancel_event=None, *, require_ready=True):
     if not 0 <= now - stamp < HOST_STATUS_MAX_AGE_NS:
         raise ValueError("GOAL_ORIGIN_STATUS_STALE")
     return runtime, status, pose, generation, now
+
+
+def _map_context(robot, clock_ns, runtime_pid, generation, *, require_ready):
+    context = robot.read("spatial.context")
+    context = context if isinstance(context, Mapping) else {}
+    stamp = context.get("status_time_ns")
+    persistent = context.get("persistent_map") or {}
+    if (type(stamp) is not int or not 0 <= clock_ns()-stamp < HOST_STATUS_MAX_AGE_NS
+            or context.get("clock_epoch") != host_clock_epoch()
+            or context.get("runtime_pid") != runtime_pid
+            or context.get("localization_generation") != generation
+            or not isinstance(persistent.get("map_id"), str)
+            or not persistent["map_id"].startswith("slam:") or len(persistent["map_id"]) != 37
+            or type(persistent.get("bridge_generation")) is not int
+            or require_ready and persistent.get("localized") is not True):
+        raise ValueError("GOAL_ORIGIN_MAP_CONTEXT_UNQUALIFIED")
+    return persistent
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +115,9 @@ class GoalOrigin:
     source_tick_id: int
     clock_epoch: str
     source_time_kind: str = "L3_ESTIMATE_REFERENCE_TIME"
+    map_id: str | None = None
+    map_revision: str | None = None
+    slam_generation: int | None = None
 
     def __post_init__(self):
         if self.frame_id not in {LOCAL_FRAME_ID, GLOBAL_FRAME_ID}:
@@ -117,6 +139,13 @@ class GoalOrigin:
             raise ValueError("GOAL_ORIGIN_INVALID_CLOCK_EPOCH")
         if self.source_time_kind != "L3_ESTIMATE_REFERENCE_TIME":
             raise ValueError("GOAL_ORIGIN_INVALID_TIME_KIND")
+        if any(value is not None for value in (self.map_id, self.map_revision, self.slam_generation)):
+            if (self.frame_id != GLOBAL_FRAME_ID or not isinstance(self.map_id, str)
+                    or not self.map_id.startswith("slam:") or len(self.map_id) != 37
+                    or type(self.slam_generation) is not int or self.slam_generation < 0
+                    or self.map_revision is not None and (
+                        not isinstance(self.map_revision, str) or len(self.map_revision) != 64)):
+                raise ValueError("GOAL_ORIGIN_INVALID_MAP_SCOPE")
 
     def to_jsonable(self):
         return {name: getattr(self, name) for name in self.__dataclass_fields__}
@@ -133,11 +162,18 @@ class GoalOrigin:
     def _validate_scope(self, robot, clock_ns, cancel_event, *, require_ready):
         if self.clock_epoch != host_clock_epoch():
             raise ValueError("GOAL_ORIGIN_CLOCK_EPOCH_CHANGED")
-        runtime, _, pose, generation, _ = _runtime_context(robot, clock_ns, cancel_event, require_ready=require_ready)
+        runtime, _, pose, generation, _ = _runtime_context(robot, clock_ns, cancel_event,
+            require_ready=require_ready, frame_id=self.frame_id)
         if (runtime["runtime_pid"] != self.runtime_pid or pose["frame_id"] != self.frame_id
                 or generation != self.localization_generation
                 or _capture_identity(runtime) != (self.capture_mode, self.capture_hz)):
             raise ValueError("GOAL_ORIGIN_FRAME_IDENTITY_CHANGED")
+        if self.map_id is not None:
+            current = _map_context(robot, clock_ns, self.runtime_pid,
+                                   self.localization_generation, require_ready=require_ready)
+            if (current["map_id"] != self.map_id or current.get("map_revision") != self.map_revision
+                    or current["bridge_generation"] != self.slam_generation):
+                raise ValueError("GOAL_ORIGIN_MAP_SCOPE_CHANGED")
 
     def validate_scope(self, robot, clock_ns, cancel_event=None):
         """Check lineage during an existing mission; never issue motion rights.
@@ -155,8 +191,10 @@ class GoalOrigin:
                 "capture_mode": self.capture_mode, "capture_hz": self.capture_hz}
 
 
-def capture_goal_origin(robot, clock_ns, cancel_event=None):
+def capture_goal_origin(robot, clock_ns, cancel_event=None, *, frame_id=None):
     """Stabilize the canonical runtime without motion and capture one pose."""
+    if frame_id not in {None, LOCAL_FRAME_ID, GLOBAL_FRAME_ID}:
+        raise ValueError("GOAL_ORIGIN_FRAME_UNSUPPORTED")
     _cancelled(cancel_event)
     runtime = robot.read("operator.status")
     if not isinstance(runtime, Mapping):
@@ -174,11 +212,15 @@ def capture_goal_origin(robot, clock_ns, cancel_event=None):
     # Runtime-start itself never requests movement. Canonical STOP establishes
     # the same idle boundary used for other finite physical actions.
     robot.stop()
-    runtime, status, pose, generation, now = _runtime_context(robot, clock_ns, cancel_event)
+    runtime, status, pose, generation, now = _runtime_context(robot, clock_ns, cancel_event, frame_id=frame_id)
     mode, hz = _capture_identity(runtime)
+    scope = (_map_context(robot, clock_ns, runtime["runtime_pid"], generation, require_ready=True)
+             if frame_id == GLOBAL_FRAME_ID else {})
     return GoalOrigin(pose["frame_id"], pose["x_m"], pose["y_m"], pose["yaw_rad"],
                       runtime["runtime_pid"], generation, mode, hz,
-                      status["monotonic_ns"], now, status["tick_id"], host_clock_epoch())
+                      status["monotonic_ns"], now, status["tick_id"], host_clock_epoch(),
+                      map_id=scope.get("map_id"), map_revision=scope.get("map_revision"),
+                      slam_generation=scope.get("bridge_generation"))
 
 
 __all__ = ["GoalOrigin", "capture_goal_origin"]

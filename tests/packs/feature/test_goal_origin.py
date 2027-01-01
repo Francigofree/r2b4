@@ -6,6 +6,7 @@ from dataclasses import FrozenInstanceError
 import pytest
 
 from r2b4_orchestration.goal_origin import GoalOrigin, capture_goal_origin
+from r2b4_orchestration.world_model import host_clock_epoch
 from v3.capture_rate import DEFAULT_CAPTURE_HZ
 from v3.operator_controller import DEFAULT_CAPTURE_MODE
 
@@ -73,6 +74,39 @@ def test_stopped_runtime_is_prepared_only_through_canonical_start_then_stop():
     assert ("operator.runtime.start", {"capture_mode": DEFAULT_CAPTURE_MODE, "capture_hz": DEFAULT_CAPTURE_HZ}) in robot.operations
     assert robot.operations.index("STOP") > next(index for index, item in enumerate(robot.operations) if isinstance(item, tuple))
     assert origin.capture_mode == DEFAULT_CAPTURE_MODE
+
+
+@pytest.mark.parametrize("change", [None, "map", "revision", "slam", "unlocalized", "stale"])
+def test_explicit_map_origin_keeps_slam_coordinates_and_rejects_scope_changes(change):
+    clock = Clock()
+    robot = Robot(clock)
+    context = dict(status_time_ns=clock.now, clock_epoch=host_clock_epoch(),
+        runtime_pid=123, localization_generation=3,
+        persistent_map=dict(map_id="slam:"+"a"*32, map_revision=None,
+                            bridge_generation=1, localized=True))
+    read = robot.read
+    robot.read = lambda resource: context if resource == "spatial.context" else read(resource)
+    origin = capture_goal_origin(robot, clock, frame_id="R2B4_BOOT_ROBOT_MAP")
+    origin = GoalOrigin.from_jsonable(json.loads(json.dumps(origin.to_jsonable())))
+    assert (origin.x_m, origin.y_m, origin.yaw_rad) == (10, 20, .5)
+    robot.status["estimate"]["local_pose"].update(x_m=100, y_m=200)
+    if change == "map":
+        context["persistent_map"]["map_id"] = "slam:"+"b"*32
+    elif change == "revision":
+        context["persistent_map"]["map_revision"] = "b"*64
+    elif change == "slam":
+        context["persistent_map"]["bridge_generation"] = 2
+    elif change == "unlocalized":
+        context["persistent_map"]["localized"] = False
+    elif change == "stale":
+        context["status_time_ns"] -= 1_000_000_000
+    if change:
+        with pytest.raises(ValueError, match="GOAL_ORIGIN_MAP"):
+            origin.navigation_parameters(robot, clock)
+    else:
+        params = origin.navigation_parameters(robot, clock)
+        assert (params["x_m"], params["y_m"], params["yaw_rad"]) == (10, 20, .5)
+        assert params["frame_id"] == "R2B4_BOOT_ROBOT_MAP"
 
 
 @pytest.mark.parametrize("change", ["runtime", "generation", "capture", "stale", "fault", "safety", "pose", "quality", "missing_quality"])

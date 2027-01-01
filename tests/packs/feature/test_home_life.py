@@ -363,7 +363,7 @@ def test_home_ready_pose_full_visit_and_durable_note(tmp_path, hold_cruise):
                     events = [event.to_jsonable() for event in owner.brain.history()]
                     ready = next(e for e in events if e["kind"] == "LIFE_READY")
                     assert ready["origin"]["yaw_rad"] == .4
-                    assert ready["life"]["origin_context"]["scope"] == "RUN_ODOMETRY"
+                    assert ready["life"]["origin_context"]["scope"] == "RUN_MAP"
                     assert ready["life"]["origin_context"]["persistent_map"]["mode"] == "mapping"
                     assert ready["life"]["origin_context"]["persistent_map"]["map_revision"] is None
                     assert ready["life"]["autonomous_started_ns"] >= ready["origin"]["observation_time_ns"]

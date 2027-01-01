@@ -128,6 +128,7 @@ class ReturnBackend(HomeBackend):
         if resource == "v3.status" and returning and self.return_problem == "hold" and time.monotonic() - self.nav_started <= .25:
             state["navigation"].update(status="IDLE", reason="NAV2_PENDING")
             state.update(safety_decision="STOP", safety_reason="ACTUATION_REVOKED", enabled=False)
+            state["estimate"]["localization_quality"]["global_position"] = "LOST"
         if resource == "v3.status" and returning and time.monotonic() - self.nav_started > .25:
             for name in ("local_pose", "global_pose"):
                 if self.return_problem == "distance":
@@ -140,8 +141,17 @@ class ReturnBackend(HomeBackend):
                 state.update(fault_layer="PICO", safety_decision="FAULT")
         return state
 
+    def slam_status(self):
+        state = super().slam_status()
+        returning = self.calls and self.calls[-1][0] == "v3.command.navigate" and self.calls[-1][1]["x_m"] == 0
+        if returning and self.return_problem == "map":
+            state["bridge"]["map_id"] = "slam:"+"b"*32
+        if returning and self.return_problem == "slam":
+            state["bridge"]["bridge_generation"] = 2
+        return state
 
-@pytest.mark.parametrize("problem", [None, "hold", "distance", "heading", "scope", "fault"])
+
+@pytest.mark.parametrize("problem", [None, "hold", "distance", "heading", "scope", "fault", "map", "slam"])
 def test_home_normal_window_returns_full_origin_and_requires_fresh_arrival(tmp_path, problem):
     async def scenario():
         async with robot_service(tmp_path, backend_factory=ReturnBackend) as (owner, backend, sdk):
@@ -158,6 +168,7 @@ def test_home_normal_window_returns_full_origin_and_requires_fresh_arrival(tmp_p
                 navigations = [p for a, p in backend.calls if a == "v3.command.navigate"]
                 assert navigations[-1]["x_m"] == navigations[-1]["y_m"] == 0
                 assert navigations[-1]["yaw_rad"] == .4 and navigations[-1]["expected_runtime_pid"] == 123
+                assert navigations[-1]["frame_id"] == "R2B4_BOOT_ROBOT_MAP"
                 if failed:
                     assert ("RUNTIME_FAULT" if problem == "fault" else "ORIGIN") in result["error"]
                     assert owner.brain.snapshot()["primary_goal"]["life"]["return_outcome"]["status"] == "FAILED"
@@ -167,6 +178,42 @@ def test_home_normal_window_returns_full_origin_and_requires_fresh_arrival(tmp_p
                     assert result["result"]["report"]["visits"]
                     assert owner.brain.snapshot()["primary_goal"]["life"]["phase"] == "CLOSED"
                 assert not backend.active and not owner.measurements.handles and not owner.object_observation._sessions
+            finally:
+                done.set()
+                await polling
+    asyncio.run(scenario())
+
+
+def test_home_returns_to_slam_origin_despite_accumulated_local_odometry_drift(tmp_path):
+    class DriftingBackend(HomeBackend):
+        def read(self, resource):
+            state = super().read(resource)
+            if resource == "v3.status" and self.calls:
+                # The SLAM pose remains correct while odometry has drifted.
+                state["estimate"]["local_pose"]["x_m"] += .6
+                state["estimate"]["local_pose"]["y_m"] -= .8
+                state["estimate"]["map_to_odom"].update(x_m=-.6, y_m=.8)
+            return state
+
+    async def scenario():
+        async with robot_service(tmp_path, backend_factory=DriftingBackend) as (owner, backend, sdk):
+            await setup_home(owner, backend)
+            backend.empty_scene = True
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run("home_life", duration_s=.8, activity_s=10,
+                    announce=False, return_timeout_s=3)
+                await eventually(lambda: not owner.skills.active, timeout=7)
+                result = await sdk.skill.status(run["run_id"])
+                assert result["state"] == "SUCCEEDED", result
+                returned = result["result"]["return"]["result"]
+                assert returned["arrival_verified"] is True and returned["distance_m"] <= .2
+                assert returned["origin_frame_id"] == "R2B4_BOOT_ROBOT_MAP"
+                navigations = [p for a,p in backend.calls if a == "v3.command.navigate"]
+                assert len(navigations) == 1
+                assert (navigations[0]["x_m"], navigations[0]["y_m"], navigations[0]["yaw_rad"]) == (0, 0, .4)
+                assert not backend.active and not owner.measurements.handles
             finally:
                 done.set()
                 await polling
