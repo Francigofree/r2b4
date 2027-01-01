@@ -42,7 +42,7 @@ async def run_life(robot, duration_s=None, activity_s=20, exercise_motion=True, 
         program.release()
 
 
-async def run_task(robot, name, parameters, *, timeout_s=90, announce=True):
+async def run_task(robot, name, parameters, *, timeout_s=90, announce=True, on_selected=None):
     """Generic SDK entry for a finite recipe, independent of HOME/LIFE policy."""
     from .basic_skill_support import seconds
     seconds(timeout_s, maximum=3600)
@@ -53,7 +53,8 @@ async def run_task(robot, name, parameters, *, timeout_s=90, announce=True):
     try:
         if motion:
             await robot.call("motion.prepare", navigation=True, capture_mode="full", capture_hz=5)
-        return await _run_started_life(robot, started, timeout_s, 1, motion, announce, observe, task_name=name)
+        return await _run_started_life(robot, started, timeout_s, 1, motion, announce, observe,
+                                       task_name=name, on_selected=on_selected)
     except BaseException as exc:
         try:
             await asyncio.shield(robot.call("brain.life.abort", execution_id=started["life"]["execution_id"], reason=type(exc).__name__))
@@ -63,7 +64,7 @@ async def run_task(robot, name, parameters, *, timeout_s=90, announce=True):
 
 
 async def _run_started_life(robot, started, duration_s, activity_s, exercise_motion, announce,
-                             observe_environment, *, worker_program=None, task_name=None):
+                             observe_environment, *, worker_program=None, task_name=None, on_selected=None):
     async def optional_speech(text, timeout_s=15):
         try:
             return await robot.hri.speak(text, timeout_s=timeout_s)
@@ -108,6 +109,8 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
             return await robot.skill.invoke(choice["skill"], **choice["parameters"])
         if worker_program is not None:
             worker_program.selected(choice)
+        if on_selected is not None:
+            on_selected(choice)
         with robot.activity_scope(choice["activity_id"]):
             work = [asyncio.create_task(execute())]
             if announce and choice.get("speech") and choice["skill"] != "speak":
@@ -115,14 +118,19 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
         visual_audio = None
         yielded = False
         before_dispatch = False
+        child_failed = False
         try:
             # Speech is a separate owned audio request, never a motion preempt.
             while True:
                 _, pending = await asyncio.wait(work, timeout=.25, return_when=asyncio.ALL_COMPLETED)
                 # Surface a child's failure before asking for a plan change.
-                for task in work:
+                for index, task in enumerate(work):
                     if task.done():
-                        task.result()
+                        try:
+                            task.result()
+                        except RuntimeError:
+                            child_failed = index == 0
+                            raise
                 if not pending:
                     break
                 if pending:
@@ -148,10 +156,14 @@ async def _run_started_life(robot, started, duration_s, activity_s, exercise_mot
         except RuntimeError as exc:
             # Only the host can qualify a failed original behavior and its STOP.
             # Error text from a worker is never recovery evidence.
+            if not child_failed:
+                raise
             try:
                 blocked = await robot.call("brain.life.blocked", activity_id=choice["activity_id"])
             except (OSError, RuntimeError, TimeoutError) as rejected:
-                raise rejected from exc  # Preserve the owner's fail-closed verdict.
+                # Both the child's failure and the outcome owner's rejection
+                # matter. Neither is evidence permitting recovery.
+                raise RuntimeError(f"{exc}; outcome owner: {rejected}") from rejected
             if announce:
                 message = node_owner.interruption_message("BLOCKED") if node_owner is not None else None
                 await optional_speech(message or "Ez a kísérlet nem sikerült. Új érzékelési ellenőrzés után más lehetőséget keresek.")
@@ -741,11 +753,9 @@ class LifeExecution:
             now = self.clock_ns()
             state, environment, objects, ready = qualify_scene(snapshot, now, error=error,
                 world_revision=getattr(self.memory, "revision", None))
-            from .person_interaction import scene_people
+            from .person_interaction import scene_evidence
             detailed = life.get("program") == "task" or program_owner(life["program"]).detailed_people
-            environment["people"] = scene_people(state, now, home=detailed)
-            environment["person_max_age_ns"] = 500_000_000 if detailed else 350_000_000
-            environment["person_count"] = (state.get("processed_image") or {}).get("person_count", len(environment["people"]))
+            environment.update(scene_evidence(state, now, detailed=detailed))
             if life.get("program") != "task":
                 program_owner(life["program"]).observe_scene(life, state, environment, now, ready)
             activity = life.get("activity") or {}
@@ -825,8 +835,28 @@ class LifeExecution:
             self.brain.update_policy_goal(goal.goal_id, "LIFE_COMPLETION_PENDING", life=tuple(sorted(life.items())))
         # One request remains pending; neither READY nor a successor cursor exists.
         # A concurrent STOP may revoke it while storage is finishing.
-        if owner is not None:
-            owner.persist_completion(caps, activity)
+        try:
+            if owner is not None:
+                owner.persist_completion(caps, activity)
+        except Exception:
+            with self.brain.policy_transaction():
+                try:
+                    failed = self.brain.policy_goal(run_id)
+                except RuntimeError:
+                    pass  # STOP may already have removed this goal.
+                else:
+                    failed_life = _life_state(failed)
+                    if (failed.goal_id == original.goal_id and failed_life.get("phase") == "COMPLETING"
+                            and failed_life.get("completion") == completion):
+                        failed_life["phase"] = "ABORTED"
+                        failed_life["plan"] = {**failed_life.get("plan", {}), "state": "FAILED",
+                                               "reason": "SKILL_TASK_COMMIT_FAILED"}
+                        for key in ("completion", "plan_input", "skill_task", "suspended_plan", "yield_request",
+                                    "priority_pending", "awaiting_priority_context"):
+                            failed_life.pop(key, None)
+                        self.brain.update_policy_goal(failed.goal_id, "LIFE_COMPLETION_FAILED", task_graph=None,
+                            current_node_id=None, life=tuple(sorted(failed_life.items())), reason="SKILL_TASK_COMMIT_FAILED")
+            raise
         with self.brain.policy_transaction():
             self._require_invocation(run_id)
             goal = self.brain.policy_goal(run_id)
@@ -942,8 +972,6 @@ class LifeExecution:
             life = _life_state(goal)
             if life["phase"] in {"CLOSED", "ABORTED"}:
                 return goal.to_jsonable()
-            if aborted and life.get("closing") and not life.get("return_outcome"):
-                life["return_outcome"] = {"status": "FAILED", "reason": "CLOSING_ABORTED"}
             life["phase"] = "ABORTED" if aborted else "WINDOW_ENDED"
             if life.get("program") != "task":
                 program_owner(life["program"]).finish_host(self._task_capabilities(goal), life)

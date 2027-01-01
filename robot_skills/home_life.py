@@ -245,6 +245,8 @@ class Program:
 
     @staticmethod
     def finish_host(ctx, life):
+        if life["phase"] == "ABORTED" and life.get("closing") and not life.get("return_outcome"):
+            life["return_outcome"] = {"status": "FAILED", "reason": "CLOSING_ABORTED"}
         fact = ctx.world.read(ctx.ledger_entity, "visits")
         attempts = list(fact.to_jsonable()["value"].get("attempts", ())) if fact.observation else []
         event = ctx.world.observe(ctx.ledger_entity, "summary",

@@ -163,6 +163,13 @@ def scene_people(state, now, *, home=False):
     return environment["people"]
 
 
+def scene_evidence(state, now, *, detailed=False):
+    """HRI owns camera freshness and the scene's qualified people projection."""
+    people = scene_people(state, now, home=detailed)
+    return {"people": people, "person_max_age_ns": HRI_OBSERVATION_MAX_AGE_NS if detailed else 350_000_000,
+            "person_count": (state.get("processed_image") or {}).get("person_count", len(people))}
+
+
 import hashlib as _source_hashlib
 from pathlib import Path as _SourcePath
 LIFE_SOURCE_HASH = _source_hashlib.sha256(_SourcePath(__file__).read_bytes()).hexdigest()

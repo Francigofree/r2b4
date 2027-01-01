@@ -9,7 +9,19 @@ from r2b4_orchestration.basic_skill_support import seconds
 
 async def run(robot, entity_id: str, timeout_s: float = 90, announce: bool = True):
     seconds(timeout_s)
-    return await robot.skill.task("visit_object", {"entity_id": entity_id}, timeout_s=timeout_s, announce=announce)
+    from r2b4_orchestration.home_photos import HomeVisitPhotos
+    photos = HomeVisitPhotos(robot, robot.invocation_id)
+    try:
+        result = await robot.skill.task("visit_object", {"entity_id": entity_id}, timeout_s=timeout_s,
+                                        announce=announce, on_selected=photos.request)
+    except RuntimeError as exc:
+        if str(exc).startswith("SKILL_TASK_NOT_COMPLETED:visit_object"):
+            raise RuntimeError("OBJECT_VISIT_NOT_COMPLETED:" + entity_id) from exc
+        raise
+    finally:
+        photos.close()
+    return {**result, "scope": "OBJECT_VISIT", "visits_completed": 1,
+            "visits_announced": int(result["result"].get("status") == "PLAYED"), "photos": photos.snapshot()}
 
 
 class Task:

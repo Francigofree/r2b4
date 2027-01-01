@@ -114,6 +114,16 @@ def test_new_recipe_is_standalone_parameterized_and_uses_one_goal_cursor(tmp_pat
                     assert all(dict(e.state.life).get('program') == 'task' for e in events)
                     assert not any(e.kind in {'HOME_ORIGIN_CAPTURED', 'HOME_CLOSING_STARTED'} for e in events)
                     assert any(e.state.current_node_id == 'mark' for e in events)
+                    audio_events = [e.to_jsonable() for e in events if e.kind == 'SKILL_TASK_AUDIO_OBSERVED']
+                    receipts = [e['life']['skill_task']['state']['receipt'] for e in audio_events]
+                    assert receipts[0]['status'] != 'PLAYED' and receipts[-1]['status'] == 'PLAYED'
+                    # Completion and later callbacks cannot mutate an earlier receipt snapshot.
+                    before = [e.to_jsonable() for e in events]
+                    count = len(owner.brain.history())
+                    owner.life.life_audio(run['run_id'], 'hri.job', {},
+                        {'job_id': receipts[-1]['job_id'], 'status': 'FAILED'}, 'old-activity')
+                    assert len(owner.brain.history()) == count
+                    assert [e.to_jsonable() for e in events] == before
                     assert not any(call[0] in {'v3.command.explore', 'v3.command.navigate'} for call in backend.calls)
                 assert 'first target' in spoken and 'another target' in spoken
             finally:
@@ -167,6 +177,36 @@ def test_stop_during_storage_cannot_advance_recipe_cursor(tmp_path, monkeypatch)
                 assert not backend.active
             finally:
                 release.set()
+                done.set()
+                await polling
+    with audio_stack(tmp_path, play=lambda text, **kw: 'test-player'):
+        asyncio.run(scenario())
+
+
+def test_storage_failure_is_terminal_without_success_or_cursor_advance(tmp_path, monkeypatch):
+    fixture_catalog(tmp_path, monkeypatch)
+    async def scenario():
+        async with robot_service(tmp_path) as (owner, backend, sdk):
+            await configure(owner)
+            await sdk.skill.create('mark_fixture', SOURCE)
+            await sdk.skill.create('speak', (Path(__file__).parents[3] / 'robot_skills/speak.py').read_text())
+            owner.life.persist = lambda *, force=False: False
+            done = asyncio.Event()
+            polling = asyncio.create_task(poll(owner, done))
+            try:
+                run = await sdk.skill.run('mark_fixture', marker='unsaved result')
+                await eventually(lambda: not owner.skills.active)
+                result = await sdk.skill.status(run['run_id'])
+                assert result['state'] == 'FAILED' and 'SKILL_TASK_MEMORY_NOT_DURABLE' in result['error'], result
+                events = [e.to_jsonable() for e in owner.brain.history() if e.state.skill_run_id == run['run_id']]
+                failure = next(e for e in events if e['kind'] == 'LIFE_COMPLETION_FAILED')
+                assert failure['life']['phase'] == 'ABORTED'
+                assert failure['current_node_id'] is None and failure['task_graph'] is None
+                assert not failure['life'].get('completion') and not failure['life'].get('skill_task')
+                assert not any(e['kind'] in {'LIFE_ACTIVITY_COMPLETED', 'LIFE_PLAN_ADVANCED', 'LIFE_PLAN_COMPLETED'}
+                    and (e['life'].get('activity') or {}).get('target') == 'unsaved result' for e in events)
+                assert not backend.active
+            finally:
                 done.set()
                 await polling
     with audio_stack(tmp_path, play=lambda text, **kw: 'test-player'):

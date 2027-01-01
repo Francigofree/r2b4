@@ -1,4 +1,4 @@
-"""One reusable Brain-owned encounter through the common HOME execution path."""
+"""One standalone SDK encounter on the existing Brain goal and cursor."""
 
 
 async def run(robot, target_track_id, timeout_s=90):
@@ -151,7 +151,8 @@ class Task:
             Task.remember(ctx, activity, evidence)
             return evidence, "COMPLETED", {"person_encounter": evidence}
         else:
-            evidence = state.pop("close_audio", {"status": "UNCONFIRMED"})
+            evidence = {"encounter": state.get("encounter"),
+                        "closing": state.pop("close_audio", {"status": "UNCONFIRMED"})}
         return evidence, "COMPLETED", {}
 
     @staticmethod

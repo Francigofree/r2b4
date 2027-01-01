@@ -472,14 +472,17 @@ class SkillClient:
             results.append(result)
         return results
 
-    async def task(self, name, parameters=None, *, timeout_s=90, announce=True):
+    async def task(self, name, parameters=None, *, timeout_s=90, announce=True, on_selected=None):
         """Execute this repository recipe on the existing goal and cursor.
 
         The skill owns its recipe and result semantics. This is the same SDK
         node dispatcher used when an autonomous policy selects the recipe.
+        on_selected is a synchronous, nonblocking observation callback owned
+        by the caller; it cannot grant motion or change the graph cursor.
         """
         from .life_execution import run_task
-        return await run_task(self.robot, name, parameters or {}, timeout_s=timeout_s, announce=announce)
+        return await run_task(self.robot, name, parameters or {}, timeout_s=timeout_s, announce=announce,
+                              on_selected=on_selected)
 
     async def _task_recipe(self, activity):
         """Load only the recipe source admitted by the host for this node."""

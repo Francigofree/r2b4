@@ -24,7 +24,7 @@ def test_catalog_dependencies_are_lower_level_and_missing_or_cyclic_edges_are_re
 
 
 @pytest.mark.parametrize("nested", [False, True])
-def test_finite_visit_uses_home_recipe_and_retains_invocation_on_nested_sdk_call(tmp_path, nested):
+def test_finite_visit_uses_standalone_recipe_and_retains_invocation_on_nested_sdk_call(tmp_path, nested):
     async def scenario():
         async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
             await setup_home(owner, backend)
@@ -52,7 +52,7 @@ def test_finite_visit_uses_home_recipe_and_retains_invocation_on_nested_sdk_call
                 assert sum(a == "v3.command.navigate" for a, _ in backend.calls) == 1
                 plans = [e.to_jsonable()["task_graph"] for e in owner.brain.history() if e.kind == "LIFE_PLAN_CREATED"]
                 assert any(p["method_id"] == "skill.visit_object" for p in plans)
-                attempts = owner.world.read("home:run:" + run["run_id"], "visits").value["attempts"]
+                attempts = owner.world.read("skill:run:" + run["run_id"], "visits").value["attempts"]
                 assert len(attempts) == 1 and attempts[0]["status"] == "COMPLETED"
                 assert not backend.active and not owner.measurements.handles and not owner.object_observation._sessions
             finally:
@@ -73,7 +73,7 @@ def test_finite_visit_never_substitutes_another_instance_or_reports_timeout_as_s
                 result = await sdk.skill.status(run["run_id"])
                 assert result["state"] == "FAILED" and "OBJECT_VISIT_NOT_COMPLETED" in result["error"]
                 assert not backend.calls
-                assert not owner.world.read("home:run:" + run["run_id"], "visits").observation
+                assert not owner.world.read("skill:run:" + run["run_id"], "visits").observation
             finally:
                 done.set()
                 await polling
