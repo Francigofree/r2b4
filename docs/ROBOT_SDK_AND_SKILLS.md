@@ -144,6 +144,14 @@ tárgy új észlelésével igazol. Az OutcomeLearner a saját közös tárolój�
 a külön értékelő `s4_scope` mezője a forrásokkal alátámasztott gráfhaladást,
 környezeti revíziót és friss folytatást jelzi, fizikai K09/GOLDEN elfogadás nélkül.
 
+A HOME/`visit_object` megközelítési és vizsgálati szakasza háttérben
+`take_photo`-t kér a meglévő kamera-ownertől. A `/Pic/home/` dátum-/futásmappáiban
+UTC-idő, tárgycímke, fázis és célazonosság szerepel a JPEG nevében; a JSON-sidecar
+az eredeti kameramérést és a kérés kontextusát őrzi. A skill `photos` eredménye
+külön jelzi a mentett, hibás, cancelált, kihagyott vagy függő mentést.
+Fotóhiba nem látogatási hiba; STOP/release és worker-kilépés nem vár a fájlírásra.
+Egy SDK-kliens már futó fotó-I/O mellé újabbat `CAMERA_PHOTO_BUSY` hibával utasít el.
+
 A konkrét async API a [robot_sdk.py](../r2b4_orchestration/robot_sdk.py);
 a hostprotokoll és limitek a [robot_runtime.py](../r2b4_orchestration/robot_runtime.py)
 fájlban vannak. Az SDK hostkliens, nem control worker vagy motor-driver.

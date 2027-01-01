@@ -24,9 +24,10 @@ LIFE_SOURCE_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 def _source_modules():
     # Each owner captures its own source when imported, even if it predates us.
-    from . import brain_core, life_policy, local_task_planner, outcome_learning, object_names, life_execution
+    from . import brain_core, life_policy, local_task_planner, outcome_learning, object_names, life_execution, home_photos
     return (("brain", brain_core), ("policy", life_policy), ("planner", local_task_planner),
-            ("learning", outcome_learning), ("object_names", object_names), ("execution", life_execution))
+            ("learning", outcome_learning), ("object_names", object_names), ("execution", life_execution),
+            ("home_photos", home_photos))
 
 
 def policy_identity():

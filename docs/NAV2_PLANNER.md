@@ -55,10 +55,15 @@ A [launcher `_write_geometry`](../tools/nav2_planner.py) a feloldott robotconfig
 adja a testkörvonalat, paddinget, transzlációs plafont, forgási rámpát és
 goal toleranciákat a ROS-nak. A nyers YAML számai ezért nem feltétlenül az effektív
 runtime értékek. A paddinget egyszer kell számolni; a soft inflation más szerep.
-A közös minimum clearance jelenleg 7 cm: a rögzített 5 cm-es costmapen a
-korábbi 10 cm a fizikailag szabad indulópózból a hátrameneti recoveryt is
-blokkolta. A teljes test/söprés és L12 ellenőrzése megmarad; a mérési indok és
-a lassú élő próbák scope-ja a stabilizációs jelentésben szerepel.
+A végső L12 minimum test-clearance 7 cm. A Nav2 tervezőmargin 12 cm:
+az 5 cm-es costmap és a 10 Hz-es frissítés mellett így a tervezés korábban
+kerüli a közeli akadályt. A global/local ObstacleLayer
+`footprint_clearing_enabled=false` beállítása megőrzi a padding belsejébe jutó
+valós LiDAR-találatot is. A natív réteg korábbi automatikus körvonaltörlése
+eltüntethette ezt a navigáció elől, miközben L12 STOP-ot adott.
+Ez megelőző tervezési beállítás; a teljes test/söprés és a 7 cm-es végső
+ellenőrzés megmarad. A natív kísérlet és az élő próba korlátai a
+[HOME stabilizációs mérésben](analysis/20270101_home_motion_stabilization.md) vannak.
 A C1 irányfedettségi rés küszöbe 20°; a korábbi 15° a mért, legalább 143
 érvényes pontú félkörök 18,17°-os réseinél tartós HOLD-ot okozott. A count,
 quality, eredeti sugáridő és clearance továbbra is szükséges.

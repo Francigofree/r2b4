@@ -370,7 +370,7 @@
       "rollout_angular_samples": 9,
       "rollout_horizon_ns": 1000000000,
       "rollout_step_count": 10,
-      "footprint_safety_margin_m": 0.05,
+      "footprint_safety_margin_m": 0.12,
       "clearance_score_cap_m": 1.0,
       "progress_weight": 0.42,
       "clearance_weight": 0.1,

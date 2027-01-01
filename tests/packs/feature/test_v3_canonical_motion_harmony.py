@@ -53,6 +53,9 @@ def test_escape_preserves_rejected_forward_evidence_and_revokes_braking_origin()
     import time
     from v3.adapters.l6_planner_process import ProcessTrajectoryRolloutBackend
     config = resolved_config().runtime.composition.live_control.control
+    # This local-rollout scene exercises escape lineage, independently of
+    # live Nav2's larger preventive padding. Its wall begins outside .05m.
+    config = replace(config, navigation=replace(config.navigation, footprint_safety_margin_m=.05))
     manager = MissionManager(config.mission)
     direct_config = replace(config.async_l6, enabled=False, completion_inputs=False)
     navigator = TrajectoryNavigator(config.navigation, async_config=direct_config)

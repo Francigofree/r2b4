@@ -45,6 +45,8 @@ class AsyncRobotSDK:
             raise ValueError("prepare_timeout_s must be finite and positive")
         self.prepare_timeout_s = prepare_timeout_s
         self._sessions = set()
+        self._photo_thread = None
+        self._photo_cancel = None
         self._activity_id = ContextVar("r2b4_activity_id", default=None)
         self.skill = SkillClient(self)
         self.events = EventClient(self)
@@ -142,12 +144,7 @@ class AsyncRobotSDK:
             if self.invocation_id is not None:
                 await self.skill.status(self.invocation_id)
             if action == "camera.photo":
-                cancelled = threading.Event()
-                try:
-                    return await asyncio.to_thread(capture_photo, root=self.root,
-                                                   cancel_event=cancelled, **parameters)
-                finally:
-                    cancelled.set()
+                return await self._capture_photo(capture_photo, parameters)
             cancelled = threading.Event()
             try:
                 return await asyncio.to_thread(capture_h264_video, root=self.root,
@@ -180,6 +177,41 @@ class AsyncRobotSDK:
 
     execute = call
 
+    async def _capture_photo(self, capture, parameters):
+        # A cancelled incidental save must not enter asyncio.run()'s default
+        # executor join at worker exit. A blocked filesystem may lose this
+        # photo, but cannot delay STOP or leave a queue of media threads.
+        if self._photo_thread is not None and self._photo_thread.is_alive():
+            raise RuntimeError("CAMERA_PHOTO_BUSY")
+        loop = asyncio.get_running_loop()
+        result = loop.create_future()
+        cancelled = self._photo_cancel = threading.Event()
+
+        def finish(value, error):
+            if not result.done():
+                if error is None:
+                    result.set_result(value)
+                else:
+                    result.set_exception(error)
+
+        def run():
+            value = error = None
+            try:
+                value = capture(root=self.root, cancel_event=cancelled, **parameters)
+            except Exception as exc:
+                error = exc
+            try:
+                loop.call_soon_threadsafe(finish, value, error)
+            except RuntimeError:
+                pass  # The worker/client has already closed its event loop.
+
+        self._photo_thread = threading.Thread(target=run, name="r2b4-photo-save", daemon=True)
+        self._photo_thread.start()
+        try:
+            return await result
+        finally:
+            cancelled.set()
+
     async def stop(self):
         return await self.request("stop", timeout_s=5.0)
 
@@ -199,6 +231,8 @@ class AsyncRobotSDK:
         return await self.skill.stop(run_id)
 
     async def close(self):
+        if self._photo_cancel is not None:
+            self._photo_cancel.set()
         await self.hri.close()
         await asyncio.gather(*(session.close() for session in tuple(self._sessions)), return_exceptions=True)
 

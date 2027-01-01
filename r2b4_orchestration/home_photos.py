@@ -3,15 +3,18 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
 import re
 import secrets
+import threading
 import time
 import unicodedata
 
 
 HOME_PHOTO_DIRECTORY = Path("/Pic/home")
+LIFE_SOURCE_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
 def _name(value, maximum=64):
@@ -37,6 +40,7 @@ class HomeVisitPhotos:
     def __init__(self, robot, run_id):
         self.robot, self.run_id = robot, run_id
         self.task = None
+        self.writer = None
         self.closed = False
         self.attempts = []
         self.dropped = 0
@@ -45,7 +49,8 @@ class HomeVisitPhotos:
         if (self.closed or choice.get("type") not in {"home_object_visit", "home_object_inspection"}
                 or choice.get("skill") not in {"approach_object", "observe_objects"}):
             return
-        if (self.task is not None and not self.task.done()) or len(self.attempts) >= 64:
+        if ((self.task is not None and not self.task.done())
+                or (self.writer is not None and self.writer.is_alive()) or len(self.attempts) >= 32):
             self.dropped += 1
             return  # A delayed photograph of an old viewpoint has no value.
         phase = "approach" if choice["skill"] == "approach_object" else "inspect"
@@ -54,7 +59,7 @@ class HomeVisitPhotos:
         stem = (now.strftime("%Y%m%dT%H%M%S.%fZ") + "_" + _name(target.get("label"), 32)
                 + "_" + phase + "_" + _name(choice.get("target"), 64) + "_" + secrets.token_hex(4))
         output = HOME_PHOTO_DIRECTORY / now.strftime("%Y-%m-%d") / _name(self.run_id) / (stem + ".jpg")
-        row = dict(status="PENDING", phase=phase, label=target.get("label"), output=str(output))
+        row = dict(status="PENDING", phase=phase, label=str(target.get("label") or "unknown")[:64], output=str(output))
         context = dict(schema="R2B4_HOME_PHOTO_V1", run_id=self.run_id,
             activity_id=choice["activity_id"], target=choice.get("target"), phase=phase,
             requested_utc=now.isoformat(), requested_monotonic_ns=time.monotonic_ns(),
@@ -70,16 +75,20 @@ class HomeVisitPhotos:
             context["camera"] = receipt  # Original producer timestamps/geometry/lineage.
         except asyncio.CancelledError:
             row["status"] = "CANCELLED"
-            return
         except Exception as exc:
-            row.update(status="FAILED", error=(type(exc).__name__ + ":" + str(exc))[:256])
+            row.update(status="FAILED", error=(type(exc).__name__ + ":" + str(exc))[:160])
         context["result"] = dict(row)
-        try:
-            await asyncio.to_thread(_write_sidecar, output.with_suffix(".json"), context)
-        except asyncio.CancelledError:
-            pass
-        except Exception as exc:
-            row["sidecar_error"] = (type(exc).__name__ + ":" + str(exc))[:256]
+        row["sidecar_status"] = "PENDING"
+
+        def save_sidecar():
+            try:
+                _write_sidecar(output.with_suffix(".json"), context)
+                row["sidecar_status"] = "SAVED"
+            except Exception as exc:
+                row.update(sidecar_status="FAILED", sidecar_error=(type(exc).__name__ + ":" + str(exc))[:160])
+
+        self.writer = threading.Thread(target=save_sidecar, name="r2b4-home-photo-metadata", daemon=True)
+        self.writer.start()
 
     def close(self):
         self.closed = True

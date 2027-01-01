@@ -299,7 +299,8 @@ def test_home_window_cancels_motion_before_waiting_for_visual_audio_cancel(tmp_p
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("skill, changed_owner", [("home_life", "brain"), ("hyperactive_life", "policy")])
+@pytest.mark.parametrize("skill, changed_owner", [("home_life", "brain"), ("hyperactive_life", "policy"),
+                                                ("home_life", "home_photos")])
 def test_edited_loaded_life_owner_rejects_before_replacing_work(tmp_path, monkeypatch, skill, changed_owner):
     from r2b4_orchestration.life_policy import LifePolicy, policy_identity, _source_modules
 

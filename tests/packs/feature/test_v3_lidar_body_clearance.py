@@ -1,4 +1,6 @@
 """Physical clearance is measured from the offset chassis, with fail-closed units."""
+from dataclasses import replace
+
 import pytest
 
 from rig import resolved_config
@@ -12,7 +14,24 @@ from v3.lidar_geometry import body_clearance_m
 
 
 def _scan(points):
-    return RplidarScan(7, 200, 100, 200, 150, tuple(points))
+    points = tuple(points)
+    timed = tuple(replace(point, measurement_monotonic_ns=100 + i * 100 // max(1, len(points)-1))
+                  for i, point in enumerate(points))
+    return RplidarScan(7, 200, 100, 200, 150, timed,
+                      time_source="MEASUREMENT_MONOTONIC", timestamp_uncertainty_ns=0, generation=3)
+
+
+def _covered_sample(point, resolved):
+    # Full fresh ray coverage supplies the production L12 evidence contract;
+    # the additional near return exercises body distance, not missing coverage.
+    points = [RplidarPoint(float(angle), 2., 15) for angle in range(0, 360, 10)]
+    summary = _sector_summary(_scan([*points, point]), resolved.lidar)
+    keys = ('clearance_basis', *(side + suffix for side in ('front', 'rear', 'left', 'right')
+                               for suffix in ('_clearance_m', '_observation_count')))
+    fields = tuple(DataField(key, summary[key]) for key in keys) + (DataField('age_ns', 60),)
+    return DeviceSample(resolved.runtime.composition.live_control.control.lidar_safety.device_id,
+                        'lidar_safety_clearance', 7, 150, fields,
+                        lidar_safety=summary['lidar_safety_evidence'])
 
 
 def test_body_geometry_measured_from_drive_axle_and_preserves_scan_lineage():
@@ -25,7 +44,9 @@ def test_body_geometry_measured_from_drive_axle_and_preserves_scan_lineage():
     summary = _sector_summary(_scan(points), cfg)
     for sector in ('front', 'rear', 'left', 'right'):
         assert summary[sector+'_clearance_m'] == pytest.approx(.1)
-        assert summary[sector+'_observation_count'] == 1
+        # A hemisphere includes its two boundary rays and the facing return;
+        # observations overlap instead of belonging to disjoint polar cones.
+        assert summary[sector+'_observation_count'] == 3
     assert summary['clearance_basis'] == 'BODY_OUTLINE'
     assert summary['measurement_monotonic_ns'] == 150
     assert summary['raw_scan_id'] == 7
@@ -52,23 +73,22 @@ def test_front_corner_is_observed_by_both_exposed_faces():
     assert summary['front_clearance_m'] == summary['left_clearance_m']
 
 
-@pytest.mark.parametrize('distance,expected', [(.099, SafetyDecision.STOP),
-                                              (.101, SafetyDecision.ALLOW)])
+@pytest.mark.parametrize('distance,expected', [(.069, SafetyDecision.STOP),
+                                              (.071, SafetyDecision.ALLOW)])
 def test_body_clearance_reaches_l12_without_changing_stop_authority(distance, expected):
     resolved = resolved_config()
     cfg = resolved.runtime.composition.live_control.control.lidar_safety
+    assert cfg.minimum_clearance_m == pytest.approx(.07)
     raw = .26 - resolved.lidar.matcher.lidar_x_offset_m + distance
-    summary = _sector_summary(_scan([RplidarPoint(0., raw, 15)]), resolved.lidar)
-    values = tuple(DataField(key, summary[key]) for key in
-        ('clearance_basis', 'front_clearance_m', 'front_observation_count')) + (DataField('age_ns', 10),)
-    sample = DeviceSample(cfg.device_id, 'lidar_safety_clearance', 7, 150, values)
+    sample = _covered_sample(RplidarPoint(0., raw, 15), resolved)
     writer = FakeHal()
-    context = TickContext(1, 160)
+    context = TickContext(1, 210)
     output = FinalSafetyGate(writer, cfg).finalize(context,
         ActuatorRequest(context, .3, .3), (), LifecycleState.ACTIVE, None, (sample,))
     assert output.safety_decision is expected
     assert writer.writes == (output,)
     if expected is SafetyDecision.STOP:
+        assert output.reason == 'LIDAR_CLEARANCE_LOW'
         assert output.left_output == output.right_output == 0.
 
 
@@ -90,13 +110,21 @@ def test_l12_rejects_missing_or_laser_origin_clearance_for_body_config(basis):
 @pytest.mark.parametrize('left,right', [(-.2, .2), (.2, -.2), (.2, .3), (.3, .2)])
 @pytest.mark.parametrize('near_face', ['front', 'rear', 'left', 'right'])
 def test_turning_offset_body_checks_opposite_corner_and_all_exposed_faces(left, right, near_face):
-    cfg = resolved_config().runtime.composition.live_control.control.lidar_safety
-    context = TickContext(0, 100)
-    values = (DataField('age_ns', 0), DataField('clearance_basis', 'BODY_OUTLINE'))
-    for side in ('front', 'rear', 'left', 'right'):
-        values += (DataField(side+'_observation_count', 1),
-                   DataField(side+'_clearance_m', .015 if side == near_face else 1.))
-    sample = DeviceSample(cfg.device_id, 'lidar_safety_clearance', 1, 100, values)
+    resolved = resolved_config()
+    cfg = resolved.runtime.composition.live_control.control.lidar_safety
+    sample = _covered_sample(RplidarPoint(0., 2., 15), resolved)
+    # Isolate each L12 direction. Real exposed-face minima overlap; setting
+    # one typed/scalar pair low protects the all-four-directions consumer rule
+    # independently of the geometry reduction covered above.
+    clearances = {side+'_clearance_m': .015 if side == near_face else 1.
+                  for side in ('front', 'rear', 'left', 'right')}
+    evidence = replace(sample.lidar_safety, sectors=tuple(
+        replace(sector, clearance_m=clearances[sector.direction+'_clearance_m'])
+        for sector in sample.lidar_safety.sectors))
+    sample = replace(sample, lidar_safety=evidence, values=tuple(
+        replace(field, value=clearances[field.key]) if field.key in clearances else field
+        for field in sample.values))
+    context = TickContext(0, 210)
     result = FinalSafetyGate(FakeHal(), cfg).finalize(context,
         ActuatorRequest(context, left, right), (), LifecycleState.ACTIVE, None, (sample,))
     assert result.safety_decision is SafetyDecision.STOP

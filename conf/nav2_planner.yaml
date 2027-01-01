@@ -52,6 +52,9 @@ global_costmap:
         cost_scaling_factor: 5.0
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
+        # A real return inside the padded planning footprint must remain an
+        # obstacle. Clearing it here hides the cause of the final LiDAR STOP.
+        footprint_clearing_enabled: false
         observation_sources: scan
         scan:
           topic: /r2b4/slam/scan
@@ -144,6 +147,7 @@ local_costmap:
       plugins: [obstacle_layer, inflation_layer]
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
+        footprint_clearing_enabled: false
         observation_sources: scan
         scan:
           topic: /r2b4/slam/scan

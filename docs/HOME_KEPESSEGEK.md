@@ -4,6 +4,18 @@
 [AGENTS](../AGENTS.md) · [Robotalkotmány](../ROBOT_ALKOTMANY.md) ·
 [GOLDEN lezárás és elfogadott alap](AGENTIKUS_KEPESSEGEK.md) · [Eszközök](TOOLS.md)
 
+**Aktuális prioritás: stabilizáció és természetes mozgás.** A felhasználó a
+03:14-es visszatérést kifejezetten jónak értékelte (humán becslés: kb. 3,4 cm,
+5–20°). Az eredeti friss térképi végpóz 4,83 cm / 4,76° eltérést adott;
+a két mérési mód külön bizonyíték. A következő fejlesztés a mozgás közbeni
+megszakítások és a tárgytevékenységek minősége, nem új lezárási program.
+A [03:14-es adatokra épülő stabilizáció](analysis/20270101_home_motion_stabilization.md)
+natív LiDAR-STOP-ot és a Nav2 akadálytörlését azonosította: a tervezőmargin
+12 cm, a körvonal alatti akadálytörlés kikapcsolva, a végső védelem változatlan.
+A tárgylátogatások megközelítési és vizsgálati szakaszán háttérben készülnek
+beszédes nevű fényképek a `/Pic/home/` alá, eredeti kamerametaadatokkal.
+A kamera névleges mountja a felhasználó becslése alapján 21 cm / +10° felfelé.
+
 A felhasználó a GOLDEN működési alapját elfogadta. A következő session feladata
 a **`home_life`** megvalósítása: értelmes otthoni tevékenységek a már működő
 robotikai és kognitív képességekkel. A `home_life` H0/H1 első szelete implementált és védett LVL3 katalóguselem;
