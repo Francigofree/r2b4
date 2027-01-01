@@ -108,7 +108,105 @@ fogyasztja; új párhuzamos algoritmus nincs.
   átvezetve; production safety-lazítás nincs. A helyi rollout escape-lineage
   tesztje explicit saját 5 cm-es jelenetpaddinget használ: az új élő Nav2-margin
   mellett ugyanaz a régi jelenet már kezdetben blokkolt, helyesen nem menekülőút.
-- `./r test`: 24 PASS. Az élő próba előtt a közös release-ellenőrzés is szükséges.
+- `./r test`: 24 PASS. `./r test release`: 34 PASS.
 
 Az élő mozgásminőség eredményét az alábbi folytatás rögzíti; a motormentes
 ellenőrzés önmagában nem fizikai elfogadás.
+
+## 13:21-es élő hangolási próba és a lezárási eltérés
+
+Run `eb77ab9a43344c51a829d23e12f7635e`,
+[eredeti MCAP](../../runtime/captures/v3_20270101_132115_5799_capture.mcap),
+[natív összegzés](../../tmp/home_stabilization_20270101_0314/live_120_started/native_summary.json),
+[mozzanatsor](../../tmp/home_stabilization_20270101_0314/live_120_started/activity/activity.html).
+A 120 s-ra kért, hang nélküli HOME a munkaablak után visszatért, de a teljes
+skill **FAIL / BEHAVIOR_FAILED:DURATION_LIMIT** lett; saját runtime-ja leállt.
+
+A felhasználó a mozgás folyamatosságáról azt jelezte: **„Érezhetően simább.”**
+A natív döntési események között nincs `LIDAR_CLEARANCE_LOW` és nincs
+lokalizációs HOLD; a döntési eseménysorszámok folytonosak. A rögzített
+`NAV2_STALE` intervallumok összege 0,939 s (11 epizód), a PENDING 25,421 s
+(18 epizód), a natív nullajavaslat/visszavont kimenet 6,239 s (18 epizód).
+Ezek a teljes mission-intervallumok, eltérő jelenetű és időtartamú próbák;
+a humán javulás és a hiányzó clearance-STOP nem kontrollált fizikai A/B-mérés,
+és a minden helyzetben folyamatos mozgást nem bizonyítja.
+A helyi választási replay **MATCH, 8 döntés**, kizárólag saját döntési határán.
+Tárgytevékenység nem választódott, ezért ebben a körben automatikus tárgyfotó
+nem keletkezett. A passzív
+[CPU2-mérés](../../tmp/home_stabilization_20270101_0314/cpu_live_120/cpu2_20270101_132021_491365_summary.json)
+a saját 210 s-os ablakát fedi, a teljes visszatérést nem.
+
+A natív return-action `status=4/code=0` sikerrel zárt. Utána L6 még 58,658 s-ig
+`NAV2_SUCCESS_UNCONFIRMED` állapotot adott. A friss térképi póz kb. 6 cm és
+7–8° eltérést mutatott: a HOME **20 cm / 15°** szerződésén belül, de az alsó
+mission **8 cm / 0,1 rad** szögfeltételén kívül. A vezérlő addigra megállt;
+a szigorúbb általános kapu miatt nem volt újabb navigáció, csak a 90 s-os
+keret járt le. A teljes eredeti futás ettől még FAIL marad.
+
+A célzott javítás a pontos natív céltoleranciákat megtartja. Kizárólag az
+eredeti aktív mission `IDLE/NAV2_SUCCESS_UNCONFIRMED` eredményénél futtatja
+a H4 saját végpóz-ellenőrzését. Ugyanazon runtime-/map-/SLAM-/odom-scope,
+friss natív státusz és a mission kezdete utáni, **500 ms-nál frissebb elfogadott
+globális fix** szükséges. A GOOD minősítés önmagában nem elég. Ha a 20 cm / 15°
+teljesül, a meglévő behavior-owner canonical STOP-pal zár; új cél vagy pozitív
+motorjog nem keletkezik. Hiányzó, régi vagy túl távoli póz/fix, egyéb HOLD,
+FAULT, STOP/cancel és missionváltás nem lehet siker.
+
+Az [eredeti póz/idő adatok újraértékelése](../../tmp/home_stabilization_20270101_0314/replay/home_arrival_result.json)
+első elfogadható pontja `msg-000000012727`: 6,34 cm / 8,12°, a natív siker
+után kb. 0,49 s-mal. Ez a production érkezési predikátum szűk újraértékelése,
+eredeti L3-/fix-időkkel és origóazonossággal, kontrollált friss Spatial-porttal;
+nem teljes host-/navigációs vagy fizikai replay. Az SDK/socket/worker 12
+érkezési regressziója PASS, köztük a friss eltérés elfogadása, az egy másodperces
+régi fix, a nagy eltérés és a PENDING elutasítása, valamint a korábbi scope-,
+FAULT-, térkép- és SLAM-váltás. A normál céltoleranciák nem változnak.
+
+Külön, motormentes MAIN képkérésből ténylegesen készült
+[kameraellenőrző JPEG](/Pic/home/diagnostic/camera-mount-check_21cm-upward10deg_main_20270101T122627.594463Z.jpg)
+és eredeti JSON-metaadat. 1280×720, 133927 byte, source-sequence 1232,
+producer-generáció `3f3ff29abcba4837978f3fa08af99343`,
+SHA-256 `48c34f3143dd02bbaeacf448e4b15a2d157e5cbf60750a8a98a02311465d9af4`.
+Az első kérés VISION_FRAME_STALE lett, a következő önálló friss kérés sikerült;
+frissességi küszöblazítás nem történt. Ez kamera-smoke, nem cél-visszakeresés
+vagy a mount-szög független mérése.
+
+## 13:31-es végső ellenpróba és humán elfogadás
+
+Run `6e4c3b2db29c46f98e08218833d610fe`,
+[eredeti MCAP](../../runtime/captures/v3_20270101_133153_10131_capture.mcap),
+149638713 byte, SHA-256
+`cff1fcc02e4c4c3a6eb51745c42d596bc0361196729ed51f1354f4c21b82b28e`.
+[Eredmény és natív határok](../../tmp/home_stabilization_20270101_0314/live_arrival_60/native_summary.json) ·
+[Mozzanatsor](../../tmp/home_stabilization_20270101_0314/live_arrival_60/activity/activity.html).
+
+A hang nélküli munkaablak 60,496 s, egy tartós széklátogatás és egy
+`TARGET_KNOWLEDGE_CHANGED` okkal kihagyott második cél. Három JPEG és három
+eredeti metaadat-sidecar **SAVED**, kihagyott mentés nincs:
+[futás fotói](/Pic/home/2027-01-01/6e4c3b2db29c46f98e08218833d610fe).
+A megközelítés és az inspect külön képe elkészült; a vizsgálati JPEG vizuálisan
+is ellenőrzött. Ez nem a különböző székinstanciák fizikai azonosításának mérése.
+
+A return natív actionje `status=4/code=0`, cancel nélkül. A friss térképi
+végpóz **2,64 cm / 3,13°**, `arrival_verified=true`; a skill
+**SUCCEEDED / CLOSED**, a saját runtime leállt. A felhasználó külön jelezte:
+**„Tökéletes hazaérés kb. 1 cm pontatlanság: élőben ELFOGADVA!”**
+**A H4 aktuális fizikai elfogadása PASS.** A humán kb. 1 cm és a szoftver
+becsült 2,64 cm külön mérési mód; egyiket sem írjuk át a másikkal.
+
+807 natív döntési esemény, sorszámrés nélkül. Nincs `LIDAR_CLEARANCE_LOW`,
+nincs lokalizációs HOLD; a STALE két epizódja összesen 0,060 s, a PENDING
+12 epizódja 10,381 s. A visszavont natív nullajavaslatok összege 2,636 s.
+A natív siker utáni `NAV2_SUCCESS_UNCONFIRMED` 0,180 s, utána a rögzített
+L6-eredmény SUCCEEDED; ebből az új kiegészítő elfogadási ág kizárólagos fizikai
+szerepe nem következik. A teljes végső út és a fizikai hazaérés viszont igazolt.
+
+A strukturális MCAP COMPLETE, dekódolási hiba nélkül; 89 kumulatív public
+eseményvesztés jelzett. A teljes választási replay ehhez a körhöz **NOT PROVEN**:
+hiányzik a megfelelő predecision input/forráskötés. Ez nem írja át sem a
+natív eseményeket, sem az eredeti saját terminális eredményt, és nem MATCH-állítás.
+A végső érkezési kódon `./r test` 24 PASS, `./r test release` 34 PASS.
+
+Következő minőségi cél a hosszabb munkafázis és az availability-várakozások
+csökkentése, valamint a megváltozott tárgyhely miatti kihagyások pontosítása.
+A beszéd OFF volt; hangos beszámoló, H2 és teljes kikapcsolás utáni H1-M
+elfogadása nem része ennek a futásnak. A GOLDEN korábbi elfogadása változatlan.

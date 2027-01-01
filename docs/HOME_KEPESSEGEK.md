@@ -15,6 +15,13 @@ natív LiDAR-STOP-ot és a Nav2 akadálytörlését azonosította: a tervezőmar
 A tárgylátogatások megközelítési és vizsgálati szakaszán háttérben készülnek
 beszédes nevű fényképek a `/Pic/home/` alá, eredeti kamerametaadatokkal.
 A kamera névleges mountja a felhasználó becslése alapján 21 cm / +10° felfelé.
+Az utolsó, 13:31-kor indított rövid kör egy tartós látogatással, három mentett
+fotóval és `SUCCEEDED/CLOSED` eredménnyel zárt. A visszatérés becsült eltérése
+2,64 cm / 3,13°; a felhasználó külön **kb. 1 cm-es, tökéletes hazaérést,
+élőben ELFOGADVA** eredményt jelzett. **H4 aktuális fizikai elfogadás: PASS.**
+A korábbi 120 s-os hangolási kört érezhetően simábbnak látta. Maradó cél a
+hosszabb munkafázis mozgásminősége, a rövid availability-várakozások és a
+tárgyhely-változás miatt kihagyott megközelítések minőségi javítása.
 
 A felhasználó a GOLDEN működési alapját elfogadta. A következő session feladata
 a **`home_life`** megvalósítása: értelmes otthoni tevékenységek a már működő
@@ -104,6 +111,10 @@ a HOME helyi beszámolót, majd legfeljebb 90 s-os visszatérést kér az eredet
 x/y/yaw pózhoz. `return_to_start=false` célzott, hazatérés nélküli H1-próbára való.
 A visszatérés saját host-behaviorének friss végpóza legfeljebb 0,2 m / 15°
 eltéréssel igazolandó. Scope-vesztés, hiba vagy STOP nem indít hazatérést.
+A pontos natív céltoleranciák megmaradnak. Natív siker, de szigorúbb általános
+`NAV2_SUCCESS_UNCONFIRMED` kapu esetén a HOME csak az eredeti mission,
+azonos scope és 500 ms-nál frissebb elfogadott globális fix mellett zárhat
+a fenti H4-végpózfeltétellel; egyéb HOLD vagy régi fix nem siker.
 
 A voice külön fogyasztói kérésre aktiválható; indulása alapból `REQUEST_ONLY`,
 nem indít ébresztős párbeszédet vagy mikrofoncapture-t. Wake-hez explicit

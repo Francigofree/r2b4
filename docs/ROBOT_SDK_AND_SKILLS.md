@@ -27,7 +27,10 @@ x/y/yaw pózra, friss host-behavior utófeltétellel. A HOME az induláskori,
 minősített SLAM-térképi pózt használja, runtime-/boot-/odometria- és pontos
 map-/gráfrevízió-/SLAM-session kötéssel; dispatch és érkezés ugyanabban a
 frame-ben történik. Scope-váltás nem enged visszatérést, a végpóz továbbra is
-legfeljebb 0,2 m / 15° eltéréssel igazolandó. `return_to_start=false` ezt
+legfeljebb 0,2 m / 15° eltéréssel igazolandó. A pontos natív céltoleranciák
+megmaradnak; natív siker utáni `NAV2_SUCCESS_UNCONFIRMED` esetén is csak az
+eredeti mission, változatlan scope és 500 ms-nál frissebb elfogadott globális
+fix mellett zárhat a H4 saját végpózfeltétele. `return_to_start=false` ezt
 a célzott H1-próbán kikapcsolja. A LIFE a munkafázis STOP-ja után lezárja a saját
 tárgyfigyelését, még a riport/return előtt; az idegen fogyasztók és a navigáció
 erőforrásigénye megmarad. H2, az emberhez vitt beszámoló és a H5 még nyitott.
@@ -151,6 +154,8 @@ az eredeti kameramérést és a kérés kontextusát őrzi. A skill `photos` ere
 külön jelzi a mentett, hibás, cancelált, kihagyott vagy függő mentést.
 Fotóhiba nem látogatási hiba; STOP/release és worker-kilépés nem vár a fájlírásra.
 Egy SDK-kliens már futó fotó-I/O mellé újabbat `CAMERA_PHOTO_BUSY` hibával utasít el.
+A mentési gyökér a `R2B4_HOME_PHOTO_DIRECTORY` környezeti változóval felülírható;
+a tesztworker így elkülönített ideiglenes mappába ír, az élő alapérték `/Pic/home`.
 
 A konkrét async API a [robot_sdk.py](../r2b4_orchestration/robot_sdk.py);
 a hostprotokoll és limitek a [robot_runtime.py](../r2b4_orchestration/robot_runtime.py)

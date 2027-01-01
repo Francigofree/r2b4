@@ -279,7 +279,12 @@ class _OriginNavigation(_MissionProgram):
         except (ValueError, RuntimeError, OSError) as exc:
             return BehaviorUpdate(BehaviorLifecycle.FAILED, "GOAL_ORIGIN_INVALIDATED:" + str(exc)[:160])
         update = super().step(robot, state, status)
-        if update is None or update.lifecycle is not BehaviorLifecycle.COMPLETED:
+        native_arrival = (update is not None and update.lifecycle is BehaviorLifecycle.ACTIVE
+                          and update.reason == "NAV2_SUCCESS_UNCONFIRMED"
+                          and self.origin.frame_id == "R2B4_BOOT_ROBOT_MAP"
+                          and (status.get("navigation") or {}).get("status") == "IDLE"
+                          and (status.get("mission") or {}).get("lifecycle") == "ACTIVE")
+        if update is None or update.lifecycle is not BehaviorLifecycle.COMPLETED and not native_arrival:
             return update
         estimate = status.get("estimate") or {}
         quality = estimate.get("localization_quality") or {}
@@ -293,7 +298,15 @@ class _OriginNavigation(_MissionProgram):
                 or pose.get("frame_id") != self.origin.frame_id
                 or any(type(pose.get(k)) not in (int, float) or not math.isfinite(pose[k])
                        for k in ("x_m", "y_m", "yaw_rad"))):
+            if native_arrival:
+                return update  # Wait for qualified evidence within the original deadline.
             return BehaviorUpdate(BehaviorLifecycle.FAILED, "GOAL_ORIGIN_ARRIVAL_POSE_UNPROVEN")
+        if native_arrival:
+            fix = quality.get("global_fix_last_accepted_ns")
+            if (quality.get("global_position") != "GOOD" or type(fix) is not int
+                    or not state.started_ns <= fix <= stamp
+                    or not 0 <= self.clock_ns()-fix < 500_000_000):
+                return update  # GOOD alone permits older fixes than arrival evidence.
         distance = math.hypot(pose["x_m"]-self.origin.x_m, pose["y_m"]-self.origin.y_m)
         error = math.atan2(math.sin(pose["yaw_rad"]-self.origin.yaw_rad),
                            math.cos(pose["yaw_rad"]-self.origin.yaw_rad))
@@ -302,8 +315,14 @@ class _OriginNavigation(_MissionProgram):
             heading_error_rad=error, pose_time_ns=stamp, origin_runtime_pid=self.origin.runtime_pid,
             origin_frame_id=self.origin.frame_id).items()))
         if not reached:
+            if native_arrival:
+                return update
             return BehaviorUpdate(BehaviorLifecycle.FAILED, "GOAL_ORIGIN_ARRIVAL_TOLERANCE_NOT_MET", result=result)
-        return replace(update, result=result)
+        # Native Nav2 has already succeeded. L6's generic 8cm / .1rad mission
+        # check can remain unconfirmed after a SLAM correction, while this
+        # qualified full pose satisfies HOME's existing 20cm / 15deg contract.
+        # Keep precise native goal tolerances; close through the owner's STOP.
+        return replace(update, lifecycle=BehaviorLifecycle.COMPLETED, reason="MISSION_COMPLETED", result=result)
 
 
 class _PlaceNavigation(_MissionProgram):

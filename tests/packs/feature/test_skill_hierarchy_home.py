@@ -130,7 +130,16 @@ class ReturnBackend(HomeBackend):
             state.update(safety_decision="STOP", safety_reason="ACTUATION_REVOKED", enabled=False)
             state["estimate"]["localization_quality"]["global_position"] = "LOST"
         if resource == "v3.status" and returning and time.monotonic() - self.nav_started > .25:
+            if self.return_problem in {"native_success", "native_success_stale", "native_success_far", "native_pending"}:
+                state["navigation"].update(status="IDLE", reason=("NAV2_PENDING" if self.return_problem == "native_pending"
+                                                                  else "NAV2_SUCCESS_UNCONFIRMED"))
+                state.update(safety_decision="STOP", safety_reason="ACTUATION_REVOKED", enabled=False)
+                fix = state["monotonic_ns"] - (1_000_000_000 if self.return_problem == "native_success_stale" else 1_000_000)
+                state["estimate"]["localization_quality"].update(global_fix_last_accepted_ns=fix)
             for name in ("local_pose", "global_pose"):
+                if self.return_problem in {"native_success", "native_success_stale", "native_success_far", "native_pending"}:
+                    state["estimate"][name]["x_m"] += .4 if self.return_problem == "native_success_far" else .063
+                    state["estimate"][name]["yaw_rad"] += .125
                 if self.return_problem == "distance":
                     state["estimate"][name]["x_m"] += .4
                 if self.return_problem == "heading":
@@ -151,7 +160,8 @@ class ReturnBackend(HomeBackend):
         return state
 
 
-@pytest.mark.parametrize("problem", [None, "hold", "distance", "heading", "scope", "fault", "map", "slam"])
+@pytest.mark.parametrize("problem", [None, "hold", "native_success", "native_success_stale", "native_success_far",
+                                     "native_pending", "distance", "heading", "scope", "fault", "map", "slam"])
 def test_home_normal_window_returns_full_origin_and_requires_fresh_arrival(tmp_path, problem):
     async def scenario():
         async with robot_service(tmp_path, backend_factory=ReturnBackend) as (owner, backend, sdk):
@@ -163,18 +173,25 @@ def test_home_normal_window_returns_full_origin_and_requires_fresh_arrival(tmp_p
                 run = await sdk.skill.run("home_life", duration_s=3.5, activity_s=.15, announce=False, return_timeout_s=3)
                 await eventually(lambda: not owner.skills.active, timeout=10)
                 result = await sdk.skill.status(run["run_id"])
-                failed = problem not in {None, "hold"}
+                failed = problem not in {None, "hold", "native_success"}
                 assert result["state"] == ("FAILED" if failed else "SUCCEEDED"), result
                 navigations = [p for a, p in backend.calls if a == "v3.command.navigate"]
                 assert navigations[-1]["x_m"] == navigations[-1]["y_m"] == 0
                 assert navigations[-1]["yaw_rad"] == .4 and navigations[-1]["expected_runtime_pid"] == 123
                 assert navigations[-1]["frame_id"] == "R2B4_BOOT_ROBOT_MAP"
                 if failed:
-                    assert ("RUNTIME_FAULT" if problem == "fault" else "ORIGIN") in result["error"]
+                    expected = ("DURATION_LIMIT" if problem in {"native_success_stale", "native_success_far", "native_pending"}
+                                else "RUNTIME_FAULT" if problem == "fault" else "ORIGIN")
+                    assert expected in result["error"]
                     assert owner.brain.snapshot()["primary_goal"]["life"]["return_outcome"]["status"] == "FAILED"
                 else:
                     returned = result["result"]["return"]
                     assert returned["result"]["arrival_verified"] is True
+                    if problem == "native_success":
+                        assert returned["result"]["distance_m"] == pytest.approx(.063)
+                        assert returned["result"]["heading_error_rad"] == pytest.approx(.125)
+                        assert "goal_tolerance_m" not in navigations[-1]
+                        assert "yaw_tolerance_rad" not in navigations[-1]
                     assert result["result"]["report"]["visits"]
                     assert owner.brain.snapshot()["primary_goal"]["life"]["phase"] == "CLOSED"
                 assert not backend.active and not owner.measurements.handles and not owner.object_observation._sessions

@@ -147,12 +147,9 @@ def test_finite_home_visit_photographs_approach_and_inspection_without_extra_mot
     async def scenario():
         async with robot_service(tmp_path, backend_factory=HomeBackend) as (owner, backend, sdk):
             await setup_home(owner, backend)
-            # Redirect just the filesystem/camera boundary inside the worker.
-            # The HOME recipe, policy, activity dispatch and photo helper run
-            # unchanged against the controlled canonical navigation owner.
-            redirect = ('from pathlib import Path\nfrom r2b4_orchestration import home_photos\n'
-                        'home_photos.HOME_PHOTO_DIRECTORY = Path(__file__).parent.parent / "Pic/home"\n')
-            owner.skill_library.update("visit_object", redirect + (ROOT / "robot_skills/visit_object.py").read_text())
+            # The shared robot_service fixture redirects photo output through
+            # the environment inherited by the worker. The HOME recipe and
+            # helper run unchanged; only the physical camera is controlled.
             owner.skill_library.create("take_photo", '''from pathlib import Path
 async def run(robot, output, stream, timeout_s):
     path = Path(output)

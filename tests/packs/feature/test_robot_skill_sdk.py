@@ -89,6 +89,16 @@ async def eventually(predicate, timeout=5):
 
 @asynccontextmanager
 async def robot_service(project, *, backend_factory=FakeCanonicalOwner):
+    # Skill workers inherit this narrow override; HOME test artifacts must stay
+    # beside their fake owners instead of reaching the real robot's /Pic tree.
+    with pytest.MonkeyPatch.context() as environment:
+        environment.setenv("R2B4_HOME_PHOTO_DIRECTORY", str(project / "Pic" / "home"))
+        async with _robot_service(project, backend_factory=backend_factory) as service:
+            yield service
+
+
+@asynccontextmanager
+async def _robot_service(project, *, backend_factory=FakeCanonicalOwner):
     socket_path = project / "robot.sock"
     backend = backend_factory(project)
     interface = RobotInterface(project_root=project, controller=backend, adapters=(backend,), upper_runtime=False)
