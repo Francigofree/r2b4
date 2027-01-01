@@ -3010,3 +3010,17 @@ RuntimeError: NAV2_LIFECYCLE_STARTUP_TIMEOUT
 [WARN] [1798829749.032778769] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
 /home/alba/project_r2b4/runtime/deps/nav2-planner/lib/python3.12/site-packages/rclpy/action/server.py:421: RuntimeWarning: failed to send response (timeout): client will not receive response, at /home/runner/conda-bld/bld/rattler-build_ros2-rmw-fastrtps-shared-cpp_1791448957/work/ros2-rmw-fastrtps-shared-cpp/src/work/src/rmw_response.cpp:153, at /home/runner/conda-bld/bld/rattler-build_ros2-rcl_1791449373/work/ros2-rcl/src/work/src/rcl/service.c:400
   self._handle.send_cancel_response(request_header, cancel_response)
+[WARN] [1798831280.677434027] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798831280.679192232] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+/home/alba/project_r2b4/runtime/deps/nav2-planner/lib/python3.12/site-packages/rclpy/action/server.py:421: RuntimeWarning: failed to send response (timeout): client will not receive response, at /home/runner/conda-bld/bld/rattler-build_ros2-rmw-fastrtps-shared-cpp_1791448957/work/ros2-rmw-fastrtps-shared-cpp/src/work/src/rmw_response.cpp:153, at /home/runner/conda-bld/bld/rattler-build_ros2-rcl_1791449373/work/ros2-rcl/src/work/src/rcl/service.c:400
+  self._handle.send_cancel_response(request_header, cancel_response)
+[WARN] [1798831501.371986555] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798831501.372044351] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+/home/alba/project_r2b4/runtime/deps/nav2-planner/lib/python3.12/site-packages/rclpy/action/server.py:421: RuntimeWarning: failed to send response (timeout): client will not receive response, at /home/runner/conda-bld/bld/rattler-build_ros2-rmw-fastrtps-shared-cpp_1791448957/work/ros2-rmw-fastrtps-shared-cpp/src/work/src/rmw_response.cpp:153, at /home/runner/conda-bld/bld/rattler-build_ros2-rcl_1791449373/work/ros2-rcl/src/work/src/rcl/service.c:400
+  self._handle.send_cancel_response(request_header, cancel_response)
+[WARN] [1798831727.530878629] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798831727.531180352] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+/home/alba/project_r2b4/runtime/deps/nav2-planner/lib/python3.12/site-packages/rclpy/action/server.py:421: RuntimeWarning: failed to send response (timeout): client will not receive response, at /home/runner/conda-bld/bld/rattler-build_ros2-rmw-fastrtps-shared-cpp_1791448957/work/ros2-rmw-fastrtps-shared-cpp/src/work/src/rmw_response.cpp:153, at /home/runner/conda-bld/bld/rattler-build_ros2-rcl_1791449373/work/ros2-rcl/src/work/src/rcl/service.c:400
+  self._handle.send_cancel_response(request_header, cancel_response)
+[WARN] [1798831933.638859793] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798831933.638901904] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
