@@ -654,6 +654,16 @@ A TMP1 relokalizáló explicit projektgyökeret kap a supervisortól, a státusz
 RAM-beli helyétől függetlenül. Ezek szoftveres változások; fizikai elfogadásuk
 külön, az adott próbára vonatkozó evidence alapján állapítható meg.
 
+A [2027-01-02-i célzott ellenőrzés](analysis/20270102_home_map_interaction.md)
+65 + 37 fejlesztői tesztet, 24 gate- és 35 release-PASS-t adott. Az engedélyezett
+élő 10°-os fordulás előbb egy hibás host HOLD→SAFETY_STOP átvezetést mutatott;
+annak javítása után az eredeti 15 s-os határidőnél TIMEOUT lett, mert a natív
+NAV2_SUCCESS_UNCONFIRMED állapot és a becsült 2,63° maradó irányhiba megmaradt.
+A canonical STOP visszaigazolt, a runtime leállt. TMP0 két sikeres indulás/
+megállás elfogadása FAIL; TMP2 kamera nélküli tárgylátogatásának fizikai
+elfogadása NOT PROVEN. A natív terminális iránykonvergencia és a korábbi
+indítási késés gyökérokát nem tekintjük lezártnak; TMP3 még nem implementált.
+
 ### TMP0 – működő alap rögzítése és célzott parancskésés (P0, szűk)
 **Cél:** stabil indulás és bizonyítható befejezés; H2 alapkésése ne legyen elfedve a memóriával.
 - Eredeti capture alapján a 3,027 / 10,216 s host→native késést bontsd előkészítés/STOP, processz indítás, első mailbox publish, natív befogadás/ACK időkre. A meglévő owner és napló legyen a mérési pont; a PID47465 cleanup eltérés külön vizsgálandó. Ne növeld vakon a freshness vagy watchdog határokat, ne építs új parancsbuszt.

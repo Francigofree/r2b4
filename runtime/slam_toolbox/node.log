@@ -11448,3 +11448,16 @@ Unregistering sensor: Custom Described Lidar
 Registering sensor: [Custom Described Lidar]
 [INFO] [1798846601.800890798] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 Unregistering sensor: Custom Described Lidar
+[WARN] [1798846754.686208029] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798846754.686248825] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798846754.704430593] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1798846755.069841011] [slam_toolbox]: Configuring
+[INFO] [1798846755.090657068] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1798846755.090883069] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1798846755.090908384] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1798846755.106937457] [slam_toolbox]: Activating
+[WARN] [1798846762.007696599] [slam_toolbox]: maximum laser range setting (25.0 m) exceeds the capabilities of the used Lidar (12.0 m)
+Registering sensor: [Custom Described Lidar]
+[INFO] [1798846971.111109805] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+terminate called after throwing an instance of 'std::runtime_error'
+  what():  context cannot be slept with because it's invalid
