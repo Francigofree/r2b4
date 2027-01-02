@@ -28579,3 +28579,18 @@ Warning: class_loader.ClassLoader: SEVERE WARNING!!! Attempting to unload librar
 [WARN] [1798846784.412764794] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
 [INFO] [1798846966.901400048] [local_costmap.local_costmap]: Destroying
 [INFO] [1798846967.010212304] [controller_server]: Destroying
+[WARN] [1798884166.532144746] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798884174.332492912] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798884324.921196773] [local_costmap.local_costmap]: Destroying
+[INFO] [1798884324.998747836] [controller_server]: Destroying
+[WARN] [1798884398.213738105] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798884398.214411140] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798884415.069864565] [local_costmap.local_costmap]: Destroying
+[INFO] [1798884415.148711608] [controller_server]: Destroying
+[WARN] [1798884477.751056492] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798884477.751115899] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798884498.311324971] [local_costmap.local_costmap]: Destroying
+[INFO] [1798884498.349394319] [controller_server]: Destroying
+[WARN] [1798884583.241949761] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798884583.255273761] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+                                                                                                                                      
