@@ -32,6 +32,10 @@ mellett gyakran túl kevés végrehajtható lease-t hagyott. Az eredeti időbél
 és a command TTL megmarad; a közvetlen LiDAR-safety és MCU feedback/watchdog
 saját időkorlátja nem ebből a navigációs keretből származik. Ez üzemi
 tolerancia, nem fizikai időhiba-garancia.
+Boot előtti monotonic időre konvertált scan/odom explicit
+`NAV2_SENSOR_CLOCK_DOMAIN_INVALID` bridge-hiba; a minta nem kap új időbélyeget.
+A passzív observation a Nav2 és SLAM ROS-offsetjét, az eredeti ROS-mérést
+és a callback falióráját is megőrzi az időillesztés vizsgálatához.
 
 A teljes Nav2 mód nem indít párhuzamos natív L4 mapet/L6 rolloutot.
 L8 nem zár második Nav2 path trackinget; L9 továbbra is korlátozza a fizikai
@@ -132,13 +136,18 @@ a lefedettségi célok száma pedig nem a teljes szoba fizikai bejárásának bi
 A recovery a mission és platform sebességkorlátjával ellenőrzi a jelölteket;
 a BackUp natív speedje ezt kapja. A Jazzy Spin configure-time sebességét a
 bridge csak csökkentheti a kiválasztott tiszta forgás irányában, az eredeti
-parancsidő/lejárat megtartásával. A natív `SimpleProgressChecker` 8 s alatt
-legalább 10 cm elmozdulást vár; forgás önmagában nem újítja meg az időablakot.
+parancsidő/lejárat megtartásával. A natív `PoseProgressChecker` 8 s alatt
+legalább 10 cm elmozdulást vár. Kizárólag explicit célirányszögű NAVIGATE
+missionnél a bridge ugyanazon dispatch előtti atomikus paraméterkérésben
+0,05 rad elfordulást is enged haladásnak számítani. EXPLORE és irányszög
+nélküli NAVIGATE esetén a szögküszöb 2π: a natív legrövidebb szögtávolság
+ezt nem érheti el, így a forgás önmagában nem újítja meg az időablakot.
+Az időkeret nem nőtt; állás továbbra is progress-hibát eredményez.
 A többi `FollowPath`-hiba a meglévő RC-recoveryhez jut. Sikeres manőver után a
 haladásigazolás legfeljebb 12 s, friss pozitív path-feedbacktől legfeljebb 10 s;
 ez a .55 rad/s-os félfordulatot és az utána szükséges .25 m transzlációt is
-megengedi. A bridge külön, forgást
-haladásnak tekintő watchdogja megszűnt. Ez elmozdulás-ellenőrzés, nem bizonyít
+megengedi. A bridge külön progress-watchdogot nem futtat.
+Ez elmozdulás-ellenőrzés, nem bizonyít
 nettó célközeledést vagy teljes szobai lefedettséget.
 [Mérés és korlátok](analysis/20261209_navigation_quality.md).
 

@@ -83,10 +83,12 @@ controller_server:
     goal_checker_plugins: [goal_checker]
     controller_plugins: [FollowPath]
     progress_checker:
-      # Rotation alone must not renew progress indefinitely during coverage.
-      # Native FollowPath failure enters the existing ROS-local RC recovery.
-      plugin: nav2_controller::SimpleProgressChecker
+      # The bridge enables angular progress only for explicit goal headings.
+      # A full turn exceeds shortest-angle distance, preserving translation-only
+      # progress for coverage and position-only navigation.
+      plugin: nav2_controller::PoseProgressChecker
       required_movement_radius: 0.10
+      required_movement_angle: 6.283185307179586
       movement_time_allowance: 8.0
     goal_checker:
       # Crossing the yaw window while still rotating is not arrival. Keep

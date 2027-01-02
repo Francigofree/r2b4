@@ -240,6 +240,13 @@ def controller_goal_parameters(packet):
         packet["yaw_tolerance_rad"]*.5 if yaw_required else math.pi)
 
 
+def controller_progress_angle(packet):
+    # A finite heading goal can progress in place. Coverage still needs
+    # translation; shortest-angle distance can never reach a full turn.
+    yaw_required = packet["mode"] == "NAVIGATE" and packet["goal"][2] is not None
+    return .05 if yaw_required else math.tau
+
+
 def controller_velocity_parameters(packet, limits):
     """Set native RPP translation and initial/terminal rotation independently."""
     max_v, min_v, max_omega = limits
@@ -1172,12 +1179,14 @@ def run(args):
             parameter_client = following_parameters if is_following else goal_parameters
             parameter_names = (("controller.v_linear_max", "controller.v_angular_max") if is_following
                 else ("goal_checker.xy_goal_tolerance", "goal_checker.yaw_goal_tolerance",
-                      "FollowPath.desired_linear_vel", "FollowPath.rotate_to_heading_angular_vel"))
+                      "FollowPath.desired_linear_vel", "FollowPath.rotate_to_heading_angular_vel",
+                      "progress_checker.required_movement_angle"))
             desired = None if current is None or face_mode else ((
                 min(current[0]["max_v_mps"], args.controller_limits[0]),
                 min(current[0]["max_omega_rad_s"], args.controller_limits[2])) if is_following else (
                     controller_goal_parameters(current[0])
-                    + controller_velocity_parameters(current[0], args.controller_limits)))
+                    + controller_velocity_parameters(current[0], args.controller_limits)
+                    + (controller_progress_angle(current[0]),)))
             if (current is not None and active and not cancelling and sending is None and handle is None
                     and terminal_status is None and not face_mode and now >= settle_until_ns):
                 if parameter_future is None and applied_tolerances != desired and parameter_client.service_is_ready():

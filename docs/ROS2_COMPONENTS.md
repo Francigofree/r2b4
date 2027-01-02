@@ -20,7 +20,7 @@ implementáció, nem architekturális előírás.
 | `nav2_controller/controller_server` | Natív `RegulatedPurePursuitController`: Smac-pályakövetés, cost/curvature/approach szabályozás, heading és collision check | [aktív YAML](../conf/nav2_planner.yaml), [mission-illesztés](../v3/nav2_navigation_bridge.py) |
 | Global costmap | StaticLayer a SLAM `/map`-ből, ObstacleLayer a scanből, InflationLayer | [Nav2 YAML](../conf/nav2_planner.yaml) |
 | Local costmap | Gördülő odom-frame costmap, ObstacleLayer + InflationLayer | [Nav2 YAML](../conf/nav2_planner.yaml) |
-| Progress/goal checkerek | SimpleProgressChecker és SimpleGoalChecker; a forgás önmagában nem hosszabbítja a haladási időablakot | [alap YAML](../conf/nav2_planner.yaml), [generált override](../tools/nav2_planner.py) |
+| Progress/goal checkerek | PoseProgressChecker és StoppedGoalChecker; szög szerinti progress csak explicit célirányszögnél, a célba éréshez mért nyugalom is kell | [alap YAML](../conf/nav2_planner.yaml), [mission-paraméterek](../r2b4_navigation/navigation_bridge.py), [generált override](../tools/nav2_planner.py) |
 | `nav2_behaviors/behavior_server` | Wait, Spin, BackUp pluginek; recovery actionök a bridge felügyeletével | [YAML](../conf/nav2_planner.yaml), [recovery-választó](../v3/adapters/room_cruise_recovery.py) |
 | `nav2_bt_navigator/bt_navigator` | NavigateToPoseNavigator, ComputePathToPose + FollowPath, egyszeri natív costmap-recovery | [BT XML](../conf/nav2_navigate.xml), [YAML](../conf/nav2_planner.yaml) |
 | `opennav_following/opennav_following` | FollowObject: lokális személypozícióból stand-off és SmoothControlLaw követési javaslat; canonical safety mögött | [build](../deploy/build_nav2_following.sh), [YAML](../conf/nav2_planner.yaml) |

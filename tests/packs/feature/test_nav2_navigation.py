@@ -10,7 +10,7 @@ from v3.adapters.nav2_navigation import (COMMAND_TTL_NS, SENSOR_MAX_AGE_NS, HEAR
     decode_packet, encode_packet, request_packet)
 from v3.contracts import CommandMode, GLOBAL_FRAME_ID, LOCAL_FRAME_ID, TickContext, Waypoint
 from v3.contracts.navigation import Nav2NavigationRequest, Nav2NavigationStatus
-from v3.nav2_navigation_bridge import (bounded_controller_velocity, controller_goal_parameters, controller_velocity_parameters,
+from v3.nav2_navigation_bridge import (bounded_controller_velocity, controller_goal_parameters, controller_progress_angle, controller_velocity_parameters,
     fallback_status, validate_request, velocity_lifetime, velocity_request)
 from v3.slam_toolbox_bridge import odometry_twist
 from v3.adapters.slam_toolbox_transport import SlamOdometryPacket
@@ -79,6 +79,15 @@ def test_controller_uses_requested_goal_tolerances_and_only_requested_yaw(mode, 
     xy, angle = controller_goal_parameters(request_packet(value))
     assert 0 < xy <= (.3 if mode is CommandMode.EXPLORE else value.goal_tolerance_m)
     assert angle == math.pi if yaw is None else 0 < angle <= value.yaw_tolerance_rad
+
+
+def test_angular_progress_is_limited_to_explicit_headings_and_resets_for_coverage():
+    for mode, yaw, expected in ((CommandMode.EXPLORE, None, math.tau),
+            (CommandMode.NAVIGATE, .17, .05), (CommandMode.EXPLORE, None, math.tau),
+            (CommandMode.NAVIGATE, None, math.tau)):
+        value = request(mode=mode,
+            goal=None if mode is CommandMode.EXPLORE else Waypoint(0., 0., yaw))
+        assert controller_progress_angle(request_packet(value)) == expected
 
 
 def test_mission_linear_cap_does_not_scale_angular_cap_or_leak_between_missions():

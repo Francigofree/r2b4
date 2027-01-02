@@ -678,6 +678,13 @@ A lehetetlen, boot előtti Nav2 scan/odom-idő explicit időalaphiba; frissessé
 nem kap. A megfigyelés mindkét ROS-offsetet megőrzi az új méréshez.
 A 35,45 s-os completion-határ és az időalapeltérés pontos oka még nyitott;
 ezeket nem tekintjük a retention-javítással fizikailag lezártnak.
+Az új session 10°-os kontrollja friss, 1,685 µs-on belül egyező ROS-időalapok
+mellett 9,119 s után natív progress-hibával zárt. Az explicit irányszögű
+NAVIGATE most a natív PoseProgressChecker szögfeltételét is használja;
+EXPLORE-nál a korábbi 10 cm / 8 s feltétel megmarad. A nulla parancs
+revokációja és a STOP-védelem változatlan. A kontroll STOP-visszaigazolt,
+a runtime leállt; a fizikai iránykonvergencia és TMP0 elfogadása továbbra
+is nyitott. TMP0 fizikai kontroll: FAIL; TMP2/TMP3 fizikai elfogadás: NOT PROVEN.
 
 A TMP3 szoftveres szelete implementált: közös `visit_object` recept → LVL1
 `inspect_object`, egy 30 s-os keret, 3 s célfenntartás és legfeljebb két kis

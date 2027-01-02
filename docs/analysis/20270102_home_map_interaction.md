@@ -230,3 +230,52 @@ tartalmazhat; konkrét fsync-stall vagy deadlock nem bizonyított. A reprodukál
 retention-terhelés javítása után új mérés kell; külön storage-mechanizmus és
 timeoutemelés nem történt:
 [archívum és journal határai](../../tmp/home_live_1102_20270102/storage/findings.json).
+
+### Friss sessionben végzett 10°-os kontroll és a natív progress javítása
+
+Az engedélyezett kontroll eredeti forrása
+[`v3_20270102_112958_6134_capture.mcap`](../../runtime/captures/v3_20270102_112958_6134_capture.mcap),
+SHA-256 `50867f7c5140e47a398cc127b7460d6ca2fe1ea292d509375813af639ec38fdc`,
+strukturális integritása COMPLETE. A két induló ROS-offset eltérése
+**1,685 µs**, a scan/odom/TF friss és a lifecycle ACTIVE. Ez az új session
+időillesztését igazolja, a régi boot időeltérésének okát nem.
+
+A `turn_by(10°, timeout_s=15, max_omega_rad_s=0.25)` eredménye **FAIL**:
+9,119 s után SAFETY_STOP. A véges művelet terminális mintájában a lokális
+becsült elfordulás 12,168°, a maradó irányhiba −2,168°. A friss canonical STOP
+visszaigazolt; a runtime az
+explicit `runtime stop` után STOPPED. Az eredeti receiptlánc:
+
+- 1063,330806628 s: natív controller `Failed to make progress`.
+- 81,129 µs-mal később explicit nulla sebességű, még ACTIVE guidance.
+- 1063,373134631 s: `ZERO_VELOCITY` → motion revocation → `ACTUATION_REVOKED`.
+- Ezt követi a finite SAFETY_STOP és a canonical cancel; a cancel következmény.
+
+A nulla parancsnál még 157,8 ms érvényesség maradt, a szenzorok és a lifecycle
+frissek voltak. A natív `SimpleProgressChecker` 10 cm / 8 s feltétele a
+helyben fordulás alatt nem teljesült. A STOP/revokáció módosítása helyett a
+telepített [natív PoseProgressChecker](https://docs.nav2.org/jazzy/configuration_and_development/configuration_guide/core_servers/controller_server/controller_server_plugins/pose_progress_checker/)
+veszi át a progress ellenőrzését. Kizárólag explicit célirányszögű NAVIGATE-nél
+0,05 rad elfordulás is progress. A következő EXPLORE vagy irányszög nélküli
+NAVIGATE ugyanabban a meglévő dispatch előtti atomikus paraméterkérésben
+visszaállítja a 2π szögküszöböt; a natív legrövidebb szögtávolság ezt sosem
+éri el. A szobabejárás transzlációs feltétele és a 8 s keret megmarad.
+A mission határideje, a StoppedGoalChecker, a frissesség és a végső safety
+változatlan. A cél körüli lengés és a fizikai célba állás továbbra is nyitott.
+
+[Forrásazonosított receiptlánc](../../tmp/home_live_1102_20270102/new_control/summary.json),
+[SDK-kontroll és STOP](../../tmp/home_live_1102_20270102/live_control.json).
+
+A retention-/tárgykimenet-/időalapjavítás után **171 célzott teszt PASS**
+(40 térindex/idő/diagnosztika, 63 HOME/memória, 68 Nav2/szenzor/követés).
+A progress-beállítás után **53 navigációs regressziós teszt és 1 natív
+pluginteszt PASS**. A ténylegesen telepített plugin az aktív YAML-lal és
+szintetikus ROS-clockkal igazolta a fordulási progresszt, az állás/kis szögzaj
+8 s utáni hibáját, a transzlációs progresszt és az EXPLORE visszaállítását.
+A végső `./r test`: **24 PASS**, `./r test release`: **35 PASS**;
+`git diff --check`: PASS. A HOME-ellenőrzés az érintett döntési journal
+replayjét, a release a zárt natív vezérlési lánc replayjét is tartalmazta;
+ezek motormentes határok, nem a hiányzó fizikai minősítés helyettesítői.
+A progress-javítás után új élő próbát nem futtattunk. TMP0 kontroll **FAIL**,
+TMP2/TMP3 fizikai elfogadás **NOT PROVEN**; a humán elfogadású GOLDEN alap
+változatlan.
