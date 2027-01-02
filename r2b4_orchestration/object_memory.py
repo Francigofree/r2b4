@@ -214,12 +214,27 @@ class ObjectMemory:
 
 import math
 
-def _home_attempted(attempts, obj, landmark):
-    return any(old.get("landmark_id") == landmark["entity_id"] or old.get("target") in
+def _home_attempted(attempts, obj, landmark, now):
+    matching = [old for old in attempts if old.get("landmark_id") == landmark["entity_id"] or old.get("target") in
         {obj["entity_id"], landmark["entity_id"]} or
         (not old.get("landmark_id") and old.get("label") == obj.get("label")
          and old.get("scope") == home_object_scope(obj)
-         and math.hypot(old["x_m"]-obj["x_m"], old["y_m"]-obj["y_m"]) <= .5) for old in attempts)
+         and math.hypot(old["x_m"]-obj["x_m"], old["y_m"]-obj["y_m"]) <= .5)]
+    if not matching:
+        return False
+    # Keep successful visits once per run. A failed place gets at most one
+    # retry, after cooldown AND a new canonical positive observation. Merely
+    # querying remembered coordinates cannot renew the failed evidence.
+    if (len(matching) >= 2 or any(old.get("landmark_id") != landmark["entity_id"]
+                                  or old.get("status") not in {"UNCONFIRMED", "BLOCKED", "SKIPPED"}
+                                  or type(old.get("time_ns")) is not int for old in matching)):
+        return True
+    failed_ns = max(old["time_ns"] for old in matching)
+    return (now-failed_ns < 30_000_000_000 or obj.get("kind") != "live"
+            or any(type(landmark.get(key)) is not int
+                   or not failed_ns < landmark[key] <= now
+                   or now-landmark[key] >= 500_000_000
+                   for key in ("image_measurement_ns", "range_scan_ns")))
 
 def home_object_scope(obj):
     import json
@@ -276,7 +291,7 @@ def visit_candidates(memory, env, now, requested_target=None):
         obj = live[0] if len(live) == 1 else recalled
         if obj is None:
             continue
-        if _home_attempted(attempts, obj, landmark):
+        if _home_attempted(attempts, obj, landmark, now):
             continue
         if requested_target not in (None, obj["entity_id"], landmark["entity_id"]):
             continue

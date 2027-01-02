@@ -75,7 +75,7 @@ def visual_speech(life, now):
     return None
 
 def choose_home_object(life, now):
-    """One instance per run; position continuity conservatively joins changed IDs.
+    """Successful instances once per run; failed visits need new evidence to retry.
 
     The existing object owner qualifies stability. Ambiguous nearby associations
     are withheld instead of being promoted into new persistent identities.

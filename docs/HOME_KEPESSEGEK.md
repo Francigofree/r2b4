@@ -127,6 +127,10 @@ Az objektum-wire
 
 Az egyszeriséget World-futásnapló őrzi (legfeljebb 16 kísérlet), elsődlegesen
 tartós landmark-ID-val; régi, ID nélküli kísérlethez marad a konzervatív helyegyezés.
+A sikeres tárgy egyszeri marad. Sikertelen kísérlet után ugyanahhoz a landmarkhoz
+legfeljebb egy új próba választható, legalább 30 s elteltével és azóta készült,
+500 ms-nál frissebb, canonical társítású képi/range-észlelésből. Emléklekérdezés
+és puszta időmúlás nem nyit új próbát; a korábbi eredmény és hely megmarad.
 Közeli azonos tárgyak fizikai szétválasztása, a ≥3 tárgyas próba és fizikai pontosság még
 nincs igazolva. Térképi scope-/hely-/stabilitásváltozás tervrevízióval kihagyható;
 a képi forráskötést az érkezés utáni újraészlelés ellenőrzi. Az
@@ -693,6 +697,19 @@ landmark-társítás kell a névhez és a sikermentéshez. Nem-találat `UNCONFI
 szenzor- vagy fordulási hiba külön ok. Az első/második nézőpont, nem-találat és
 STOP/határidő motormentes SDK-kontrollja a fenti mérési leírásban szerepel.
 TMP3 fizikai elfogadás: NOT PROVEN.
+
+A [11:40-es és 11:49-es élő futás összevetése](analysis/20270102_home_1140_1149.md)
+ugyanazon skillforrást és konfigurációt, de eltérő bootot igazolt. A 11:40-es
+széklátogatás és kimondás sikerült, majd a futás heartbeat-producer leállítási
+hibával, másodlagos STOP-confirmation hibával zárt. A producer lezárása most
+pidfd-hez kötött SIGTERM → bounded SIGKILL utat kap; a friss canonical STOP
+visszaigazolása továbbra is szükséges. A VS Code okozta hiba nem bizonyított.
+A 11:49-es futás SUCCEEDED/CLOSED: három igazolt és kimondott tárgy, helyi
+beszámoló, 1,46 cm / 3,60° becsült visszatérési eltérés. A hat H2-megközelítés
+célvesztése és a három TMP3-kisfordulás TIMEOUT-ja külön megmaradó hiba.
+A TMP4 újrapróbálási szoftveres szelete implementált a fenti naplóban;
+a keresett régi hely bizonytalanságának tartós visszacsatolása még nyitott.
+Új fizikai futás nem indult, a javítások fizikai eredménye NOT PROVEN.
 
 ### TMP0 – működő alap rögzítése és célzott parancskésés (P0, szűk)
 **Cél:** stabil indulás és bizonyítható befejezés; H2 alapkésése ne legyen elfedve a memóriával.

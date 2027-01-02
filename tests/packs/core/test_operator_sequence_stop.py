@@ -312,13 +312,68 @@ def test_stop_cleanup_preserves_concurrent_stop_and_passive_clients(tmp_path, mo
         killed.append(pid)
         (proc / str(pid) / "cmdline").write_bytes(b"")
 
-    monkeypatch.setattr(module.os, "kill", kill)
-    monkeypatch.setattr(controller, "_wait_gone", lambda *args: True)
+    monkeypatch.setattr(controller, "_stop_control_producer", lambda pid: kill(pid, signal.SIGTERM))
     controller._stop_control_cli_only()
 
     assert set(killed) == {105, 106, 107, 108, 109, 111}
     assert len(killed) == 6
     assert not controller.command_pid_file.exists()
+
+
+def test_stop_reaps_a_producer_that_ignores_term_without_stopping_the_runtime(tmp_path, monkeypatch):
+    """Real host process lifecycle; the child has no robot imports or outputs."""
+    import subprocess
+    import sys
+
+    ready = tmp_path / "ready"
+    child = subprocess.Popen([sys.executable, "-c",
+        "import pathlib,signal,sys,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+        "pathlib.Path(sys.argv[1]).touch(); time.sleep(30)", str(ready)], start_new_session=True)
+    controller = OperatorController(tmp_path)
+    controller.runtime_dir.mkdir()
+    controller.command_pid_file.write_text(str(child.pid))
+    monkeypatch.setattr(controller, "_command_producer_pid_matches",
+        lambda pid: pid == child.pid and child.poll() is None)
+    monkeypatch.setattr(controller, "_find_command_producer_pid", lambda: None)
+    monkeypatch.setattr(controller, "_trigger_movement_capture_if_needed", lambda: None)
+    monkeypatch.setattr(controller, "_runtime_pid", lambda: None)
+    shutdown = []
+    monkeypatch.setattr(controller, "_runtime_kill", lambda: shutdown.append(True))
+    try:
+        deadline = time.monotonic() + 5
+        while not ready.exists() and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert ready.exists()
+        started = time.monotonic()
+        controller.stop(wait_idle=False)
+        assert time.monotonic() - started < 3
+        assert child.wait(timeout=1) == -signal.SIGKILL
+        assert not controller.command_pid_file.exists() and not shutdown
+        from v3.adapters.resident_command import AtomicResidentCommandGateway, ResidentCommandMailboxConfig
+        from v3.contracts import CommandMode, TickContext
+        request = AtomicResidentCommandGateway(ResidentCommandMailboxConfig(path=controller.command_file)).snapshot(
+            TickContext(1, time.monotonic_ns()))
+        assert request.mode is CommandMode.STOP
+    finally:
+        child.kill()
+        child.wait(timeout=2)
+
+
+def test_producer_escalation_keeps_the_pinned_identity_and_fails_closed(tmp_path, monkeypatch):
+    import v3.operator_controller as module
+
+    controller = OperatorController(tmp_path)
+    events = []
+    monkeypatch.setattr(module.os, "pidfd_open", lambda pid: events.append(("open", pid)) or 77)
+    monkeypatch.setattr(module.os, "close", lambda descriptor: events.append(("close", descriptor)))
+    monkeypatch.setattr(controller, "_command_producer_pid_matches", lambda pid: True)
+    monkeypatch.setattr(module.signal, "pidfd_send_signal",
+        lambda descriptor, sig: events.append(("signal", descriptor, sig)))
+    monkeypatch.setattr(module.select, "select", lambda *args: ([], [], []))
+    with pytest.raises(OperatorError, match="command heartbeat did not stop"):
+        controller._stop_control_producer(123)
+    assert events == [("open", 123), ("signal", 77, signal.SIGTERM),
+                      ("signal", 77, signal.SIGKILL), ("close", 77)]
 
 
 def test_stop_still_preempts_before_waiting_for_operator_lock(tmp_path, monkeypatch):

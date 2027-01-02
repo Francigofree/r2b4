@@ -1941,14 +1941,30 @@ class OperatorController:
             pid = self._find_command_producer_pid()
         while pid is not None:
             if pid != os.getpid():
-                try:
-                    os.kill(pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
-                if not self._wait_gone(pid, 1.0):
-                    raise OperatorError(f"command heartbeat did not stop (PID {pid})")
+                self._stop_control_producer(pid)
             self._unlink(self.command_pid_file)
             pid = self._find_command_producer_pid()
+
+    def _stop_control_producer(self, pid: int) -> None:
+        # Pin this process instance across both signals. A PID reused while
+        # cleanup waits must never redirect SIGKILL to an unrelated owner.
+        try:
+            descriptor = os.pidfd_open(pid)
+        except ProcessLookupError:
+            return
+        try:
+            if not self._command_producer_pid_matches(pid):
+                return
+            try:
+                signal.pidfd_send_signal(descriptor, signal.SIGTERM)
+                if not select.select([descriptor], [], [], 1.0)[0]:
+                    signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+                    if not select.select([descriptor], [], [], 1.0)[0]:
+                        raise OperatorError(f"command heartbeat did not stop (PID {pid})")
+            except ProcessLookupError:
+                return
+        finally:
+            os.close(descriptor)
 
     def _find_command_producer_pid(self) -> int | None:
         proc = Path("/proc")
