@@ -95,7 +95,7 @@ class Task:
 
     @staticmethod
     def perception_target(objects, activity):
-        return objects.visit_target(activity.get("target_evidence") or {}) if activity["skill"] == "observe_objects" else None
+        return objects.visit_target(activity.get("target_evidence") or {}) if activity["skill"] == "inspect_object" else None
 
     @staticmethod
     def bind(original, node, state, context, now):
@@ -111,7 +111,7 @@ class Task:
                 reason = None
             if reason:
                 return None, reason
-        if activity["skill"] == "observe_objects":
+        if activity["skill"] == "inspect_object":
             from r2b4_orchestration.object_observation import observation_available
             if not observation_available(context.get("environment") or {}, now):
                 return None, "OBSERVATION_CAPABILITY_UNAVAILABLE"
@@ -135,13 +135,42 @@ class Task:
 
     @staticmethod
     def observe(state, activity, scene, environment, objects, now, *, visit_target=None):
-        if activity["skill"] != "observe_objects":
+        if activity["skill"] != "inspect_object":
+            return
+        if environment.get("error"):
+            state["inspection_failure"] = "OBJECT_OBSERVATION_FAILED"
+        if state.get("view_in_motion") or state.get("inspection_failure"):
             return
         from r2b4_orchestration.object_observation import inspection_evidence
-        evidence = inspection_evidence(scene, environment, objects, activity, now, home=True, visit_target=visit_target)
+        view = {**activity, "selected_ns": state.get("view_after_ns", activity["selected_ns"])}
+        evidence = inspection_evidence(scene, environment, objects, view, now, home=True, visit_target=visit_target)
+        if evidence:
+            evidence["view_after_ns"] = view["selected_ns"]
+            evidence["viewpoints"] = list(state.get("inspection_views", ()))
         previous = state.get("pending_inspection") or {}
-        if evidence and (previous.get("activity_id") != activity["activity_id"] or not previous.get("target_observed")):
+        if evidence and (evidence.get("target_observed") or previous.get("activity_id") != activity["activity_id"]
+                         or not previous.get("target_observed")):
             state["pending_inspection"] = evidence
+
+    @staticmethod
+    def receipt(state, activity, action, parameters, phase, result, now):
+        if activity["skill"] != "inspect_object" or action != "motion.turn_by":
+            return False
+        if phase == "STARTED":
+            state.pop("pending_inspection", None)
+            state["view_in_motion"] = True
+            state["inspection_views"] = [*state.get("inspection_views", ())[-2:],
+                {"turn_deg": parameters.get("angle_deg"), "started_ns": now}]
+        elif state.get("view_in_motion"):
+            completed = phase == "RETURNED" and isinstance(result, dict) and result.get("status") == "COMPLETED"
+            state["inspection_views"][-1].update(returned_ns=now, status="COMPLETED" if completed else "UNCONFIRMED")
+            if completed:
+                state["view_in_motion"] = False
+                state["view_after_ns"] = now
+                state["viewpoints"] = state.get("viewpoints", 0)+1
+            else:
+                state["inspection_failure"] = "VIEWPOINT_MOTION_NOT_COMPLETED"
+        return True
 
     @staticmethod
     def completion_input(ctx, activity):
@@ -153,12 +182,15 @@ class Task:
             from r2b4_orchestration.behavior_system import completed_activity_evidence
             evidence = completed_activity_evidence(inputs["behavior"], activity, home=True)
             state["approach"] = {"target": activity["target"], "plan_id": activity["plan_id"], "evidence": evidence}
-        elif activity["skill"] == "observe_objects":
+        elif activity["skill"] == "inspect_object":
             evidence = state.pop("pending_inspection", None)
-            if evidence is None or evidence.get("activity_id") != activity["activity_id"]:
-                raise RuntimeError("LIFE_OBJECT_INSPECTION_UNPROVEN")
-            if not evidence.get("target_observed"):
-                outcome = {"reason": "OBJECT_NOT_REOBSERVED", "inspection": evidence}
+            if (state.get("inspection_failure") or state.get("view_in_motion") or state.get("viewpoints", 0) > 2
+                    or evidence is None or evidence.get("activity_id") != activity["activity_id"]
+                    or not evidence.get("target_observed")
+                    or ctx.clock_ns()-evidence["observed_monotonic_ns"] >= 500_000_000):
+                outcome = {"reason": state.get("inspection_failure") or
+                    ("OBJECT_NOT_REOBSERVED" if evidence else "OBJECT_OBSERVATION_UNPROVEN"),
+                    "inspection": evidence, "viewpoints": list(state.get("inspection_views", ()))}
                 Task.remember(ctx, activity, "UNCONFIRMED", outcome)
                 state.clear()
                 return outcome, "BLOCKED", {}
@@ -194,13 +226,14 @@ class Task:
                 parameters={"entity_id": activity["target_evidence"]["navigation_target"]["entity_id"],
                             "standoff_m": 1., "verify_arrival": True, "timeout_s": 45, "localization_timeout_s": 3},
                 target_entity_id=target, timeout_s=60, on_success="inspect"),
-            TaskNode("inspect", TaskNodeKind.ACTION, action="skill.observe_objects",
-                parameters={"timeout_s": 5}, target_entity_id=target, timeout_s=10, on_success="name"),
+            TaskNode("inspect", TaskNodeKind.ACTION, action="skill.inspect_object",
+                parameters={"entity_id": activity["target_evidence"]["navigation_target"]["entity_id"],
+                            "timeout_s": 30}, target_entity_id=target, timeout_s=32, on_success="name"),
             TaskNode("name", TaskNodeKind.ACTION, action="skill.speak",
                 parameters={"text": "Ezt a tárgyat látom: " + object_name(activity["target_evidence"]["label"]) + ".",
                             "timeout_s": 30}, target_entity_id=target, timeout_s=35))
         return TaskGraph(nodes, "act", constraints=(("life_objective", activity),),
-            method_id="skill.visit_object", method_version="4")
+            method_id="skill.visit_object", method_version="5")
 
     @staticmethod
     def remember(ctx, activity, status, evidence):

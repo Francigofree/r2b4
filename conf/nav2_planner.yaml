@@ -89,9 +89,13 @@ controller_server:
       required_movement_radius: 0.10
       movement_time_allowance: 8.0
     goal_checker:
-      plugin: nav2_controller::SimpleGoalChecker
+      # Crossing the yaw window while still rotating is not arrival. Keep
+      # native correction active until pose and measured speed agree.
+      plugin: nav2_controller::StoppedGoalChecker
       xy_goal_tolerance: 0.15
       yaw_goal_tolerance: 0.20
+      trans_stopped_velocity: 0.01
+      rot_stopped_velocity: 0.02
       stateful: true
     FollowPath:
       plugin: nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController

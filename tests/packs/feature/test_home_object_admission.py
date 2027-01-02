@@ -49,14 +49,14 @@ def test_home_map_approach_survives_visual_loss_but_visit_requires_reobservation
                 try:
                     # Leave room for navigation, the visual gap and the real
                     # 1.2 s inspection interval before the work window closes.
-                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=8, activity_s=10, announce=False)
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=12 if loss_at == "no_reobservation" else 8, activity_s=10, announce=False)
                     await eventually(lambda: backend.active and backend.empty_scene
                                      and backend.calls[-1][0] == "v3.command.navigate", timeout=4)
                     assert not owner.spatial_query(SpatialQuery(entity_id="object:chair-1:tracker", require_current=True)).entities
                     mapped = [fact for entity in owner.spatial_query(SpatialQuery(require_current=True, limit=64)).entities
                               for fact in entity.facts if fact.domain == "object_landmark"]
                     assert len(mapped) == 1 and mapped[0].value["navigation_scope"] == "RUN_MAP"
-                    await eventually(lambda: not owner.skills.active, timeout=12)
+                    await eventually(lambda: not owner.skills.active, timeout=16)
                     result = await sdk.skill.status(run["run_id"])
                     assert result["state"] == "SUCCEEDED", result
                     command, = [p for action, p in backend.calls if action == "v3.command.navigate"]

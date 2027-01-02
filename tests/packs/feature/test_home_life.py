@@ -24,7 +24,7 @@ from tests.packs.feature.test_skill_audio import audio_stack
 
 
 class HomeBackend(LifeBackend):
-    actions = LifeBackend.actions | {"v3.command.navigate"}
+    actions = LifeBackend.actions | {"v3.command.navigate", "motion.turn_by"}
     capability_names = LifeBackend.capability_names | actions
 
     def __init__(self, root):
@@ -41,6 +41,11 @@ class HomeBackend(LifeBackend):
     def execute(self, action, **parameters):
         if action == "v3.command.navigate":
             self.nav_started = time.monotonic()
+        if action == "motion.turn_by":
+            self.calls.append((action, dict(parameters)))
+            self.yaw += parameters["angle_deg"] * 3.141592653589793 / 180
+            self.active = False
+            return {"status": "COMPLETED"}
         return super().execute(action, **parameters)
 
     def read(self, resource):
@@ -116,7 +121,7 @@ class VisualOnlyScene(HomeScene):
 
 async def setup_home(owner, backend):
     await configure(owner)
-    for name in ("home_life", "visit_object", "return_to_origin", "approach_object", "speak", "report_home_run", "query_world"):
+    for name in ("home_life", "visit_object", "inspect_object", "turn_by", "query_spatial", "return_to_origin", "approach_object", "speak", "report_home_run", "query_world"):
         owner.skill_library.create(name, (ROOT/"robot_skills"/(name+".py")).read_text())
     owner.object_observation.client_factory = lambda: HomeScene(backend)
     owner._slam_status_reader = lambda root: backend.slam_status()
@@ -582,8 +587,8 @@ def test_home_inspection_needs_fresh_canonical_instance_association(tmp_path, pr
                 done = asyncio.Event()
                 polling = asyncio.create_task(poll(owner, done))
                 try:
-                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=4, activity_s=.15, announce=False)
-                    await eventually(lambda: not owner.skills.active, timeout=8)
+                    run = await sdk.skill.run("home_life", return_to_start=False, duration_s=10, activity_s=.15, announce=False)
+                    await eventually(lambda: not owner.skills.active, timeout=14)
                     state = await sdk.skill.status(run["run_id"])
                     assert state["state"] == "SUCCEEDED", state
                     assert state["result"]["visits_completed"] == 0

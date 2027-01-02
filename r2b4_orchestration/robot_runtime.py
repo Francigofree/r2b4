@@ -902,12 +902,18 @@ class PublicRobotRuntime:
                     self._skill_motion_run = run_id
                     if action.startswith("v3.command.") or action.startswith("motion.") and action not in {"motion.prepare", "motion.release"}:
                         params["session_owner_pid"] = os.getpid()
-                result = self.interface.execute(action, **params)
+                self.life.capability_receipt(run_id, activity_id, action, parameters, "STARTED")
+                try:
+                    result = self.interface.execute(action, **params)
+                except Exception:
+                    self.life.capability_receipt(run_id, activity_id, action, parameters, "FAILED")
+                    raise
                 if physical and not self.skills.accepts(run_id):
                     self.interface.stop()
                     raise RuntimeError("SKILL_INVOCATION_REVOKED")
                 if physical and isinstance(result, Mapping) and result.get("status") == "COMPLETED":
                     self._skill_motion_run = None
+                self.life.capability_receipt(run_id, activity_id, action, parameters, "RETURNED", result)
                 return result
             finally:
                 if physical:

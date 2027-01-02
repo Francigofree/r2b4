@@ -246,8 +246,8 @@ def test_recalled_visit_through_sdk_worker_requires_new_canonical_instance_obser
             done = asyncio.Event()
             polling = asyncio.create_task(poll(owner, done))
             try:
-                run = await sdk.skill.run('visit_object', entity_id='object_landmark:recalled', timeout_s=6, announce=False)
-                await eventually(lambda: not owner.skills.active, timeout=9)
+                run = await sdk.skill.run('visit_object', entity_id='object_landmark:recalled', timeout_s=12, announce=False)
+                await eventually(lambda: not owner.skills.active, timeout=15)
                 result = await sdk.skill.status(run['run_id'])
                 assert result['state'] == ('SUCCEEDED' if seen else 'FAILED'), result
                 assert sum(a == 'v3.command.navigate' for a, _ in backend.calls) == 1

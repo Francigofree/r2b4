@@ -107,3 +107,73 @@ keresés és a H2 fizikai siker sem kapott új PASS-t.
 A szoftveres eredmények saját határukon érvényesek; a 13:59-es GOLDEN-t és
 a korábbi mérési verdictöket nem írják át. Az agent nem végzett commitot vagy
 push-t; a session közben kívülről érkezett két HEAD-frissítést megőrizte.
+
+## Folytatás: natív terminális kapu és TMP3
+
+Ugyanannak a `c346ae29ae93425eb7f4c2089edb94ab` futásnak az eredeti
+MCAP-jában a `msg-000000004750` natív minta 23,676° térképi yaw-t mutatott
+a kért 23,352° mellett, miközben az odometriai szögsebesség −0,434 rad/s
+volt. A `msg-000000004756` már natív action `SUCCEEDED` eredményt közölt,
+19,621° natív pózzal. Ez konkrét, forgás közbeni idő előtti lezárás;
+a host helyesen nem fogadta el véges érkezésnek. A szűk kivonat az
+[eredeti határokat](../../tmp/home_terminal_yaw_20270102/original_boundary.json)
+őrzi; a host/global és local póz külön mérési mező.
+
+A konfiguráció a karbantartott natív `StoppedGoalChecker` plugint használja,
+0,01 m/s transzlációs és 0,02 rad/s forgási megállási küszöbbel. Ez a
+[Jazzy implementációban](https://api.nav2.org/nav2-jazzy/html/stopped__goal__checker_8cpp_source.html)
+a pózkapu mellé mért sebességkaput ad. A bridge továbbra is a mission saját
+szűkített XY/yaw-toleranciáit állítja be; a határidő és progress-watchdog
+változatlan. Az installált ROS pluginon, motormentesen végzett C++ kontroll
+a forgás közbeni áthaladást és a transzlációt elutasította, álló helyes pózt
+elfogadott, álló hibás yaw-t elutasított. A célzott navigációs regresszió
+94 PASS, a natív plugin kontroll 1 PASS:
+[navigáció](../../tmp/home_terminal_yaw_20270102/native_arrival_tests.log),
+[natív kapu](../../tmp/home_terminal_yaw_20270102/native_checker_final.log).
+Ez a natív terminális döntés szoftveres javítása; fizikai konvergencia még
+NOT PROVEN.
+
+Az engedélyezett új élő kontroll indítása még mozgás előtt meghiúsult:
+`PicoDriveProcess` inicializálás → `ProtocolFault:request response timeout;
+shutdown STOP acknowledged=False`. A natív peripheral owner kilépett,
+a runtime nem lett kész. Új mozgáskérés nem történt, a `./r x` és az utána
+végzett `./r s` hostoldalon STOPPED állapotot adott. Ez nem igazolja a hiányzó
+Pico STOP-ACK-t. Az [indítási log](../../tmp/home_terminal_yaw_20270102/live_start.log)
+és a [startup capture](../../runtime/captures/v3_20270102_005638_10870_capture.mcap)
+megmaradt. Automatikus újracsatlakoztatás/rearm nem történt; az új élő próba
+a hardver állapotának tisztázását és ellenőrzött új sessiont igényel.
+
+A motormentesen folytatott TMP3 a meglévő `visit_object.Task` v5 inspect
+node-jában az új LVL1 `inspect_object` eljárást hívja. Egyetlen 30 s-os
+keretben 1,2 s első megfigyelés, legfeljebb 3 s célfenntartás, majd maximum
+két kis fordulás (+15°, −30°, egyenként legfeljebb 8 s, 0,25 rad/s cap)
+és új megfigyelés történhet. Nincs új LVL2 invokáció vagy cursor.
+Az eljárás a Spatial/ObjectMemory canonical landmark-asszociációját kérdezi;
+a keresési jelölt még nem látogatási siker.
+
+Az opcionális, generikus repository `Task.receipt` a tényleges host
+capability-kezdést és visszatérést ugyanahhoz az aktív run/activityhez köti.
+Fordulás közben nincs inspection-elfogadás; csak igazolt `COMPLETED` után
+nyílik új host-monotonic képi/range-határ. A Task a független
+`inspection_evidence` és `ObjectMemory.visit_target` alapján dönt a
+megnevezés előtt. A nézőpontok eredeti határai a meglévő eredményevidence-ben
+maradnak. Nem-találat `UNCONFIRMED`; szenzorhiba, bizonyítatlan megfigyelés és
+be nem fejezett fordulás külön ok. A sikertelen keresés nem ír új
+„utolsó látás” időt vagy bizonyított üres területet a landmarkra.
+
+A végső HOME/keresési/memória-csomag **52 PASS**:
+[log](../../tmp/home_terminal_yaw_20270102/tmp3_final.log). Ebben az új keresési
+SDK-kontrollok 8 esete az első és második alternatív nézőpontból canonical
+új trackhez visszatérést, bounded nem-találatot, fordulás és megfigyelés
+közbeni STOP-ot, régi kép/range elutasítását és aktív véges fordulás alatti
+abszolút határidő STOP-ját ellenőrizte. A késői natív visszatérés nem indított
+új részskillt és nem mentett látogatást. A megőrzött SDK journalok lezárt helyi
+választási replayje MATCH; ez nem natív mozgásreplay vagy fizikai minősítés.
+A közös SDK/alapskill határ **31 PASS**:
+[log](../../tmp/home_terminal_yaw_20270102/tmp3_sdk.log).
+Az új host-/receipt-határ és a katalógus kötelező végső ellenőrzése:
+`./r test` **24 PASS**, `./r test release` **35 PASS**:
+[gate](../../tmp/home_terminal_yaw_20270102/gate_final.log),
+[release](../../tmp/home_terminal_yaw_20270102/release_final.log).
+TMP0 korábbi fizikai FAIL és TMP2/TMP3 fizikai NOT PROVEN marad;
+a humán elfogadású GOLDEN alapot ez nem minősíti át.

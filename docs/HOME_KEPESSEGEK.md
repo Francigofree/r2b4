@@ -87,7 +87,7 @@ Csak a minősítés után indul a 300 s-os munkaablak.
 
 A meglévő ObjectMemory stabilitási evidence-ével minősített friss tárgyhoz és
 érvényes térképi tárgyhelyéhez a `visit_object.Task` saját
-`approach_object → observe_objects → speak` gráfot ad (`skill.visit_object` v4).
+`approach_object → inspect_object → speak` gráfot ad (`skill.visit_object` v5).
 A megközelítés az észlelés után a tárgy térképi helyéhez kötődik, nem igényli a
 folyamatos képi láthatóságot vagy a kamerás range folyamatos megújulását.
 Mentett térképnél az eredeti map/revision-kötés él; mapping közben a
@@ -99,7 +99,8 @@ A megközelítés névlegesen 1,0 m-re, a tárgy felé néző yaw-val tervez.
 Friss natív pózból 0,7–1,6 m közelség és legfeljebb 35° irányeltérés már
 használható nézőpont: itt canonical STOP-pal befejezheti a navigációt, és ha
 már induláskor ott áll, nem kér új mozgást. A meglévő akadály- és safety-kapuk élnek.
-Az 1,2 s-os megfigyelési szakasz friss tárgyészlelést kíván. Új track is jó,
+Az 1,2 s-os első megfigyelés után szükség esetén bounded célfenntartás és két
+kis nézőpont következik, közös 30 s-os keretben. Friss tárgyészlelés kell. Új track is jó,
 ha a meglévő ObjectMemory egyértelműen az eredeti, legfeljebb 0,6 m-rel változott
 landmarkhoz köti, azonos kamera-/tracker-generációban és odometriaepochban.
 Hiányzó vagy bizonytalan újraészlelés `UNCONFIRMED` kísérlet; a robot folytathatja
@@ -661,8 +662,20 @@ annak javítása után az eredeti 15 s-os határidőnél TIMEOUT lett, mert a na
 NAV2_SUCCESS_UNCONFIRMED állapot és a becsült 2,63° maradó irányhiba megmaradt.
 A canonical STOP visszaigazolt, a runtime leállt. TMP0 két sikeres indulás/
 megállás elfogadása FAIL; TMP2 kamera nélküli tárgylátogatásának fizikai
-elfogadása NOT PROVEN. A natív terminális iránykonvergencia és a korábbi
-indítási késés gyökérokát nem tekintjük lezártnak; TMP3 még nem implementált.
+elfogadása NOT PROVEN. A natív terminális áthaladás egyik konkrét hibája
+azonosított: a korábbi goal checker még forgó robotnál is lezárt. A konfiguráció
+most a natív `StoppedGoalChecker` sebességkapuját is kéri, változatlan véges
+határidő és mission-toleranciák mellett. A fizikai iránykonvergencia és a korábbi
+indítási késés továbbra is nyitott. Az új élő kontroll mozgás előtt Pico
+inicializálási timeouttal állt meg; STOP-ACK nem érkezett, új mozgás nem indult.
+
+A TMP3 szoftveres szelete implementált: közös `visit_object` recept → LVL1
+`inspect_object`, egy 30 s-os keret, 3 s célfenntartás és legfeljebb két kis
+fordulás. A host tényleges mozgásreceiptje után készült kép/range és a canonical
+landmark-társítás kell a névhez és a sikermentéshez. Nem-találat `UNCONFIRMED`,
+szenzor- vagy fordulási hiba külön ok. Az első/második nézőpont, nem-találat és
+STOP/határidő motormentes SDK-kontrollja a fenti mérési leírásban szerepel.
+TMP3 fizikai elfogadás: NOT PROVEN.
 
 ### TMP0 – működő alap rögzítése és célzott parancskésés (P0, szűk)
 **Cél:** stabil indulás és bizonyítható befejezés; H2 alapkésése ne legyen elfedve a memóriával.

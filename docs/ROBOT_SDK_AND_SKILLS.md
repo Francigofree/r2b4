@@ -154,6 +154,19 @@ tárgy új észlelésével igazol. Az OutcomeLearner a saját közös tárolój�
 a külön értékelő `s4_scope` mezője a forrásokkal alátámasztott gráfhaladást,
 környezeti revíziót és friss folytatást jelzi, fizikai K09/GOLDEN elfogadás nélkül.
 
+A `visit_object` inspect node-ja az LVL1 `inspect_object` eljárást futtatja,
+azonos goal/cursor mellett az önálló és HOME-belépőből is. Egy 30 s-os keretben
+először 1,2 s megfigyelés, majd legfeljebb 3 s célfenntartás és két kis
+nézőpont (`+15°`, `−30°`, egyenként legfeljebb 8 s) következhet. A keresés
+jelöltje nem látogatási siker. Az opcionális repository `Task.receipt` hook
+az eredeti run/activity alatt kapja a host capability `STARTED/RETURNED/FAILED`
+határait; nem indít eszközhatást. Befejezett fordulás után a Task új,
+azonos host-monotonic időalapú képet és range-mérést vár. Régi nézőpontból
+késve érkező adat, szenzorhiba vagy be nem fejezett fordulás nem nyithatja meg
+a megnevezést és a siker tartós mentését. Hiányzó tárgy `UNCONFIRMED`, nem
+bizonyított területi hiány. STOP/cancel és az abszolút határidő a meglévő
+véges mozgás és invokáció cleanupját használja.
+
 A HOME/`visit_object` megközelítési és vizsgálati szakasza háttérben
 `take_photo`-t kér a meglévő kamera-ownertől. A `/Pic/home/` dátum-/futásmappáiban
 UTC-idő, tárgycímke, fázis és célazonosság szerepel a JPEG nevében; a JSON-sidecar

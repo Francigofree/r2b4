@@ -4,7 +4,7 @@
 [mért fejlesztés](../docs/SKILL_DEVELOPMENT.md)
 
 **Hierarchikus készlet:** a [védett katalógus](basic.json) és a
-[képességleltár / használat](../docs/LVL0_BASIC_SKILLS.md) 23 LVL0 műveletet, 15 LVL1 eljárást és az LVL2 `visit_object`, `patrol_greet`, `meet_person` feladatot adja;
+[képességleltár / használat](../docs/LVL0_BASIC_SKILLS.md) 23 LVL0 műveletet, 16 LVL1 eljárást és az LVL2 `visit_object`, `patrol_greet`, `meet_person` feladatot adja;
 a LIFE skillek LVL3-ak. A [szintek és felelősségek terve](../docs/HOME_KEPESSEGEK.md#lvl0lvl3-skillhierarchia-és-felelősségi-szerződés) a HOME-roadmap része. Lekérdezés: `robot.skill.list(level=0)`, részlet:
 `describe(name)`, minta: `source(name)` / `copy(name, new_name)`. A basic
 eredeti runtime-ban nem módosítható és nem törölhető; másolata szerkeszthető.
@@ -63,6 +63,7 @@ A könyvtár nem automatikusan jóváhagyott vagy bizonyított viselkedések lis
 | --- | --- |
 | [home_life](home_life.py) | H0/H1 első szelet: futáspóz, ownerrel ellenőrzött tárgylátogatás és World-megjegyzés; a munkaablak STOP-pal zárul. World-alapú helyi beszámoló és bounded teljes-pózos visszatérés; H2/emberhez vitt beszámoló még nyitott. |
 | [visit_object](visit_object.py) | LVL2: egy explicit tárgypéldány teljes látogatása ugyanazon Brain-recepttel, mint a HOME; más skillből is hívható. |
+| [inspect_object](inspect_object.py) | LVL1: bounded landmark-újrakeresés, legfeljebb két kis nézőponttal. A keresési jelöltet a `visit_object.Task` friss host evidence alapján minősíti; fizikai elfogadás még NOT PROVEN. |
 | [report_home_run](report_home_run.py) | LVL1: motormentes, tényszerű helyi beszámoló egy lezárt HOME-futásról; World-ledger vagy restart után az eredeti archívum, külön opcionális hangeredménnyel. |
 | [return_to_origin](return_to_origin.py) | LVL1: ugyanazon Brain-invokáció rögzített kezdőpózára visszatérés, friss teljes-pózos utófeltétellel. |
 | [hyperactive_life](hyperactive_life.py) | Funkcionálisan elfogadott helyi élet: önellenőrzés, Brain-owned célgráf, revízió és prioritásos folytatás, párhuzamos megfigyelés/beszéd és bounded recovery. A HOME fejlesztés alapja, saját mérési korlátaival. |

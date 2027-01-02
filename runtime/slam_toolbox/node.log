@@ -11461,3 +11461,12 @@ Registering sensor: [Custom Described Lidar]
 [INFO] [1798846971.111109805] [rclcpp]: signal_handler(SIGINT/SIGTERM)
 terminate called after throwing an instance of 'std::runtime_error'
   what():  context cannot be slept with because it's invalid
+[WARN] [1798847800.425272484] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798847800.425320114] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798847800.458389856] [slam_toolbox]: Node using stack size 40000000
+[INFO] [1798847800.901207153] [slam_toolbox]: Configuring
+[INFO] [1798847800.937642651] [slam_toolbox]: Using solver plugin solver_plugins::CeresSolver
+[INFO] [1798847800.937831226] [slam_toolbox]: CeresSolver: Using SCHUR_JACOBI preconditioner.
+[INFO] [1798847800.937849078] [slam_toolbox]: CeresSolver: R2B4 solver thread limit: 1
+[INFO] [1798847800.963498528] [slam_toolbox]: Activating
+[INFO] [1798847804.791626724] [rclcpp]: signal_handler(SIGINT/SIGTERM)

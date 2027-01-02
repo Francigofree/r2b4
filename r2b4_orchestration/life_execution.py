@@ -706,6 +706,22 @@ class LifeExecution:
                 if event:
                     self.brain.update_policy_goal(goal.goal_id, event, life=tuple(sorted(life.items())))
 
+    def capability_receipt(self, run_id, activity_id, action, parameters, phase, result=None):
+        """Let a recipe consume actual host dispatch boundaries, never worker claims."""
+        with self.brain.policy_transaction():
+            try:
+                goal = self.brain.policy_goal(run_id)
+            except RuntimeError:
+                return
+            life = _life_state(goal)
+            activity = life.get("activity") or {}
+            owner = task_owner(activity)
+            receipt = getattr(owner, "receipt", None)
+            if (receipt is not None and life["phase"] == "ACTIVE" and not life.get("finish_requested")
+                    and not life.get("yield_request") and activity.get("activity_id") == activity_id):
+                if receipt(task_state(life, activity), activity, action, parameters, phase, result, self.clock_ns()):
+                    self.brain.update_policy_goal(goal.goal_id, "SKILL_TASK_CAPABILITY_RECEIPT", life=tuple(sorted(life.items())))
+
     def life_measurement(self, run_id, snapshot, activity_id=None):
         """Consume only a completed native-owner response, never a worker success flag."""
         with self.brain.policy_transaction():
