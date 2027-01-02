@@ -11778,3 +11778,19 @@ Warning: class_loader.ClassLoader: SEVERE WARNING!!! Attempting to unload librar
 [WARN] [1798887168.158572955] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
 [INFO] [1798887340.089941516] [global_costmap.global_costmap]: Destroying
 [INFO] [1798887340.143008426] [planner_server]: Destroying
+[WARN] [1798889292.458069439] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798889292.464037143] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798889555.456469442] [global_costmap.global_costmap]: Destroying
+[INFO] [1798889556.098252625] [planner_server]: Destroying
+[WARN] [1798889648.061045310] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798889648.061373330] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798889747.352321461] [global_costmap.global_costmap]: Destroying
+[INFO] [1798889747.487130811] [planner_server]: Destroying
+[WARN] [1798890073.353649076] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798890073.357320587] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798890197.905252044] [global_costmap.global_costmap]: Destroying
+[INFO] [1798890197.922778853] [planner_server]: Destroying
+[WARN] [1798890240.243823499] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1798890240.243876518] [rcl]: 'localhost_only' is disabled, 'automatic_discovery_range' and 'static_peers' will be used.
+[INFO] [1798890457.560279555] [global_costmap.global_costmap]: Destroying
+[INFO] [1798890457.614541198] [planner_server]: Destroying

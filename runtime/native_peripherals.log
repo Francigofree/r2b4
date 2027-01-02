@@ -116,3 +116,19 @@ Traceback (most recent call last):
 r2b4_hardware.pico_drive.ProtocolFault: ProtocolFault:request response timeout; shutdown STOP acknowledged=False
 /usr/lib/python3.11/multiprocessing/resource_tracker.py:224: UserWarning: resource_tracker: There appear to be 11 leaked semaphore objects to clean up at shutdown
   warnings.warn('resource_tracker: There appear to be %d '
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/alba/project_r2b4/r2b4_hardware/peripheral_owner.py", line 457, in <module>
+    main()
+  File "/home/alba/project_r2b4/r2b4_hardware/peripheral_owner.py", line 453, in main
+    run(args.project_root, manual=args.manual)
+  File "/home/alba/project_r2b4/r2b4_hardware/peripheral_owner.py", line 424, in run
+    pipeline = open_native_pipeline(root)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alba/project_r2b4/r2b4_hardware/peripheral_owner.py", line 229, in open_native_pipeline
+    drive = PicoDriveProcess(provider, config.inputs,
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/alba/project_r2b4/r2b4_hardware/pico_drive_process.py", line 321, in __init__
+    raise ProtocolFault(self._error)
+r2b4_hardware.pico_drive.ProtocolFault: ProtocolFault:request response timeout; shutdown STOP acknowledged=False
