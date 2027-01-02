@@ -73,6 +73,7 @@ def test_only_distinct_continuous_scans_build_knowledge_and_motion_invalidates_i
         assert not landmarks(owner)
         terminal = owner.behaviors.step()
         assert terminal.lifecycle.value == 'FAILED'
+        assert terminal.reason == 'OBJECT_TARGET_UNAVAILABLE'
         assert any(action.endswith('.stop') for action, _ in motion.calls)
         moved, = stable(owner, clock, point=(3., 0.), mapping=mapping)
         assert moved.entity_id == fact.entity_id and moved.value['x_m'] == 4.

@@ -177,3 +177,56 @@ Az új host-/receipt-határ és a katalógus kötelező végső ellenőrzése:
 [release](../../tmp/home_terminal_yaw_20270102/release_final.log).
 TMP0 korábbi fizikai FAIL és TMP2/TMP3 fizikai NOT PROVEN marad;
 a humán elfogadású GOLDEN alapot ez nem minősíti át.
+
+## A 11:02–11:08-kor indított négy élő teszt utáni javítás
+
+Mind a négy eredeti MCAP strukturális integritása COMPLETE. Ez nem igazolja
+a host-események teljességét; az első futás 1629 eldobott host-eseményt jelzett.
+Az időpontok Europe/Budapest szerintiek, a számszerű határok az eredeti
+monotonic mérési idők.
+
+| Capture kezdete | Bizonyított eredmény / hiba |
+| --- | --- |
+| [11:02:34](../../runtime/captures/v3_20270102_110234_2960_capture.mcap) | Megközelítés és újraészlelés sikeres. A név/completion után a futás TimeoutErrorral FAILED. Az eredeti archívumban egy látogatás COMPLETED, a hang TTS-hibás, ezért announced=0. |
+| [11:06:27](../../runtime/captures/v3_20270102_110627_2960_capture.mcap) | A friss cél 14,8 ms alatt eltűnik a Spatial indexből; map/runtime/odometry változás nincs. PLACE_LOCATION_UNQUALIFIED, majd LIFE_BLOCKED_OUTCOME_UNPROVEN. |
+| [11:07:48](../../runtime/captures/v3_20270102_110748_2960_capture.mcap) | Az ObjectMemory új mérésből MOVING-ra minősíti a landmarkot. A megközelítés helyesen megáll, de ezt a base tévesen map-scope hibának címkézi, ezért a teljes HOME is FAILED. Ez owner-minősítés, nem független fizikai tárgymozgásmérés. |
+| [11:08:24](../../runtime/captures/v3_20270102_110824_2051_capture.mcap) | Friss Nav2 STALE válaszok; a konvertált scan/odom/TF idők boot előttiek. Nem indul controller/action, 804 mintavett tickben enabled=false; REQUESTED_EXECUTION_UNPROVEN. Tárgylátogatásig nem jut el. |
+
+A második capture `msg-000000000976` queryje még FRESH/LIKELY STATIONARY
+célt tartalmaz, `msg-000000000978` már üres. A kiszorítási számláló
+603345→603360. A `SpatialService.sync_world` a kisebb derived indexből már
+kiszorított, változatlan World-tényeket minden más robotfrissítésnél
+újraimportálta. A javítás a World meglévő per-fact revízióját követi, bounded
+aktuális forráskészlettel; cold/restore snapshotot elfogadási revízió szerint
+dolgoz fel. Új mérés és elfogadott konfliktus továbbra is átjut, scope/TTL
+nem lazult. Az eredeti kvótákon tíz független robotupdate mellett
+**715 helyett 1 kiszorítás**, megmaradó friss cél:
+[eredeti határok](../../tmp/home_live_1102_20270102/middle/findings.json),
+[reprodukció](../../tmp/home_live_1102_20270102/middle/retention_regression.json).
+
+A harmadik capture `msg-000000001757` owner-eredménye MOVING, a következő
+query OBJECT_MOVING/STALE. A behavior most a meglévő
+`OBJECT_TARGET_UNAVAILABLE` eredménnyel zár. Ebből csak friss, ugyanazon
+generációjú canonical STOP után lehet a HOME munkáját folytatni; a régi
+tárgyhelyre nem indul új parancs, siker és látogatási megjegyzés nem születik.
+
+A negyedik capture `msg-000000000809` mintájában az odometriai callback
+53,153599188 s, a DDS-küldés 53,145186447 s, a konvertált mérés
+−13,803051697 s. A lifecycle friss ACTIVE; a guidance saját érvényességi ideje
+nem járt le. A bridge a lehetetlen, boot előtti scan/odom-időt most
+`NAV2_SENSOR_CLOCK_DOMAIN_INVALID` hibával lezárja az ismétlődő stale HOLD
+helyett. A mintát nem időzíti át. A meglévő observation megőrzi a Nav2 és SLAM
+ROS-offsetjét, az eredeti ROS-mérést és a callback falióráját is.
+A konkrét offsetpár a régi capture-ből hiányzik; a külső óraváltozás oka és
+a fizikai helyreállás **NOT PROVEN**:
+[natív bizonyíték](../../tmp/home_live_1102_20270102/fourth/summary.json).
+
+Az első futásnál az eredeti SQLite-események alapján a Task.remember és a
+persist utáni life:experience-határ között **35,451681577 s** telt el,
+meghaladva a 35 s SDK-kéréskeretet. A 310,640502543 s terminal már egy
+COMPLETED tervet/látogatást és ABORTED/FAILED futást tartalmaz. A határ
+World/Spatial szinkront, storage-/Brain-lock várást és tartós I/O-t is
+tartalmazhat; konkrét fsync-stall vagy deadlock nem bizonyított. A reprodukált
+retention-terhelés javítása után új mérés kell; külön storage-mechanizmus és
+timeoutemelés nem történt:
+[archívum és journal határai](../../tmp/home_live_1102_20270102/storage/findings.json).

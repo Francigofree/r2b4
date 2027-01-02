@@ -93,6 +93,8 @@ class Nav2Telemetry:
         sent, received = stamp("source_timestamp"), stamp("received_timestamp")
         valid = sent is not None and received is not None and sent <= received
         self.callback_timings[kind].append({"measurement_ns": measured,
+            "measurement_ros_ns": measured+self.ros_offset_ns,
+            "callback_wall_ns": wall_ns,
             "callback_ns": callback, "dds_sent_ns": sent, "dds_received_ns": received,
             "measurement_age_ns": _age(callback, measured),
             "measurement_to_send_ns": None if sent is None or sent < measured else sent-measured,
@@ -466,6 +468,7 @@ class Nav2Telemetry:
             "sensor_freshness": {"required": live, "evaluated_monotonic_ns": now,
                 "fresh": all(age is not None and age <= SENSOR_MAX_AGE_NS for age in sensor_ages.values())},
             "sensor_measurement_ns": {"scan": scan_ns, "odometry": odom_ns, "tf": tf_ns},
+            "ros_offset_ns": self.ros_offset_ns,
             "controller": self._rate(now), "odometry": self.odometry,
             "callback_latency": self.callback_latency(),
             "mppi_raw_command": self.raw_command, "mppi_raw_command_count": self.raw_command_count,
@@ -569,7 +572,7 @@ class Nav2ObservationSampler:
             observed = state.get("observed_monotonic_ns")
             fresh = type(observed) is int and 0 <= now-observed <= 1_000_000_000
             return {**{key: state.get(key) for key in (
-                "state", "bridge_generation", "observed_monotonic_ns", "error", "scans_received",
+                "state", "bridge_generation", "ros_offset_ns", "observed_monotonic_ns", "error", "scans_received",
                 "scans_published", "poses_received", "poses_returned", "superseded",
                 "rejected_by_reason", "last_rejection", "last_pose_timing", "last_accepted_pose_timing",
                 "last_rejected_pose_timing", "pose_latency_window", "map",

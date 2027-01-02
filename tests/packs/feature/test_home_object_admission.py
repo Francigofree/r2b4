@@ -146,6 +146,11 @@ def test_home_map_change_or_moved_object_stops_without_a_visit(tmp_path, monkeyp
                     assert not any(f.attribute == "home_visit" for f in owner.world.snapshot().facts.values())
                     assert sum(action == "v3.command.navigate" for action, _ in backend.calls) == 1
                     assert backend.stop_seen.is_set()
+                    if problem == "moved":
+                        # A withdrawn stationary target ends this attempt;
+                        # native STOP permits HOME to continue its work window.
+                        result = await sdk.skill.status(run["run_id"])
+                        assert result["state"] == "SUCCEEDED", result
                 finally:
                     done.set()
                     await polling

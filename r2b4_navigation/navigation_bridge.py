@@ -31,6 +31,14 @@ _REQUEST_IDENTITY = ("mission_id", "goal_id", "odom_generation", "mode", "goal",
                      "goal_tolerance_m", "yaw_tolerance_rad", "max_v_mps", "max_omega_rad_s")
 
 
+def require_sensor_time(measured):
+    """An original scan/odometry stamp must map into this host boot's time."""
+    if measured <= 0:
+        # A negative host-monotonic sample cannot come from this boot. Do not
+        # hide a source clock mismatch behind repeated ordinary stale HOLDs.
+        raise ValueError("NAV2_SENSOR_CLOCK_DOMAIN_INVALID")
+
+
 def reply_person_observation(channel, packet, address, consumers, now_ns):
     """A departed observation peer cannot take down other consumers or navigation."""
     try:
@@ -492,6 +500,7 @@ def run(args):
         callback = time.monotonic_ns()
         measured = stamp_ns(message)
         diagnostics.observe_callback("scan", measured, callback, info, wall_ns=time.time_ns())
+        require_sensor_time(measured)
         if (message.header.frame_id == "r2b4_laser"
                 and 0 <= time.monotonic_ns()-measured <= SENSOR_MAX_AGE_NS
                 and 16 <= len(message.ranges) <= 2048
@@ -515,6 +524,7 @@ def run(args):
         callback = time.monotonic_ns()
         measured = stamp_ns(message)
         diagnostics.observe_callback("odometry", measured, callback, info, wall_ns=time.time_ns())
+        require_sensor_time(measured)
         p, q, twist = message.pose.pose.position, message.pose.pose.orientation, message.twist.twist
         if (message.header.frame_id == LOCAL_FRAME_ID and message.child_frame_id == "base_link"
                 and 0 <= time.monotonic_ns()-measured <= SENSOR_MAX_AGE_NS

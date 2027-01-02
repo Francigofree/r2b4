@@ -669,6 +669,16 @@ határidő és mission-toleranciák mellett. A fizikai iránykonvergencia és a 
 indítási késés továbbra is nyitott. Az új élő kontroll mozgás előtt Pico
 inicializálási timeouttal állt meg; STOP-ACK nem érkezett, új mozgás nem indult.
 
+A későbbi [11:02–11:08-as négy élő teszt](analysis/20270102_home_map_interaction.md#a-11021108-kor-indított-négy-élő-teszt-utáni-javítás)
+alapján a Spatial index változatlan World-tényekkel történő újratöltési hibája
+javítva: a friss cél független robotupdate mellett megmarad, új mérés/konfliktus
+továbbra is átjut. MOVING-ra minősített tárgy megközelítése a meglévő
+STOP/OBJECT_TARGET_UNAVAILABLE úton zár, friss STOP után a HOME folytatható.
+A lehetetlen, boot előtti Nav2 scan/odom-idő explicit időalaphiba; frissességet
+nem kap. A megfigyelés mindkét ROS-offsetet megőrzi az új méréshez.
+A 35,45 s-os completion-határ és az időalapeltérés pontos oka még nyitott;
+ezeket nem tekintjük a retention-javítással fizikailag lezártnak.
+
 A TMP3 szoftveres szelete implementált: közös `visit_object` recept → LVL1
 `inspect_object`, egy 30 s-os keret, 3 s célfenntartás és legfeljebb két kis
 fordulás. A host tényleges mozgásreceiptje után készült kép/range és a canonical

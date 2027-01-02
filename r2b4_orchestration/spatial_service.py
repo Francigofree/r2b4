@@ -144,6 +144,7 @@ class SpatialService:
         self._retention_evicted = {"knowledge": 0, "transient": 0}
         self._retention_rejected = {"knowledge": 0, "transient": 0}
         self._source_revision = -1
+        self._source_fact_revisions = {}
         self._context = None
         self._person_state = None
         self._object_state = None
@@ -422,8 +423,20 @@ class SpatialService:
             if snapshot.revision == self._source_revision:
                 return
             self._source_revision = snapshot.revision
-            for key, fact in snapshot.facts.items():
+            previous_sources = self._source_fact_revisions
+            # The World snapshot can contain more facts than this derived
+            # index. Retention eviction must not make an unchanged accepted
+            # source look new on every unrelated World update. Keep only the
+            # current bounded source keys and their authoritative revisions.
+            self._source_fact_revisions = {
+                key: fact.world_revision for key, fact in snapshot.facts.items()
+                if fact.domain in _SPATIAL_DOMAINS and key[0] != "robot"}
+            # A cold/loaded snapshot is keyed by entity name. Apply accepted
+            # revisions in source order so retention keeps the newest facts.
+            for key, fact in sorted(snapshot.facts.items(), key=lambda item: item[1].world_revision):
                 if fact.domain not in _SPATIAL_DOMAINS or key[0] == "robot":
+                    continue
+                if previous_sources.get(key) == fact.world_revision:
                     continue
                 previous = self._facts.get(key)
                 if previous is not None and previous[0].observation == fact.observation and previous[0].conflicts == fact.conflicts:
@@ -791,6 +804,7 @@ class SpatialService:
             self._revision, self._facts_evicted = value["revision"], value["facts_evicted"]
             self._retention_evicted, self._retention_rejected = evicted, rejected
             self._source_revision, self._context = -1, None
+            self._source_fact_revisions = {}
             self._continuity = 0
             self._context_boundary_ns = None
             self._global_context_boundary_ns = None

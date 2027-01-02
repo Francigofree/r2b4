@@ -68,6 +68,7 @@ def test_callback_latency_separates_scan_production_dds_and_executor_without_ret
         wall_ns=epoch+1_200_000_000)
     row = observation(telemetry, 1_210_000_000)["callback_latency"]["scan"]
     assert row["last"] == dict(measurement_ns=1_000_000_000, callback_ns=1_200_000_000,
+        measurement_ros_ns=1_000_000_000, callback_wall_ns=epoch+1_200_000_000,
         dds_sent_ns=1_080_000_000, dds_received_ns=1_085_000_000,
         measurement_age_ns=200_000_000, measurement_to_send_ns=80_000_000,
         dds_transport_ns=5_000_000, callback_queue_ns=115_000_000, dds_timestamp_valid=True)

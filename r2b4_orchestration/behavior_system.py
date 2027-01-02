@@ -344,6 +344,10 @@ class _PlaceNavigation(_MissionProgram):
         if len(facts) != 1:
             raise ValueError("PLACE_LOCATION_UNQUALIFIED")
         fact = facts[0]
+        if self.domain == "object_landmark" and fact.value.get("state") == "MOVING":
+            # The object owner withdrew this stationary target. Close the
+            # attempt through its existing STOP/outcome path, not as a map fault.
+            raise _ObjectTargetUnavailable("OBJECT_MOVING")
         scope, location = fact.observation.validity_scope, fact.location
         run_object = self.domain == "object_landmark" and fact.value.get("navigation_scope") == "RUN_MAP"
         if (scope is None or scope.map_id is None

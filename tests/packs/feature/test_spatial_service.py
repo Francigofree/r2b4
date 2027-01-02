@@ -212,7 +212,7 @@ def test_completed_status_geometry_transport_remains_compact_and_roundtrips_line
     assert len(json.dumps(larger)) - len(json.dumps(small)) < 16
     worlds = []
     for status in (larger, json.loads(json.dumps(larger))):
-        host = PublicRobotRuntime(object(), world=PublicWorldModel(clock_ns=clock, clock_epoch="boot-a"), clock_ns=clock)
+        host = PublicRobotRuntime(object(), world=PublicWorldModel(clock_ns=clock, clock_epoch="boot-a", wall_clock_ns=clock), clock_ns=clock)
         host.ingest_status(status, runtime_pid=123)
         worlds.append(host.spatial_query(SpatialQuery()).entities)
     assert worlds[0] == worlds[1]
@@ -239,7 +239,7 @@ def test_status_process_preserves_the_same_spatial_measurement_as_direct_project
         assert received == _tick_status(tick)
         models = []
         for status in (_tick_status(tick), received):
-            host = PublicRobotRuntime(object(), world=PublicWorldModel(clock_ns=clock, clock_epoch="boot-a"), clock_ns=clock)
+            host = PublicRobotRuntime(object(), world=PublicWorldModel(clock_ns=clock, clock_epoch="boot-a", wall_clock_ns=clock), clock_ns=clock)
             host.ingest_status(status, runtime_pid=123)
             models.append(host.spatial_query(SpatialQuery()).entities)
         assert models[0] == models[1]
